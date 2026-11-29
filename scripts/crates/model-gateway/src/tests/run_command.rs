@@ -678,6 +678,8 @@ fn a_retry_an_attempt_is_handed_is_in_its_events_and_its_result() {
     assert_eq!(retry.get("of_run_id").and_then(Value::as_str), Some("r0"));
     let events = events_of(&machine, &json);
     assert!(events.contains(r#""type":"retry""#) && events.contains("back in 5s"), "{events}");
+    // A client that never calls LiteLLM still says how its route was known: direct, not guessed.
+    assert!(events.contains(r#""type":"routing""#) && events.contains(r#""capture":"not-litellm""#) && events.contains(r#""served_model":null"#), "{events}");
     // No routing was seen of a stub client, so the result has none to say.
     assert!(json.as_object().is_some_and(|object| object.get("routing").is_none()));
 }

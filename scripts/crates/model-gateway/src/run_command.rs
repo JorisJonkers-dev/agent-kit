@@ -190,6 +190,9 @@ impl AttemptedRun for RunResult {
         let said = [self.failure.as_ref().map_or("", |failure| failure.reason.as_str()), self.stderr_tail.as_deref().unwrap_or_default()];
         crate::free_fallback::refusal_in(self.reason.as_deref(), &said)
     }
+    fn route(&self) -> Option<Value> {
+        Some(self.routing.report(&self.client, &self.model, self.fallback.is_some()))
+    }
 }
 
 /// The tokens as the result and the ledger write them: `cached`, `input`, `output`.
@@ -488,9 +491,9 @@ impl RunCommand<'_> {
         result.rewrite = rerouted.map(|(_, rewrite)| rewrite);
         result.fallback = options.fallback.clone();
         result.retry = options.retry.clone();
-        if result.routing.watched() || result.fallback.is_some() {
-            events.record("routing", result.routing.report(&result.client, &result.model, result.fallback.is_some()));
-        }
+        // Every run says how its route was known, so `status` never shows a guess: a run the gateway did not stand in
+        // front of records `hidden` (unknown) or `not-litellm` (direct), with the serving model left null.
+        events.record("routing", result.routing.report(&result.client, &result.model, result.fallback.is_some()));
         if let Some(fallback) = &result.fallback {
             result.summary = format!("{}\n{}", fallback.notice(), result.summary);
         }

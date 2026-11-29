@@ -522,6 +522,8 @@ fn attempt_of(line: &LedgerRecord) -> AttemptSummary {
         model: line.model.clone(),
         ok: line.ok,
         reason: line.reason.clone(),
+        route: None,
+        launches: Vec::new(),
     }
 }
 

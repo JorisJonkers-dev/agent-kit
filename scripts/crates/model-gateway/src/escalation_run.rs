@@ -14,10 +14,11 @@ use crate::config_parse::load_config;
 use crate::error::GatewayError;
 use crate::escalation::{
     attempt_input, bind_family, candidate_key, candidate_pool, climb_order, escalation_notice, fall_through_order, is_cannot_start, is_refusal,
-    requested_candidate, retry_prompt, Alternative, AttemptLink, AttemptSummary, Candidate, EscalationEnd, EscalationReport, UnavailableResult,
+    requested_candidate, retry_prompt, Alternative, AttemptLink, AttemptSummary, Launch, Candidate, EscalationEnd, EscalationReport, UnavailableResult,
     Unstartable, DEFAULT_MAX_ATTEMPTS,
 };
 use crate::free_fallback::{self, FallbackReport};
+use crate::json::Value;
 use crate::grant_guard::GrantGuard;
 use crate::config::{CostClass, GatewayConfig};
 use crate::litellm_catalogue::{is_free, read_catalogue, LiteLlmCatalogue};
@@ -28,6 +29,7 @@ use crate::ports::Runtime;
 use crate::retry_wait::{RetryReport, Waiter};
 use crate::run::{RunInput, FREE_ONLY_CLIENTS};
 use crate::text::{dirname, join, js_slice, js_trim};
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 /// How many free alternatives a failed free-only result names.
@@ -51,6 +53,8 @@ pub trait AttemptedRun: Clone {
     /// What a failed run said when no free copy of its model was available (the proxy's limiter refusal, a daily
     /// limit, every copy blocked); `None` for a run that failed any other way.
     fn free_refusal(&self) -> Option<String>;
+    /// The route that served the run: what LiteLLM's headers said, or why the gateway could not see them.
+    fn route(&self) -> Option<Value>;
 }
 
 /// The check that a client can start: the reason it cannot, or `None` when it can.
@@ -134,8 +138,14 @@ enum Step<R> {
     End(Delegation<R>),
 }
 
-fn summary_of(run: &impl AttemptedRun) -> AttemptSummary {
+fn launch_of(kind: &'static str, run: &impl AttemptedRun) -> Launch {
+    Launch { kind, run_id: run.run_id().to_string(), client: run.client().to_string(), model: run.model().to_string(), ok: run.is_ok(), reason: run.reason().map(str::to_string), route: run.route() }
+}
+
+fn summary_of(run: &impl AttemptedRun, launches: Vec<Launch>) -> AttemptSummary {
     AttemptSummary {
+        route: run.route(),
+        launches,
         run_id: run.run_id().to_string(),
         client: run.client().to_string(),
         model: run.model().to_string(),
@@ -172,8 +182,12 @@ impl<'a> EscalatedRun<'a> {
         // An attempt that finds no free copy of its free model is answered by OpenCode's own free copy of it,
         // once, whatever the escalation does: the fallback stays in the free cost class.
         let mut fell_back = false;
+        // Every launch of the attempt in progress: a retry or the fallback is a run of its own, with its own route.
+        let launched: RefCell<Vec<Launch>> = RefCell::new(Vec::new());
         let mut attempt = |next: &RunInput, options: &AttemptOptions| -> Result<R, AttemptError> {
+            launched.borrow_mut().clear();
             let mut run = launch(next, options)?;
+            launched.borrow_mut().push(launch_of("first", &run));
             // A refusal that names a short wait is waited out and the same model run again, a bounded number of
             // times; a wait that does not fit the cap is left to the fallback below.
             let mut waiter: Option<Waiter> = None;
@@ -184,7 +198,10 @@ impl<'a> EscalatedRun<'a> {
                 self.runtime.clock.sleep_ms(wait.sleep_ms);
                 let again = AttemptOptions { link: options.link.clone(), start_check: options.start_check, fallback: None, retry: Some(wait.report) };
                 match launch(next, &again) {
-                    Ok(retried) => run = retried,
+                    Ok(retried) => {
+                        launched.borrow_mut().push(launch_of("retry", &retried));
+                        run = retried;
+                    }
                     Err(_) => break,
                 }
             }
@@ -193,11 +210,17 @@ impl<'a> EscalatedRun<'a> {
                 return Ok(run);
             };
             fell_back = true;
-            launch(&fallen, &AttemptOptions { link: options.link.clone(), start_check: options.start_check, fallback: Some(report), retry: None }).or(Ok(run))
+            match launch(&fallen, &AttemptOptions { link: options.link.clone(), start_check: options.start_check, fallback: Some(report), retry: None }) {
+                Ok(fallback) => {
+                    launched.borrow_mut().push(launch_of("fallback", &fallback));
+                    Ok(fallback)
+                }
+                Err(_) => Ok(run),
+            }
         };
         if input.escalate == Some(false) || input.free_only == Some(true) {
             let only = attempt(input, &AttemptOptions::default()).map_err(AttemptError::into_gateway)?;
-            let attempts = vec![summary_of(&only)];
+            let attempts = vec![summary_of(&only, launched.take())];
             return Ok(Delegation::Run(Escalated { run: only, report: EscalationReport { attempts, ..EscalationReport::default() } }));
         }
         let max_attempts = input.max_attempts.unwrap_or(DEFAULT_MAX_ATTEMPTS);
@@ -252,7 +275,7 @@ impl<'a> EscalatedRun<'a> {
                     return walk.done(run.clone(), Some(EscalationEnd::Stopped), Some(stopped));
                 }
             };
-            walk.attempts.push(summary_of(&run));
+            walk.attempts.push(summary_of(&run, launched.take()));
             last = Some(run.clone());
             if run.is_ok() {
                 return walk.done(run, None, None);

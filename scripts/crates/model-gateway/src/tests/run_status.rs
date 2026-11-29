@@ -356,6 +356,7 @@ fn view_with(state: &str) -> RunView {
         litellm_model_id: None,
         api_base: None,
         fallback_fired: None,
+        route_capture: None,
         gateway_fallback: false,
         retry: false,
     }
@@ -606,6 +607,12 @@ fn status_names_the_route_that_served_a_run_and_whether_a_fallback_fired() {
     hidden.finish(parse(r#"{"status":"ok"}"#).expect("JSON"));
     let run = get(&status(&input(r#"{"run":"r-hidden"}"#), &machine.runtime).expect("status"), "run").clone();
     assert_eq!((get(&run, "served_model"), get(&run, "fallback_fired"), get(&run, "gateway_fallback")), (&Value::Null, &Value::Null, &Value::Bool(true)));
+    // How the route was known is named, so an unknown or direct route is never read as a guess.
+    assert_eq!(text(&run, "route_capture"), "hidden");
+    let direct = start_run(&machine, "r-direct", "w");
+    direct.record("routing", parse(r#"{"capture":"not-litellm","served_model":null}"#).expect("JSON"));
+    let run = get(&status(&input(r#"{"run":"r-direct"}"#), &machine.runtime).expect("status"), "run").clone();
+    assert_eq!((text(&run, "route_capture"), get(&run, "served_model")), ("not-litellm", &Value::Null));
 }
 
 #[test]
