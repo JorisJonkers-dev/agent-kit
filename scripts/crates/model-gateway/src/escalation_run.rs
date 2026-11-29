@@ -14,19 +14,24 @@ use crate::config_parse::load_config;
 use crate::error::GatewayError;
 use crate::escalation::{
     attempt_input, bind_family, candidate_key, candidate_pool, climb_order, escalation_notice, fall_through_order, is_cannot_start, is_refusal,
-    requested_candidate, retry_prompt, AttemptLink, AttemptSummary, Candidate, EscalationEnd, EscalationReport, UnavailableResult, Unstartable,
-    DEFAULT_MAX_ATTEMPTS,
+    requested_candidate, retry_prompt, Alternative, AttemptLink, AttemptSummary, Candidate, EscalationEnd, EscalationReport, UnavailableResult,
+    Unstartable, DEFAULT_MAX_ATTEMPTS,
 };
 use crate::free_fallback::{self, FallbackReport};
 use crate::grant_guard::GrantGuard;
+use crate::config::{CostClass, GatewayConfig};
+use crate::litellm_catalogue::{is_free, read_catalogue, LiteLlmCatalogue};
 use crate::models::family_of_model_id;
 use crate::policy::{decide_policy, resolve_scope, PolicySubject};
 use crate::profiles::profile_models;
 use crate::ports::Runtime;
 use crate::retry_wait::{RetryReport, Waiter};
-use crate::run::RunInput;
+use crate::run::{RunInput, FREE_ONLY_CLIENTS};
 use crate::text::{dirname, join, js_slice, js_trim};
 use std::collections::BTreeSet;
+
+/// How many free alternatives a failed free-only result names.
+const MAX_ALTERNATIVES: usize = 10;
 
 /// What the escalation needs to know of one finished run, whatever else its result carries.
 pub trait AttemptedRun: Clone {
@@ -116,6 +121,9 @@ pub enum Delegation<R> {
 /// Where the delegation's catalogue stands: the model asked for and every model it may move to.
 struct Plan {
     summary_max: f64,
+    /// Set when the request is free-only and the caller did not say `"escalate": true`: the pool then holds free
+    /// client models only, so nothing in the walk can reach a client that bills.
+    free_only: bool,
     requested: Candidate,
     pool: Vec<Candidate>,
 }
@@ -293,7 +301,7 @@ impl<'a> EscalatedRun<'a> {
             .map(|entry| entry.family.clone())
             .or_else(|| family_of_model_id(&input.model).map(str::to_string))
             .unwrap_or_default();
-        let requested = requested_candidate(&config, input, entry, &family);
+        let mut requested = requested_candidate(&config, input, entry, &family);
         let scope = resolve_scope(self.runtime, input.repo.as_deref())?;
         let granted = (GrantGuard { runtime: self.runtime }).live_clients(&input.workflow, self.runtime.clock.now_ms())?;
         let subjects: Vec<PolicySubject> = config
@@ -311,8 +319,25 @@ impl<'a> EscalatedRun<'a> {
                 everyone.into_iter().filter(|candidate| allowed.iter().any(|model| model.client == candidate.client && model.model == candidate.model)).collect()
             }
         };
-        let pool = bind_family(input, &requested, everyone);
-        Ok(Plan { pool, requested, summary_max: config.settings.summary_max_chars })
+        let mut pool = bind_family(input, &requested, everyone);
+        // A free-only request moves among free client models on its own; only an explicit `"escalate": true` lets
+        // it reach one that bills. Free is what the cost data says (the class, the catalogue's flag, Pi's zero
+        // price), never a list of names, and a model nothing says is free is not.
+        let catalogue = read_catalogue(self.runtime).catalogue;
+        let free_only = input.escalate != Some(true)
+            && (FREE_ONLY_CLIENTS.contains(&input.client.as_str()) || self.is_free_model(&config, catalogue.as_ref(), &requested));
+        if free_only {
+            pool.retain(|candidate| self.is_free_model(&config, catalogue.as_ref(), candidate));
+            for candidate in pool.iter_mut().chain(std::iter::once(&mut requested)) {
+                candidate.cost_class = CostClass::Free;
+            }
+        }
+        Ok(Plan { pool, requested, free_only, summary_max: config.settings.summary_max_chars })
+    }
+
+    /// Whether a client model costs nothing: its cost class says so, or the catalogue (else Pi's price) does.
+    fn is_free_model(&self, config: &GatewayConfig, catalogue: Option<&LiteLlmCatalogue>, candidate: &Candidate) -> bool {
+        candidate.cost_class == CostClass::Free || is_free(self.runtime, config, catalogue, &candidate.client, &candidate.model)
     }
 
     /// Why a client cannot start, or `None` when it can: what `usage` reports as its availability.
@@ -349,31 +374,56 @@ impl Walk<'_> {
         Ok(self.plan.as_ref().expect("the plan was just read"))
     }
 
-    /// A delegation's last run, with what the escalation did to get there. A run answered by another family
-    /// opens its summary with the escalation: both families and the cause.
-    fn done<R: AttemptedRun>(&mut self, mut run: R, escalation: Option<EscalationEnd>, stopped_reason: Option<String>) -> Result<Delegation<R>, GatewayError> {
-        let stated = match (run.is_ok(), run.family(), run.summary()) {
-            (true, Some(family), Some(summary)) => Some((family.to_string(), summary.to_string())),
-            _ => None,
-        };
-        if let Some((family, summary)) = stated {
-            let (requested, summary_max) = {
+    /// A delegation's last run, with what the escalation did to get there. A run that was moved to another client
+    /// model opens its summary with the escalation: both models and the cause. A failed free-only run says why it
+    /// did not move to a client that bills and which free client models it could still be retried on.
+    fn done<R: AttemptedRun>(&mut self, mut run: R, escalation: Option<EscalationEnd>, mut stopped_reason: Option<String>) -> Result<Delegation<R>, GatewayError> {
+        let mut alternatives = Vec::new();
+        // Only a delegation that really moved says so: it had an attempt before this one, or passed a client model over.
+        let moved = self.attempts.len() > 1 || !self.skipped.is_empty();
+        if !run.is_ok() || moved {
+            let (requested, summary_max, free_only) = {
                 let plan = self.planned()?;
-                (plan.requested.clone(), plan.summary_max)
+                (plan.requested.clone(), plan.summary_max, plan.free_only)
             };
-            if family != requested.family {
-                let cause = self
-                    .skipped
+            let summary = run.summary().map(str::to_string);
+            // An answer of another family than the one asked for, after the delegation really moved.
+            if let (true, Some(family), Some(summary)) = (run.is_ok(), run.family().map(str::to_string), summary) {
+                if family != requested.family && (run.client(), run.model()) != (requested.client.as_str(), requested.model.as_str()) {
+                    let cause = self
+                        .skipped
+                        .iter()
+                        .find(|who| who.client == requested.client && who.model == requested.model)
+                        .map(|who| who.reason.clone())
+                        .or_else(|| self.attempts.first().and_then(|first| first.reason.clone()))
+                        .unwrap_or_else(|| "failed".to_string());
+                    let notice = escalation_notice((&requested.client, &requested.model), &cause, (run.client(), run.model()));
+                    run.set_summary(js_slice(&format!("{notice}\n{summary}"), 0.0, Some(summary_max)));
+                }
+            }
+            if free_only && !run.is_ok() {
+                let tried: BTreeSet<String> = self.attempts.iter().map(|attempt| candidate_key(&attempt.client, &attempt.model)).collect();
+                let dead = self.dead.clone();
+                alternatives = self
+                    .planned()?
+                    .pool
                     .iter()
-                    .find(|who| who.client == requested.client && who.model == requested.model)
-                    .map(|who| who.reason.clone())
-                    .or_else(|| self.attempts.first().and_then(|first| first.reason.clone()))
-                    .unwrap_or_else(|| "failed".to_string());
-                let opened = format!("{}\n{summary}", escalation_notice(&requested.client, &requested.family, &cause, &family));
-                run.set_summary(js_slice(&opened, 0.0, Some(summary_max)));
+                    .filter(|candidate| {
+                        let key = candidate_key(&candidate.client, &candidate.model);
+                        !tried.contains(&key) && !dead.contains(&key)
+                    })
+                    .take(MAX_ALTERNATIVES)
+                    .map(|candidate| Alternative { client: candidate.client.clone(), model: candidate.model.clone() })
+                    .collect();
+                stopped_reason.get_or_insert_with(|| {
+                    format!(
+                        "a free-only request stays on free client models: it failed ({}) and does not move to a client that bills unless the input says \"escalate\": true; retry on one of the alternatives",
+                        run.reason().unwrap_or("failed")
+                    )
+                });
             }
         }
-        let report = EscalationReport { attempts: self.attempts.clone(), escalation, skipped: self.skipped.clone(), stopped_reason };
+        let report = EscalationReport { attempts: self.attempts.clone(), escalation, skipped: self.skipped.clone(), stopped_reason, alternatives };
         Ok(Delegation::Run(Escalated { run, report }))
     }
 

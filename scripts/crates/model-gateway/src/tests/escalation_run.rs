@@ -42,7 +42,9 @@ impl AttemptedRun for FakeRun {
         match self.model.as_str() {
             model if model.starts_with("claude") => Some("anthropic"),
             model if model.starts_with("zai") => Some("zai"),
-            _ => None,
+            model if model.starts_with("free/") || model.starts_with("vibe-") || model.starts_with("opencode/") => Some("f"),
+            // What a run on a model the catalogue does not list reports: a family of its own.
+            _ => Some("recursive"),
         }
     }
     fn summary(&self) -> Option<&str> {
@@ -264,7 +266,7 @@ fn a_client_that_cannot_start_is_swapped_for_another_model_of_its_cost_class_tha
     assert_eq!(seen[1].input.prompt, "p");
     assert_eq!(seen[1].link, Some(AttemptLink { attempt: 2, attempt_of: Some("run-1".to_string()) }));
     // The answer of another family opens with the escalation, cut to the machine's limit of 40 characters.
-    assert_eq!(escalated.run.model, "zai-glm-5-3|escalated from anthropic (claude: rate-l");
+    assert_eq!(escalated.run.model, "zai-glm-5-3|escalated from claude:claude-sonnet-5-5 ");
     assert_eq!(escalated.report.skipped.len(), 1);
     assert_eq!(
         (escalated.report.skipped[0].client.as_str(), escalated.report.skipped[0].model.as_str(), escalated.report.skipped[0].reason.as_str()),
@@ -279,10 +281,10 @@ fn an_answer_of_another_family_after_a_climb_names_the_first_attempts_failure_as
     let loose = input(r#","client":"vibe","model":"zai-glm-5-3","family_binding":false"#);
     let (result, seen) = drive(&machine, &loose, vec![Step::Fail("exit-1"), Step::Fail("exit-1"), Step::Pass]);
     assert_eq!(models(&seen), ["zai-glm-5-3", "zai-glm-5-3", "claude-opus-5"]);
-    assert_eq!(ran(result).run.model, "claude-opus-5|escalated from zai (vibe: exit-1) to anthropic\ndone");
+    assert_eq!(ran(result).run.model, "claude-opus-5|escalated from vibe:zai-glm-5-3 (exit-1) to claude:claude-opus-5\ndone");
     // A failed run that named no reason is a plain failure.
     let (result, _) = drive(&machine, &loose, vec![Step::FailSilently, Step::FailSilently, Step::Pass]);
-    assert_eq!(ran(result).run.model, "claude-opus-5|escalated from zai (vibe: failed) to anthropic\ndone");
+    assert_eq!(ran(result).run.model, "claude-opus-5|escalated from vibe:zai-glm-5-3 (failed) to claude:claude-opus-5\ndone");
     let (_, seen) = drive(&machine, &loose, vec![Step::FailSilently, Step::Pass]);
     assert_eq!(seen[1].input.prompt, "p\n\nA previous attempt failed: failed");
 }
@@ -608,4 +610,172 @@ fn the_wait_is_the_machines_to_set_and_turned_off_with_zero_retries() {
     let (_, seen) = drive(&machine, &free_input(r#","escalate":false"#), vec![Step::Refused(refused_for(5)), Step::Pass]);
     assert_eq!(models(&seen), ["free/deepseek-v4.1-flash", "opencode/deepseek-v4.1-flash-free"]);
     assert!(waits(&slept).is_empty());
+}
+
+// A free-only request never reaches a client model that bills unless the input says `"escalate": true`.
+
+/// Pi clients are launched, never swapped to, so a request on one moves among the pool's other clients: `vibe-e` and
+/// `vibe-f` bill, `vibe-g` is free by the LiteLLM catalogue, `opencode/g-free` is one of OpenCode's own free models.
+const GUARD_DEFAULTS: &str = r#"{
+  "version": 1,
+  "clients": {
+    "pi-free": {"binary": "pi", "cost_class": "subsidised", "model_source": "live"},
+    "pi-vibe": {"binary": "pi", "cost_class": "subsidised", "model_source": "live"},
+    "vibe": {"binary": "vibe", "cost_class": "subsidised", "model_source": "declared", "litellm_route": "vibe"},
+    "opencode": {"binary": "opencode", "cost_class": "metered-personal", "model_source": "declared"}
+  },
+  "models": [
+    {"client": "pi-free", "family": "f", "model": "free/a", "notes": "n", "tier": "hard"},
+    {"client": "vibe", "family": "f", "model": "vibe-e", "notes": "n", "tier": "hard"},
+    {"client": "vibe", "family": "f", "model": "vibe-g", "notes": "n", "tier": "hard"},
+    {"client": "vibe", "family": "f", "model": "vibe-f", "notes": "n", "tier": "frontier"},
+    {"client": "opencode", "family": "f", "model": "opencode/g-free", "notes": "n", "tier": "frontier"},
+    {"client": "pi-free", "family": "f", "model": "free/b", "notes": "n", "tier": "frontier"},
+    {"client": "pi-vibe", "family": "f", "model": "free/c", "notes": "n", "tier": "hard"}
+  ],
+  "profiles": {"mixed": {"description": "d", "models": ["pi-free:free/a", "vibe:vibe-e", "vibe:vibe-f", "opencode:opencode/g-free"]}},
+  "settings": {
+    "availability_window_minutes": 60, "max_batch_delegations": 50, "max_parallel_per_client": 3,
+    "metered_personal_caps": {"per_day_usd": 5, "per_workflow_usd": 2},
+    "output_allowance_tokens": {"frontier": 16000, "hard": 6000, "routine": 2000, "trivial": 500},
+    "plan_warning_ratio": 0.8, "summary_max_chars": 1500
+  }
+}"#;
+
+/// Pi's own prices make `free/a`, `free/b` and `free/c` cost nothing; the catalogue marks `vibe-g` free and says
+/// nothing of `vibe-e` and `vibe-f`.
+fn guard_machine() -> Machine {
+    let machine = Machine::new(GUARD_DEFAULTS);
+    let zero = r#""cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}"#;
+    machine.write_at(
+        &format!("{}/home/.pi/agent/models.json", machine.sandbox.text()),
+        &format!(r#"{{"providers":{{"litellm-free":{{"models":[{{"id":"free/a",{zero}}},{{"id":"free/b",{zero}}}]}},"litellm-vibe":{{"models":[{{"id":"free/c",{zero}}}]}}}}}}"#),
+    );
+    machine.write_at(
+        &format!("{}/home/.cache/agent-kit/litellm-catalogue.json", machine.sandbox.text()),
+        r#"{"updated_at":"2026-11-03T11:17:01Z","providers":{"vibe":{"models":[{"id":"vibe/vibe-g","metadata":{"status":"usable","free":true,"modality":"chat"}}]}},"groups":{}}"#,
+    );
+    machine
+}
+
+fn request_on(client: &str, model: &str, extra: &str) -> RunInput {
+    input(&format!(r#","client":"{client}","model":"{model}"{extra}"#))
+}
+
+/// Whether a client model bills: Vibe's own, but for the one the catalogue marks free.
+fn bills_on(client: &str, model: &str) -> bool {
+    client == "vibe" && model != "vibe-g"
+}
+
+fn bills(attempt: &Seen) -> bool {
+    bills_on(&attempt.input.client, &attempt.input.model)
+}
+
+/// Every way a free-only request is made: a named free client, a `free/` address on a billed client's route, the
+/// other free Pi model, one of OpenCode's own free models, and a model the catalogue marks free on a client that
+/// otherwise bills.
+const FREE_REQUESTS: [(&str, &str); 5] = [("pi-free", "free/a"), ("pi-vibe", "free/c"), ("pi-free", "free/b"), ("opencode", "opencode/g-free"), ("vibe", "vibe-g")];
+
+#[test]
+fn a_free_only_request_that_fails_or_cannot_start_never_reaches_a_client_that_bills() {
+    let machine = guard_machine();
+    // Every way a request moves on: a failure, a timeout, a rate limit, an unavailable model, a client that cannot start.
+    let script = |reason: &'static str| -> Vec<Step> {
+        (0..8)
+            .map(|_| if reason == "cannot-start" { Step::Error(AttemptError::CannotStart("signed out".to_string())) } else { Step::Fail(reason) })
+            .collect()
+    };
+    for (client, model) in FREE_REQUESTS {
+        for family_binding in ["true", "false"] {
+            for reason in ["exit-1", "timeout", "rate-limited", "model-unavailable", "cannot-start"] {
+                let request = request_on(client, model, &format!(r#","family_binding":{family_binding},"max_attempts":8"#));
+                let (result, seen) = drive(&machine, &request, script(reason));
+                assert!(!seen.is_empty() && seen.iter().all(|attempt| !bills(attempt)), "{client} {model} {reason}: {:?}", models(&seen));
+                match result.expect("the delegation ends") {
+                    Delegation::Run(escalated) => assert!(!escalated.run.is_billed(), "{client} {model} {reason}"),
+                    Delegation::Unavailable(_) => {}
+                }
+            }
+        }
+    }
+}
+
+impl FakeRun {
+    fn is_billed(&self) -> bool {
+        bills_on(&self.client, &self.model)
+    }
+}
+
+#[test]
+fn a_free_only_request_still_moves_from_one_free_model_to_another() {
+    let machine = guard_machine();
+    // A second failure climbs past the billed model to OpenCode's free one.
+    let (result, seen) = drive(&machine, &request_on("pi-free", "free/a", ""), vec![Step::Fail("exit-1"), Step::Fail("exit-1"), Step::Pass]);
+    assert_eq!(models(&seen), ["free/a", "free/a", "opencode/g-free"]);
+    assert_eq!(ran(result).report.escalation, None);
+    // A client that cannot start is swapped for the model the catalogue marks free, not for the billed one before it.
+    let (result, seen) = drive(&machine, &request_on("pi-free", "free/a", ""), vec![Step::Fail("rate-limited"), Step::Pass]);
+    assert_eq!(models(&seen), ["free/a", "vibe-g"]);
+    let escalated = ran(result);
+    assert_eq!(escalated.run.model, "vibe-g");
+    assert!(escalated.report.alternatives.is_empty());
+}
+
+#[test]
+fn only_an_explicit_escalate_true_lets_a_free_only_request_reach_a_client_that_bills() {
+    let machine = guard_machine();
+    let (_, seen) = drive(&machine, &request_on("pi-free", "free/a", r#","escalate":true"#), vec![Step::Fail("exit-1"), Step::Fail("exit-1"), Step::Pass]);
+    assert_eq!(models(&seen), ["free/a", "free/a", "vibe-f"]);
+    let (_, seen) = drive(&machine, &request_on("pi-free", "free/a", r#","escalate":true"#), vec![Step::Fail("rate-limited"), Step::Pass]);
+    assert_eq!(models(&seen), ["free/a", "vibe-e"]);
+    // The default does not.
+    let (_, seen) = drive(&machine, &request_on("pi-free", "free/a", ""), vec![Step::Fail("exit-1"), Step::Fail("exit-1"), Step::Pass]);
+    assert!(seen.iter().all(|attempt| !bills(attempt)));
+}
+
+#[test]
+fn a_profile_that_holds_billed_models_still_leaves_a_free_only_request_on_free_ones() {
+    let machine = guard_machine();
+    let (_, seen) = drive(&machine, &request_on("pi-free", "free/a", r#","profile":"mixed""#), vec![Step::Fail("exit-1"), Step::Fail("exit-1"), Step::Pass]);
+    assert_eq!(models(&seen), ["free/a", "free/a", "opencode/g-free"]);
+    let (_, seen) = drive(&machine, &request_on("pi-free", "free/a", r#","profile":"mixed","escalate":true"#), vec![Step::Fail("exit-1"), Step::Fail("exit-1"), Step::Pass]);
+    assert_eq!(models(&seen), ["free/a", "free/a", "vibe-f"]);
+}
+
+#[test]
+fn a_failed_free_only_request_says_why_and_names_the_free_models_it_may_still_use() {
+    let machine = guard_machine();
+    let (result, _) = drive(&machine, &request_on("pi-free", "free/b", ""), vec![Step::Fail("exit-1"), Step::Fail("exit-1")]);
+    let escalated = ran(result);
+    let alternatives: Vec<(&str, &str)> = escalated.report.alternatives.iter().map(|alternative| (alternative.client.as_str(), alternative.model.as_str())).collect();
+    assert_eq!(alternatives, [("vibe", "vibe-g"), ("opencode", "opencode/g-free")]);
+    let reason = escalated.report.stopped_reason.expect("a reason");
+    assert!(reason.contains("free-only") && reason.contains("(exit-1)") && reason.contains("\"escalate\": true"), "{reason}");
+    assert_eq!(escalated.report.escalation, Some(EscalationEnd::Exhausted));
+    // A request that is not free-only, or may escalate, says nothing of the kind.
+    let (result, _) = drive(&machine, &input(r#","max_attempts":1"#), vec![Step::Fail("exit-1")]);
+    assert!(ran(result).report.alternatives.is_empty());
+    let (result, _) = drive(&machine, &request_on("pi-free", "free/b", r#","escalate":true,"max_attempts":1"#), vec![Step::Fail("exit-1")]);
+    let escalated = ran(result);
+    assert!(escalated.report.alternatives.is_empty() && escalated.report.stopped_reason.is_none());
+}
+
+// The escalation note: only a delegation that really moved opens its summary with it, naming the models.
+
+#[test]
+fn a_first_attempt_success_on_a_free_pi_client_has_no_escalation_note() {
+    let machine = guard_machine();
+    for model in ["free/a", "free/b"] {
+        let (result, seen) = drive(&machine, &request_on("pi-free", model, ""), vec![Step::Pass]);
+        let escalated = ran(result);
+        assert_eq!(seen.len(), 1);
+        assert_eq!(escalated.run.model, model, "the summary is left alone");
+        assert_eq!(escalated.report.attempts.len(), 1);
+    }
+    // A model the catalogue does not know, which had an empty family before, is no escalation either.
+    let (result, _) = drive(&machine, &request_on("pi-free", "openrouter/flint-v1.0", ""), vec![Step::Pass]);
+    assert_eq!(ran(result).run.model, "openrouter/flint-v1.0");
+    // Nor is a retry on the same model.
+    let (result, _) = drive(&machine, &request_on("pi-free", "free/a", ""), vec![Step::Fail("exit-1"), Step::Pass]);
+    assert_eq!(ran(result).run.model, "free/a");
 }
