@@ -471,12 +471,19 @@ fn claude_command(binary: &str, input: &LaunchRequest, paths: &LaunchPaths, prom
         "--disable-slash-commands",
     ]);
     let mut env = caller_env(extras);
+    // A Claude launch signs in with the subscription login alone: an API key, which bills per token, never reaches it.
+    for variable in CLAUDE_API_KEY_ENV {
+        env.remove(variable);
+    }
     env.insert("CLAUDE_CODE_DISABLE_AUTO_MEMORY".to_string(), "1".to_string());
     env.extend(home_env(extras));
     let mut words = behind(extras, input, paths, binary, args, &env, None);
     let command = words.remove(0);
     ProcessCommand { command, args: words, cwd: Some(paths.work_dir.clone()), env, stdin: Some(prompt.to_string()), timeout_ms: limit_ms(input) }
 }
+
+/// The variables that would sign Claude Code in with an API key instead of the subscription login.
+pub const CLAUDE_API_KEY_ENV: [&str; 2] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
 
 fn claude_read(stdout: &str, _exported: Option<&Value>) -> ClientOutput {
     claude_output(stdout)

@@ -6,7 +6,7 @@ use crate::sandbox::{dry_run, Mount, SandboxBackend, SbxPlan, SANDBOX_VARIABLE};
 use std::collections::HashMap;
 
 /// The clock every sbx launch test runs at: 2026-11-27 12:00 UTC, so a tag dated the 25th is two days old.
-const SBX_NOW: i64 = 1_795_780_800_000;
+pub(super) const SBX_NOW: i64 = 1_795_780_800_000;
 
 pub(super) struct Fixed;
 

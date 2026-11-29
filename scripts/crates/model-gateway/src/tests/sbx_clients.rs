@@ -79,6 +79,113 @@ fn a_claude_launch_with_no_token_to_hand_in_is_refused_for_its_keychain_and_make
     assert!(disk.removed.lock().expect("removed").contains(&HOME.to_string()), "the run home goes");
 }
 
+/// `security` has no item, as on Linux, where there is no keychain to ask.
+fn no_keychain(args: &[&str]) -> Result<crate::ports::ProcessResult, String> {
+    if args.first() == Some(&"find-generic-password") {
+        return answer("", "security: not found", 127);
+    }
+    healthy(args)
+}
+
+/// A launch on a machine with no keychain item, `env` and the files `disk` holds; its env file, or the refusal.
+fn linux_launch(disk: &Disk, env: &std::collections::HashMap<String, String>, extras_env: &[(&str, &str)]) -> Result<String, (String, String)> {
+    let sbx = Sbx::new(no_keychain);
+    let mut request = pi_request(RunClient::Claude, Some(RunMode::ReadOnly));
+    if !extras_env.is_empty() {
+        request.extras.env = Some(extras_env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
+    }
+    match (ClientRun { process: &sbx, files: disk, clock: &Fixed, env }.launch(&request)) {
+        Ok(_) => {
+            let calls = sbx.calls();
+            assert!(!calls.iter().any(|call| call.contains("linux-secret")), "the token is in no argument: {calls:?}");
+            assert!(!call_with(&calls, "sbx exec ").contains("--keychain"), "{calls:?}");
+            Ok(env_file(disk))
+        }
+        Err(error) => {
+            assert!(!sbx.calls().iter().any(|call| call.starts_with("sbx create")), "{:?}", sbx.calls());
+            Err(gateway_code(error))
+        }
+    }
+}
+
+fn login(expires_at: i64) -> String {
+    format!(r#"{{"claudeAiOauth":{{"accessToken":"linux-secret","refreshToken":"refresh-secret","expiresAt":{expires_at}}}}}"#)
+}
+
+#[test]
+fn on_linux_a_claude_launch_takes_the_token_from_the_gateways_own_environment() {
+    let disk = Disk::default();
+    let mut env = claude_env();
+    env.insert("CLAUDE_CODE_OAUTH_TOKEN".to_string(), " linux-secret\n".to_string());
+    let file = linux_launch(&disk, &env, &[]).expect("a run");
+    assert!(file.lines().any(|line| line == "CLAUDE_CODE_OAUTH_TOKEN=linux-secret"), "{file}");
+}
+
+#[test]
+fn on_linux_a_claude_launch_reads_the_login_from_the_credentials_file_in_the_home() {
+    let disk = Disk::default();
+    disk.files.lock().expect("files").insert("/home/me/.claude/.credentials.json".to_string(), login(super::sandbox::SBX_NOW + 60_000));
+    let file = linux_launch(&disk, &claude_env(), &[]).expect("a run");
+    assert!(file.lines().any(|line| line == "CLAUDE_CODE_OAUTH_TOKEN=linux-secret"), "{file}");
+    assert!(!file.contains("refresh-secret"), "{file}");
+}
+
+#[test]
+fn on_linux_claude_config_dir_names_where_the_credentials_file_is() {
+    let disk = Disk::default();
+    disk.files.lock().expect("files").insert("/home/me/.claude/.credentials.json".to_string(), login(1));
+    disk.files.lock().expect("files").insert("/home/me/.claude-personal/.credentials.json".to_string(), r#"{"claudeAiOauth":{"accessToken":"linux-secret"}}"#.to_string());
+    let mut env = claude_env();
+    env.insert("CLAUDE_CONFIG_DIR".to_string(), "/home/me/.claude-personal".to_string());
+    let file = linux_launch(&disk, &env, &[]).expect("a run");
+    assert!(file.lines().any(|line| line == "CLAUDE_CODE_OAUTH_TOKEN=linux-secret"), "{file}");
+}
+
+#[test]
+fn an_expired_claude_login_is_refused_with_a_message_that_holds_no_token() {
+    let disk = Disk::default();
+    disk.files.lock().expect("files").insert("/home/me/.claude/.credentials.json".to_string(), login(super::sandbox::SBX_NOW - 1));
+    let (code, message) = linux_launch(&disk, &claude_env(), &[]).expect_err("refused");
+    assert_eq!(code, "credential-expired");
+    assert!(message.contains("expired") && message.contains("the credentials file") && !message.contains("linux-secret"), "{message}");
+    assert!(disk.removed.lock().expect("removed").contains(&HOME.to_string()), "the run home goes");
+}
+
+#[test]
+fn an_expired_keychain_login_is_refused_too() {
+    let disk = Disk::default();
+    let sbx = Sbx::new(|args| if args.first() == Some(&"find-generic-password") { answer(&login(super::sandbox::SBX_NOW), "", 0) } else { healthy(args) });
+    let env = claude_env();
+    let (code, message) = gateway_code(ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&pi_request(RunClient::Claude, Some(RunMode::ReadOnly))).expect_err("refused"));
+    assert_eq!(code, "credential-expired");
+    assert!(message.contains("the keychain item"), "{message}");
+}
+
+#[test]
+fn a_login_file_with_no_token_leaves_the_claude_launch_to_its_keychain_refusal() {
+    let disk = Disk::default();
+    disk.files.lock().expect("files").insert("/home/me/.claude/.credentials.json".to_string(), r#"{"claudeAiOauth":{"accessToken":""}}"#.to_string());
+    let (code, message) = linux_launch(&disk, &claude_env(), &[]).expect_err("refused");
+    assert_eq!(code, "sandbox-unsupported");
+    assert!(message.starts_with("claude: the sbx plan holds no way to give keychain:"), "{message}");
+    let disk = Disk::default();
+    disk.files.lock().expect("files").insert("/home/me/.claude/.credentials.json".to_string(), "not json".to_string());
+    assert_eq!(linux_launch(&disk, &claude_env(), &[]).expect_err("refused").0, "sandbox-unsupported");
+}
+
+#[test]
+fn a_claude_launch_never_hands_in_an_api_key_even_when_the_caller_names_one() {
+    let disk = Disk::default();
+    let mut env = claude_env();
+    env.insert("CLAUDE_CODE_OAUTH_TOKEN".to_string(), "linux-secret".to_string());
+    env.insert("ANTHROPIC_API_KEY".to_string(), "sk-ant-api-secret".to_string());
+    let file = linux_launch(&disk, &env, &[("ANTHROPIC_API_KEY", "sk-ant-api-secret"), ("ANTHROPIC_AUTH_TOKEN", "bearer-secret"), ("KEEP_ME", "1")]).expect("a run");
+    assert!(!file.contains("ANTHROPIC_API_KEY") && !file.contains("ANTHROPIC_AUTH_TOKEN"), "{file}");
+    assert!(file.lines().any(|line| line == "CLAUDE_CODE_OAUTH_TOKEN=linux-secret"), "{file}");
+    assert!(!file.contains("sk-ant-api-secret") && !file.contains("bearer-secret"), "{file}");
+    assert!(file.lines().any(|line| line == "KEEP_ME=1"), "the caller's other variables still go in: {file}");
+}
+
 const AUTH: &str = r#"{"auth_mode":"chatgpt","OPENAI_API_KEY":null,"tokens":{"id_token":"id","access_token":"old-access","refresh_token":"old-refresh"},"last_refresh":"2026-11-01T00:00:00Z"}"#;
 const REFRESHED: &str = r#"{"auth_mode":"chatgpt","OPENAI_API_KEY":"planted","tokens":{"id_token":"id","access_token":"new-access","refresh_token":"new-refresh"},"last_refresh":"2026-11-27T11:59:00Z"}"#;
 
