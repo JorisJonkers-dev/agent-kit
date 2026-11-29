@@ -222,13 +222,13 @@
     },
     {
       "exit": 1,
-      "stdout": "{\"code\":\"invalid-allowlist\",\"message\":\"@SANDBOX@/home/.config/agent-kit/critique-allowlist.json: repositories.a.families[0] must be one of mistral, zhipu, deepseek, google, anthropic, openai, nvidia, cohere, reflection, alibaba, minimax, xiaomi\",\"status\":\"error\"}\n",
-      "stderr": "critique allow: @SANDBOX@/home/.config/agent-kit/critique-allowlist.json: repositories.a.families[0] must be one of mistral, zhipu, deepseek, google, anthropic, openai, nvidia, cohere, reflection, alibaba, minimax, xiaomi\n",
+      "stdout": "{\"code\":\"invalid-allowlist\",\"message\":\"@SANDBOX@/home/.config/agent-kit/critique-allowlist.json: repositories.a.families[0] must be a non-empty string\",\"status\":\"error\"}\n",
+      "stderr": "critique allow: @SANDBOX@/home/.config/agent-kit/critique-allowlist.json: repositories.a.families[0] must be a non-empty string\n",
       "files": {
         "home/": null,
         "home/.config/": null,
         "home/.config/agent-kit/": null,
-        "home/.config/agent-kit/critique-allowlist.json": "{\"version\":1,\"repositories\":{\"a\":{\"families\":[\"bogus\"],\"updated_at\":\"x\"}}}",
+        "home/.config/agent-kit/critique-allowlist.json": "{\"version\":1,\"repositories\":{\"a\":{\"families\":[1],\"updated_at\":\"x\"}}}",
         "work/": null,
         "work/r1/": null,
         "work/r1/.git/": null,
