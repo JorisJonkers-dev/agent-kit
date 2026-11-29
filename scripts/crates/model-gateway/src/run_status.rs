@@ -264,6 +264,10 @@ pub fn view_of(runtime: &Runtime, run: &IndexedRun, now_ms: i64) -> RunView {
             view.ended_ms = Some(*at);
         }
     }
+    // A finished run with no `routing` event was not seen through LiteLLM: say so, never guess a serving route.
+    if view.route_capture.is_none() && view.ended_ms.is_some() {
+        view.route_capture = Some(crate::routing::Routing::unseen(&view.client).capture.as_str().to_string());
+    }
     if view.state == "running" && stalled_at.is_some() {
         view.state = "stalled".to_string();
     }

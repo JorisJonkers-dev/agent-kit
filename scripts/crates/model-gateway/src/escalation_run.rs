@@ -143,8 +143,10 @@ fn launch_of(kind: &'static str, run: &impl AttemptedRun) -> Launch {
 }
 
 fn summary_of(run: &impl AttemptedRun, launches: Vec<Launch>) -> AttemptSummary {
+    // The attempt names a route only when the gateway saw one; a launch that was not watched still lists why in `launches`.
+    let seen = launches.last().and_then(|launch| launch.route.clone()).filter(|route| matches!(route.as_object().and_then(|object| object.get("capture")).and_then(Value::as_str), Some("recorded" | "no-litellm-headers")));
     AttemptSummary {
-        route: run.route(),
+        route: seen,
         launches,
         run_id: run.run_id().to_string(),
         client: run.client().to_string(),

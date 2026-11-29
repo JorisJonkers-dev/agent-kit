@@ -609,10 +609,13 @@ fn status_names_the_route_that_served_a_run_and_whether_a_fallback_fired() {
     assert_eq!((get(&run, "served_model"), get(&run, "fallback_fired"), get(&run, "gateway_fallback")), (&Value::Null, &Value::Null, &Value::Bool(true)));
     // How the route was known is named, so an unknown or direct route is never read as a guess.
     assert_eq!(text(&run, "route_capture"), "hidden");
-    let direct = start_run(&machine, "r-direct", "w");
-    direct.record("routing", parse(r#"{"capture":"not-litellm","served_model":null}"#).expect("JSON"));
-    let run = get(&status(&input(r#"{"run":"r-direct"}"#), &machine.runtime).expect("status"), "run").clone();
-    assert_eq!((text(&run, "route_capture"), get(&run, "served_model")), ("not-litellm", &Value::Null));
+    // A finished run with no routing event was not seen through LiteLLM, and a running one has not said yet.
+    let unseen = start_run(&machine, "r-unseen", "w");
+    let run = get(&status(&input(r#"{"run":"r-unseen"}"#), &machine.runtime).expect("status"), "run").clone();
+    assert_eq!(get(&run, "route_capture"), &Value::Null);
+    unseen.finish(parse(r#"{"status":"ok"}"#).expect("JSON"));
+    let run = get(&status(&input(r#"{"run":"r-unseen"}"#), &machine.runtime).expect("status"), "run").clone();
+    assert_eq!((text(&run, "route_capture"), get(&run, "served_model")), ("hidden", &Value::Null));
 }
 
 #[test]

@@ -491,9 +491,9 @@ impl RunCommand<'_> {
         result.rewrite = rerouted.map(|(_, rewrite)| rewrite);
         result.fallback = options.fallback.clone();
         result.retry = options.retry.clone();
-        // Every run says how its route was known, so `status` never shows a guess: a run the gateway did not stand in
-        // front of records `hidden` (unknown) or `not-litellm` (direct), with the serving model left null.
-        events.record("routing", result.routing.report(&result.client, &result.model, result.fallback.is_some()));
+        if result.routing.watched() || result.fallback.is_some() {
+            events.record("routing", result.routing.report(&result.client, &result.model, result.fallback.is_some()));
+        }
         if let Some(fallback) = &result.fallback {
             result.summary = format!("{}\n{}", fallback.notice(), result.summary);
         }
