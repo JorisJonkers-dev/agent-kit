@@ -1,5 +1,17 @@
 # Changelog
 
+## [6.19.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.18.2...v6.19.0) (2026-11-29)
+
+
+### Features
+
+* **model-gateway:** record each launch's route and how it was known ([#1013](https://github.com/JorisJonkers-dev/agent-kit/issues/1013)) ([f515e25](https://github.com/JorisJonkers-dev/agent-kit/commit/f515e2589f6417cef9cf235b250bc172b990d130))
+
+
+### Bug Fixes
+
+* **model-gateway:** hand a Linux claude launch its subscription token, never an API key ([#1021](https://github.com/JorisJonkers-dev/agent-kit/issues/1021)) ([d306f43](https://github.com/JorisJonkers-dev/agent-kit/commit/d306f436e9db728443961d24c102d7b396f1f500)), closes [#1020](https://github.com/JorisJonkers-dev/agent-kit/issues/1020)
+
 ## [6.18.2](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.18.1...v6.18.2) (2026-11-29)
 
 
