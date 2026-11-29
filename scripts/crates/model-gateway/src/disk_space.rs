@@ -12,7 +12,7 @@ use std::path::Path;
 /// Free space below which the gateway and setup warn, in GiB. `AGENT_KIT_DISK_WARN_GIB` sets it; 0 turns it off.
 pub const DEFAULT_WARN_GIB: u64 = 20;
 /// Free space below which the gateway refuses to start a run, in GiB. `AGENT_KIT_DISK_REFUSE_GIB` sets it; 0 turns it off.
-pub const DEFAULT_REFUSE_GIB: u64 = 5;
+pub const DEFAULT_REFUSE_GIB: u64 = 10;
 const GIB: u64 = 1 << 30;
 const DF_TIMEOUT_MS: u64 = 10_000;
 /// The command that lists, and with `--delete` removes, build output of merged worktrees.
@@ -56,7 +56,12 @@ pub fn thresholds(env: &std::collections::HashMap<String, String>) -> (Threshold
         }
     };
     let warn = read("AGENT_KIT_DISK_WARN_GIB", DEFAULT_WARN_GIB).saturating_mul(GIB);
-    let refuse = read("AGENT_KIT_DISK_REFUSE_GIB", DEFAULT_REFUSE_GIB).saturating_mul(GIB);
+    let mut refuse = read("AGENT_KIT_DISK_REFUSE_GIB", DEFAULT_REFUSE_GIB).saturating_mul(GIB);
+    // Refusing above the warning level would refuse runs with no warning first: refuse at the warning level instead.
+    if warn > 0 && refuse > warn {
+        notes.push(format!("the refusal level of {} GiB is above the warning level of {} GiB; runs are refused from the warning level", refuse / GIB, warn / GIB));
+        refuse = warn;
+    }
     (Thresholds { warn, refuse }, notes)
 }
 
@@ -129,10 +134,7 @@ fn written_paths(input: &Object, runtime: &Runtime) -> Vec<String> {
 pub fn admit(input: &Object, runtime: &Runtime) -> Result<(), GatewayError> {
     let (limits, notes) = thresholds(&runtime.env);
     let readings = check(runtime.process.as_ref(), &limits, &written_paths(input, runtime));
-    // A machine with no `df` at all (an empty PATH, as in a replayed scenario) is not warned about on every run;
-    // `disk status`, which setup runs, says so.
-    let heard = |reading: &&Reading| !reading.note.starts_with("df did not run");
-    for line in notes.iter().cloned().chain(readings.iter().filter(heard).filter_map(|reading| warning(reading, &limits))) {
+    for line in notes.iter().cloned().chain(readings.iter().filter_map(|reading| warning(reading, &limits))) {
         eprintln!("warning: {line}");
     }
     match readings.iter().find(|reading| reading.level == Level::Low) {

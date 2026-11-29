@@ -600,11 +600,18 @@ fn space_world(kib: u64) -> World {
 #[test]
 fn thresholds_have_documented_defaults_and_the_environment_sets_them() {
     let none = HashMap::new();
-    assert_eq!(disk_space::thresholds(&none), (disk_space::Thresholds { warn: 20 * GIB, refuse: 5 * GIB }, Vec::new()));
+    assert_eq!(disk_space::thresholds(&none), (disk_space::Thresholds { warn: 20 * GIB, refuse: 10 * GIB }, Vec::new()));
     let env = HashMap::from([("AGENT_KIT_DISK_WARN_GIB".to_string(), "50".to_string()), ("AGENT_KIT_DISK_REFUSE_GIB".to_string(), "lots".to_string())]);
     let (limits, notes) = disk_space::thresholds(&env);
-    assert_eq!(limits, disk_space::Thresholds { warn: 50 * GIB, refuse: 5 * GIB });
-    assert_eq!(notes, ["AGENT_KIT_DISK_REFUSE_GIB=lots is not a whole number of GiB; 5 holds"]);
+    assert_eq!(limits, disk_space::Thresholds { warn: 50 * GIB, refuse: 10 * GIB });
+    assert_eq!(notes, ["AGENT_KIT_DISK_REFUSE_GIB=lots is not a whole number of GiB; 10 holds"]);
+    // A refusal level above the warning level is lowered to it, with a note; with the warning off it stands.
+    let above = HashMap::from([("AGENT_KIT_DISK_REFUSE_GIB".to_string(), "30".to_string())]);
+    let (limits, notes) = disk_space::thresholds(&above);
+    assert_eq!(limits, disk_space::Thresholds { warn: 20 * GIB, refuse: 20 * GIB });
+    assert_eq!(notes, ["the refusal level of 30 GiB is above the warning level of 20 GiB; runs are refused from the warning level"]);
+    let no_warning = HashMap::from([("AGENT_KIT_DISK_WARN_GIB".to_string(), "0".to_string()), ("AGENT_KIT_DISK_REFUSE_GIB".to_string(), "30".to_string())]);
+    assert_eq!(disk_space::thresholds(&no_warning), (disk_space::Thresholds { warn: 0, refuse: 30 * GIB }, Vec::new()));
 }
 
 #[test]
@@ -613,11 +620,11 @@ fn a_run_below_the_lower_threshold_is_refused_and_below_the_upper_one_only_warns
     let low = space_world(kib(2));
     let refused = commands::run(Command::Run, "run", &Object::new(), &low.runtime).expect_err("refused");
     assert_eq!(refused.code, "low-disk-space");
-    assert!(refused.message.contains("worktrees build-output") && refused.message.contains("new runs are refused"), "{}", refused.message);
+    assert!(refused.message.contains("worktrees build-output") && refused.message.contains("10.0 GiB level at which new runs are refused"), "{}", refused.message);
     let batch = commands::run(Command::Batch, "batch", &Object::new(), &low.runtime).expect_err("refused");
     assert_eq!(batch.code, "low-disk-space");
     // Between the thresholds a run is admitted (and fails later, for the empty input, with some other error).
-    let between = space_world(kib(10));
+    let between = space_world(kib(15));
     assert_ne!(commands::run(Command::Run, "run", &Object::new(), &between.runtime).expect_err("empty input").code, "low-disk-space");
     // Setting a threshold to 0 turns it off.
     let mut off = space_world(kib(2));
@@ -682,7 +689,7 @@ fn status_cancel_and_the_cleanup_commands_work_when_space_is_low() {
 fn volumes_sharing_a_mount_are_read_once_and_a_missing_directory_is_read_through_its_parent() {
     let world = space_world(100 * GIB / 1024);
     let paths = vec!["/nonexistent/deeper/still".to_string(), "/tmp".to_string()];
-    let readings = disk_space::check(world.runtime.process.as_ref(), &disk_space::Thresholds { warn: 20 * GIB, refuse: 5 * GIB }, &paths);
+    let readings = disk_space::check(world.runtime.process.as_ref(), &disk_space::Thresholds { warn: 20 * GIB, refuse: 10 * GIB }, &paths);
     assert_eq!(readings.len(), 1);
     assert_eq!(readings[0].level, disk_space::Level::Ok);
     assert!(disk_space::warning(&readings[0], &disk_space::Thresholds { warn: 0, refuse: 0 }).is_none());
@@ -727,4 +734,36 @@ fn a_target_that_stops_being_deletable_or_vanishes_between_the_two_checks_is_not
         assert!(row.2.contains(if vanish { "it is gone" } else { "it changed since the first check" }), "{rows:?}");
         assert_eq!(wt.join("target").exists(), !vanish);
     }
+}
+
+#[test]
+fn a_refusal_level_above_the_warning_level_refuses_from_the_warning_level() {
+    let world = space_world(15 * GIB / 1024);
+    let mut world = world;
+    world.runtime.env.insert("AGENT_KIT_DISK_REFUSE_GIB".to_string(), "30".to_string());
+    let refused = disk_space::admit(&Object::new(), &world.runtime).expect_err("refused at the warning level");
+    assert_eq!(refused.code, "low-disk-space");
+}
+
+#[test]
+fn what_is_moved_aside_before_the_removal_is_checked_and_put_back_when_it_is_not_the_build_output() {
+    let sandbox = Sandbox::new();
+    let root = PathBuf::from(sandbox.text());
+    let outside = root.join("outside");
+    std::fs::create_dir_all(&outside).expect("outside");
+    std::fs::write(outside.join("precious"), "x").expect("file");
+    // a symlink in the place of target: moved, found out, put back; its destination is untouched
+    std::os::unix::fs::symlink(&outside, root.join("target")).expect("link");
+    let refused = build_output::take_aside(&root.join("target")).expect_err("a link");
+    assert!(refused.contains("not the checked build output"), "{refused}");
+    assert!(std::fs::symlink_metadata(root.join("target")).expect("restored").is_symlink() && outside.join("precious").exists());
+    // a directory without the tag is put back too
+    std::fs::remove_file(root.join("target")).expect("unlink");
+    std::fs::create_dir_all(root.join("target")).expect("dir");
+    assert!(build_output::take_aside(&root.join("target")).is_err() && root.join("target").is_dir());
+    // a tagged directory is moved aside; a missing one is an error
+    std::fs::write(root.join("target/CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n").expect("tag");
+    let aside = build_output::take_aside(&root.join("target")).expect("moved");
+    assert!(aside.join("CACHEDIR.TAG").exists() && !root.join("target").exists());
+    assert!(build_output::take_aside(&root.join("target")).is_err());
 }

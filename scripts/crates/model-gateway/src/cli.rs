@@ -280,7 +280,7 @@ Symlinks are never followed, and every path is checked again just before it is d
 ~/.cache/*-target are reported and never deleted.
 disk status, setup, run and batch check the free space of the state directory, the temporary directory and the
 repositories a run names. Below AGENT_KIT_DISK_WARN_GIB (20 by default) they warn and name worktrees build-output; below
-AGENT_KIT_DISK_REFUSE_GIB (5 by default) run and batch refuse to start with "low-disk-space". 0 turns a threshold off. A
+AGENT_KIT_DISK_REFUSE_GIB (10 by default, and never above the warning level) run and batch refuse to start with "low-disk-space". 0 turns a threshold off. A
 check that cannot be made warns and never blocks, and status, logs, cancel, gc, worktrees clean and worktrees
 build-output work however full the disk is.
 

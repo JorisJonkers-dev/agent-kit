@@ -304,11 +304,26 @@ pub fn command(input: &Object, runtime: &Runtime) -> Result<Value, GatewayError>
     Ok(answer(&entries, delete, &projects))
 }
 
+/// Moves the target to a sibling name in one step, then checks that what moved is the directory that was checked: a
+/// real directory with a valid `CACHEDIR.TAG`. `rename` moves a symlink itself and never what it points at, so a
+/// target swapped for a link after the guard is moved, found out and put back, and the link's destination is never
+/// touched. Only the removal of the renamed directory remains, and nothing can reach it by its old name.
+pub(crate) fn take_aside(target: &Path) -> Result<PathBuf, String> {
+    let aside = target.with_file_name(format!("target.deleting-{}", std::process::id()));
+    io(fs::rename(target, &aside), target)?;
+    let tag = fs::read_to_string(aside.join("CACHEDIR.TAG")).unwrap_or_default();
+    if !fs::symlink_metadata(&aside).is_ok_and(|meta| meta.is_dir()) || !tag.starts_with(CACHEDIR_SIGNATURE) {
+        let restored = io(fs::rename(&aside, target), &aside);
+        return Err(format!("what was moved aside is not the checked build output; put back ({restored:?})"));
+    }
+    Ok(aside)
+}
+
 /// Removes one target the first pass chose, when the second pass chose it too with the same HEAD.
 fn remove(projects: &Path, worktree: &Path, entry: Entry, fresh: Option<&Entry>) -> Entry {
     let target = PathBuf::from(&entry.path);
     let outcome = match fresh {
-        Some(fresh) if fresh.action == "delete" && fresh.head == entry.head => guard(projects, worktree, &target).and_then(|()| io(fs::remove_dir_all(&target), &target)),
+        Some(fresh) if fresh.action == "delete" && fresh.head == entry.head => guard(projects, worktree, &target).and_then(|()| take_aside(&target)).and_then(|aside| io(fs::remove_dir_all(&aside), &aside)),
         Some(fresh) => Err(format!("kept: it changed since the first check ({})", fresh.reason)),
         None => Err("kept: it is gone".to_string()),
     };
