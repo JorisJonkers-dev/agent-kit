@@ -162,7 +162,13 @@ impl ClientRun<'_> {
         let home = self.home_of(request)?;
         // A client that can sign in from an environment variable gets its credential that way and no keychain: the
         // gateway asks the keychain, outside the confinement, for the one item the client needs.
-        let credential = self.credential_of(request);
+        let credential = match self.credential_of(request) {
+            Ok(credential) => credential,
+            Err(error) => {
+                home.iter().for_each(|home| drop(self.files.remove(&home.dir)));
+                return Err(error.into());
+            }
+        };
         let confinement = self.confinement_of_client(request, home.as_ref(), credential.is_some());
         let mut extras = LaunchExtras { confine: confine.clone(), home: home.clone(), confinement, ..self.extras_of(request)? };
         extras.env.extend(credential);
@@ -284,28 +290,71 @@ impl ClientRun<'_> {
         prepare_pi(self.files, self.process, self.env, provider, &request.launch.model, &agent_dir, scope).map_err(|message| GatewayError::new("unconfined", message))
     }
 
-    /// The credential of a client that signs in from an environment variable, read from the macOS keychain with
-    /// `security` outside the confinement: Claude Code's `CLAUDE_CODE_OAUTH_TOKEN` (the access token of its
-    /// subscription login) and Vibe's `MISTRAL_API_KEY`. `None` where the keychain has none (Linux keeps these in
-    /// files) or the client has no such variable: the launch then gets `--keychain` and the client asks for itself.
-    fn credential_of(&self, request: &ClientRunRequest) -> Option<(String, String)> {
+    /// The credential of a client that signs in from an environment variable, found outside the confinement:
+    /// Claude Code's `CLAUDE_CODE_OAUTH_TOKEN` (the access token of its subscription login) and Vibe's
+    /// `MISTRAL_API_KEY`. The macOS keychain is asked first, with `security`. Where it has none (Linux keeps the
+    /// login in a file), Claude Code's token comes from the gateway's own `CLAUDE_CODE_OAUTH_TOKEN`, else from
+    /// `claudeAiOauth.accessToken` of the credentials file (`$CLAUDE_CONFIG_DIR/.credentials.json`, else
+    /// `$HOME/.claude/.credentials.json`). The token only ever goes into the sandbox's env file, never an argument or
+    /// a log. A login whose `expiresAt` has passed is refused rather than handed in. `Ok(None)` where nothing is
+    /// found: the launch then gets `--keychain` and the client asks for itself.
+    fn credential_of(&self, request: &ClientRunRequest) -> Result<Option<(String, String)>, GatewayError> {
         let (service, account, variable) = match request.client {
-            RunClient::Claude => ("Claude Code-credentials", self.env.get("USER")?.as_str(), "CLAUDE_CODE_OAUTH_TOKEN"),
+            RunClient::Claude => ("Claude Code-credentials", self.env.get("USER").map_or("", String::as_str), "CLAUDE_CODE_OAUTH_TOKEN"),
             RunClient::Vibe => ("ai.mistral.vibe", "MISTRAL_API_KEY", "MISTRAL_API_KEY"),
-            _ => return None,
+            _ => return Ok(None),
         };
+        let keychain = if account.is_empty() { None } else { self.keychain_item(service, account) };
+        if request.client != RunClient::Claude {
+            return Ok(keychain.map(|text| (variable.to_string(), text)));
+        }
+        if let Some(text) = keychain {
+            return Ok(self.claude_login(&text, "the keychain item")?.map(|token| (variable.to_string(), token)));
+        }
+        if let Some(token) = self.env.get(variable).filter(|token| !token.trim().is_empty()) {
+            return Ok(Some((variable.to_string(), token.trim().to_string())));
+        }
+        let config_dir = match self.env.get("CLAUDE_CONFIG_DIR").filter(|dir| !dir.is_empty()) {
+            Some(dir) => dir.clone(),
+            None => match self.env.get("HOME").filter(|home| !home.is_empty()) {
+                Some(home) => join(&[home, ".claude"]),
+                None => return Ok(None),
+            },
+        };
+        let Ok(text) = self.files.read_text(&join(&[&config_dir, ".credentials.json"])) else {
+            return Ok(None);
+        };
+        Ok(self.claude_login(&text, "the credentials file")?.map(|token| (variable.to_string(), token)))
+    }
+
+    /// The text of one keychain item, or `None` where `security` has none or cannot be run.
+    fn keychain_item(&self, service: &str, account: &str) -> Option<String> {
         let read = self.process.exec("/usr/bin/security", &["find-generic-password", "-s", service, "-a", account, "-w"], Some(KEYCHAIN_TIMEOUT_MS)).ok()?;
         let text = crate::text::js_trim(&read.stdout).to_string();
-        if read.exit_code != 0 || text.is_empty() {
-            return None;
-        }
-        let value = if request.client == RunClient::Claude {
-            let login = json::parse(&text).ok()?;
-            login.as_object()?.get("claudeAiOauth")?.as_object()?.get("accessToken")?.as_str()?.to_string()
-        } else {
-            text
+        (read.exit_code == 0 && !text.is_empty()).then_some(text)
+    }
+
+    /// The access token of a Claude Code login (`{"claudeAiOauth":{"accessToken":..,"expiresAt":ms}}`): `None` when the
+    /// text holds none, a refusal when its `expiresAt` has passed. The message never holds the token.
+    fn claude_login(&self, text: &str, source: &str) -> Result<Option<String>, GatewayError> {
+        let Some(login) = json::parse(text).ok().and_then(|value| value.as_object()?.get("claudeAiOauth")?.as_object().cloned()) else {
+            return Ok(None);
         };
-        Some((variable.to_string(), value))
+        let Some(token) = login.get("accessToken").and_then(Value::as_str).filter(|token| !token.is_empty()) else {
+            return Ok(None);
+        };
+        let expired = match login.get("expiresAt") {
+            None => None,
+            Some(Value::Num(expires)) if expires.is_finite() => (*expires <= self.clock.now_ms() as f64).then_some("expired"),
+            Some(_) => Some("has an unreadable expiresAt"),
+        };
+        match expired {
+            Some(why) => Err(GatewayError::new(
+                "credential-expired",
+                format!("claude: the subscription login in {source} {why}; sign in again with `claude` (or set CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`) before a claude launch"),
+            )),
+            None => Ok(Some(token.to_string())),
+        }
     }
 
     /// What a client but Pi is granted in its sandbox: the grants of its recipe (the sbx plan's input, ADR-0019),

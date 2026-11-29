@@ -95,7 +95,12 @@ a plan with no written mount, or a route that names no base URL (a Vibe model on
 Mistral's own provider names none and is allowed `api.mistral.ai:443`; its
 `MISTRAL_API_KEY` is read from the keychain outside and passed by name, and a
 login the gateway cannot read there is refused as a keychain gap). Claude Code gets its
-`CLAUDE_CODE_OAUTH_TOKEN` the same way and reaches `api.anthropic.com:443` alone, never the LiteLLM proxy.
+`CLAUDE_CODE_OAUTH_TOKEN` the same way and reaches `api.anthropic.com:443` alone, never the LiteLLM proxy. Where the
+keychain has no item (Linux), the gateway takes its own `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`), else
+`claudeAiOauth.accessToken` of the Claude Code credentials file (`$CLAUDE_CONFIG_DIR/.credentials.json`, else
+`~/.claude/.credentials.json`), read outside the sandbox; a login whose `expiresAt` has passed is refused
+(`credential-expired`). A Claude launch signs in with the subscription login only: `ANTHROPIC_API_KEY` and
+`ANTHROPIC_AUTH_TOKEN` are dropped from its variables.
 Codex signs in with the copy of `auth.json` in its run home (the home is mounted written, the owner's
 file never is), reaches `chatgpt.com`, `api.openai.com` and `auth.openai.com` on 443, runs with its own sandbox off
 (`-s danger-full-access`, the microVM is the sandbox), and the tokens it refreshed go back to the owner's file
