@@ -232,8 +232,11 @@ def test_the_pi_providers_hold_each_tier_as_a_model_and_a_free_tier_costs_nothin
         "cacheRead": 0,
         "cacheWrite": 0,
     }
-    assert [m["id"] for m in providers["litellm-tier-vibe"]["models"]] == ["tier-vibe"]
-    assert "cost" not in providers["litellm-tier-vibe"]["models"][0]
+    # The tier-vibe key also holds the `paid` access group, so it reaches every paid/ group beside its tier.
+    tier_vibe = {m["id"]: m for m in providers["litellm-tier-vibe"]["models"]}
+    assert set(tier_vibe) - {"tier-vibe"} == {name for name in tier_vibe if name.startswith("paid/")}
+    assert "tier-vibe" in tier_vibe
+    assert all("cost" not in model for model in tier_vibe.values())
     assert "litellm-tier-strong-open" not in providers
 
 

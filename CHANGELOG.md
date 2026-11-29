@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.18.2](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.18.1...v6.18.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* give every machine the litellm-paid and litellm-auto Pi providers ([#1012](https://github.com/JorisJonkers-dev/agent-kit/issues/1012)) ([8f2b007](https://github.com/JorisJonkers-dev/agent-kit/commit/8f2b007f0eb601de782c22797649dd9d3f1ffcb6))
+
 ## [6.18.1](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.18.0...v6.18.1) (2026-11-29)
 
 

@@ -25,7 +25,7 @@
     "pi-paid-mistral-large": {
       "kind": "pi",
       "provider": "litellm-paid",
-      "model": "paid/mistral-large",
+      "model": "paid/mistral-large-4",
       "family": "mistral",
       "data_scope": "any"
     },
