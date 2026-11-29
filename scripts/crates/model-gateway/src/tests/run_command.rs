@@ -282,7 +282,7 @@ fn a_run_result_says_what_the_escalation_asks_and_prints_every_optional_member_i
         routing: crate::routing::Routing::unseen("claude"),
     };
     assert!(!result.is_ok() && result.check_output_path().is_none());
-    assert_eq!(result.summary(), Some("s"));
+    assert_eq!((result.family(), result.summary()), (Some("anthropic"), Some("s")));
     result.set_summary("t".into());
     // What the run said when no free copy was available is what the fallback reads.
     assert_eq!(result.free_refusal(), None);

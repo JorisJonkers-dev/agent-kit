@@ -40,8 +40,9 @@ pub trait AttemptedRun: Clone {
     fn run_id(&self) -> &str;
     fn client(&self) -> &str;
     fn model(&self) -> &str;
+    fn family(&self) -> Option<&str>;
     fn summary(&self) -> Option<&str>;
-    /// A run that was moved to another client model opens its summary with the escalation; the run keeps the key's place.
+    /// A run answered by another family opens its summary with the escalation; the run keeps the key's place.
     fn set_summary(&mut self, summary: String);
     fn reason(&self) -> Option<&str>;
     fn output_path(&self) -> &str;
@@ -386,9 +387,9 @@ impl Walk<'_> {
                 (plan.requested.clone(), plan.summary_max, plan.free_only)
             };
             let summary = run.summary().map(str::to_string);
-            // An answer by a client model other than the one asked for.
-            if let (true, Some(summary)) = (run.is_ok(), summary) {
-                if (run.client(), run.model()) != (requested.client.as_str(), requested.model.as_str()) {
+            // An answer of another family than the one asked for, after the delegation really moved.
+            if let (true, Some(family), Some(summary)) = (run.is_ok(), run.family().map(str::to_string), summary) {
+                if family != requested.family && (run.client(), run.model()) != (requested.client.as_str(), requested.model.as_str()) {
                     let cause = self
                         .skipped
                         .iter()

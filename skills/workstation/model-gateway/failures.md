@@ -63,13 +63,13 @@ make in all.
   because a caller who names a model almost always wants that family's opinion
   (review, critique, second opinion), and an answer from the orchestrator's own
   family defeats that. `"family_binding": false` lets the gateway move to another
-  family. A delegation that really moved to another client model (an attempt
-  before the answer, or a client passed over) opens the summary of its answer
-  with a line naming both models and the cause (the whole summary is still cut
-  at `summary_max_chars`), for example `escalated from vibe:mistral-large
-  (model-unavailable) to claude:claude-opus-5`; a run that answered on its
-  first attempt, or on a retry of the same model, has no such line. A batch
-  report shows the same line in that delegation's summary.
+  family. When it then does, and the delegation really moved (an attempt
+  before the answer, or a client passed over), the summary of the answer
+  opens with a line naming both models and the cause (the whole summary is
+  still cut at `summary_max_chars`), for example `escalated from
+  vibe:mistral-large (model-unavailable) to claude:claude-opus-5`; a run that
+  answered on its first attempt, or on a retry of the same model, has no such
+  line. A batch report shows the same line in that delegation's summary.
 - **A free-only request stays on free models.** A request that names a free-only
   client, a `free/<model>` address or any model the cost data marks free never
   climbs or swaps into a client that bills, whatever fails (a failure, a

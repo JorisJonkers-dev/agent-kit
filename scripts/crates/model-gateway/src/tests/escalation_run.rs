@@ -38,8 +38,17 @@ impl AttemptedRun for FakeRun {
     fn model(&self) -> &str {
         &self.model
     }
+    fn family(&self) -> Option<&str> {
+        match self.model.as_str() {
+            model if model.starts_with("claude") => Some("anthropic"),
+            model if model.starts_with("zai") => Some("zai"),
+            model if model.starts_with("free/") || model.starts_with("vibe-") || model.starts_with("opencode/") => Some("f"),
+            // What a run on a model the catalogue does not list reports: a family of its own.
+            _ => Some("recursive"),
+        }
+    }
     fn summary(&self) -> Option<&str> {
-        Some("done")
+        self.family().map(|_| "done")
     }
     fn set_summary(&mut self, summary: String) {
         self.model = format!("{}|{summary}", self.model);
@@ -219,7 +228,7 @@ fn a_second_failure_climbs_to_the_next_stronger_model_and_a_third_ends_the_deleg
     let escalated = ran(result);
     assert_eq!(models(&seen), ["claude-sonnet-5-5", "claude-sonnet-5-5", "claude-opus-5"]);
     assert_eq!(seen[2].link, Some(AttemptLink { attempt: 3, attempt_of: Some("run-1".to_string()) }));
-    assert_eq!(escalated.run.model, "claude-opus-5|escalated from claude:claude-sonnet-5-5 (exit-1) to claude:claude-opus-5\ndone");
+    assert_eq!(escalated.run.model, "claude-opus-5");
     let (result, seen) = drive(&machine, &input(""), vec![Step::Fail("exit-1"), Step::Fail("exit-1"), Step::Fail("timeout")]);
     let escalated = ran(result);
     assert_eq!(seen.len(), 3);
@@ -285,7 +294,7 @@ fn a_family_binding_keeps_the_swap_inside_the_family() {
     let machine = Machine::new(DEFAULTS);
     let (result, seen) = drive(&machine, &input(""), vec![Step::Fail("auth"), Step::Pass]);
     assert_eq!(models(&seen), ["claude-sonnet-5-5", "claude-opus-5"]);
-    assert_eq!(ran(result).run.model, "claude-opus-5|escalated from claude:claude-sonnet-5-5 (auth) to claude:claude-opus-5\ndone");
+    assert_eq!(ran(result).run.model, "claude-opus-5");
 }
 
 #[test]
@@ -708,7 +717,7 @@ fn a_free_only_request_still_moves_from_one_free_model_to_another() {
     let (result, seen) = drive(&machine, &request_on("pi-free", "free/a", ""), vec![Step::Fail("rate-limited"), Step::Pass]);
     assert_eq!(models(&seen), ["free/a", "vibe-g"]);
     let escalated = ran(result);
-    assert_eq!(escalated.run.model, "vibe-g|escalated from pi-free:free/a (rate-limited) to vibe:vibe-g\ndone");
+    assert_eq!(escalated.run.model, "vibe-g");
     assert!(escalated.report.alternatives.is_empty());
 }
 

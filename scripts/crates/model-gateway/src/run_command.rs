@@ -168,6 +168,9 @@ impl AttemptedRun for RunResult {
     fn model(&self) -> &str {
         &self.model
     }
+    fn family(&self) -> Option<&str> {
+        Some(&self.family)
+    }
     fn summary(&self) -> Option<&str> {
         Some(&self.summary)
     }
