@@ -10,7 +10,7 @@ same for every client. Each line has `v` (the schema version, `1`), `seq`
 | `type` | `data` |
 | :- | :- |
 | `run.started` | `gateway_pid`, `mode`, `time_limit_s` |
-| `process.started` | `pid`: the client's process, the leader of its own process group |
+| `process.started` | `pid`: the client's process, the leader of its own process group; `start_id`: its start time, when the runner could read it |
 | `sandbox.started` | `name`: the run's Docker Sandbox, which `cancel` removes |
 | `diagnostic` | `level`, `source` (`stderr`: one per stderr line, the first 200; `gateway`: what the runner did, such as the time limit's SIGTERM), `text` |
 | `heartbeat` | every 15 s while the client runs: `pid`, `alive_s`, `stdout_bytes`, `stderr_bytes`, `last_output_age_s` |

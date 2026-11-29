@@ -37,7 +37,10 @@ built).
   whole `max_usd` when it has none, so a run with no cap uses up the budget.
 - A follow-up starts only after the old run's process group and sandbox are
   confirmed gone (`sbx ls` no longer lists it); otherwise the chain ends with
-  `stop-unconfirmed`. A cancelled write run keeps its worktree and its
+  `stop-unconfirmed`. A group is signalled only when the client's start time,
+  recorded in its `process.started` event as `start_id`, still matches the
+  process that holds the id; a log without one, or one that cannot be read,
+  gets no signal and no follow-up. A cancelled write run keeps its worktree and its
   uncommitted work, untouched. The follow-up of a write run gets a new worktree
   and branch off the same base and does not inherit the files; its prompt names
   the kept worktree.

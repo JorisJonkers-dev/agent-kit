@@ -63,11 +63,28 @@ matches it cancels the run and starts a follow-up run with a corrected prompt. I
   (and cancels itself before the client is launched), and again when its client's process id is known (and signals
   the group at once). Whichever side writes second sees the other's file, so a cancel that races a follow-up ends
   the chain.
-- **A follow-up starts only after the old run is stopped.** The supervisor reads the cancelled run's log for its
-  process group and sandbox, and confirms the group is gone (`kill(-pid, 0)`; it signals again, SIGKILL after the
-  grace, and gives up after a bounded wait) and that `sbx rm --force` removed the sandbox and `sbx ls` no longer
-  lists it. When anything cannot be confirmed the chain ends with `stop-unconfirmed` and the cancelled run's result
-  is returned.
+- **A follow-up starts only after the old run is stopped, and only a group shown to be the run's is signalled.** A
+  process id read from a log can be another process's by now. When the client starts, its log line records the start
+  time of the process (`start_id`: `/proc/<pid>/stat` field 22 where there is a `/proc`, else `ps -o lstart=`, which
+  has one-second resolution). Before every signal the supervisor sends, SIGTERM and SIGKILL each, it asks:
+  (1) does a group with that id exist (`kill(-pid, 0)`, which sends nothing)? If not, the run's group is gone and
+  nothing is sent. (2) Is there a start time on record? An old log without one proves nothing. (3) Does the process
+  that holds the id have that start time? If it has another, the id was reused, the run's group is gone (no
+  other process can take the id while the run's group exists), and nothing is sent. If no process holds the id but
+  the group exists, the leader has exited and its group still runs; it is the run's, because the id cannot be given
+  to another process while a group holds it, so it is signalled. If the start time cannot be read, nothing is
+  signalled. Whatever is unproven ends the chain with `stop-unconfirmed` and starts no follow-up. After the signals the
+  same check runs once more, and a group still shown to be the run's is reported as still running. It then
+  confirms the sandbox is gone (`sbx rm --force`, then `sbx ls -q` must not list it). The same check guards steering's
+  own cancel of a live run and the SIGKILL that follows it; a group that cannot be proven the client's is not
+  signalled and the run is not marked cancelled.
+  **The race that remains:** the check and the signal are two steps. Between them the leader can exit and, if the
+  group has also gone, its id can be given to a new process that becomes a group leader of its own. That needs the
+  whole group to end and the id to be reused inside the microseconds between a `kill(-pid, 0)` and the `kill(-pid, sig)`
+  after it, and with a one-second `ps` start time on macOS a reuse inside the same second as the original start
+  would also pass the check. Neither is closed here; a pidfd or a process handle would close the first, and the
+  gateway has none on macOS. Signals the gateway sends to a child it has not yet reaped (the time limit, the launch's
+  own cleanup) are not subject to this.
 - **Write runs.** A cancelled write run is finished as any cancelled run is: nothing is staged, reset, cleaned or
   stashed, and its worktree and branch stay (the kept list removes them, as always). The follow-up of a write run is
   a new write run with its own worktree and branch off the same base, so two runs never write one worktree, and

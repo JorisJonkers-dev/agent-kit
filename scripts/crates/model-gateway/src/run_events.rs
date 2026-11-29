@@ -17,7 +17,8 @@ use crate::json::{self, Value};
 use crate::ports::{Clock, Files, LaunchWatch, Process, Reply, Stream};
 use crate::run_index::{IndexEntry, IndexKind, RunIndex};
 use crate::stall::{self, StallPolicy, StallStep};
-use crate::steering::{self, RepeatTracker, Rule, Watch};
+use crate::steering::{self, Group, RepeatTracker, Rule, Watch};
+use crate::ports::Identity;
 use crate::run_failure::{tail, TAIL_BYTES};
 use crate::text::join;
 use crate::timestamps::to_iso;
@@ -83,6 +84,11 @@ struct State {
     /// Steering's follow of the tool calls, and the evidence once a rule matched.
     tracker: RepeatTracker,
     steer_hit: Option<String>,
+    /// What marked the client's process when it started (its start time), when the runner could say.
+    start_id: Option<String>,
+    /// Steering cancelled the run, so its signals are checked against `start_id`; and steering gave up signalling.
+    by_steering: bool,
+    steer_off: bool,
 }
 
 /// One run's event log, from `run.started` to `run.finished`. Dropped without a finish (an error of the
@@ -334,8 +340,11 @@ impl<'a> RunEvents<'a> {
         if let Some(at) = state.cancelled_at {
             if !state.killed && at.elapsed() >= Duration::from_millis(policy.kill_grace_ms) {
                 state.killed = true;
-                process.signal_group(pid, 9);
-                self.emit_locked(&mut state, "diagnostic", json::object(vec![("level", Value::str("warn")), ("source", Value::str("gateway")), ("text", Value::str("the cancelled client ignored SIGTERM; sent SIGKILL to its process group"))]));
+                // A cancel steering made is checked again before SIGKILL: the id may be another process's by now.
+                if !state.by_steering || steering::group_state(process, pid, state.start_id.as_deref()) == Group::Ours {
+                    process.signal_group(pid, 9);
+                    self.emit_locked(&mut state, "diagnostic", json::object(vec![("level", Value::str("warn")), ("source", Value::str("gateway")), ("text", Value::str("the cancelled client ignored SIGTERM; sent SIGKILL to its process group"))]));
+                }
             }
             return;
         }
@@ -377,6 +386,18 @@ impl<'a> RunEvents<'a> {
 
     /// A steering rule matched: the evidence is written, and the run is cancelled with the rule as the reason.
     fn steer_cancel(&self, state: &mut State, client: (u32, &dyn Process), rule: Rule, detail: &str) {
+        if state.steer_off {
+            return;
+        }
+        if let Group::Unproven(_) | Group::Stopped = steering::group_state(client.1, client.0, state.start_id.as_deref()) {
+            // The client's process group cannot be shown to be the client's (or is gone): nothing is signalled and
+            // the run is not marked cancelled, so it ends as it ends.
+            state.steer_off = true;
+            let text = format!("steering rule {} matched, but the client's process group could not be proven to be the client's; it was not cancelled", rule.as_str());
+            self.emit_locked(state, "diagnostic", json::object(vec![("level", Value::str("warn")), ("source", Value::str("gateway")), ("text", Value::str(&text))]));
+            return;
+        }
+        state.by_steering = true;
         self.emit_locked(state, "steer.matched", json::object(vec![("rule", Value::str(rule.as_str())), ("detail", Value::str(detail))]));
         self.cancel_run(state, client, "steering", &steering::marker_text(rule, detail));
     }
@@ -452,7 +473,13 @@ impl LaunchWatch for RunEvents<'_> {
     fn spawned(&self, pid: u32) {
         let mut state = self.lock();
         state.pid = Some(pid);
-        self.emit_locked(&mut state, "process.started", json::object(vec![("pid", Value::Num(f64::from(pid)))]));
+        state.start_id = self.stall.and_then(|(_, process)| match process.start_identity(pid) {
+            Identity::Known(id) => Some(id),
+            _ => None,
+        });
+        let mut data = vec![("pid", Value::Num(f64::from(pid)))];
+        data.extend(state.start_id.as_deref().map(|id| ("start_id", Value::str(id))));
+        self.emit_locked(&mut state, "process.started", json::object(data));
         // The owner cancelled the chain while this run was being launched: its client is stopped as it starts.
         if let (Some(path), Some((_, process))) = (&self.steer.chain_cancel, self.stall) {
             if self.files.exists(path) == Ok(true) {

@@ -366,8 +366,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// A process port that only records the signals it is sent.
-#[derive(Default)]
-struct Signals(Mutex<Vec<(u32, i32)>>);
+struct Signals(Mutex<Vec<(u32, i32)>>, Mutex<crate::ports::Identity>);
 
 impl Process for Signals {
     fn resolve(&self, _binary: &str) -> Option<String> {
@@ -380,12 +379,21 @@ impl Process for Signals {
         Err("no".to_string())
     }
     fn signal_group(&self, pid: u32, signal: i32) -> bool {
-        self.0.lock().expect("signals").push((pid, signal));
+        if signal != 0 {
+            self.0.lock().expect("signals").push((pid, signal));
+        }
         true
+    }
+    fn start_identity(&self, _pid: u32) -> crate::ports::Identity {
+        self.1.lock().expect("identity").clone()
     }
 }
 
 impl Signals {
+    fn with(identity: crate::ports::Identity) -> Signals {
+        Signals(Mutex::new(Vec::new()), Mutex::new(identity))
+    }
+
     fn sent(&self) -> Vec<(u32, i32)> {
         self.0.lock().expect("signals").clone()
     }
@@ -411,7 +419,7 @@ impl Live {
     fn new() -> Live {
         let sandbox = Sandbox::new();
         std::fs::create_dir_all(sandbox.path.join("r1")).expect("run dir");
-        Live { files: SystemFiles { cwd: sandbox.text() }, sandbox, clock: FixedClock(1_795_000_000_000), process: Signals::default() }
+        Live { files: SystemFiles { cwd: sandbox.text() }, sandbox, clock: FixedClock(1_795_000_000_000), process: Signals::with(crate::ports::Identity::Known("s".to_string())) }
     }
 
     fn dir(&self) -> String {
@@ -419,9 +427,13 @@ impl Live {
     }
 
     fn events(&self, watch: Watch) -> RunEvents<'_> {
+        self.events_with_grace(watch, 60_000)
+    }
+
+    fn events_with_grace(&self, watch: Watch, kill_grace_ms: u64) -> RunEvents<'_> {
         let identity = RunIdentity { run_id: "r1".into(), workflow: "w".into(), client: "claude".into(), model: "m".into(), family: "f".into() };
         RunEvents::start(&self.files, &self.clock, &self.dir(), identity, &RunStart { mode: "read-only", time_limit_s: 900.0 })
-            .with_stall(StallPolicy { threshold_ms: 600_000, check_ms: 10, kill_grace_ms: 60_000 }, &self.process)
+            .with_stall(StallPolicy { threshold_ms: 600_000, check_ms: 10, kill_grace_ms }, &self.process)
             .with_steering(watch)
     }
 
@@ -514,4 +526,160 @@ fn a_log_with_no_steering_never_looks_at_tool_calls() {
     feed(&events, "claude-repeat.stdout");
     events.beating(|| std::thread::sleep(Duration::from_millis(120)));
     assert_eq!((live.marker(), live.process.sent()), (None, vec![]));
+}
+
+fn started_event(live: &Live) -> Value {
+    let text = std::fs::read_to_string(format!("{}/events.jsonl", live.dir())).expect("the log");
+    text.lines().filter_map(|line| parse(line).ok()).find(|event| event.as_object().and_then(|object| object.get("type")).and_then(Value::as_str) == Some("process.started")).expect("process.started")
+}
+
+#[test]
+fn the_start_time_of_the_client_is_recorded_when_the_runner_can_say_it() {
+    let live = Live::new();
+    live.events(Watch::default()).spawned(5);
+    assert!(json::compact(&started_event(&live)).ends_with(r#""data":{"pid":5,"start_id":"s"}}"#));
+    let unknown = Live::new();
+    *unknown.process.1.lock().expect("identity") = crate::ports::Identity::Unknown;
+    unknown.events(Watch::default()).spawned(5);
+    assert!(json::compact(&started_event(&unknown)).ends_with(r#""data":{"pid":5}}"#));
+}
+
+#[test]
+fn a_steering_rule_never_signals_a_group_it_cannot_prove_is_the_clients() {
+    use crate::ports::Identity;
+    for (now, why) in [(Identity::Known("other".to_string()), "reused"), (Identity::Unknown, "unreadable")] {
+        let live = Live::new();
+        let events = live.events(Watch { repeat: Some(5), ..Watch::default() });
+        events.spawned(4242);
+        *live.process.1.lock().expect("identity") = now;
+        feed(&events, "claude-repeat.stdout");
+        events.beating(|| until(|| live.kinds().iter().any(|kind| kind == "diagnostic")));
+        events.beating(|| std::thread::sleep(Duration::from_millis(60)));
+        assert_eq!((live.marker(), live.process.sent()), (None, vec![]), "{why}");
+        assert_eq!(live.kinds().iter().filter(|kind| *kind == "diagnostic").count(), 1, "said once: {why}");
+    }
+    // A run whose log recorded no start time cannot be proven either.
+    let live = Live::new();
+    *live.process.1.lock().expect("identity") = Identity::Unknown;
+    let events = live.events(Watch { repeat: Some(5), ..Watch::default() });
+    events.spawned(1);
+    *live.process.1.lock().expect("identity") = Identity::Known("s".to_string());
+    feed(&events, "claude-repeat.stdout");
+    events.beating(|| until(|| live.kinds().iter().any(|kind| kind == "diagnostic")));
+    assert_eq!(live.process.sent(), vec![]);
+}
+
+#[test]
+fn sigkill_after_a_steering_cancel_is_sent_only_while_the_group_is_still_the_clients() {
+    use crate::ports::Identity;
+    let ours = Live::new();
+    let events = ours.events_with_grace(Watch { repeat: Some(5), ..Watch::default() }, 80);
+    events.spawned(4242);
+    feed(&events, "claude-repeat.stdout");
+    events.beating(|| until(|| ours.process.sent().len() == 2));
+    assert_eq!(ours.process.sent(), vec![(4242, 15), (4242, 9)]);
+    // The id is another process's by the time the grace is over: no SIGKILL, and the gap is said once.
+    let reused = Live::new();
+    let events = reused.events_with_grace(Watch { repeat: Some(5), ..Watch::default() }, 80);
+    events.spawned(4242);
+    feed(&events, "claude-repeat.stdout");
+    events.beating(|| {
+        until(|| reused.process.sent().len() == 1);
+        *reused.process.1.lock().expect("identity") = Identity::Known("other".to_string());
+        std::thread::sleep(Duration::from_millis(300));
+    });
+    assert_eq!(reused.process.sent(), vec![(4242, 15)]);
+}
+
+#[test]
+fn group_state_signals_nothing_it_cannot_show_is_the_runs() {
+    use crate::ports::Identity;
+    use crate::steering::{group_state, Group};
+    struct Probe(bool, Identity);
+    impl Process for Probe {
+        fn resolve(&self, _binary: &str) -> Option<String> {
+            None
+        }
+        fn exec(&self, _command: &str, _args: &[&str], _timeout_ms: Option<u64>) -> Result<ProcessResult, String> {
+            Err("no".to_string())
+        }
+        fn run(&self, _command: &ProcessCommand) -> Result<ProcessResult, String> {
+            Err("no".to_string())
+        }
+        fn signal_group(&self, _pid: u32, signal: i32) -> bool {
+            assert_eq!(signal, 0, "the check only probes");
+            self.0
+        }
+        fn start_identity(&self, _pid: u32) -> Identity {
+            self.1.clone()
+        }
+    }
+    let known = |now: &str| Identity::Known(now.to_string());
+    assert_eq!(group_state(&Probe(false, known("a")), 7, Some("a")), Group::Stopped, "no group holds the id");
+    assert_eq!(group_state(&Probe(true, known("a")), 7, Some("a")), Group::Ours);
+    assert_eq!(group_state(&Probe(true, known("b")), 7, Some("a")), Group::Stopped, "the id was reused");
+    assert_eq!(group_state(&Probe(true, Identity::Absent), 7, Some("a")), Group::Ours, "the leader is gone and its group is not");
+    assert!(matches!(group_state(&Probe(true, Identity::Unknown), 7, Some("a")), Group::Unproven(why) if why.contains("cannot be read")));
+    assert!(matches!(group_state(&Probe(true, known("a")), 7, None), Group::Unproven(why) if why.contains("holds no start time")));
+    assert!(matches!(group_state(&Probe(true, Identity::Absent), 7, None), Group::Unproven(_)), "an old log proves nothing");
+    assert_eq!(Probe(true, Identity::Absent).start_identity(1), Identity::Absent);
+    assert_eq!(Signals::with(Identity::Absent).start_identity(1), Identity::Absent);
+}
+
+// The runner's own identity of a process.
+
+fn path_env() -> std::collections::HashMap<String, String> {
+    std::collections::HashMap::from([("PATH".to_string(), std::env::var("PATH").unwrap_or_default())])
+}
+
+#[test]
+fn a_process_is_known_by_its_start_time_and_an_empty_id_is_absent() {
+    use crate::adapters::process::{identity_of, proc_start_ticks, ps_identity, SystemProcess};
+    use crate::ports::Identity;
+    use std::os::unix::process::CommandExt;
+    let _guard = super::scenarios::EXEC_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    // A process this test starts, and no other, is the one it asks about.
+    let mut child = std::process::Command::new("sleep").arg("30").process_group(0).spawn().expect("sleep");
+    let pid = child.id();
+    let process = SystemProcess { env: path_env() };
+    let first = process.start_identity(pid);
+    assert!(matches!(&first, Identity::Known(id) if id.starts_with("ps:") || id.starts_with("proc:")), "{first:?}");
+    assert_eq!(process.start_identity(pid), first, "the same process has the same mark");
+    child.kill().expect("killed");
+    child.wait().expect("reaped");
+    assert_eq!(process.start_identity(pid), Identity::Absent);
+    // The fake /proc: Linux's stat, a name with spaces and brackets, a stat that says nothing, an id nobody holds.
+    let sandbox = Sandbox::new();
+    let root = sandbox.path.join("proc");
+    std::fs::create_dir_all(root.join("42")).expect("proc");
+    let fields: Vec<String> = (3..=60).map(|field| if field == 22 { "98765".to_string() } else { "0".to_string() }).collect();
+    std::fs::write(root.join("42/stat"), format!("42 (we ) ird) {}", fields.join(" "))).expect("stat");
+    assert_eq!(proc_start_ticks(&std::fs::read_to_string(root.join("42/stat")).expect("stat")), Some("98765".to_string()));
+    assert_eq!(identity_of(&root, 42, &path_env()), Identity::Known("proc:98765".to_string()));
+    std::fs::create_dir_all(root.join("43")).expect("proc");
+    std::fs::write(root.join("43/stat"), "garbage").expect("stat");
+    assert_eq!((proc_start_ticks("garbage"), identity_of(&root, 43, &path_env())), (None, Identity::Unknown));
+    std::fs::create_dir_all(root.join("self")).expect("self");
+    assert_eq!(identity_of(&root, 44, &path_env()), Identity::Absent);
+    // Without a /proc to say, `ps` is asked, and what is neither an answer nor "nobody" is not an answer.
+    assert_eq!(identity_of(&sandbox.path.join("no-proc"), 4_000_000, &path_env()), Identity::Absent);
+    assert_eq!(ps_identity("false", 1, &path_env()), Identity::Absent);
+    assert_eq!(ps_identity("true", 1, &path_env()), Identity::Unknown);
+    assert_eq!(ps_identity("no-such-program-for-the-test", 1, &path_env()), Identity::Unknown);
+}
+
+#[test]
+fn a_silence_the_group_of_which_cannot_be_proven_is_said_once_and_a_runner_that_cannot_tell_says_unknown() {
+    use crate::ports::Identity;
+    let live = Live::new();
+    let events = live.events(Watch { stall_ms: Some(30), ..Watch::default() });
+    events.spawned(4242);
+    *live.process.1.lock().expect("identity") = Identity::Known("other".to_string());
+    events.beating(|| {
+        until(|| live.kinds().iter().any(|kind| kind == "diagnostic"));
+        std::thread::sleep(Duration::from_millis(100));
+    });
+    assert_eq!((live.marker(), live.process.sent()), (None, vec![]));
+    assert_eq!(live.kinds().iter().filter(|kind| *kind == "diagnostic").count(), 1);
+    assert_eq!(Machine::new(DEFAULTS).process.start_identity(1), Identity::Unknown);
 }

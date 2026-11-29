@@ -73,6 +73,17 @@ pub struct FileStamp {
     pub size: f64,
 }
 
+/// What a process id says of the process that holds it now, so a stored id is never trusted alone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Identity {
+    /// The process is there, and this is what marks it: its start time.
+    Known(String),
+    /// No process holds the id.
+    Absent,
+    /// The runner cannot tell.
+    Unknown,
+}
+
 /// What a finished command left.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProcessResult {
@@ -187,6 +198,10 @@ pub trait Process: Send + Sync {
     /// cannot signal says none was.
     fn signal_group(&self, _pid: u32, _signal: i32) -> bool {
         false
+    }
+    /// What marks the process that holds `pid` now (its start time). A runner that cannot tell says `Unknown`.
+    fn start_identity(&self, _pid: u32) -> Identity {
+        Identity::Unknown
     }
     /// The path of the first executable file named `binary` in a folder of PATH; `None` when there is none.
     fn resolve(&self, binary: &str) -> Option<String>;

@@ -12,7 +12,7 @@ use crate::run_events::{envelope, RunIdentity, EVENTS_FILE};
 use crate::run_status::read_events;
 use crate::stall::cancel_reason;
 use crate::steer_chain::{charge, ChainState, Chains};
-use crate::steering::{self, clip, follow_up_prompt, retryable, support, Evidence, Link, Rule, Steering};
+use crate::steering::{self, clip, group_state, Group, follow_up_prompt, retryable, support, Evidence, Link, Rule, Steering};
 use crate::text::{dirname, join};
 use std::time::{Duration, Instant};
 
@@ -71,15 +71,21 @@ fn evidence_of(runtime: &Runtime, run_dir: &str) -> Evidence {
 /// says what is still there, and then no follow-up starts.
 pub(crate) fn confirm_stopped(runtime: &Runtime, run_dir: &str, waits: StopWaits) -> Result<(), String> {
     let events = read_events(runtime, run_dir);
-    let pid = events.iter().rev().find(|event| event_type(event) == "process.started").and_then(event_data).and_then(|data| match data.get("pid") {
+    let started_event = events.iter().rev().find(|event| event_type(event) == "process.started").and_then(event_data);
+    let pid = started_event.and_then(|data| match data.get("pid") {
         Some(Value::Num(pid)) => Some(*pid as u32),
         _ => None,
     });
+    let recorded = started_event.and_then(|data| data.get("start_id")).and_then(Value::as_str);
     let process = runtime.process.as_ref();
     if let Some(pid) = pid {
+        // The id is checked against the start time the log recorded before every signal, SIGKILL included, and a
+        // signal is sent only to a group shown to be the run's. What cannot be shown ends the chain.
         for signal in [15, 9] {
-            if !process.signal_group(pid, 0) {
-                break;
+            match group_state(process, pid, recorded) {
+                Group::Stopped => break,
+                Group::Unproven(why) => return Err(why),
+                Group::Ours => {}
             }
             process.signal_group(pid, signal);
             let started = Instant::now();
@@ -87,8 +93,10 @@ pub(crate) fn confirm_stopped(runtime: &Runtime, run_dir: &str, waits: StopWaits
                 std::thread::sleep(Duration::from_millis(waits.poll_ms));
             }
         }
-        if process.signal_group(pid, 0) {
-            return Err(format!("the client's process group {pid} is still running"));
+        match group_state(process, pid, recorded) {
+            Group::Stopped => {}
+            Group::Unproven(why) => return Err(why),
+            Group::Ours => return Err(format!("the client's process group {pid} is still running")),
         }
     }
     for name in events.iter().filter(|event| event_type(event) == "sandbox.started").map(|event| data_text(event, "name")) {

@@ -1,6 +1,7 @@
 //! The real programs: PATH lookup, and a client's own listing or status command run with a time limit.
 
-use crate::ports::{Ending, LaunchWatch, Launched, Process, ProcessCommand, ProcessResult, Stream, Unwatched};
+use std::path::Path;
+use crate::ports::{Identity, Ending, LaunchWatch, Launched, Process, ProcessCommand, ProcessResult, Stream, Unwatched};
 use crate::text::join;
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -95,6 +96,37 @@ impl Process for SystemProcess {
 
     fn signal_group(&self, pid: u32, signal: i32) -> bool {
         signal_group(pid, signal)
+    }
+
+    fn start_identity(&self, pid: u32) -> Identity {
+        identity_of(Path::new("/proc"), pid, &self.env)
+    }
+}
+
+/// What marks the process that holds `pid`: its start time from `<proc_root>/<pid>/stat` where that exists
+/// (Linux, in clock ticks), else from `ps` (macOS, in seconds).
+pub(crate) fn identity_of(proc_root: &Path, pid: u32, env: &HashMap<String, String>) -> Identity {
+    match std::fs::read_to_string(proc_root.join(pid.to_string()).join("stat")) {
+        Ok(text) => proc_start_ticks(&text).map_or(Identity::Unknown, |ticks| Identity::Known(format!("proc:{ticks}"))),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && proc_root.join("self").exists() => Identity::Absent,
+        Err(_) => ps_identity("ps", pid, env),
+    }
+}
+
+/// Field 22 of `/proc/<pid>/stat`, the start time; the command name before it may hold spaces and brackets.
+pub(crate) fn proc_start_ticks(stat: &str) -> Option<String> {
+    stat.rsplit_once(')')?.1.split_whitespace().nth(19).map(str::to_string)
+}
+
+/// The start time `ps` prints for `pid`; `ps` says exit 1 and prints nothing for an id nobody holds, and anything
+/// else it does is not an answer.
+pub(crate) fn ps_identity(program: &str, pid: u32, env: &HashMap<String, String>) -> Identity {
+    let Ok(output) = Command::new(program).args(["-o", "lstart=", "-p", &pid.to_string()]).env_clear().envs(env).stdin(Stdio::null()).output() else { return Identity::Unknown };
+    let started = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    match (output.status.code(), started.is_empty()) {
+        (Some(0), false) => Identity::Known(format!("ps:{started}")),
+        (Some(1), true) => Identity::Absent,
+        _ => Identity::Unknown,
     }
 }
 

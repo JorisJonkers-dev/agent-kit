@@ -6,7 +6,7 @@
 use super::machine::{Machine, DEFAULTS};
 use crate::error::GatewayError;
 use crate::json::{parse, Object, Value};
-use crate::ports::{Ending, LaunchWatch, Launched, Process, ProcessCommand, ProcessResult, Runtime, Stream};
+use crate::ports::{Identity, Ending, LaunchWatch, Launched, Process, ProcessCommand, ProcessResult, Runtime, Stream};
 use crate::run::read_run_input;
 use crate::run_command::{DelegationOptions, RunCommand};
 use crate::run_status::indexed_runs;
@@ -41,6 +41,8 @@ pub(super) struct Scripted {
     stubborn: bool,
     before_spawn: Mutex<Option<Hook>>,
     on_signal: Mutex<Option<Hook>>,
+    /// What the process holding an id is: by default the running ones are `fake-<pid>` and the rest are absent.
+    identity: Mutex<Option<Box<dyn Fn(u32, usize) -> Identity + Send>>>,
     on_ls: Mutex<Option<Hook>>,
     sandbox: Option<String>,
     sbx_ls: Mutex<Result<ProcessResult, String>>,
@@ -65,6 +67,7 @@ impl Scripted {
             stubborn: false,
             before_spawn: Mutex::new(None),
             on_signal: Mutex::new(None),
+            identity: Mutex::new(None),
             on_ls: Mutex::new(None),
             sandbox: None,
             sbx_ls: Mutex::new(listing("", 0)),
@@ -83,6 +86,11 @@ impl Scripted {
     /// Runs `hook` when the looping client sees the signal that cancels it, before it ends.
     fn on_signal(&self, hook: impl Fn(usize) + Send + 'static) {
         *self.on_signal.lock().expect("hook") = Some(Box::new(hook));
+    }
+
+    /// Decides what the process holding an id is, given the id and how many signals were sent so far.
+    fn identity_is(&self, of: impl Fn(u32, usize) -> Identity + Send + 'static) {
+        *self.identity.lock().expect("identity") = Some(Box::new(of));
     }
 
     /// Runs `hook` when `sbx ls` is asked what sandboxes there are.
@@ -122,10 +130,23 @@ impl Process for Scripted {
         true
     }
     fn signal_group(&self, pid: u32, signal: i32) -> bool {
+        let mut running = self.running.lock().expect("running");
+        let alive = running.contains(&pid);
         if signal != 0 {
             self.signals.lock().expect("signals").push((pid, signal));
+            if !self.stubborn {
+                running.remove(&pid);
+            }
         }
-        self.running.lock().expect("running").contains(&pid)
+        alive
+    }
+    fn start_identity(&self, pid: u32) -> Identity {
+        let sent = self.sent().len();
+        match &*self.identity.lock().expect("identity") {
+            Some(of) => of(pid, sent),
+            None if self.running.lock().expect("running").contains(&pid) => Identity::Known(format!("fake-{pid}")),
+            None => Identity::Absent,
+        }
     }
     fn run_watched(&self, _command: &ProcessCommand, watch: &dyn LaunchWatch) -> Result<Launched, String> {
         let index = self.launches.fetch_add(1, Ordering::SeqCst);
@@ -192,6 +213,9 @@ impl Process for Shared {
     }
     fn signal_group(&self, pid: u32, signal: i32) -> bool {
         self.0.signal_group(pid, signal)
+    }
+    fn start_identity(&self, pid: u32) -> Identity {
+        self.0.start_identity(pid)
     }
     fn run_watched(&self, command: &ProcessCommand, watch: &dyn LaunchWatch) -> Result<Launched, String> {
         self.0.run_watched(command, watch)
@@ -734,4 +758,91 @@ fn the_stall_policys_own_cancel_counts_as_a_stall_when_the_stall_rule_is_on() {
     });
     let result = off.run(&request("", r#"{"max_followups":1,"max_seconds":900,"max_usd":1.0,"rules":{"repeat":{}}}"#)).expect("a result");
     assert_eq!((text(&result, "reason"), off.script.launched()), ("cancelled", 1));
+}
+
+/// A run directory whose log names a client process, with the start time the runner recorded for it (or none).
+fn logged_client(rig: &Rig, pid: u32, start_id: Option<&str>) -> String {
+    let dir = format!("{}/runs/old-{pid}", rig.machine.sandbox.text());
+    std::fs::create_dir_all(&dir).expect("run dir");
+    let start = start_id.map(|id| format!(r#","start_id":"{id}""#)).unwrap_or_default();
+    std::fs::write(format!("{dir}/events.jsonl"), format!("{{\"type\":\"process.started\",\"data\":{{\"pid\":{pid}{start}}}}}\n")).expect("log");
+    dir
+}
+
+fn old_run(stubborn: bool) -> Rig {
+    let rig = rig_with(vec![], |scripted| scripted.stubborn = stubborn);
+    rig.script.running.lock().expect("running").insert(9000);
+    rig
+}
+
+const WAITS: StopWaits = StopWaits { grace_ms: 30, poll_ms: 5 };
+
+#[test]
+fn a_group_that_is_the_clients_is_stopped_with_sigterm_and_nothing_else_is_signalled() {
+    let rig = old_run(false);
+    let dir = logged_client(&rig, 9000, Some("fake-9000"));
+    assert_eq!(confirm_stopped(&rig.machine.runtime, &dir, WAITS), Ok(()));
+    assert_eq!(rig.script.sent(), vec![(9000, 15)]);
+}
+
+#[test]
+fn a_reused_id_is_never_signalled() {
+    let rig = old_run(true);
+    rig.script.identity_is(|_, _| Identity::Known("another-process".to_string()));
+    let dir = logged_client(&rig, 9000, Some("fake-9000"));
+    assert_eq!(confirm_stopped(&rig.machine.runtime, &dir, WAITS), Ok(()));
+    assert_eq!(rig.script.sent(), vec![]);
+}
+
+#[test]
+fn an_id_reused_between_sigterm_and_sigkill_gets_no_sigkill() {
+    let rig = old_run(true);
+    rig.script.identity_is(|_, sent| Identity::Known(if sent == 0 { "fake-9000" } else { "another-process" }.to_string()));
+    let dir = logged_client(&rig, 9000, Some("fake-9000"));
+    assert_eq!(confirm_stopped(&rig.machine.runtime, &dir, WAITS), Ok(()));
+    assert_eq!(rig.script.sent(), vec![(9000, 15)]);
+}
+
+#[test]
+fn a_start_time_that_is_missing_or_unreadable_proves_nothing_and_nothing_is_signalled() {
+    let old = old_run(true);
+    let dir = logged_client(&old, 9000, None);
+    let error = confirm_stopped(&old.machine.runtime, &dir, WAITS).expect_err("an old log");
+    assert!(error.contains("holds no start time"), "{error}");
+    assert_eq!(old.script.sent(), vec![]);
+    let unreadable = old_run(true);
+    unreadable.script.identity_is(|_, _| Identity::Unknown);
+    let dir = logged_client(&unreadable, 9000, Some("fake-9000"));
+    assert!(confirm_stopped(&unreadable.machine.runtime, &dir, WAITS).expect_err("unreadable").contains("cannot be read"));
+    assert_eq!(unreadable.script.sent(), vec![]);
+    // Proof lost after the signals: the group is still there and no longer shown to be the client's.
+    let late = old_run(true);
+    late.script.identity_is(|_, sent| if sent < 2 { Identity::Known("fake-9000".to_string()) } else { Identity::Unknown });
+    let dir = logged_client(&late, 9000, Some("fake-9000"));
+    assert!(confirm_stopped(&late.machine.runtime, &dir, WAITS).expect_err("lost").contains("cannot be read"));
+    assert_eq!(late.script.sent(), vec![(9000, 15), (9000, 9)]);
+}
+
+#[test]
+fn a_group_that_outlives_its_leader_is_still_stopped() {
+    // No process holds the id, but the group does: the id cannot belong to another process while it does.
+    let rig = old_run(false);
+    rig.script.identity_is(|_, _| Identity::Absent);
+    let dir = logged_client(&rig, 9000, Some("fake-9000"));
+    assert_eq!(confirm_stopped(&rig.machine.runtime, &dir, WAITS), Ok(()));
+    assert_eq!(rig.script.sent(), vec![(9000, 15)]);
+    // And one that ignores both signals is reported, not assumed gone.
+    let stubborn = old_run(true);
+    stubborn.script.identity_is(|_, _| Identity::Absent);
+    let dir = logged_client(&stubborn, 9000, Some("fake-9000"));
+    assert_eq!(confirm_stopped(&stubborn.machine.runtime, &dir, WAITS), Err("the client's process group 9000 is still running".to_string()));
+    assert_eq!(stubborn.script.sent(), vec![(9000, 15), (9000, 9)]);
+}
+
+#[test]
+fn the_start_time_of_each_client_is_in_the_log_the_follow_up_is_stopped_against() {
+    let rig = rig(vec![Step::Loop("claude-repeat.stdout"), Step::Answer(done())]);
+    rig.run(&request("", GENEROUS)).expect("a result");
+    let first = rig.events(&rig.runs()[0].1);
+    assert_eq!(text(get(event(&first, "process.started"), "data"), "start_id"), "fake-9000");
 }

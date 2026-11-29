@@ -5,6 +5,7 @@
 use crate::error::GatewayError;
 use crate::escalation::{is_cannot_start, is_refusal};
 use crate::json::{self, Object, Value};
+use crate::ports::{Identity, Process};
 use crate::run_events::RunIdentity;
 
 /// The most follow-ups a chain may be given.
@@ -250,6 +251,34 @@ pub fn support(client: &str, rule: Rule) -> Result<(), String> {
         return Err(format!("no event adapter reads the tool calls of {client}, so repeated calls cannot be seen"));
     }
     Ok(())
+}
+
+/// What a process group is, to the run that recorded it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Group {
+    /// Nothing of the run's is left: no group holds the id, or the process that holds it now is another one.
+    Stopped,
+    /// The group is the run's and may be signalled.
+    Ours,
+    /// It cannot be shown whether the group is the run's, so nothing may be signalled; the reason.
+    Unproven(String),
+}
+
+/// Whether the process group `pid` is still the run's, judged by the start time recorded when the client started.
+/// A group outlives its leader, and while one holds the id nothing else can be given it, so a leader that is gone
+/// and a group that is there is the run's. A leader that is there must have the recorded start time, or the id
+/// was reused and the run's group is gone. A start time that was not recorded or cannot be read proves nothing.
+pub fn group_state(process: &dyn Process, pid: u32, recorded: Option<&str>) -> Group {
+    if !process.signal_group(pid, 0) {
+        return Group::Stopped;
+    }
+    let Some(recorded) = recorded else { return Group::Unproven(format!("the run's log holds no start time for its client (process {pid}), so its process group cannot be proven to be the client's")) };
+    match process.start_identity(pid) {
+        Identity::Known(now) if now == recorded => Group::Ours,
+        Identity::Known(_) => Group::Stopped,
+        Identity::Absent => Group::Ours,
+        Identity::Unknown => Group::Unproven(format!("the start time of process {pid} cannot be read, so its process group cannot be proven to be the client's")),
+    }
 }
 
 /// The failure of a finished run that a retry can fix: not a refusal, not a client that cannot start, not a cancel.
