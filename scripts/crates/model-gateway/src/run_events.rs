@@ -17,6 +17,7 @@ use crate::json::{self, Value};
 use crate::ports::{Clock, Files, LaunchWatch, Process, Reply, Stream};
 use crate::run_index::{IndexEntry, IndexKind, RunIndex};
 use crate::stall::{self, StallPolicy, StallStep};
+use crate::steering::{self, RepeatTracker, Rule, Watch};
 use crate::run_failure::{tail, TAIL_BYTES};
 use crate::text::join;
 use crate::timestamps::to_iso;
@@ -79,6 +80,9 @@ struct State {
     stall_warned: bool,
     cancelled_at: Option<Instant>,
     killed: bool,
+    /// Steering's follow of the tool calls, and the evidence once a rule matched.
+    tracker: RepeatTracker,
+    steer_hit: Option<String>,
 }
 
 /// One run's event log, from `run.started` to `run.finished`. Dropped without a finish (an error of the
@@ -98,6 +102,8 @@ pub struct RunEvents<'a> {
     index: Option<String>,
     /// The stall policy and the runner that can signal the client's group.
     stall: Option<(StallPolicy, &'a dyn Process)>,
+    /// What steering watches of this run; nothing unless the run asked for it.
+    steer: Watch,
 }
 
 /// The envelope every line shares, in its order.
@@ -132,7 +138,7 @@ impl<'a> RunEvents<'a> {
     /// whether this one is still there.
     pub fn start(files: &'a dyn Files, clock: &'a dyn Clock, run_dir: &str, identity: RunIdentity, start: &RunStart) -> RunEvents<'a> {
         let state = State { adapter: event_adapters::for_client(&identity.client), ..State::default() };
-        let events = RunEvents { files, clock, run_dir: run_dir.to_string(), identity, heartbeat_ms: HEARTBEAT_MS, started: Instant::now(), started_ms: clock.monotonic_ms(), state: Mutex::new(state), mode: start.mode.to_string(), index: None, stall: None };
+        let events = RunEvents { files, clock, run_dir: run_dir.to_string(), identity, heartbeat_ms: HEARTBEAT_MS, started: Instant::now(), started_ms: clock.monotonic_ms(), state: Mutex::new(state), mode: start.mode.to_string(), index: None, stall: None, steer: Watch::default() };
         events.emit(
             "run.started",
             json::object(vec![
@@ -161,6 +167,12 @@ impl<'a> RunEvents<'a> {
     /// The same log with the stall policy watching its client: `process` signals the client's process group.
     pub fn with_stall(mut self, policy: StallPolicy, process: &'a dyn Process) -> RunEvents<'a> {
         self.stall = Some((policy, process));
+        self
+    }
+
+    /// The same log with steering's rules watching it (ADR-0021).
+    pub fn with_steering(mut self, watch: Watch) -> RunEvents<'a> {
+        self.steer = watch;
         self
     }
 
@@ -202,6 +214,11 @@ impl<'a> RunEvents<'a> {
 
     /// Writes one line as one append, so a reader never sees half of it.
     fn emit_locked(&self, state: &mut State, kind: &str, data: Value) {
+        if let Some(calls) = self.steer.repeat {
+            if let Some(hit) = state.tracker.observe(kind, &data, calls) {
+                state.steer_hit.get_or_insert(hit);
+            }
+        }
         state.seq += 1;
         let line = format!("{}\n", json::compact(&envelope(&self.identity, state.seq, self.clock.now_ms(), kind, data)));
         let _ = self.files.append(&self.path(EVENTS_FILE), &line);
@@ -324,6 +341,14 @@ impl<'a> RunEvents<'a> {
         }
         let silent = state.last_output.unwrap_or(self.started).elapsed();
         let silent_ms = silent.as_millis() as u64;
+        // Steering's rules act before the stall policy's own cancel, and go through the same one.
+        if let Some(hit) = state.steer_hit.take() {
+            return self.steer_cancel(&mut state, (pid, process), Rule::Repeat, &hit);
+        }
+        if self.steer.stall_ms.is_some_and(|after| silent_ms >= after) {
+            let detail = format!("the client wrote nothing for {} s (steering threshold {} s)", silent_ms / 1000, self.steer.stall_ms.unwrap_or_default() / 1000);
+            return self.steer_cancel(&mut state, (pid, process), Rule::Stall, &detail);
+        }
         if silent_ms < policy.threshold_ms {
             state.stall_warned = false;
         }
@@ -335,15 +360,25 @@ impl<'a> RunEvents<'a> {
             }
             StallStep::Cancel => {
                 let why = format!("cancelled by the stall policy: the client wrote nothing for {} s (threshold {} s, cancel at {} s)", silent_ms / 1000, policy.threshold_ms / 1000, policy.cancel_ms() / 1000);
-                // A cancel the owner made first already left its marker and its signal.
-                if stall::mark_cancelled(self.files, &self.run_dir, &why) {
-                    process.signal_group(pid, 15);
-                }
-                state.cancelled_at = Some(Instant::now());
-                let data = json::object(vec![("by", Value::str("stall")), ("reason", Value::str(&why))]);
-                self.emit_locked(&mut state, "cancel", data);
+                self.cancel_run(&mut state, (pid, process), "stall", &why);
             }
         }
+    }
+
+    /// Cancels the client: the marker says why, its group gets SIGTERM, and the cancel is written. A cancel the
+    /// owner made first already left its marker and its signal.
+    fn cancel_run(&self, state: &mut State, client: (u32, &dyn Process), by: &str, why: &str) {
+        if stall::mark_cancelled(self.files, &self.run_dir, why) {
+            client.1.signal_group(client.0, 15);
+        }
+        state.cancelled_at = Some(Instant::now());
+        self.emit_locked(state, "cancel", json::object(vec![("by", Value::str(by)), ("reason", Value::str(why))]));
+    }
+
+    /// A steering rule matched: the evidence is written, and the run is cancelled with the rule as the reason.
+    fn steer_cancel(&self, state: &mut State, client: (u32, &dyn Process), rule: Rule, detail: &str) {
+        self.emit_locked(state, "steer.matched", json::object(vec![("rule", Value::str(rule.as_str())), ("detail", Value::str(detail))]));
+        self.cancel_run(state, client, "steering", &steering::marker_text(rule, detail));
     }
 
     /// Each complete stderr line still held becomes a diagnostic, up to `STDERR_DIAGNOSTICS`; `flush` takes the
@@ -418,6 +453,12 @@ impl LaunchWatch for RunEvents<'_> {
         let mut state = self.lock();
         state.pid = Some(pid);
         self.emit_locked(&mut state, "process.started", json::object(vec![("pid", Value::Num(f64::from(pid)))]));
+        // The owner cancelled the chain while this run was being launched: its client is stopped as it starts.
+        if let (Some(path), Some((_, process))) = (&self.steer.chain_cancel, self.stall) {
+            if self.files.exists(path) == Ok(true) {
+                self.cancel_run(&mut state, (pid, process), "owner", "cancelled by the owner: the steering chain was cancelled");
+            }
+        }
     }
 
     fn sandbox(&self, name: &str) {

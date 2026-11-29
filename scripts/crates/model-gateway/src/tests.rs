@@ -51,6 +51,8 @@ mod sbx_prune;
 mod run_index;
 mod run_status;
 mod stall;
+mod steering;
+mod steer_run;
 mod tail;
 mod run_cancel;
 mod status_cli;

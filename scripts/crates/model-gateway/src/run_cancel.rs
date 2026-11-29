@@ -11,6 +11,7 @@ use crate::run_index::{IndexEntry, IndexKind, RunIndex};
 use crate::run_status::{locate, read_events, view_of, RunView};
 use crate::sbx_launch::SBX;
 use crate::stall::mark_cancelled;
+use crate::steer_chain::Chains;
 use crate::text::join;
 use std::time::{Duration, Instant};
 
@@ -51,6 +52,7 @@ pub fn cancel_with(input: &Object, runtime: &Runtime, waits: CancelWaits) -> Res
         _ => return Err(GatewayError::invalid_input("name the run: its id, or the start of it")),
     };
     let run = locate(runtime, &key)?;
+    stop_chain(input, runtime, &run.run_dir, waits);
     let now = runtime.clock.now_ms();
     let view = view_of(runtime, &run, now);
     if view.finished() && view.state != "lost" {
@@ -101,6 +103,22 @@ pub fn cancel_with(input: &Object, runtime: &Runtime, waits: CancelWaits) -> Res
     let finished = view_of(runtime, &run, runtime.clock.now_ms());
     let note = if claimed { "the run's gateway was gone, so cancel wrote the finish" } else { "the run's gateway was gone and another gateway claimed the finish" };
     Ok(answer(&finished, true, finished.finished() && finished.state != "lost", note))
+}
+
+/// A run of a steering chain: the owner's cancel stops the whole chain, first by the file every follow-up checks,
+/// then by cancelling the chain's current run when it is not the one named, so no follow-up starts after it.
+fn stop_chain(input: &Object, runtime: &Runtime, run_dir: &str, waits: CancelWaits) {
+    let chains = Chains { runtime };
+    let Some(chain) = chains.of_run(run_dir) else { return };
+    if !chains.cancel(&chain) {
+        return;
+    }
+    let current = chains.load(&chain).ok().and_then(|state| state.current);
+    for (other, _) in current.into_iter().filter(|(_, dir)| dir != run_dir) {
+        let mut next = input.clone();
+        next.set("run", Value::str(&other));
+        let _ = cancel_with(&next, runtime, waits);
+    }
 }
 
 fn answer(view: &RunView, cancelled: bool, finished: bool, note: &str) -> Value {

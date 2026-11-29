@@ -79,9 +79,14 @@ pub fn read_batch_input(raw: &Value, max_delegations: f64) -> Result<BatchInput,
             ),
         }]));
     }
+    // A batch's own `steering` is the default of each delegation that names none; it never names a chain.
+    let steering = object.get("steering").filter(|steering| steering.as_object().is_none_or(|steering| steering.get("chain").is_none()));
+    if steering.is_none() && object.get("steering").is_some() {
+        return Err(GatewayError::invalid_input("a batch's steering is the default of its delegations and cannot name a chain"));
+    }
     let mut delegations: Vec<BatchDelegation> = Vec::new();
     for (index, item) in items.iter().enumerate() {
-        let delegation = read_delegation(item, index, &workflow)?;
+        let delegation = read_delegation(item, index, &workflow, steering)?;
         if delegations.iter().any(|earlier| earlier.id == delegation.id) {
             return Err(GatewayError::invalid_input(format!("delegation id {} is used twice: ids are unique in a plan", delegation.id)));
         }
@@ -91,7 +96,7 @@ pub fn read_batch_input(raw: &Value, max_delegations: f64) -> Result<BatchInput,
 }
 
 /// One delegation of a plan, or what is wrong with it, named by its place in the list.
-fn read_delegation(raw: &Value, index: usize, workflow: &str) -> Result<BatchDelegation, GatewayError> {
+fn read_delegation(raw: &Value, index: usize, workflow: &str, steering: Option<&Value>) -> Result<BatchDelegation, GatewayError> {
     let Some(object) = raw.as_object() else {
         return Err(GatewayError::invalid_input(format!("delegations[{index}] must be an object")));
     };
@@ -116,6 +121,9 @@ fn read_delegation(raw: &Value, index: usize, workflow: &str) -> Result<BatchDel
         }
     }
     input.set("workflow", Value::str(workflow));
+    if let (None, Some(steering)) = (input.get("steering"), steering) {
+        input.set("steering", steering.clone());
+    }
     let input = read_run_input(&Value::Obj(input)).map_err(|error| named(&id, error))?;
     Ok(BatchDelegation { id, depends_on, input })
 }

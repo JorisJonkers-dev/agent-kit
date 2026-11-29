@@ -197,6 +197,8 @@ pub struct EscalationReport {
     /// The free client models the policy would still allow, named when a free-only request failed and may not
     /// move to a client that bills; empty for any other delegation.
     pub alternatives: Vec<Alternative>,
+    /// What steering did to the delegation (ADR-0021); `None` when the delegation did not ask for it.
+    pub steering: Option<Value>,
 }
 
 impl EscalationReport {
@@ -216,6 +218,7 @@ impl EscalationReport {
         if !self.alternatives.is_empty() {
             members.push(("alternatives", Value::Arr(self.alternatives.iter().map(Alternative::to_json).collect())));
         }
+        members.extend(self.steering.clone().map(|steering| ("steering", steering)));
         members
     }
 }

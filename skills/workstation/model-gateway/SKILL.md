@@ -56,6 +56,7 @@ this list.
 | Which client models exist, their tiers, addresses, Pi, the live LiteLLM catalogue | [models.md](models.md) |
 | What `catalog` and `usage` report | [catalog-and-usage.md](catalog-and-usage.md) |
 | The `run` command: input, waiting for a free model, tiers, refusals | [run.md](run.md) |
+| Automatic steering: follow-up runs for a stuck run, limits, rules | [steering.md](steering.md) |
 | Sandboxes (`sbx`), launch per client, run results, process groups | [sandbox.md](sandbox.md) |
 | The event log, `ps`, `status`, `tail`, `logs`, `cancel` | [events-and-status.md](events-and-status.md) |
 | A delegation fails or cannot start; web tools in a Vibe run | [failures.md](failures.md) |

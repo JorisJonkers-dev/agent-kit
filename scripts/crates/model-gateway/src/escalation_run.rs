@@ -448,7 +448,7 @@ impl Walk<'_> {
                 });
             }
         }
-        let report = EscalationReport { attempts: self.attempts.clone(), escalation, skipped: self.skipped.clone(), stopped_reason, alternatives };
+        let report = EscalationReport { attempts: self.attempts.clone(), escalation, skipped: self.skipped.clone(), stopped_reason, alternatives, steering: None };
         Ok(Delegation::Run(Escalated { run, report }))
     }
 

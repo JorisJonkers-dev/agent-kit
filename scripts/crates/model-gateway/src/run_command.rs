@@ -14,7 +14,7 @@ use crate::client_run::{ClientRun, ClientRunError, ClientRunRequest};
 use crate::config::{ClientConfig, CostClass, GatewayConfig, ModelEntry, ToolList, ToolScope};
 use crate::config_parse::load_config;
 use crate::error::GatewayError;
-use crate::escalation_run::{AttemptError, AttemptOptions, AttemptedRun, Delegation, EscalatedRun};
+use crate::escalation_run::{AttemptError, AttemptedRun, Delegation, EscalatedRun};
 use crate::extras::RunExtras;
 use crate::free_fallback::FallbackReport;
 use crate::go_route::{reroute, Rewrite};
@@ -38,6 +38,7 @@ use crate::run::{
 };
 use crate::slots::SlotGuard;
 use crate::state_file::Workflows;
+use crate::steer_chain::{charge, Chains};
 use crate::text::join;
 use crate::timestamps::to_iso;
 use crate::usage::{plan_windows, warnings_of};
@@ -247,13 +248,6 @@ pub struct RunOptions<'a> {
     pub retry: Option<RetryReport>,
 }
 
-impl RunOptions<'_> {
-    /// The options of a run that is not part of a batch: nothing taken up front, and nothing tagged.
-    fn plain<'a, 'b: 'a>(options: &'a AttemptOptions<'b>) -> RunOptions<'a> {
-        RunOptions { link: options.link.clone(), start_check: options.start_check, reservation: None, tag: None, fallback: options.fallback.clone(), retry: options.retry.clone() }
-    }
-}
-
 /// Takes a slot of the client an attempt is about to run on; the attempt gives it back when it ends.
 pub type SlotTaker<'a, 'b> = &'a dyn Fn(&str) -> SlotGuard<'b>;
 
@@ -312,7 +306,7 @@ impl RunCommand<'_> {
     /// Reads the input and runs the delegation: a run, retried, climbed and swapped as the escalation decides.
     pub fn run(&self, raw: &Value) -> Result<Value, GatewayError> {
         let input = read_run_input(raw)?;
-        let delegation = (EscalatedRun { runtime: self.runtime }).run(&input, &mut |attempt, options| self.run_once(attempt, &RunOptions::plain(options)))?;
+        let delegation = self.delegation(&input, &DelegationOptions::default())?;
         Ok(match delegation {
             Delegation::Run(escalated) => {
                 let mut result = escalated.run.to_object();
@@ -330,6 +324,14 @@ impl RunCommand<'_> {
     /// attempt holds a slot of the client it really runs on, which after a fall-through is not the client its
     /// delegation was planned for.
     pub fn delegation(&self, input: &RunInput, given: &DelegationOptions) -> Result<Delegation<RunResult>, GatewayError> {
+        match &input.steering {
+            Some(steering) => self.steered(input, given, steering),
+            None => self.delegation_once(input, given),
+        }
+    }
+
+    /// The delegation as the escalation runs it, without the steering supervisor around it.
+    pub(crate) fn delegation_once(&self, input: &RunInput, given: &DelegationOptions) -> Result<Delegation<RunResult>, GatewayError> {
         let mut held = given.reservation.clone();
         (EscalatedRun { runtime: self.runtime }).run(input, &mut |attempt, options| {
             let taken = held.take();
@@ -457,9 +459,11 @@ impl RunCommand<'_> {
             identity,
             &RunStart { mode: input.mode.as_str(), time_limit_s: input.time_limit_s },
         )
-        .with_stall(crate::stall::StallPolicy::from_settings(&config.settings.stall), self.runtime.process.as_ref());
+        .with_stall(crate::stall::StallPolicy::from_settings(&config.settings.stall), self.runtime.process.as_ref())
+        .with_steering(self.steer_watch(&input));
         // The run is listed in the global index, when this machine has a state directory to keep one in.
         let events = events.indexed(crate::locations::run_index_path(&self.runtime.env).ok().as_deref());
+        self.join_chain(&input, &run_dir, &id, &events)?;
         if let Some((_, rewrite)) = &rerouted {
             events.record("route.rewritten", rewrite.to_json());
         }
@@ -502,6 +506,10 @@ impl RunCommand<'_> {
             result.attempt_of = link.attempt_of.clone();
         }
         result.cleanup_warning = warning;
+        if let Some((chain, steering)) = input.steering.as_ref().and_then(|steering| Some((steering.chain.as_deref()?, steering))) {
+            let (amount, unknown) = charge(result.cost_usd, cost_class == CostClass::Free, input.max_price_usd, steering.max_usd);
+            let _ = (Chains { runtime: self.runtime }).record(chain, &id, amount, unknown);
+        }
         (LedgerStore { runtime: self.runtime }).append_run(&self.ledger_record(&result, repository.as_deref(), started_ms, cost_class, options.tag.as_ref(), (input.profile.as_deref(), run_scope(&config, input.profile.as_deref(), input.narrow.as_ref())), (tier_of(&config, input.profile.as_deref()), &client.binary)))?;
         caps.settle(reservation.as_ref(), result.cost_usd, self.runtime.clock.now_ms())?;
         let ledger = (LedgerStore { runtime: self.runtime }).read()?;
@@ -517,6 +525,31 @@ impl RunCommand<'_> {
         self.runtime.files.write_text(&join(&[&run_dir, "result.json"]), &text).map_err(GatewayError::from_fs)?;
         events.finish(finished_data(&result));
         Ok(result)
+    }
+
+    /// What steering watches of a run: the rules its client can show, and the owner's cancel of its chain.
+    fn steer_watch(&self, input: &RunInput) -> crate::steering::Watch {
+        let Some(steering) = &input.steering else { return crate::steering::Watch::default() };
+        let cancel = steering.chain.as_deref().and_then(|chain| (Chains { runtime: self.runtime }).cancel_path(chain).ok());
+        steering.watch(&input.client, cancel)
+    }
+
+    /// A run of a steering chain joins it: the chain learns its run, the log names the run it follows and the run
+    /// it follows names it, and a chain the owner cancelled meanwhile cancels the run before its client starts.
+    fn join_chain(&self, input: &RunInput, run_dir: &str, id: &str, events: &RunEvents) -> Result<(), GatewayError> {
+        let Some(steering) = &input.steering else { return Ok(()) };
+        let Some(chain) = steering.chain.as_deref() else { return Ok(()) };
+        let chains = Chains { runtime: self.runtime };
+        chains.attach(chain, id, run_dir)?;
+        if let Some(link) = &steering.link {
+            let data = |other: &str| json::object(vec![("chain", Value::str(chain)), ("rule", Value::str(link.rule.as_str())), ("followup", Value::Num(f64::from(link.followup))), (other, Value::str(if other == "to_run" { id } else { &link.from.run_id }))]);
+            events.record("steer.started", data("from_run"));
+            crate::steer_run::append_run_event(self.runtime, &link.from_dir, &link.from, "steer.followup", data("to_run"));
+        }
+        if chains.cancelled(chain) {
+            crate::stall::mark_cancelled(self.runtime.files.as_ref(), run_dir, "cancelled by the owner: the steering chain was cancelled");
+        }
+        Ok(())
     }
 
     /// A metered-employer delegation that starts later than its plan was checked (a batch's dependent) needs its
@@ -756,7 +789,14 @@ impl RunCommand<'_> {
         let network = self.network_scope(run);
         // A client the gateway drives over ACP is told what to ask it.
         run.events.drive(&prompt, &paths.work_dir);
-        let (launched, output, failure, launch_warnings, routing) = run.events.beating(|| self.launch(run.binary, input, &paths, &prompt, (scope.as_ref(), tiered, network.clone()), run.events));
+        // A follow-up whose chain the owner cancelled while it was being set up is never launched.
+        let cancelled_first = input.steering.is_some() && crate::stall::cancel_reason(files, run.run_dir).is_some();
+        let (launched, output, failure, launch_warnings, routing) = if cancelled_first {
+            let output = ClientOutput { answer: None, tokens: NO_TOKENS, charged: None, failure: None, error: None };
+            ((ProcessResult { stdout: String::new(), stderr: "cancelled before the client was launched".to_string(), exit_code: 1, timed_out: false }, Ending::default()), output, None, Vec::new(), Routing::unseen(&input.client))
+        } else {
+            run.events.beating(|| self.launch(run.binary, input, &paths, &prompt, (scope.as_ref(), tiered, network.clone()), run.events))
+        };
         let (result, ending) = launched;
         let exit = LaunchExit { exit_code: result.exit_code, timed_out: result.timed_out, stderr: crate::event_adapters::error_channel(&input.client, &result.stderr) };
         let report = ClientReport { failure: output.failure.clone(), error: output.error.clone() };

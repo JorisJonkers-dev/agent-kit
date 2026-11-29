@@ -384,7 +384,12 @@ fn age_words(seconds: i64) -> String {
 pub fn status(input: &Object, runtime: &Runtime) -> Result<Value, GatewayError> {
     let run = locate(runtime, &run_key(input)?)?;
     let now = runtime.clock.now_ms();
-    Ok(ok_with(vec![("run", view_of(runtime, &run, now).to_json(now))]))
+    let mut shown = view_of(runtime, &run, now).to_json(now);
+    // A run of a steering chain shows the chain: its rules, what was done, and the limits left.
+    if let (Value::Obj(object), Some(steering)) = (&mut shown, crate::steer_chain::status_of(runtime, &run.run_dir)) {
+        object.set("steering", steering);
+    }
+    Ok(ok_with(vec![("run", shown)]))
 }
 
 /// `status` as lines of `name: value`.

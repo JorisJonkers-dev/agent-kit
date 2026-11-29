@@ -938,3 +938,42 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
         "client,cost_usd,family,mode,model,output_path,run_id,status,summary,tokens,workflow,reason,unavailable_until,exit_code,signal,stderr_tail,failure,branch,worktree,staged_files,attempt,attempt_of,cleanup_warning,warnings"
     );
 }
+
+#[test]
+fn a_write_run_steering_cancelled_keeps_its_worktree_and_uncommitted_work_and_its_follow_up_gets_a_worktree_of_its_own() {
+    use super::steer_run::{done, Scripted, Shared, Step};
+    let write = machine();
+    write.process.answer("sh", exited(0, "all good\n", ""));
+    write.git.set(|state| state.staged = Some(Ok(vec!["a.txt".to_string()])));
+    let script = Arc::new(Scripted::new(Box::new(write.process.clone()), vec![Step::Loop("claude-repeat.stdout"), Step::Answer(done())]));
+    let worktrees = format!("{}/model-gateway/worktrees", write.common());
+    // The delegate leaves uncommitted work in its worktree before it is cancelled.
+    script.before_spawn({
+        let worktrees = worktrees.clone();
+        move |index| {
+            if index == 0 {
+                let dir = std::fs::read_dir(&worktrees).expect("the worktree").flatten().next().expect("one worktree").path();
+                std::fs::write(dir.join("unfinished.txt"), "half a change").expect("uncommitted work");
+            }
+        }
+    });
+    let mut write = write;
+    write.machine.runtime.process = Box::new(Shared(Arc::clone(&script)));
+    let steering = r#","max_price_usd":0.1,"steering":{"max_followups":1,"max_seconds":900,"max_usd":1.0,"rules":{"repeat":{"calls":5}}}"#;
+    let result = write.run(&claude_write(steering)).expect("a result");
+    assert_eq!(text(&result, "status"), "ok", "{result:?}");
+    assert_eq!(script.launched(), 2);
+    let kept = write.kept();
+    assert_eq!(kept.len(), 2, "both worktrees stay in the kept list");
+    let paths: Vec<String> = kept.iter().filter_map(|entry| member(entry, "path").and_then(Value::as_str).map(str::to_string)).collect();
+    assert_ne!(paths[0], paths[1], "two runs never share a worktree");
+    assert_eq!(std::fs::read_to_string(format!("{}/unfinished.txt", paths[0])).expect("the work is still there"), "half a change");
+    assert!(!std::path::Path::new(&paths[1]).join("unfinished.txt").exists());
+    // Nothing was staged, removed or deleted for the cancelled run; only the follow-up was staged.
+    let calls = write.git.calls();
+    assert!(!calls.iter().any(|call| call.starts_with("remove ") || call.starts_with("branch ") || call.contains(&format!("stage {}", paths[0]))), "{calls:?}");
+    assert!(calls.contains(&format!("stage {}", paths[1])), "{calls:?}");
+    // The follow-up is told where the kept work is and not to touch it.
+    let prompt = write.prompt(&result);
+    assert!(prompt.contains(&format!("Its worktree {} on branch", paths[0])) && prompt.contains("nothing was reset"), "{prompt}");
+}

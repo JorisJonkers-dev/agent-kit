@@ -22,7 +22,10 @@ same for every client. Each line has `v` (the schema version, `1`), `seq`
 | `tool.started`, `tool.finished` | a tool call: `gen_ai.tool.call.id`, `gen_ai.tool.name`, `input` (started), `status` (`ok` or `error`) and `output` (finished), each cut at 2,000 characters |
 | `usage` | tokens and dollars the client reported: `gen_ai.usage.input_tokens` (the cached prompt included, as in the ledger), `gen_ai.usage.output_tokens`, `cached_input_tokens`, `cost_usd` (`null` when the client prices nothing) |
 | `stall` | the client wrote nothing for the threshold: `silent_s`, `threshold_s`, `cancel_at_s` |
-| `cancel` | the run is being cancelled: `by` (`owner` or `stall`) and `reason` |
+| `cancel` | the run is being cancelled: `by` (`owner`, `stall` or `steering`) and `reason` |
+| `steer.matched` | a steering rule matched (`steering.md`): `rule`, `detail`; the run is then cancelled (`cancel` with `by: steering`) |
+| `steer.followup`, `steer.started` | the run's follow-up (`to_run`) and, on the follow-up, the run it follows (`from_run`): `chain`, `rule`, `followup` |
+| `steer.stopped` | the chain ended without a follow-up: `rule`, `reason` (a limit, `stop-unconfirmed`, the owner's cancel) |
 | `run.finished` | exactly once: `status` (`ok`, `failed`, `cancelled`, `lost`), `exit_code`, `signal`, `reason`, `failure`, `stderr_tail`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `cached_input_tokens`, `cost_usd`, `pid`, `duration_s` |
 
 `message`, `plan`, `tool.*` and `usage` come from the client's stdout, one
@@ -84,7 +87,7 @@ model-gateway gc [--days N] [--dry-run] [--json]
   the run ends as `cancelled` with exactly one `run.finished`. Its gateway
   writes the finish; only when that gateway is gone does `cancel` write it.
   A cancelled delegation is never retried, and a batch skips what depends on
-  it.
+  it. On a run of a steering chain it stops the whole chain: no follow-up starts after it.
 - `gc` removes the directories of runs that ended more than `--days` (30)
   days ago, notes it in the index, and drops rotated index files that old. It
   never touches a run that is still going.
