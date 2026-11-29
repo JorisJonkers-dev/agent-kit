@@ -64,7 +64,7 @@ fn an_error_is_worded_with_its_place_and_a_file_failure_is_unexpected() {
 }
 
 fn entry(families: &[&str], code: bool, history: bool, at: &str) -> Entry {
-    Entry { families: families.iter().map(|family| (*family).to_string()).collect(), code, history, updated_at: at.to_string() }
+    Entry { families: families.iter().map(|family| (*family).to_string()).collect(), unrouted: Vec::new(), code, history, updated_at: at.to_string() }
 }
 
 #[test]
@@ -93,6 +93,23 @@ fn the_allowlist_reads_and_writes_the_file_the_node_runner_does() {
         ("{\"version\":1,\"repositories\":{\"a\":{\"families\":[],\"updated_at\":\"x\",\"history\":null}}}", "repositories.a.history must be true or false"),
     ] {
         assert_eq!(parse_allowlist(text), Err(ShapeError(message.to_string())), "{text}");
+    }
+}
+
+#[test]
+fn a_family_no_client_serves_is_kept_apart_not_refused_and_survives_a_rewrite() {
+    let text = "{\"version\":1,\"repositories\":{\"a\":{\"families\":[\"tencent\",\"google\",\"zhipuu\"],\"updated_at\":\"x\"},\"b\":{\"families\":[\"opencode\"],\"updated_at\":\"y\"}}}";
+    let list = parse_allowlist(text).expect("the gateway's families parse");
+    let a = list.get("a").expect("a");
+    assert_eq!((a.families.as_slice(), a.unrouted.as_slice()), (&["google".to_string()][..], &["tencent".to_string(), "zhipuu".to_string()][..]));
+    assert_eq!(list.get("b").map(|b| (b.families.len(), b.unrouted.clone())), Some((0, vec!["opencode".to_string()])));
+    // Rewriting the file for another repository keeps the names the gateway reads.
+    let rewritten = list.with_entry("c", entry(&["openai"], false, false, "z")).to_text();
+    assert!(rewritten.contains("\"tencent\"") && rewritten.contains("\"opencode\""), "{rewritten}");
+    assert_eq!(parse_allowlist(&rewritten).expect("reads back").get("a"), list.get("a"));
+    for (body, message) in [("\"x\"", "repositories.a.families must be a list"), ("[1]", "repositories.a.families[0] must be a non-empty string"), ("[\"\"]", "repositories.a.families[0] must be a non-empty string"), ("[null]", "repositories.a.families[0] must be a non-empty string")] {
+        let text = format!("{{\"version\":1,\"repositories\":{{\"a\":{{\"families\":{body},\"updated_at\":\"x\"}}}}}}");
+        assert_eq!(parse_allowlist(&text), Err(ShapeError(message.to_string())), "{body}");
     }
 }
 

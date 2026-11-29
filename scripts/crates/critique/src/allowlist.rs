@@ -13,7 +13,12 @@ pub use crate::family::ALLOWLIST_FAMILIES;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
+    /// The families this entry names that a client serves: the only ones a critic may come from.
     pub families: Vec<String>,
+    /// The names the entry holds that no client of this runner serves (the gateway's own families, or a misspelling).
+    /// They allow no critic; they are kept so a rewrite of the file does not drop what the gateway reads, and
+    /// `prepare` lists them.
+    pub unrouted: Vec<String>,
     /// Whether the repository may send code, not only documents. An entry recorded before the permission existed reads as false.
     pub code: bool,
     /// Whether the repository may send its history. An entry recorded before the permission existed reads as false.
@@ -46,7 +51,7 @@ impl Allowlist {
     pub fn to_text(&self) -> String {
         let mut repositories = Object::new();
         for (key, entry) in &self.repositories {
-            let families = Value::Arr(entry.families.iter().map(|family| Value::str(family)).collect());
+            let families = Value::Arr(entry.families.iter().chain(&entry.unrouted).map(|family| Value::str(family)).collect());
             let mut fields = vec![("code", Value::Bool(entry.code)), ("families", families), ("history", Value::Bool(entry.history))];
             fields.push(("updated_at", Value::str(&entry.updated_at)));
             repositories.set(key, json::object(fields));
@@ -56,15 +61,18 @@ impl Allowlist {
     }
 }
 
-/// Reads the allowlist file; an entry naming a family no client serves does not parse. A `public` flag an older
+/// Reads the allowlist file. The model gateway reads the same file and takes any family name, so a name no client of
+/// this runner serves is kept in the entry's `unrouted`, not refused; wrong types and bad JSON still are. A `public` flag an older
 /// `allow` recorded is ignored, and dropped the next time the file is written.
 pub fn parse_allowlist(text: &str) -> Result<Allowlist, ShapeError> {
     let value = json::parse(text).map_err(ShapeError)?;
     let file = Fields::of(&value, "")?;
     let repositories = file.entries("repositories", |entry, _| {
+        let (families, unrouted) = entry.split_list("families", &ALLOWLIST_FAMILIES)?;
         Ok(Entry {
             code: if entry.has("code") { entry.boolean("code")? } else { false },
-            families: entry.one_of_list("families", &ALLOWLIST_FAMILIES)?,
+            families,
+            unrouted,
             history: if entry.has("history") { entry.boolean("history")? } else { false },
             updated_at: entry.string("updated_at")?,
         })

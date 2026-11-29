@@ -72,14 +72,16 @@ pub struct Permission {
 /// else its allowlist entry; `None` when it has none.
 pub fn permission(runtime: &Runtime, repository: &Resolved) -> Result<Option<Permission>, CritiqueError> {
     if location_of(&repository.key).is_some_and(|location| repository_visibility(&runtime.gateway, &location).is_public()) {
-        return Ok(Some(Permission { entry: public_entry(), public: true }));
+        // Not held to the file, so a file that does not read is no reason to refuse; its unrouted names are still reported.
+        let unrouted = read_allowlist(runtime).ok().and_then(|list| list.get(&repository.key).map(|entry| entry.unrouted.clone())).unwrap_or_default();
+        return Ok(Some(Permission { entry: Entry { unrouted, ..public_entry() }, public: true }));
     }
     Ok(read_allowlist(runtime)?.get(&repository.key).map(|entry| Permission { entry: entry.clone(), public: false }))
 }
 
 /// What a public repository is held to, whatever its allowlist entry says: every family, with code and history.
 pub fn public_entry() -> Entry {
-    Entry { code: true, families: ALLOWLIST_FAMILIES.iter().map(|family| family.to_string()).collect(), history: true, updated_at: String::new() }
+    Entry { code: true, families: ALLOWLIST_FAMILIES.iter().map(|family| family.to_string()).collect(), unrouted: Vec::new(), history: true, updated_at: String::new() }
 }
 
 /// An allowlist key, `<host>/<owner>/<repo>`, read back as the location it was made from.
