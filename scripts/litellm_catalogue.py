@@ -57,6 +57,12 @@ CANONICAL = "canonical"
 # one of these is reached only by a key holding the access group of the same name, and no
 # workstation route holds it: Claude is never used through LiteLLM from a workstation.
 WITHHELD_ROUTES = frozenset({"anthropic"})
+# A `paid/<model>` group is held through the access group `paid` alone. The published catalogue
+# records such a group with no access group and `public: true` (it is not in `canonical`), so a
+# reader that took that at face value would reach it only through a public gate: no key holds
+# one for it, and the paid provider came out empty. A paid group is never public-only.
+PAID_PREFIX = "paid/"
+PAID_ACCESS_GROUP = "paid"
 
 Runner = Callable[[Sequence[str]], "subprocess.CompletedProcess[str]"]
 
@@ -330,6 +336,9 @@ def canonical_groups(
             continue
         public = group.get("public") is True
         own = group.get("access_groups")
+        if name.startswith(PAID_PREFIX):
+            public = False
+            own = [PAID_ACCESS_GROUP]
         deployments = [d for d in group.get("deployments", []) if isinstance(d, dict)]
         withheld = {str(d.get("route", "")) for d in deployments} & WITHHELD_ROUTES
         if withheld:

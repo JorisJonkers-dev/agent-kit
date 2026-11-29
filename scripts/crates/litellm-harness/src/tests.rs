@@ -114,10 +114,10 @@ fn the_rendered_table_has_routes_with_providers_and_holds_no_key() {
         assert_eq!(route["provider"], format!("litellm-{agent}"));
         assert!(route["key_env"].as_str().unwrap().starts_with("LITELLM_"));
         assert!(
-            // paid and auto hold only paid/<model> and auto/<model> groups, which the published catalogue lists
-            // once the sync plans them.
-            !model_ids(route).unwrap().is_empty() || matches!(agent, "local" | "free" | "paid" | "auto"),
-            "only local, free, paid and auto have no usable model yet"
+            // Only the local server may be empty, until a local/* model is probed. The paid and auto routes
+            // must list their paid/ and auto/ groups: a stale catalogue snapshot once left them with none.
+            !model_ids(route).unwrap().is_empty() || agent == "local",
+            "only local may have no usable model"
         );
     }
     assert!(!body.contains("sk-"));
