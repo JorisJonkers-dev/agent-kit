@@ -152,6 +152,28 @@ fn an_expired_claude_login_is_refused_with_a_message_that_holds_no_token() {
 }
 
 #[test]
+fn a_claude_login_whose_expiry_cannot_be_read_is_refused() {
+    for expires in [r#""tomorrow""#, "null", "{}"] {
+        let disk = Disk::default();
+        disk.files.lock().expect("files").insert("/home/me/.claude/.credentials.json".to_string(), format!(r#"{{"claudeAiOauth":{{"accessToken":"linux-secret","expiresAt":{expires}}}}}"#));
+        let (code, message) = linux_launch(&disk, &claude_env(), &[]).expect_err("refused");
+        assert_eq!(code, "credential-expired", "{expires}");
+        assert!(message.contains("unreadable expiresAt") && !message.contains("linux-secret"), "{message}");
+    }
+}
+
+#[test]
+fn with_no_home_and_no_config_dir_there_is_no_credentials_file_to_read() {
+    let disk = Disk::default();
+    disk.files.lock().expect("files").insert("/.claude/.credentials.json".to_string(), login(super::sandbox::SBX_NOW + 60_000));
+    let mut env = claude_env();
+    env.insert("HOME".to_string(), String::new());
+    env.insert("CLAUDE_CONFIG_DIR".to_string(), String::new());
+    let (code, _) = linux_launch(&disk, &env, &[]).expect_err("refused");
+    assert_eq!(code, "sandbox-unsupported");
+}
+
+#[test]
 fn an_expired_keychain_login_is_refused_too() {
     let disk = Disk::default();
     let sbx = Sbx::new(|args| if args.first() == Some(&"find-generic-password") { answer(&login(super::sandbox::SBX_NOW), "", 0) } else { healthy(args) });

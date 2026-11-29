@@ -165,9 +165,7 @@ impl ClientRun<'_> {
         let credential = match self.credential_of(request) {
             Ok(credential) => credential,
             Err(error) => {
-                if let Some(home) = home.as_ref() {
-                    let _ = self.files.remove(&home.dir);
-                }
+                home.iter().for_each(|home| drop(self.files.remove(&home.dir)));
                 return Err(error.into());
             }
         };
@@ -345,15 +343,18 @@ impl ClientRun<'_> {
         let Some(token) = login.get("accessToken").and_then(Value::as_str).filter(|token| !token.is_empty()) else {
             return Ok(None);
         };
-        if let Some(Value::Num(expires)) = login.get("expiresAt") {
-            if *expires <= self.clock.now_ms() as f64 {
-                return Err(GatewayError::new(
-                    "credential-expired",
-                    format!("claude: the subscription login in {source} expired; sign in again with `claude` (or set CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`) before a claude launch"),
-                ));
-            }
+        let expired = match login.get("expiresAt") {
+            None => None,
+            Some(Value::Num(expires)) if expires.is_finite() => (*expires <= self.clock.now_ms() as f64).then_some("expired"),
+            Some(_) => Some("has an unreadable expiresAt"),
+        };
+        match expired {
+            Some(why) => Err(GatewayError::new(
+                "credential-expired",
+                format!("claude: the subscription login in {source} {why}; sign in again with `claude` (or set CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`) before a claude launch"),
+            )),
+            None => Ok(Some(token.to_string())),
         }
-        Ok(Some(token.to_string()))
     }
 
     /// What a client but Pi is granted in its sandbox: the grants of its recipe (the sbx plan's input, ADR-0019),
