@@ -104,11 +104,6 @@
           "maxTokens": 32768
         },
         {
-          "id": "mistral-large",
-          "contextWindow": 1048576,
-          "maxTokens": 32768
-        },
-        {
           "id": "mistral-large-4",
           "contextWindow": 1048576,
           "maxTokens": 32768
@@ -135,11 +130,6 @@
         },
         {
           "id": "mistral-small",
-          "contextWindow": 262144,
-          "maxTokens": 32768
-        },
-        {
-          "id": "mistral-vibe-cli",
           "contextWindow": 262144,
           "maxTokens": 32768
         },
@@ -293,11 +283,6 @@
           "maxTokens": 32768
         },
         {
-          "id": "mistral-large",
-          "contextWindow": 1048576,
-          "maxTokens": 32768
-        },
-        {
           "id": "mistral-large-4",
           "contextWindow": 1048576,
           "maxTokens": 32768
@@ -324,11 +309,6 @@
         },
         {
           "id": "mistral-small",
-          "contextWindow": 262144,
-          "maxTokens": 32768
-        },
-        {
-          "id": "mistral-vibe-cli",
           "contextWindow": 262144,
           "maxTokens": 32768
         },
@@ -482,11 +462,6 @@
           "maxTokens": 32768
         },
         {
-          "id": "mistral-large",
-          "contextWindow": 1048576,
-          "maxTokens": 32768
-        },
-        {
           "id": "mistral-large-4",
           "contextWindow": 1048576,
           "maxTokens": 32768
@@ -513,11 +488,6 @@
         },
         {
           "id": "mistral-small",
-          "contextWindow": 262144,
-          "maxTokens": 32768
-        },
-        {
-          "id": "mistral-vibe-cli",
           "contextWindow": 262144,
           "maxTokens": 32768
         },
@@ -614,6 +584,16 @@
           }
         },
         {
+          "id": "free/ai-synthetic-video-detector",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/aion-3.0",
           "maxTokens": 32768,
           "cost": {
@@ -644,17 +624,6 @@
           }
         },
         {
-          "id": "free/ampersand-v0.1",
-          "contextWindow": 1000000,
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0,
-            "output": 0,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          }
-        },
-        {
           "id": "free/apertus-v1.5-8b",
           "maxTokens": 32768,
           "cost": {
@@ -665,7 +634,7 @@
           }
         },
         {
-          "id": "free/aura-1",
+          "id": "free/aqa",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -896,7 +865,47 @@
           }
         },
         {
+          "id": "free/deepseek-r1-0528",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/deepseek-v3",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/deepseek-v3.1",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/deepseek-v3.2",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/deepseek-v4-flash",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -916,7 +925,7 @@
           }
         },
         {
-          "id": "free/deepseek-v4.1-flash",
+          "id": "free/deepseek-v4-flash-vision-exp",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -926,7 +935,17 @@
           }
         },
         {
-          "id": "free/dots-3-note-preview",
+          "id": "free/deepseek-v4-pro",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/deepseek-v4.1-flash",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -1028,6 +1047,16 @@
           }
         },
         {
+          "id": "free/gemini-3.1-pro",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/gemini-3.1-pro-preview",
           "maxTokens": 32768,
           "cost": {
@@ -1048,6 +1077,16 @@
           }
         },
         {
+          "id": "free/gemini-3.5-flash",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/gemini-3.5-flash-lite",
           "maxTokens": 32768,
           "cost": {
@@ -1059,6 +1098,16 @@
         },
         {
           "id": "free/gemini-3.6-flash",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gemini-3.7-flash",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -1118,6 +1167,26 @@
           }
         },
         {
+          "id": "free/gemini-decision-1",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gemini-flash",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/gemini-flash-lite",
           "maxTokens": 32768,
           "cost": {
@@ -1138,7 +1207,7 @@
           }
         },
         {
-          "id": "free/gemma-4-12b",
+          "id": "free/gemma-4-26b",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -1148,7 +1217,7 @@
           }
         },
         {
-          "id": "free/gemma-4-26b",
+          "id": "free/gemma-4-26b-a4b",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -1268,6 +1337,16 @@
           }
         },
         {
+          "id": "free/gliner2-pii",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/glm-4.5-flash",
           "maxTokens": 32768,
           "cost": {
@@ -1338,6 +1417,26 @@
           }
         },
         {
+          "id": "free/glm-5.3",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/glm-5.3-fast",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/glm-5.3-flash",
           "maxTokens": 32768,
           "cost": {
@@ -1369,7 +1468,167 @@
           }
         },
         {
+          "id": "free/google-gemma-3-27b-it",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/google-gemma-4-26b-a4b-it",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/google-gemma-4-31b-it",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-4.1",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-4.1-mini",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/gpt-4o",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-4o-aug",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-4o-mini",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-5",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-5-mini",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-5-nano",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-5-pro",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-5.1",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-5.2",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-5.2-pro",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-5.3-codex",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-5.4",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -1389,7 +1648,57 @@
           }
         },
         {
+          "id": "free/gpt-5.4-nano",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-5.4-pro",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-6-luna",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-6.1-sol",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/gpt-oss-120b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-oss-120b-cs",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -1419,7 +1728,37 @@
           }
         },
         {
-          "id": "free/granite-4.0-micro",
+          "id": "free/grok-4.20-multi-agent",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/grok-4.3",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/grok-4.5",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/grok-4.6",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -1449,6 +1788,16 @@
           }
         },
         {
+          "id": "free/hy3",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/hy4-flash",
           "maxTokens": 32768,
           "cost": {
@@ -1469,6 +1818,16 @@
           }
         },
         {
+          "id": "free/inkling",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/ising-calibration-1.5-31b",
           "maxTokens": 32768,
           "cost": {
@@ -1479,7 +1838,7 @@
           }
         },
         {
-          "id": "free/k2-horizon",
+          "id": "free/kimi-k2.6",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -1499,6 +1858,16 @@
           }
         },
         {
+          "id": "free/kimi-k3",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/kimi-k3.1-pro",
           "maxTokens": 32768,
           "cost": {
@@ -1509,17 +1878,7 @@
           }
         },
         {
-          "id": "free/l3-70b-euryale-v2.1",
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0,
-            "output": 0,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          }
-        },
-        {
-          "id": "free/l3-8b-stheno-v3.2",
+          "id": "free/l3.3-ms-nevoria-70b",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -1571,7 +1930,6 @@
         },
         {
           "id": "free/ling-3.2-flash",
-          "contextWindow": 1048576,
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -1601,7 +1959,37 @@
           }
         },
         {
+          "id": "free/llama-3.2-3b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/llama-3.3-70b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/llama-3.3-70b-instruct-fp8-fast",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/llama-4-maverick",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -1641,16 +2029,6 @@
           }
         },
         {
-          "id": "free/manta-flash-1.0",
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0,
-            "output": 0,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          }
-        },
-        {
           "id": "free/manta-mini-1.0",
           "maxTokens": 32768,
           "cost": {
@@ -1671,7 +2049,17 @@
           }
         },
         {
-          "id": "free/mercury-decide",
+          "id": "free/meta-llama-3-1-8b-instruct",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/meta-llama-3-3-70b-instruct",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -1721,7 +2109,7 @@
           }
         },
         {
-          "id": "free/mindshub-air",
+          "id": "free/minicpm5-2b",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -1731,7 +2119,17 @@
           }
         },
         {
-          "id": "free/minicpm5-2b",
+          "id": "free/minimax-m2.1",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/minimax-m2.5",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -1772,16 +2170,6 @@
         },
         {
           "id": "free/ministral-14b-2512",
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0,
-            "output": 0,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          }
-        },
-        {
-          "id": "free/ministral-3-8b-instruct",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -1861,7 +2249,47 @@
           }
         },
         {
+          "id": "free/mistral-large-4-1t-a52b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/mistral-nemo-instruct-2407",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/mistral-small",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/mistral-small-24b-instruct-2501",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/mistral-small-3.1",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -1891,6 +2319,16 @@
           }
         },
         {
+          "id": "free/mistral-small-4",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/mistral-tiny-2407",
           "maxTokens": 32768,
           "cost": {
@@ -1901,7 +2339,17 @@
           }
         },
         {
-          "id": "free/mn-violet-lotus-12b",
+          "id": "free/moonshot-kimi-k2-instruct",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/muse-ember",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -1912,7 +2360,36 @@
         },
         {
           "id": "free/muse-glimmer-30b",
-          "contextWindow": 131072,
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/muse-spark-1-1",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/muse-spark-open",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/muse-wonder-1.0",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -1923,7 +2400,6 @@
         },
         {
           "id": "free/nemotron-3-nano-omni-30b-a3b-reasoning",
-          "contextWindow": 256000,
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -1934,7 +2410,6 @@
         },
         {
           "id": "free/nemotron-3-ultra-550b-a55b",
-          "contextWindow": 1000000,
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -1954,8 +2429,17 @@
           }
         },
         {
+          "id": "free/nemotron-3.5-content-safety",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/nemotron-3.5-lightning",
-          "contextWindow": 1000000,
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -1976,7 +2460,7 @@
           }
         },
         {
-          "id": "free/nemotron-sea-lion-v4.8-120b-a12b",
+          "id": "free/nemotron-3.5-super-vl-120b-a12b",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -2016,7 +2500,57 @@
           }
         },
         {
-          "id": "free/nova-furry-pony",
+          "id": "free/nvclip",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/nvidia-nemotron-3-5-super-vl-120b-a12b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/nvidia-nemotron-3-super-120b-a12b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/nvidia-nemotron-3-ultra-550b-a55b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/o3",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/o3-pro",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -2057,6 +2591,26 @@
         },
         {
           "id": "free/open-mistral-nemo",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/openai-gpt-oss-120b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/openai-gpt-oss-20b",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -2107,7 +2661,7 @@
           }
         },
         {
-          "id": "free/prefect-pony",
+          "id": "free/qwen-mt-plus",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -2127,17 +2681,7 @@
           }
         },
         {
-          "id": "free/qwen-sea-lion-v4.5-27b-it",
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0,
-            "output": 0,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          }
-        },
-        {
-          "id": "free/qwen2.5-coder-32b",
+          "id": "free/qwen2.5-72b-instruct",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -2157,7 +2701,7 @@
           }
         },
         {
-          "id": "free/qwen2.5-vl-7b-instruct-awq",
+          "id": "free/qwen3-14b",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -2167,7 +2711,137 @@
           }
         },
         {
-          "id": "free/qwen3-coder-30-a3b-instruct",
+          "id": "free/qwen3-235b-a22b-2507",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3-30b-a3b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3-32b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3-coder-480b-a35b-instruct",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3-coder-next",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3-next-80b-a3b-instruct",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3-vl-235b-a22b-instruct",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3-vl-30b-a3b-instruct",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3.5-27b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3.5-35b-a3b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3.5-397b-a17b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3.5-9b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3.5-omni-flash",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3.5-omni-plus",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -2207,7 +2881,117 @@
           }
         },
         {
+          "id": "free/qwen3.7-max",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3.8-2.4t-a95b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/qwen3.8-27b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3.8-flash",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3.8-max",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3.8-max-0902",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen4-max",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/seed-2.0-code",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/seed-2.0-lite",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/seed-2.0-mini",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/seed-2.0-pro",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/seed-2.1-turbo",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -2227,37 +3011,57 @@
           }
         },
         {
+          "id": "free/solar-mini-4",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/solar-pro4",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/solaria-3",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/starcoder2-15b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/step-3.7-flash",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/step-5-preview",
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0,
-            "output": 0,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          }
-        },
-        {
-          "id": "free/swe-1-6-slow",
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0,
-            "output": 0,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          }
-        },
-        {
-          "id": "free/syn-pro",
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0,
-            "output": 0,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          }
-        },
-        {
-          "id": "free/tagflow-code-27b",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -2307,16 +3111,6 @@
           }
         },
         {
-          "id": "free/tunix-pony",
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0,
-            "output": 0,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          }
-        },
-        {
           "id": "free/typhoon-v2.5-30b-a3b-instruct",
           "maxTokens": 32768,
           "cost": {
@@ -2337,7 +3131,7 @@
           }
         },
         {
-          "id": "free/xing4.0-29b-a4b",
+          "id": "free/zai-glm-5-1",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -2365,6 +3159,167 @@
       "data_scope": "any",
       "models": [
         {
+          "id": "paid/codestral",
+          "contextWindow": 256000,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/deepseek-v4.1-flash",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/gemini-decision-1",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/glm-5",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/glm-5.3",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/glm-5.3-flash",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/gpt-6-luna",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/hy3",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/hy4-preview",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/jev-1.14.0",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/kimi-k2.7-code",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/longcat-2.5",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/magistral-small",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mimo-v2.6-flash",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mimo-v2.6-pro",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/minimax-m3.1-flash",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/ministral-14b",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/ministral-3b",
+          "contextWindow": 131072,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/ministral-8b",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-code",
+          "contextWindow": 256000,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-code-fim",
+          "contextWindow": 256000,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-large-4",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-large-4-0",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-medium",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-medium-3",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-medium-3.5",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-small",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-vibe-cli-fast",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-vibe-cli-with-tools",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/muse-spark-1.2",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/muse-spark-1.3",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/qwen3.8-flash",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/step-5-preview",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/voxtral-small",
+          "contextWindow": 32768,
+          "maxTokens": 16384
+        },
+        {
+          "id": "paid/zai-glm",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
           "id": "tier-vibe",
           "maxTokens": 32768
         }
@@ -2376,6 +3331,167 @@
       "key_env": "LITELLM_TIER_GO_CHEAP_KEY",
       "data_scope": "any",
       "models": [
+        {
+          "id": "paid/codestral",
+          "contextWindow": 256000,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/deepseek-v4.1-flash",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/gemini-decision-1",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/glm-5",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/glm-5.3",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/glm-5.3-flash",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/gpt-6-luna",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/hy3",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/hy4-preview",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/jev-1.14.0",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/kimi-k2.7-code",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/longcat-2.5",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/magistral-small",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mimo-v2.6-flash",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mimo-v2.6-pro",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/minimax-m3.1-flash",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/ministral-14b",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/ministral-3b",
+          "contextWindow": 131072,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/ministral-8b",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-code",
+          "contextWindow": 256000,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-code-fim",
+          "contextWindow": 256000,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-large-4",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-large-4-0",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-medium",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-medium-3",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-medium-3.5",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-small",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-vibe-cli-fast",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-vibe-cli-with-tools",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/muse-spark-1.2",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/muse-spark-1.3",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/qwen3.8-flash",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/step-5-preview",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/voxtral-small",
+          "contextWindow": 32768,
+          "maxTokens": 16384
+        },
+        {
+          "id": "paid/zai-glm",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
         {
           "id": "tier-go-cheap",
           "maxTokens": 32768
@@ -2409,6 +3525,16 @@
           }
         },
         {
+          "id": "free/ai-synthetic-video-detector",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/aion-3.0",
           "maxTokens": 32768,
           "cost": {
@@ -2439,17 +3565,6 @@
           }
         },
         {
-          "id": "free/ampersand-v0.1",
-          "contextWindow": 1000000,
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0,
-            "output": 0,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          }
-        },
-        {
           "id": "free/apertus-v1.5-8b",
           "maxTokens": 32768,
           "cost": {
@@ -2460,7 +3575,7 @@
           }
         },
         {
-          "id": "free/aura-1",
+          "id": "free/aqa",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -2691,7 +3806,47 @@
           }
         },
         {
+          "id": "free/deepseek-r1-0528",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/deepseek-v3",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/deepseek-v3.1",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/deepseek-v3.2",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/deepseek-v4-flash",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -2711,7 +3866,7 @@
           }
         },
         {
-          "id": "free/deepseek-v4.1-flash",
+          "id": "free/deepseek-v4-flash-vision-exp",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -2721,7 +3876,17 @@
           }
         },
         {
-          "id": "free/dots-3-note-preview",
+          "id": "free/deepseek-v4-pro",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/deepseek-v4.1-flash",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -2823,6 +3988,16 @@
           }
         },
         {
+          "id": "free/gemini-3.1-pro",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/gemini-3.1-pro-preview",
           "maxTokens": 32768,
           "cost": {
@@ -2843,6 +4018,16 @@
           }
         },
         {
+          "id": "free/gemini-3.5-flash",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/gemini-3.5-flash-lite",
           "maxTokens": 32768,
           "cost": {
@@ -2854,6 +4039,16 @@
         },
         {
           "id": "free/gemini-3.6-flash",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gemini-3.7-flash",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -2913,6 +4108,26 @@
           }
         },
         {
+          "id": "free/gemini-decision-1",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gemini-flash",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/gemini-flash-lite",
           "maxTokens": 32768,
           "cost": {
@@ -2933,7 +4148,7 @@
           }
         },
         {
-          "id": "free/gemma-4-12b",
+          "id": "free/gemma-4-26b",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -2943,7 +4158,7 @@
           }
         },
         {
-          "id": "free/gemma-4-26b",
+          "id": "free/gemma-4-26b-a4b",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3063,6 +4278,16 @@
           }
         },
         {
+          "id": "free/gliner2-pii",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/glm-4.5-flash",
           "maxTokens": 32768,
           "cost": {
@@ -3133,6 +4358,26 @@
           }
         },
         {
+          "id": "free/glm-5.3",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/glm-5.3-fast",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/glm-5.3-flash",
           "maxTokens": 32768,
           "cost": {
@@ -3164,7 +4409,167 @@
           }
         },
         {
+          "id": "free/google-gemma-3-27b-it",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/google-gemma-4-26b-a4b-it",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/google-gemma-4-31b-it",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-4.1",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-4.1-mini",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/gpt-4o",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-4o-aug",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-4o-mini",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-5",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-5-mini",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-5-nano",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-5-pro",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-5.1",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-5.2",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-5.2-pro",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-5.3-codex",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-5.4",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3184,7 +4589,57 @@
           }
         },
         {
+          "id": "free/gpt-5.4-nano",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-5.4-pro",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-6-luna",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-6.1-sol",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/gpt-oss-120b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/gpt-oss-120b-cs",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3214,7 +4669,37 @@
           }
         },
         {
-          "id": "free/granite-4.0-micro",
+          "id": "free/grok-4.20-multi-agent",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/grok-4.3",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/grok-4.5",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/grok-4.6",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3244,6 +4729,16 @@
           }
         },
         {
+          "id": "free/hy3",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/hy4-flash",
           "maxTokens": 32768,
           "cost": {
@@ -3264,6 +4759,16 @@
           }
         },
         {
+          "id": "free/inkling",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/ising-calibration-1.5-31b",
           "maxTokens": 32768,
           "cost": {
@@ -3274,7 +4779,7 @@
           }
         },
         {
-          "id": "free/k2-horizon",
+          "id": "free/kimi-k2.6",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3294,6 +4799,16 @@
           }
         },
         {
+          "id": "free/kimi-k3",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/kimi-k3.1-pro",
           "maxTokens": 32768,
           "cost": {
@@ -3304,17 +4819,7 @@
           }
         },
         {
-          "id": "free/l3-70b-euryale-v2.1",
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0,
-            "output": 0,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          }
-        },
-        {
-          "id": "free/l3-8b-stheno-v3.2",
+          "id": "free/l3.3-ms-nevoria-70b",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3366,7 +4871,6 @@
         },
         {
           "id": "free/ling-3.2-flash",
-          "contextWindow": 1048576,
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3396,7 +4900,37 @@
           }
         },
         {
+          "id": "free/llama-3.2-3b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/llama-3.3-70b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/llama-3.3-70b-instruct-fp8-fast",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/llama-4-maverick",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3436,16 +4970,6 @@
           }
         },
         {
-          "id": "free/manta-flash-1.0",
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0,
-            "output": 0,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          }
-        },
-        {
           "id": "free/manta-mini-1.0",
           "maxTokens": 32768,
           "cost": {
@@ -3466,7 +4990,17 @@
           }
         },
         {
-          "id": "free/mercury-decide",
+          "id": "free/meta-llama-3-1-8b-instruct",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/meta-llama-3-3-70b-instruct",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3516,7 +5050,7 @@
           }
         },
         {
-          "id": "free/mindshub-air",
+          "id": "free/minicpm5-2b",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3526,7 +5060,17 @@
           }
         },
         {
-          "id": "free/minicpm5-2b",
+          "id": "free/minimax-m2.1",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/minimax-m2.5",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3567,16 +5111,6 @@
         },
         {
           "id": "free/ministral-14b-2512",
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0,
-            "output": 0,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          }
-        },
-        {
-          "id": "free/ministral-3-8b-instruct",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3656,7 +5190,47 @@
           }
         },
         {
+          "id": "free/mistral-large-4-1t-a52b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/mistral-nemo-instruct-2407",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/mistral-small",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/mistral-small-24b-instruct-2501",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/mistral-small-3.1",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3686,6 +5260,16 @@
           }
         },
         {
+          "id": "free/mistral-small-4",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/mistral-tiny-2407",
           "maxTokens": 32768,
           "cost": {
@@ -3696,7 +5280,17 @@
           }
         },
         {
-          "id": "free/mn-violet-lotus-12b",
+          "id": "free/moonshot-kimi-k2-instruct",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/muse-ember",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3707,7 +5301,36 @@
         },
         {
           "id": "free/muse-glimmer-30b",
-          "contextWindow": 131072,
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/muse-spark-1-1",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/muse-spark-open",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/muse-wonder-1.0",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3718,7 +5341,6 @@
         },
         {
           "id": "free/nemotron-3-nano-omni-30b-a3b-reasoning",
-          "contextWindow": 256000,
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3729,7 +5351,6 @@
         },
         {
           "id": "free/nemotron-3-ultra-550b-a55b",
-          "contextWindow": 1000000,
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3749,8 +5370,17 @@
           }
         },
         {
+          "id": "free/nemotron-3.5-content-safety",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/nemotron-3.5-lightning",
-          "contextWindow": 1000000,
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3771,7 +5401,7 @@
           }
         },
         {
-          "id": "free/nemotron-sea-lion-v4.8-120b-a12b",
+          "id": "free/nemotron-3.5-super-vl-120b-a12b",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3811,7 +5441,57 @@
           }
         },
         {
-          "id": "free/nova-furry-pony",
+          "id": "free/nvclip",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/nvidia-nemotron-3-5-super-vl-120b-a12b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/nvidia-nemotron-3-super-120b-a12b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/nvidia-nemotron-3-ultra-550b-a55b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/o3",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/o3-pro",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3852,6 +5532,26 @@
         },
         {
           "id": "free/open-mistral-nemo",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/openai-gpt-oss-120b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/openai-gpt-oss-20b",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3902,7 +5602,7 @@
           }
         },
         {
-          "id": "free/prefect-pony",
+          "id": "free/qwen-mt-plus",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3922,17 +5622,7 @@
           }
         },
         {
-          "id": "free/qwen-sea-lion-v4.5-27b-it",
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0,
-            "output": 0,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          }
-        },
-        {
-          "id": "free/qwen2.5-coder-32b",
+          "id": "free/qwen2.5-72b-instruct",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3952,7 +5642,7 @@
           }
         },
         {
-          "id": "free/qwen2.5-vl-7b-instruct-awq",
+          "id": "free/qwen3-14b",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -3962,7 +5652,137 @@
           }
         },
         {
-          "id": "free/qwen3-coder-30-a3b-instruct",
+          "id": "free/qwen3-235b-a22b-2507",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3-30b-a3b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3-32b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3-coder-480b-a35b-instruct",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3-coder-next",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3-next-80b-a3b-instruct",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3-vl-235b-a22b-instruct",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3-vl-30b-a3b-instruct",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3.5-27b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3.5-35b-a3b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3.5-397b-a17b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3.5-9b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3.5-omni-flash",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3.5-omni-plus",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -4002,7 +5822,117 @@
           }
         },
         {
+          "id": "free/qwen3.7-max",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3.8-2.4t-a95b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/qwen3.8-27b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3.8-flash",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3.8-max",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen3.8-max-0902",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/qwen4-max",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/seed-2.0-code",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/seed-2.0-lite",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/seed-2.0-mini",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/seed-2.0-pro",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/seed-2.1-turbo",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -4022,37 +5952,57 @@
           }
         },
         {
+          "id": "free/solar-mini-4",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/solar-pro4",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/solaria-3",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/starcoder2-15b",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
+          "id": "free/step-3.7-flash",
+          "maxTokens": 32768,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        {
           "id": "free/step-5-preview",
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0,
-            "output": 0,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          }
-        },
-        {
-          "id": "free/swe-1-6-slow",
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0,
-            "output": 0,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          }
-        },
-        {
-          "id": "free/syn-pro",
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0,
-            "output": 0,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          }
-        },
-        {
-          "id": "free/tagflow-code-27b",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -4102,16 +6052,6 @@
           }
         },
         {
-          "id": "free/tunix-pony",
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0,
-            "output": 0,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          }
-        },
-        {
           "id": "free/typhoon-v2.5-30b-a3b-instruct",
           "maxTokens": 32768,
           "cost": {
@@ -4132,7 +6072,7 @@
           }
         },
         {
-          "id": "free/xing4.0-29b-a4b",
+          "id": "free/zai-glm-5-1",
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -4152,14 +6092,249 @@
       "provider": "litellm-paid",
       "key_env": "LITELLM_PAID_KEY",
       "data_scope": "any",
-      "models": []
+      "models": [
+        {
+          "id": "paid/codestral",
+          "contextWindow": 256000,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/deepseek-v4.1-flash",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/gemini-decision-1",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/glm-5",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/glm-5.3",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/glm-5.3-flash",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/gpt-6-luna",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/hy3",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/hy4-preview",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/jev-1.14.0",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/kimi-k2.7-code",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/longcat-2.5",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/magistral-small",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mimo-v2.6-flash",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mimo-v2.6-pro",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/minimax-m3.1-flash",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/ministral-14b",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/ministral-3b",
+          "contextWindow": 131072,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/ministral-8b",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-code",
+          "contextWindow": 256000,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-code-fim",
+          "contextWindow": 256000,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-large-4",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-large-4-0",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-medium",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-medium-3",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-medium-3.5",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-small",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-vibe-cli-fast",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/mistral-vibe-cli-with-tools",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/muse-spark-1.2",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/muse-spark-1.3",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/qwen3.8-flash",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/step-5-preview",
+          "maxTokens": 32768
+        },
+        {
+          "id": "paid/voxtral-small",
+          "contextWindow": 32768,
+          "maxTokens": 16384
+        },
+        {
+          "id": "paid/zai-glm",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        }
+      ]
     },
     {
       "agent": "auto",
       "provider": "litellm-auto",
       "key_env": "LITELLM_AUTO_KEY",
       "data_scope": "public",
-      "models": []
+      "models": [
+        {
+          "id": "auto/codestral",
+          "maxTokens": 32768
+        },
+        {
+          "id": "auto/deepseek-v4.1-flash",
+          "maxTokens": 32768
+        },
+        {
+          "id": "auto/gemini-decision-1",
+          "maxTokens": 32768
+        },
+        {
+          "id": "auto/glm-5",
+          "maxTokens": 32768
+        },
+        {
+          "id": "auto/glm-5.3",
+          "maxTokens": 32768
+        },
+        {
+          "id": "auto/glm-5.3-flash",
+          "maxTokens": 32768
+        },
+        {
+          "id": "auto/gpt-6-luna",
+          "maxTokens": 32768
+        },
+        {
+          "id": "auto/hy3",
+          "maxTokens": 32768
+        },
+        {
+          "id": "auto/kimi-k2.7-code",
+          "maxTokens": 32768
+        },
+        {
+          "id": "auto/mimo-v2.6-flash",
+          "maxTokens": 32768
+        },
+        {
+          "id": "auto/mimo-v2.6-pro",
+          "maxTokens": 32768
+        },
+        {
+          "id": "auto/minimax-m3.1-flash",
+          "maxTokens": 32768
+        },
+        {
+          "id": "auto/mistral-code",
+          "maxTokens": 32768
+        },
+        {
+          "id": "auto/mistral-code-fim",
+          "maxTokens": 32768
+        },
+        {
+          "id": "auto/mistral-large-4",
+          "maxTokens": 32768
+        },
+        {
+          "id": "auto/mistral-small",
+          "maxTokens": 32768
+        },
+        {
+          "id": "auto/qwen3.8-flash",
+          "maxTokens": 32768
+        },
+        {
+          "id": "auto/step-5-preview",
+          "maxTokens": 32768
+        }
+      ]
     }
   ]
 }

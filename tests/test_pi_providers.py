@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -82,14 +83,14 @@ def test_every_route_renders_one_provider_with_its_models() -> None:
     routes = data["litellm"]["routes"]
     assert table["base_url"] == data["litellm"]["base_url"]
     assert table["api"] == "openai-completions"
-    # A route with no usable model has no provider: local has none until a local/* model is probed, free
-    # none until a free group is, and paid and auto none until the
-    # catalogue lists their paid/* and auto/* groups for Pi. The routes that do have models keep the registry's
-    # order and key.
+    # A route with no usable model has no provider: local has none until a local/* model is probed. The
+    # paid, auto and free routes must always have models; a stale catalogue snapshot once left paid and
+    # auto without any, and no machine got the provider. The routes that do have models keep the
+    # registry's order and key.
     names = [p["name"] for p in table["providers"]]
     expected = [f"litellm-{r['agent']}" for r in routes]
     assert [name for name in expected if name in names] == names
-    empty_ok = {"litellm-local", "litellm-free", "litellm-paid", "litellm-auto"}
+    empty_ok = {"litellm-local"}
     assert {name for name in expected if name not in names} <= empty_ok
     keys = {f"litellm-{r['agent']}": r["key_env"] for r in routes}
     assert [p["key_env"] for p in table["providers"]] == [keys[name] for name in names]
@@ -121,7 +122,8 @@ def test_route_models_are_the_canonical_chat_groups_with_their_context_window() 
     )
     by_id = {model["id"]: model for model in models}
     reached = litellm_catalogue.canonical_groups(catalogue, ["canonical"], [])
-    expected = {g.name: g.context_length for g in reached if g.modality == "chat"}
+    usable = _usable_names(catalogue)
+    expected = {g.name: g.context_length for g in reached if g.modality == "chat" and g.name in usable}
     for name, length in expected.items():
         assert by_id[name].get("contextWindow") == length
     assert any("contextWindow" in model for model in models)
@@ -439,3 +441,71 @@ def test_the_rendered_table_lists_nothing_unusable_or_cloud_on_local_and_public(
     for name, models in providers.items():
         assert set(_ids(models)) <= usable | tiers, name
     assert all(catalogue.data["groups"][i]["public"] for i in _ids(providers["litellm-free"]) if i not in tiers)
+
+
+# --- every provider and model the estate names must be rendered --------------
+
+_PI_REF = re.compile(
+    r"\bpi-(?P<route>paid|auto|free)(?::(?P<model>(?:paid|auto|free)/[A-Za-z0-9._-]+))?(?![A-Za-z0-9-])"
+)
+
+
+def _rendered_providers() -> dict[str, dict[str, Any]]:
+    table = json.loads((KIT_ROOT / "registry" / "generated" / "pi" / "providers.json").read_text())
+    return {p["name"]: {m["id"]: m for m in p["models"]} for p in table["providers"]}
+
+
+def _named_by_the_estate() -> list[tuple[str, str, str | None]]:
+    """(where, provider, model or None) for every Pi route the profiles, defaults and critique clients name."""
+    found: list[tuple[str, str, str | None]] = []
+    for rel in ("registry/delegation-profiles.yaml", "skills/workstation/model-gateway/defaults.json"):
+        for match in _PI_REF.finditer((KIT_ROOT / rel).read_text()):
+            found.append((rel, f"litellm-{match['route']}", match["model"]))
+    routing = json.loads((KIT_ROOT / "skills" / "workstation" / "critique" / "routing.json").read_text())
+    for name, client in routing["clients"].items():
+        if client.get("kind") == "pi":
+            found.append((f"critique client {name}", client["provider"], client["model"]))
+    return found
+
+
+def test_the_estate_names_pi_routes_at_all() -> None:
+    named = _named_by_the_estate()
+    providers = {provider for _, provider, _ in named}
+    assert {"litellm-paid", "litellm-auto", "litellm-free"} <= providers
+    assert any(provider == "litellm-paid" and model for _, provider, model in named)
+
+
+def test_every_pi_provider_the_estate_names_is_rendered_with_models() -> None:
+    rendered = _rendered_providers()
+    for where, provider, _ in _named_by_the_estate():
+        assert rendered.get(provider), f"{where} names {provider}, which has no models in generated/pi/providers.json"
+
+
+def test_every_model_the_estate_names_is_in_its_providers_list() -> None:
+    rendered = _rendered_providers()
+    for where, provider, model in _named_by_the_estate():
+        if model:
+            assert model in rendered.get(provider, {}), f"{where} names {model} on {provider}, which does not list it"
+
+
+def test_the_paid_auto_and_free_providers_keep_to_their_prefix_and_the_data_policy() -> None:
+    rendered = _rendered_providers()
+    assert rendered["litellm-paid"] and rendered["litellm-auto"] and rendered["litellm-free"]
+    # litellm-paid lists paid/ groups only: no public-only (free/ or auto/) group, no price of zero.
+    assert all(m.startswith("paid/") for m in rendered["litellm-paid"])
+    assert all("cost" not in model for model in rendered["litellm-paid"].values())
+    # litellm-auto is the public-only route: auto/ groups alone, and the route says so.
+    assert all(m.startswith("auto/") for m in rendered["litellm-auto"])
+    routes = {f"litellm-{r['agent']}": r for r in render_registry.load_registry()["litellm"]["routes"]}
+    assert routes["litellm-auto"]["data_scope"] == "public"
+    assert routes["litellm-paid"]["data_scope"] == "any"
+    # free/ models stay public-only: the free route, which is public, lists free/ groups and tiers only.
+    assert routes["litellm-free"]["data_scope"] == "public"
+    assert all(m.startswith("free/") or m == "tier-free" for m in rendered["litellm-free"])
+    catalogue = _snapshot().data["groups"]
+    for name in rendered["litellm-paid"]:
+        assert not catalogue[name].get("access_groups") or catalogue[name]["access_groups"] == ["paid"]
+    # No paid/ id appears on a route that holds the public-only gate, and no public-only route lists one.
+    for provider, models in rendered.items():
+        if routes[provider]["data_scope"] == "public":
+            assert not any(m.startswith("paid/") for m in models), provider
