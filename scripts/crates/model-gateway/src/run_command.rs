@@ -190,6 +190,9 @@ impl AttemptedRun for RunResult {
         let said = [self.failure.as_ref().map_or("", |failure| failure.reason.as_str()), self.stderr_tail.as_deref().unwrap_or_default()];
         crate::free_fallback::refusal_in(self.reason.as_deref(), &said)
     }
+    fn route(&self) -> Option<Value> {
+        Some(self.routing.report(&self.client, &self.model, self.fallback.is_some()))
+    }
 }
 
 /// The tokens as the result and the ledger write them: `cached`, `input`, `output`.

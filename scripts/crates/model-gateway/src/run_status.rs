@@ -86,6 +86,9 @@ pub struct RunView {
     /// Whether LiteLLM fell back to another deployment (`None` when the gateway could not see), whether the gateway
     /// itself fell back from a limited free model (a `fallback` event), and whether this run is a retry.
     pub fallback_fired: Option<bool>,
+    /// How the gateway knew the route (`routing.capture`): `recorded`, or why it could not see it (`hidden` is
+    /// unknown, `not-litellm` is direct). `None` while no `routing` event is there yet.
+    pub route_capture: Option<String>,
     pub gateway_fallback: bool,
     pub retry: bool,
 }
@@ -122,6 +125,7 @@ impl RunView {
             ("litellm_model_id", self.litellm_model_id.as_deref().map_or(Value::Null, Value::str)),
             ("api_base", self.api_base.as_deref().map_or(Value::Null, Value::str)),
             ("fallback_fired", self.fallback_fired.map_or(Value::Null, Value::Bool)),
+            ("route_capture", self.route_capture.as_deref().map_or(Value::Null, Value::str)),
             ("gateway_fallback", Value::Bool(self.gateway_fallback)),
             ("retry", Value::Bool(self.retry)),
             ("run_dir", Value::str(&self.run_dir)),
@@ -194,6 +198,7 @@ pub fn view_of(runtime: &Runtime, run: &IndexedRun, now_ms: i64) -> RunView {
         litellm_model_id: None,
         api_base: None,
         fallback_fired: None,
+        route_capture: None,
         gateway_fallback: false,
         retry: false,
     };
@@ -223,6 +228,7 @@ pub fn view_of(runtime: &Runtime, run: &IndexedRun, now_ms: i64) -> RunView {
                 view.served_model = text_of(&data, "served_model");
                 view.litellm_model_id = text_of(&data, "litellm_model_id");
                 view.api_base = text_of(&data, "api_base");
+                view.route_capture = text_of(&data, "capture");
                 view.fallback_fired = match data.get("fallback_fired") {
                     Some(Value::Bool(fired)) => Some(*fired),
                     _ => None,
@@ -257,6 +263,10 @@ pub fn view_of(runtime: &Runtime, run: &IndexedRun, now_ms: i64) -> RunView {
             view.reason.clone_from(reason);
             view.ended_ms = Some(*at);
         }
+    }
+    // A finished run with no `routing` event was not seen through LiteLLM: say so, never guess a serving route.
+    if view.route_capture.is_none() && view.ended_ms.is_some() {
+        view.route_capture = Some(crate::routing::Routing::unseen(&view.client).capture.as_str().to_string());
     }
     if view.state == "running" && stalled_at.is_some() {
         view.state = "stalled".to_string();

@@ -66,14 +66,53 @@ pub struct AttemptLink {
     pub attempt_of: Option<String>,
 }
 
+/// One launch of an attempt: the first run, a retry after a wait the proxy named, or the free fallback. An
+/// attempt can hide several of them, and each is a run of its own with its own route.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Launch {
+    /// `first`, `retry` or `fallback`.
+    pub kind: &'static str,
+    pub run_id: String,
+    pub client: String,
+    pub model: String,
+    pub ok: bool,
+    pub reason: Option<String>,
+    /// The route that served this launch (the run's `routing` report): what LiteLLM's headers said, or why the
+    /// gateway could not see them. `None` only for a run that does not report one.
+    pub route: Option<Value>,
+}
+
+impl Launch {
+    pub fn to_json(&self) -> Value {
+        let mut members = vec![
+            ("client", Value::str(&self.client)),
+            ("kind", Value::str(self.kind)),
+            ("model", Value::str(&self.model)),
+            ("run_id", Value::str(&self.run_id)),
+            ("status", Value::str(if self.ok { "ok" } else { "failed" })),
+        ];
+        if let Some(reason) = &self.reason {
+            members.push(("reason", Value::str(reason)));
+        }
+        if let Some(route) = &self.route {
+            members.push(("route", route.clone()));
+        }
+        json::object(members)
+    }
+}
+
 /// One attempt, as the result lists it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct AttemptSummary {
     pub run_id: String,
     pub client: String,
     pub model: String,
     pub ok: bool,
     pub reason: Option<String>,
+    /// The route that served the attempt's last launch.
+    pub route: Option<Value>,
+    /// Every launch of the attempt, when it had more than one (a retry or the free fallback).
+    pub launches: Vec<Launch>,
 }
 
 impl AttemptSummary {
@@ -86,6 +125,12 @@ impl AttemptSummary {
         ];
         if let Some(reason) = &self.reason {
             members.push(("reason", Value::str(reason)));
+        }
+        if let Some(route) = &self.route {
+            members.push(("route", route.clone()));
+        }
+        if self.launches.len() > 1 {
+            members.push(("launches", Value::Arr(self.launches.iter().map(Launch::to_json).collect())));
         }
         json::object(members)
     }
@@ -141,7 +186,7 @@ impl Alternative {
 }
 
 /// What a delegation adds to its last run's result once it is escalated.
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct EscalationReport {
     pub attempts: Vec<AttemptSummary>,
     pub escalation: Option<EscalationEnd>,
@@ -176,7 +221,7 @@ impl EscalationReport {
 }
 
 /// A delegation no permitted client model of its cost class can start.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct UnavailableResult {
     pub workflow: String,
     pub client: String,

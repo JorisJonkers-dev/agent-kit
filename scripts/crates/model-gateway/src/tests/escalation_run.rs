@@ -65,6 +65,9 @@ impl AttemptedRun for FakeRun {
     fn free_refusal(&self) -> Option<String> {
         self.refusal.clone()
     }
+    fn route(&self) -> Option<crate::json::Value> {
+        Some(crate::json::object(vec![("capture", crate::json::Value::str("recorded")), ("served_model", crate::json::Value::Str(format!("served-{}", self.number)))]))
+    }
 }
 
 /// What an attempt of a script comes to.
@@ -558,6 +561,27 @@ fn the_retries_are_bounded_and_the_free_fallback_takes_over_when_they_run_out() 
     assert_eq!(waits(&slept), [6000, 6000, 6000]);
     assert_eq!(seen[3].retry.as_ref().map(|retry| (retry.retry, retry.total_waited_s)), Some((3, 18.0)));
     assert!(seen[4].retry.is_none() && seen[4].fallback.is_some());
+}
+
+#[test]
+fn each_launch_an_attempt_hides_keeps_its_own_route() {
+    let (machine, _) = sleeping(free_machine());
+    let steps = vec![Step::Refused(refused_for(5)), Step::Refused(NO_FREE_COPY), Step::Pass];
+    let (result, _) = drive(&machine, &free_input(r#","escalate":false"#), steps);
+    let escalated = ran(result);
+    let attempt = &escalated.report.attempts[0];
+    let launches: Vec<(&str, &str, bool)> = attempt.launches.iter().map(|launch| (launch.kind, launch.run_id.as_str(), launch.ok)).collect();
+    assert_eq!(launches, [("first", "run-1", false), ("retry", "run-2", false), ("fallback", "run-3", true)]);
+    let served: Vec<String> = attempt.launches.iter().filter_map(|launch| launch.route.as_ref().and_then(|route| route.as_object()).and_then(|object| object.get("served_model")).and_then(|value| value.as_str().map(str::to_string))).collect();
+    assert_eq!(served, ["served-1", "served-2", "served-3"]);
+    // The attempt's own route is its last launch's, and the JSON lists every launch.
+    let json = crate::json::compact(&attempt.to_json());
+    assert!(json.contains(r#""kind":"retry""#) && json.contains(r#""kind":"fallback""#) && json.contains(r#""route":{"capture":"recorded","served_model":"served-3"}"#), "{json}");
+    // An attempt of one launch lists no `launches`.
+    let (machine, _) = sleeping(free_machine());
+    let (result, _) = drive(&machine, &free_input(r#","escalate":false"#), vec![Step::Pass]);
+    let json = crate::json::compact(&ran(result).report.attempts[0].to_json());
+    assert!(!json.contains("launches") && json.contains(r#""route""#), "{json}");
 }
 
 #[test]

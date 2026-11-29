@@ -135,8 +135,16 @@ fn the_notice_names_both_models_and_the_cause() {
 }
 
 #[test]
+fn a_launch_without_a_route_lists_none_and_one_with_a_route_lists_it() {
+    let launch = crate::escalation::Launch { kind: "retry", run_id: "r".to_string(), client: "vibe".to_string(), model: "glm".to_string(), ok: true, reason: None, route: None };
+    assert_eq!(crate::json::compact(&launch.to_json()), r#"{"client":"vibe","kind":"retry","model":"glm","run_id":"r","status":"ok"}"#);
+    let routed = crate::escalation::Launch { route: Some(crate::json::object(vec![("capture", crate::json::Value::str("hidden"))])), ok: false, reason: Some("x".to_string()), ..launch };
+    assert!(crate::json::compact(&routed.to_json()).ends_with(r#""reason":"x","route":{"capture":"hidden"}}"#));
+}
+
+#[test]
 fn the_report_lists_its_members_in_the_order_the_result_spreads_them() {
-    let attempt = AttemptSummary { run_id: "r1".to_string(), client: "vibe".to_string(), model: "glm".to_string(), ok: false, reason: Some("timeout".to_string()) };
+    let attempt = AttemptSummary { run_id: "r1".to_string(), client: "vibe".to_string(), model: "glm".to_string(), ok: false, reason: Some("timeout".to_string()), route: None, launches: Vec::new() };
     let ok = AttemptSummary { reason: None, ok: true, run_id: "r2".to_string(), ..attempt.clone() };
     let skipped = Unstartable { client: "vibe".to_string(), model: "glm".to_string(), reason: "auth".to_string() };
     let full = EscalationReport {
