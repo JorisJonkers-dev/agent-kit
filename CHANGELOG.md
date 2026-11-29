@@ -1,5 +1,13 @@
 # Changelog
 
+## [6.18.1](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.18.0...v6.18.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* accept gateway-only families in the critique allowlist ([#1009](https://github.com/JorisJonkers-dev/agent-kit/issues/1009)) ([57fa8fc](https://github.com/JorisJonkers-dev/agent-kit/commit/57fa8fc5b99c4a21c4e1e074f12c401602fa242b))
+* keep a free-only request off clients that bill and name the models an escalation moved between ([#1010](https://github.com/JorisJonkers-dev/agent-kit/issues/1010)) ([1e6afa6](https://github.com/JorisJonkers-dev/agent-kit/commit/1e6afa6bb48b70b132dcc41f1dae30a69ad1ed0f))
+
 ## [6.18.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.17.0...v6.18.0) (2026-11-28)
 
 
