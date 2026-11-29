@@ -30,6 +30,7 @@ pub enum Command {
     Batch,
     Cancel,
     Catalog,
+    DiskStatus,
     Gc,
     GrantList,
     GrantReserve,
@@ -47,6 +48,7 @@ pub enum Command {
     WorkflowEnd,
     WorkflowList,
     WorkflowStart,
+    WorktreesBuildOutput,
     WorktreesClean,
 }
 
@@ -69,7 +71,10 @@ pub fn run(command: Command, _name: &str, input: &Object, runtime: &Runtime) -> 
         Command::GrantList => grant_list(input, runtime),
         Command::GrantReserve => crate::reserve::reserve(input, runtime),
         Command::WorktreesClean => crate::worktrees::clean(input, runtime),
+        Command::WorktreesBuildOutput => crate::build_output::command(input, runtime),
+        Command::DiskStatus => crate::disk_space::status(runtime),
         Command::Run => {
+            crate::disk_space::admit(input, runtime)?;
             let tiered = crate::tier::choose(input, runtime)?;
             // The run holds one of its tier's slots until it ends, so a tier takes only so many runs at once.
             let _slot = tiered.slot.as_ref().map(|plan| crate::tier_slots::acquire(runtime, plan)).transpose()?;
@@ -77,6 +82,7 @@ pub fn run(command: Command, _name: &str, input: &Object, runtime: &Runtime) -> 
             crate::run_command::RunCommand { runtime, decision: tiered.decision }.run(&Value::Obj(chosen))
         }
         Command::Batch => {
+            crate::disk_space::admit(input, runtime)?;
             let runs = crate::run_command::RunCommand { runtime, decision: None };
             crate::batch_command::BatchCommand { runtime, runs: &runs, progress: &|line| eprintln!("{line}") }.run(&Value::Obj(input.clone()))
         }

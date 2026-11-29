@@ -48,6 +48,8 @@ pub const USAGE: &str = r#"usage: model-gateway models [--json '{"repo": "/path/
        model-gateway workflow end --json '{"name": "spec-293"}'
        model-gateway workflow list --json '{}'
        model-gateway worktrees clean --json '{"workflow": "spec-293"}'
+       model-gateway worktrees build-output [--delete] [--projects DIR] [--idle-minutes N] [--json]
+       model-gateway disk status [--json]
        model-gateway sandbox refresh [--json]
        model-gateway sandbox status [--json]
        model-gateway sandbox prune [--all] [--dry-run] [--json]
@@ -268,14 +270,29 @@ why), with "no-max-starts" when the grant has no "max_starts" (a grant for
 dollars allows no starts), and with "cap-exceeded" when no start is left. The workflow need not have a record: a
 Gold Band run is not necessarily a workflow this machine started.
 
+worktrees build-output lists the Cargo target directories of worktrees under ~/Projects/<owner>/worktrees/<repo>/<name>
+with each one's size and why it would be deleted or kept; --delete deletes the ones it says it would, and nothing else
+deletes anything. A target directory goes only when its worktree is a clean, unlocked linked worktree whose HEAD is the
+head commit of a merged pull request (squash merges included; confirmed with gh, so offline it is kept), the directory
+has a valid CACHEDIR.TAG, is ignored by git and holds no tracked file, nothing has anything open in the worktree and
+nothing wrote to it in the last --idle-minutes (10 by default). Whatever cannot be checked is kept, with the reason.
+Symlinks are never followed, and every path is checked again just before it is deleted. Shared build folders such as
+~/.cache/*-target are reported and never deleted.
+disk status, setup, run and batch check the free space of the state directory, the temporary directory and the
+repositories a run names. Below AGENT_KIT_DISK_WARN_GIB (20 by default) they warn and name worktrees build-output; below
+AGENT_KIT_DISK_REFUSE_GIB (5 by default) run and batch refuse to start with "low-disk-space". 0 turns a threshold off. A
+check that cannot be made warns and never blocks, and status, logs, cancel, gc, worktrees clean and worktrees
+build-output work however full the disk is.
+
 An error prints "status": "error" with its "code" and exits 1.
 "#;
 
 /// The subcommands the gateway has, and the command each one runs.
-const COMMANDS: [(&str, Command); 21] = [
+const COMMANDS: [(&str, Command); 23] = [
     ("batch", Command::Batch),
     ("cancel", Command::Cancel),
     ("catalog", Command::Catalog),
+    ("disk status", Command::DiskStatus),
     ("gc", Command::Gc),
     ("grant list", Command::GrantList),
     ("grant reserve", Command::GrantReserve),
@@ -293,12 +310,13 @@ const COMMANDS: [(&str, Command); 21] = [
     ("workflow end", Command::WorkflowEnd),
     ("workflow list", Command::WorkflowList),
     ("workflow start", Command::WorkflowStart),
+    ("worktrees build-output", Command::WorktreesBuildOutput),
     ("worktrees clean", Command::WorktreesClean),
 ];
 
 /// The subcommands, as an error names them.
 const COMMAND_NAMES: &str =
-    "models, catalog, run, batch, ps, status, logs, tail, cancel, gc, matrix, usage, grant write, grant reserve, grant list, workflow start, workflow end, workflow list, worktrees clean, sandbox refresh, sandbox status and sandbox prune";
+    "models, catalog, run, batch, ps, status, logs, tail, cancel, gc, matrix, usage, grant write, grant reserve, grant list, workflow start, workflow end, workflow list, worktrees clean, worktrees build-output, disk status, sandbox refresh, sandbox status and sandbox prune";
 
 /// What one run prints and how it exits.
 pub struct CliResult {
@@ -318,6 +336,9 @@ pub fn run_cli(argv: &[String], runtime: &Runtime) -> CliResult {
     };
     if named.name == "catalog" {
         return catalog_cli(&named, runtime);
+    }
+    if matches!(named.name, "disk status" | "worktrees build-output") {
+        return disk_cli(&named, runtime);
     }
     if named.name.starts_with("sandbox ") {
         return sandbox_cli(&named, runtime);
@@ -410,6 +431,40 @@ fn sandbox_cli(named: &Named<'_>, runtime: &Runtime) -> CliResult {
             };
             let exit_code = i32::from(named.name == "sandbox refresh" && crate::sbx_images::all_failed(&result));
             CliResult { exit_code, stdout, stderr: String::new() }
+        }
+        Err(error) => failure(&error.code, &error.message, Some(named.name), &error.problems),
+    }
+}
+
+/// `disk status` takes `--json`; `worktrees build-output` also takes `--delete`, `--projects DIR` and `--idle-minutes N`.
+/// Without `--json` the answer is a table. Nothing here is refused for low space.
+fn disk_cli(named: &Named<'_>, runtime: &Runtime) -> CliResult {
+    let cleanup = named.name == "worktrees build-output";
+    let (mut json_output, mut input, mut args) = (false, Object::new(), named.args.iter());
+    while let Some(flag) = args.next() {
+        match (flag.as_str(), cleanup) {
+            ("--json", _) => json_output = true,
+            ("--delete", true) => input.set("delete", Value::Bool(true)),
+            ("--projects", true) => input.set("projects", args.next().map_or(Value::Null, |dir| Value::str(dir))),
+            ("--idle-minutes", true) => input.set("idle_minutes", args.next().and_then(|minutes| minutes.parse::<u32>().ok()).map_or(Value::Null, |minutes| Value::Num(f64::from(minutes)))),
+            _ => {
+                let takes = if cleanup { "[--delete] [--projects DIR] [--idle-minutes N] [--json]" } else { "[--json]" };
+                return failure("invalid-input", &format!("{} takes {takes}", named.name), Some(named.name), &[]);
+            }
+        }
+    }
+    let bad_value = ["projects", "idle_minutes"].iter().any(|key| input.get(key) == Some(&Value::Null));
+    if bad_value {
+        return failure("invalid-input", "worktrees build-output takes --projects DIR and --idle-minutes WHOLE_NUMBER", Some(named.name), &[]);
+    }
+    match commands::run(named.command, named.name, &input, runtime) {
+        Ok(result) => {
+            let stdout = match (json_output, cleanup) {
+                (true, _) => format!("{}\n", json::pretty(&result)),
+                (false, true) => crate::build_output::table(&result),
+                (false, false) => crate::disk_space::table(&result),
+            };
+            CliResult { exit_code: 0, stdout, stderr: String::new() }
         }
         Err(error) => failure(&error.code, &error.message, Some(named.name), &error.problems),
     }

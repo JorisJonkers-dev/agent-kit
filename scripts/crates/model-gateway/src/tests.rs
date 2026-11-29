@@ -13,6 +13,7 @@ mod usage;
 mod stores;
 mod commands;
 mod worktrees;
+mod disk_cleanup;
 mod run;
 mod outputs;
 mod launch;

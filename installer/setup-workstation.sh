@@ -4577,6 +4577,26 @@ model_gateway_rust_setup() {
   [ "${rc}" = 0 ] || warn "model gateway (rust): not installed (exit ${rc}); the node runner stays"
 }
 model_gateway_rust_setup
+# Free space (#1017): setup only warns, and names the command that lists what could go. Nothing is
+# deleted here. The thresholds are the gateway's (AGENT_KIT_DISK_WARN_GIB, AGENT_KIT_DISK_REFUSE_GIB).
+# A check that cannot be made is a warning too, and never stops setup.
+disk_space_check() {
+  if [ "${CLOUD}" = 1 ] || ! command -v model-gateway >/dev/null 2>&1; then
+    return 0
+  fi
+  local out line
+  if ! out="$(model-gateway disk status 2>&1)"; then
+    warn "disk space: model-gateway disk status failed; free space was not checked"
+    return 0
+  fi
+  while IFS= read -r line; do
+    case "${line}" in
+      "warning: "*) warn "disk space: ${line#warning: }" ;;
+    esac
+  done <<<"${out}"
+  return 0
+}
+disk_space_check
 # The live LiteLLM model catalogue (#568): the probed model list the litellm repository
 # publishes, fetched into ${XDG_CACHE_HOME:-~/.cache}/agent-kit/litellm-catalogue.json for the
 # gateway and the Pi providers. The repository is private, so the fetch goes through gh;
