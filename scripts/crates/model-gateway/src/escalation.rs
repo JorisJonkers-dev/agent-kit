@@ -127,6 +127,19 @@ impl EscalationEnd {
     }
 }
 
+/// A free client model a free-only request that failed may be retried on: one its policy allows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Alternative {
+    pub client: String,
+    pub model: String,
+}
+
+impl Alternative {
+    pub fn to_json(&self) -> Value {
+        json::object(vec![("client", Value::str(&self.client)), ("model", Value::str(&self.model))])
+    }
+}
+
 /// What a delegation adds to its last run's result once it is escalated.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct EscalationReport {
@@ -136,6 +149,9 @@ pub struct EscalationReport {
     pub skipped: Vec<Unstartable>,
     /// Why the escalation stopped early: what a later attempt could not start with, or the refusal it ended on.
     pub stopped_reason: Option<String>,
+    /// The free client models the policy would still allow, named when a free-only request failed and may not
+    /// move to a client that bills; empty for any other delegation.
+    pub alternatives: Vec<Alternative>,
 }
 
 impl EscalationReport {
@@ -151,6 +167,9 @@ impl EscalationReport {
         }
         if let Some(reason) = &self.stopped_reason {
             members.push(("stopped_reason", Value::str(reason)));
+        }
+        if !self.alternatives.is_empty() {
+            members.push(("alternatives", Value::Arr(self.alternatives.iter().map(Alternative::to_json).collect())));
         }
         members
     }
@@ -353,8 +372,8 @@ pub fn bind_family(input: &RunInput, requested: &Candidate, pool: Vec<Candidate>
     pool.into_iter().filter(|candidate| candidate.family == requested.family).collect()
 }
 
-/// The line a summary starts with when a delegation was answered by another family than the one it asked for:
-/// both families and the cause.
-pub fn escalation_notice(from_client: &str, from_family: &str, cause: &str, to_family: &str) -> String {
-    format!("escalated from {from_family} ({from_client}: {cause}) to {to_family}")
+/// The line a summary starts with when a delegation was really moved to another client model: the client model it
+/// asked for and the one that answered, each as `<client>:<model>`, and the cause.
+pub fn escalation_notice(from: (&str, &str), cause: &str, to: (&str, &str)) -> String {
+    format!("escalated from {}:{} ({cause}) to {}:{}", from.0, from.1, to.0, to.1)
 }

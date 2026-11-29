@@ -130,8 +130,8 @@ fn the_family_binds_the_pool_unless_the_caller_lets_the_gateway_change_family() 
 }
 
 #[test]
-fn the_notice_names_both_families_and_the_cause() {
-    assert_eq!(escalation_notice("claude", "anthropic", "rate-limited", "zai"), "escalated from anthropic (claude: rate-limited) to zai");
+fn the_notice_names_both_models_and_the_cause() {
+    assert_eq!(escalation_notice(("claude", "claude-sonnet-5-5"), "rate-limited", ("vibe", "zai-glm-5-3")), "escalated from claude:claude-sonnet-5-5 (rate-limited) to vibe:zai-glm-5-3");
 }
 
 #[test]
@@ -144,6 +144,7 @@ fn the_report_lists_its_members_in_the_order_the_result_spreads_them() {
         escalation: Some(EscalationEnd::Stopped),
         skipped: vec![skipped.clone()],
         stopped_reason: Some("why".to_string()),
+        alternatives: vec![Alternative { client: "pi-free".to_string(), model: "free/x".to_string() }],
     };
     let text: Vec<String> = full.members().iter().map(|(key, value)| format!("{key}={}", compact(value))).collect();
     assert_eq!(
@@ -153,6 +154,7 @@ fn the_report_lists_its_members_in_the_order_the_result_spreads_them() {
             r#"escalation="stopped""#,
             r#"skipped=[{"client":"vibe","model":"glm","reason":"auth"}]"#,
             r#"stopped_reason="why""#,
+            r#"alternatives=[{"client":"pi-free","model":"free/x"}]"#,
         ]
     );
     let bare = EscalationReport { attempts: vec![ok], ..EscalationReport::default() };

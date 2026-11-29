@@ -29,6 +29,18 @@ like any other), `tier` (see below) and `free_only` (a boolean; see below).
 the climb and the fall-through, so a free-only run never moves to another
 model. A non-boolean is `invalid-input`.
 
+A free-only request never reaches a client that bills by default. It is free-only
+when it names a free-only client (`pi-free`), a `free/<model>` address (with or
+without a harness prefix), an OpenCode `-free` model, or a profile or tier pick
+that resolves to a free model; free is read from the cost data (the cost class,
+the catalogue's flag, Pi's zero price), never from a list of names. Its retry,
+climb and fall-through then stay among free models, in a free model of another
+client too, and when none is left the result says why it failed and lists
+`alternatives` (`{client, model}`, the free models the policy allows) beside
+`stopped_reason`. Only `"escalate": true` in the input lets it move to a
+client that bills; a default or a profile setting does not. `auto/<model>`
+goes from free to paid by design and is not free-only.
+
 A run may pin its harness with a model address in place of `client` and
 `model`: `"model": "<harness>:<pricing>/<model>"` and no `client`, for example
 `pi:free/glm-4.7-flash`, `pi-free:free/hy4-flash` or

@@ -485,3 +485,58 @@ impl Process for SlowProcess {
         self.exec(&command.command, &args, command.timeout_ms)
     }
 }
+
+/// The shipped test catalogue with one of OpenCode's own free models in the family Claude's models are in, so that
+/// a climb out of it has billed models of the same family to reach.
+fn free_zen_machine() -> Machine {
+    let defaults = DEFAULTS.replace(
+        r#"{"client": "opencode", "family": "moonshot""#,
+        r#"{"client": "opencode", "family": "anthropic", "model": "opencode/zen-free", "notes": "n", "tier": "routine"},
+    {"client": "opencode", "family": "moonshot""#,
+    );
+    let mut machine = Machine::new(&defaults);
+    machine.process.install("claude");
+    machine.process.install("opencode");
+    machine.process.answer("claude", answer(CLAUDE_ANSWER));
+    machine.process.answer("opencode", Ok(ProcessResult { stdout: String::new(), stderr: "boom".to_string(), exit_code: 1, timed_out: false }));
+    let tmp = format!("{}/tmp", machine.sandbox.text());
+    std::fs::create_dir_all(&tmp).expect("tmp");
+    machine.runtime.env.insert("TMPDIR".to_string(), tmp);
+    machine
+}
+
+fn clients_run(machine: &Machine) -> Vec<String> {
+    machine.ledger_text().lines().filter_map(|line| parse(line).ok()).filter_map(|line| line.as_object().and_then(|object| object.get("client")).and_then(Value::as_str).map(str::to_string)).collect()
+}
+
+#[test]
+fn a_free_delegation_that_fails_in_a_batch_never_climbs_to_a_client_that_bills_unless_the_input_says_so() {
+    let free = |extra: &str| format!(r#"{{"id":"a","client":"opencode","model":"opencode/zen-free","mode":"read-only","prompt":"TASK-a"{extra}}}"#);
+    let machine = free_zen_machine();
+    let result = batch(&machine, &plan(&[free("")])).expect("a result");
+    let reports = delegations(&result);
+    assert_eq!(statuses(&reports), vec!["failed"]);
+    assert_eq!(text(&reports[0], "client"), "opencode");
+    assert!(clients_run(&machine).iter().all(|client| client == "opencode"), "{}", machine.ledger_text());
+
+    // Only an explicit escalate: true reaches Claude.
+    let machine = free_zen_machine();
+    let result = batch(&machine, &plan(&[free(r#","escalate":true"#)])).expect("a result");
+    assert_eq!(text(&delegations(&result)[0], "client"), "claude");
+    assert!(clients_run(&machine).iter().any(|client| client == "claude"), "{}", machine.ledger_text());
+}
+
+#[test]
+fn a_free_run_that_fails_never_climbs_to_a_client_that_bills_unless_the_input_says_so() {
+    let run = |machine: &Machine, extra: &str| {
+        let input = format!(r#"{{"workflow":"w","client":"opencode","model":"opencode/zen-free","mode":"read-only","prompt":"p"{extra}}}"#);
+        RunCommand { runtime: &machine.runtime, decision: None }.run(&parse(&input).expect("JSON")).expect("a result")
+    };
+    let machine = free_zen_machine();
+    let result = run(&machine, "");
+    assert_eq!((text(&result, "status"), text(&result, "client")), ("failed", "opencode"));
+    assert!(text(&result, "stopped_reason").contains("free-only"), "{result:?}");
+    assert!(clients_run(&machine).iter().all(|client| client == "opencode"), "{}", machine.ledger_text());
+    let machine = free_zen_machine();
+    assert_eq!(text(&run(&machine, r#","escalate":true"#), "client"), "claude");
+}
