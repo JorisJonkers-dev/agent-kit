@@ -126,7 +126,7 @@
         "{\"repo\":\"@SANDBOX@/work/r1\",\"families\":[\"deepseek\"]}"
       ],
       "write": {
-        "home/.config/agent-kit/critique-allowlist.json": "{\"version\":1,\"repositories\":{\"a\":{\"families\":[\"bogus\"],\"updated_at\":\"x\"}}}"
+        "home/.config/agent-kit/critique-allowlist.json": "{\"version\":1,\"repositories\":{\"a\":{\"families\":[1],\"updated_at\":\"x\"}}}"
       }
     },
     {

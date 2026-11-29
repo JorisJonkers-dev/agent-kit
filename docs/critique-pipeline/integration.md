@@ -833,6 +833,10 @@ and in the grilling session behind it.
   is decided by the **Family allowlist** as defined in
   [CONTEXT.md](../../CONTEXT.md), kept on the owner's machine so nothing
   about the pipeline is committed to client or shared repositories.
+  The model gateway reads the same file and takes any family name, so the
+  runner does too: a name it has no client for allows no critic and never
+  fails a run. `prepare` lists the prepared repository's such names, including
+  a misspelling, as `unrouted_families` in its result.
 - **Depth replaces `--fast` and `--deep`.** A stage runs at base or deep
   depth, chosen from deterministic signals in the artifact (size, risk terms,
   a `risk:high` label), with an explicit argument always winning. The owner

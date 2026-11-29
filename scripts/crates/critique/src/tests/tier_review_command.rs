@@ -497,3 +497,58 @@ fn a_string_field_given_as_a_number_is_an_invalid_input_whichever_field_it_is() 
         assert_eq!((result.exit_code, text(&value, "code")), (1, "invalid-input"), "{field}: {}", result.stdout);
     }
 }
+
+const MIXED_ALLOWLIST: &str = r#"{"version":1,"repositories":{
+  "github.com/jorisjonkers-dev/example":{"code":false,"families":["google","tencent","nvidia","zhipuu"],"history":false,"updated_at":"2026-11-01T00:00:00.000Z"},
+  "github.com/jorisjonkers-dev/other":{"families":["opencode","alibaba","baidu"],"updated_at":"2026-11-01T00:00:00.000Z"},
+  "github.com/jorisjonkers-dev/third":{"families":["liquid","openrouter","inclusionai"],"updated_at":"2026-11-01T00:00:00.000Z"}}}"#;
+
+fn prepare(machine: &Machine, extra: &str) -> Value {
+    let input = format!("{{\"repo\":\"{}/repos/k1\",\"stage\":\"spec\",\"spec\":\"docs/spec.md\",\"orchestrator_family\":\"anthropic\"{extra}}}", machine.sandbox.text());
+    let _held = EXEC_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let result = run_cli(&["prepare".to_string(), "--json".to_string(), input], &machine.runtime());
+    parse(&result.stdout).expect("the command prints JSON")
+}
+
+fn unrouted(value: &Value) -> Vec<&str> {
+    list(value, "unrouted_families").iter().filter_map(Value::as_str).collect()
+}
+
+#[test]
+fn an_allowlist_mixing_known_and_gateway_only_families_prepares_and_lists_the_names_it_cannot_route() {
+    let machine = Machine::new(&Setup { public: false, ..setup() });
+    machine.put("home/.config/agent-kit/critique-allowlist.json", MIXED_ALLOWLIST);
+    let value = prepare(&machine, "");
+    assert_eq!(text(&value, "status"), "ready", "{value:?}");
+    // The prepared repository's own gateway-only and misspelt names are listed, in file order; the others' are not.
+    assert_eq!(unrouted(&value), ["tencent", "zhipuu"]);
+    // They allowed no critic: every critic is of a family the entry names that a client serves.
+    let manifest = parse(&std::fs::read_to_string(text(&value, "manifest_path")).expect("manifest")).expect("json");
+    assert_eq!(list(&manifest, "allowed_families").iter().filter_map(Value::as_str).collect::<Vec<_>>(), ["google", "nvidia"]);
+    // A repository whose entry holds only gateway-only names is held to nothing: no critic, but no failure either.
+    let other = Machine::new(&Setup { public: false, remote: "git@github.com:JorisJonkers-dev/third.git", ..setup() });
+    other.put("home/.config/agent-kit/critique-allowlist.json", MIXED_ALLOWLIST);
+    let value = prepare(&other, "");
+    assert_eq!((text(&value, "status"), unrouted(&value), list(&value, "critics").len()), ("ready", vec!["liquid", "openrouter", "inclusionai"], 0), "{value:?}");
+}
+
+#[test]
+fn a_public_repository_lists_its_unrouted_names_and_ignores_an_allowlist_that_does_not_read() {
+    let machine = Machine::new(&setup());
+    machine.put("home/.config/agent-kit/critique-allowlist.json", MIXED_ALLOWLIST);
+    let value = prepare(&machine, "");
+    assert_eq!((text(&value, "status"), unrouted(&value)), ("ready", vec!["tencent", "zhipuu"]), "{value:?}");
+    machine.put("home/.config/agent-kit/critique-allowlist.json", "{");
+    assert_eq!(text(&prepare(&machine, ""), "status"), "ready");
+}
+
+#[test]
+fn a_malformed_allowlist_is_still_refused_for_a_private_repository() {
+    let machine = Machine::new(&Setup { public: false, ..setup() });
+    for body in ["{", "{\"version\":1,\"repositories\":{\"github.com/jorisjonkers-dev/other\":{\"families\":\"tencent\",\"updated_at\":\"x\"}}}", "{\"version\":1,\"repositories\":{\"github.com/jorisjonkers-dev/other\":{\"families\":[1],\"updated_at\":\"x\"}}}", "{\"version\":1,\"repositories\":{\"github.com/jorisjonkers-dev/other\":{\"families\":[\"\"],\"updated_at\":\"x\"}}}"] {
+        machine.put("home/.config/agent-kit/critique-allowlist.json", body);
+        let input = format!("{{\"repo\":\"{}/repos/k1\",\"stage\":\"spec\",\"spec\":\"docs/spec.md\",\"orchestrator_family\":\"anthropic\"}}", machine.sandbox.text());
+        let result = run_cli(&["prepare".to_string(), "--json".to_string(), input], &machine.runtime());
+        assert!(result.stdout.contains("invalid-allowlist"), "{body}: {}", result.stdout);
+    }
+}

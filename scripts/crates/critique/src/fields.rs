@@ -77,6 +77,21 @@ impl<'a> Fields<'a> {
             .collect()
     }
 
+    /// A list of non-empty strings, split into those in `known` and the rest, each in file order. The reader of a file
+    /// another program also reads: a name it has no client for is not an error, only set apart.
+    pub fn split_list(&self, key: &str, known: &[&str]) -> Result<(Vec<String>, Vec<String>), ShapeError> {
+        let (mut routed, mut other) = (Vec::new(), Vec::new());
+        for (index, item) in self.items(key)?.iter().enumerate() {
+            let text = ensure(item.as_str().filter(|text| !text.is_empty()), &format!("{}[{index}]", self.at(key)), "a non-empty string")?;
+            if known.contains(&text) {
+                routed.push(text.to_string());
+            } else {
+                other.push(text.to_string());
+            }
+        }
+        Ok((routed, other))
+    }
+
     pub fn object(&self, key: &str) -> Result<Fields<'a>, ShapeError> {
         let value = self.object.get(key).unwrap_or(&Value::Null);
         Fields::of(value, &self.at(key))

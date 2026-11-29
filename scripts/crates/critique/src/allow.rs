@@ -33,7 +33,7 @@ pub fn run(raw: &Value, runtime: &Runtime) -> Result<Value, CritiqueError> {
     let current = allowlist.get(&repository.key);
     let code = code.or(current.map(|entry| entry.code)).unwrap_or(false);
     let history = history.or(current.map(|entry| entry.history)).unwrap_or(false);
-    let entry = Entry { families: families.clone(), code, history, updated_at: instant(runtime.clock.now_ms()) };
+    let entry = Entry { families: families.clone(), unrouted: Vec::new(), code, history, updated_at: instant(runtime.clock.now_ms()) };
     let next = allowlist.with_entry(&repository.key, entry);
     runtime.files.write_text(&path, &next.to_text()).map_err(CritiqueError::from_fs)?;
     Ok(json::object(vec![

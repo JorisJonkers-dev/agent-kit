@@ -382,6 +382,9 @@ pub fn run(raw: &Value, runtime: &Runtime) -> Result<Value, CritiqueError> {
     result.set("run_dir", Value::str(&run_dir));
     result.set("run_id", Value::str(&run_id));
     result.set("status", Value::str("ready"));
+    if !entry.unrouted.is_empty() {
+        result.set("unrouted_families", strings_value(&entry.unrouted));
+    }
     Ok(Value::Obj(result))
 }
 
