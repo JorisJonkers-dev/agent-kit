@@ -31,10 +31,10 @@ the climb and the fall-through, so a free-only run never moves to another
 model. A non-boolean is `invalid-input`.
 
 A free-only request never reaches a client that bills by default. It is free-only
-when it names a free-only client (`pi-free`), a `free/<model>` address (with or
+when it names a model on the free route (`litellm-free/free/<model>`), a `free/<model>` address (with or
 without a harness prefix), an OpenCode `-free` model, or a profile or tier pick
 that resolves to a free model; free is read from the cost data (the cost class,
-the catalogue's flag, Pi's zero price), never from a list of names. Its retry,
+the catalogue's flag), never from a list of names. Its retry,
 climb and fall-through then stay among free models, in a free model of another
 client too, and when none is left the result says why it failed and lists
 `alternatives` (`{client, model}`, the free models the policy allows) beside
@@ -44,15 +44,12 @@ goes from free to paid by design and is not free-only.
 
 A run may pin its harness with a model address in place of `client` and
 `model`: `"model": "<harness>:<pricing>/<model>"` and no `client`, for example
-`pi:free/glm-4.7-flash`, `pi-free:free/hy4-flash` or
-`opencode:free/deepseek-v4.1-flash`. The harness is `pi` (the Pi route of the
-pricing prefix, so `pi:free/x` runs on `pi-free`), a Pi route itself
-(`pi-<route>`, which must serve that pricing prefix) or `opencode` (which
+`opencode:free/deepseek-v4.1-flash`. The harness is `opencode` (which
 reaches the proxy as `litellm-<pricing>/<pricing>/<model>`); the proxy's own
 address, `<pricing>/<model>`, reaches it unchanged and the proxy picks the
 provider. The pricing prefix is `free`, `paid` or `auto`; an unknown one is
-refused with `unknown-pricing`, and an unknown harness, or a Pi route that does
-not serve the prefix, with `unknown-harness`, each naming the ones there are.
+refused with `unknown-pricing`, and an unknown harness (`pi` is no harness any more) with `unknown-harness`, each naming
+the ones there are.
 A `<harness>:` address pins the run (`client_pinned: true`): the gateway never
 swaps its harness, the free fallback included. Naming `client` and `model`
 alone does not pin; set `client_pinned: true` to pin that way. The data policy,
@@ -70,7 +67,6 @@ levels are known, which can be set now, and why not when none can (see `models`)
 | Client | Option given | What is known today |
 |---|---|---|
 | `claude` | `--effort <level>` | Opus 5.5, Sonnet 5.5 and Haiku 5.5 accept low, medium, high, xhigh, max; a level can be set once the image's own help lists it |
-| `pi-<route>` | none | unknown: no verified per-model, per-route data |
 | `vibe` | none | unknown: same |
 | `opencode` | none | unknown: its variants are per model and nothing readable lists them |
 | `agy` | none | unsupported: no sandbox can run it, so nothing can be set on it |
@@ -84,9 +80,7 @@ used. The owner decided to allow every level a model declares and its image list
 result says it once, in `effort_notice`. A level that is missing from the image's own help is still refused.
 
 Why the other clients stay unknown: a client's `--help` names the words it parses, not the words each model accepts,
-and clients and proxies change a level without failing: Pi clamps to the model's nearest level, and for a model
-without `reasoning: true` its `off` only means no reasoning option is sent, which does not switch reasoning off;
-LiteLLM's `drop_params` can drop the option for a model behind the proxy; Claude Code falls back to a lower level for
+and clients and proxies change a level without failing: LiteLLM's `drop_params` can drop the option for a model behind the proxy; Claude Code falls back to a lower level for
 a model that lacks one. `off` is listed nowhere. The gateway never rounds, maps, drops or changes an effort.
 
 Where `effort` is refused, always with code `effort-refused`:
@@ -192,30 +186,17 @@ taken, and nor is one after the retries are used up: the run then falls back
 once to OpenCode's free copy as above (never for a pinned run). So a short
 limit costs seconds on the same model, and a long one moves on at once.
 
-A run may name a LiteLLM tier instead of a client and a model: `tier` (or
-`--tier T`), where `T` is one of the tiers the defaults state (`tier-free`,
-`tier-vibe`, `tier-go-cheap`, `tier-strong-open`, `tier-review`, rendered from
-`registry/litellm-tiers.json`). The tier picks the profile, the client and the
-model, so it is not combined with `profile`, `harness`, `client` or `model`
-(`invalid-input`). The run goes through the tier's Pi route and sends the
-tier's name as the model, and LiteLLM walks the tier's chain. An unknown tier
-is `unknown-tier`, never a default; a tier this machine holds no key for is
-`tier-key-missing`. The tier is chosen by what is left of its quota: at 80% of
-a window of the plan it draws on, the run drops to the next cheaper tier on the
-ladder and never to a dearer one, and a tier takes only
-`settings.quota.parallel` runs at once (`tier-busy` when none frees up within
-`slot_wait_s`). `docs/model-gateway/quota-tiers.md` has the ladder, the signals
-and the settings.
+A run may name a tier instead of a client and a model: `tier` (or `--tier T`), where `T` is one of the tiers the defaults
+state (`tier-free`, `tier-vibe`, `tier-go-cheap`, `tier-strong-open`, `tier-review`). A tier is a chain the gateway
+walks (`docs/model-gateway/routes.md`), so `tier` stands where `model` stands and the run is the same as one that names
+the tier as its model; it is not combined with `profile`, `harness`, `client` or `model` (`invalid-input`).
 `workflow` is required (`code: "invalid-input"`), and is a name: a letter or
 digit, then letters, digits and `. _ : / @ -` only, at most 80 characters. Every
 command that takes a workflow name holds it to that rule, because the name
 reaches the shell command the gateway suggests. A run can go to `client:
 "vibe"`, `"agy"` (Antigravity), `"claude"` (Claude Code), `"opencode"`,
-`"hermes"`, `"codex"` or a Pi client named `pi-<route>` (`pi-vibe`,
-`pi-opencode-go`, ...), in `mode: "read-only"` or `"write"` (below); any other
-client or mode is `code: "not-supported-yet"`. A Pi client the configuration
-does not declare is `unknown-model`, and one that names a `provider` of its own
-is `provider-not-allowed`: the provider is the route's.
+`"hermes"` or `"codex"`, in `mode: "read-only"` or `"write"` (below); any other
+client or mode is `code: "not-supported-yet"`.
 
 Everything that can refuse the run happens before anything is launched:
 
@@ -236,7 +217,7 @@ Everything that can refuse the run happens before anything is launched:
   every Hermes run is refused until the owner names one). `openrouter` is
   refused whatever the configuration says, and so is a model id that starts
   with `openrouter/`, on every client: free models run only as `free/<model>`
-  on `pi-free`.
+  on OpenCode's `litellm-free` provider.
   OpenCode's own `opencode-go/<id>` provider names no LiteLLM proxy address,
   which the sandbox requires, so a run that names it is run as
   `litellm-opencode-go/<id>` when this machine lists that model (the result's

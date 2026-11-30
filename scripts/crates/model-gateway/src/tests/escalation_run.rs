@@ -687,7 +687,7 @@ fn bills(attempt: &Seen) -> bool {
 }
 
 /// Every way a free-only request is made: a named free client, a `free/` address on a billed client's route, the
-/// other free Pi model, one of OpenCode's own free models, and a model the catalogue marks free on a client that
+/// other free model, one of OpenCode's own free models, and a model the catalogue marks free on a client that
 /// otherwise bills.
 const FREE_REQUESTS: [(&str, &str); 4] = [("opencode", "litellm-free/free/a"), ("opencode", "litellm-free/free/b"), ("opencode", "opencode/g-free"), ("vibe", "vibe-g")];
 

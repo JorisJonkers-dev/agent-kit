@@ -36,7 +36,7 @@ fn an_unknown_harness_is_refused() {
     assert!(unknown.message.contains("\"claude\"") && unknown.message.contains("a pinned address names opencode"), "{}", unknown.message);
     assert_eq!(resolve("nosuch:free/x").expect_err("unknown").code, "unknown-harness");
     // Pi is gone: it is an unknown harness like any other.
-    for pi in ["pi:free/x", "pi-free:free/x", "pi-vibe:free/x"] {
+    for pi in ["pi:free/x", "pix:free/x"] {
         assert_eq!(resolve(pi).expect_err("pi no longer exists").code, "unknown-harness", "{pi}");
     }
 }

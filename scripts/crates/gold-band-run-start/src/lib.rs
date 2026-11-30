@@ -18,7 +18,7 @@
 //!   `agentStrategy` (including `availableAgents`), against the repository's allowlist
 //!   entry, including its `code` permission. The family comes from `routing.json`
 //!   through the `model-family` crate, the resolution `workflow-lint --critique` uses
-//!   (so a Pi agent on a GLM model is `zhipu` and on a Mistral model `mistral`); a binding the
+//!   (so an `opencode` agent on a GLM model is `zhipu` and on a Mistral model `mistral`); a binding the
 //!   routing cannot place falls back to its agent id in the families file, and a binding
 //!   neither places is refused. A workflow with a worker or `ai-dynamic` node sends code. The
 //!   `history` permission is never required. A repository with no entry gets the personal
@@ -845,7 +845,7 @@ fn config_path(host: &dyn Host, file: &str) -> Result<String, String> {
 }
 
 /// The family of one binding: the model's, from the routing file the critique pipeline routes
-/// with (so a Pi agent bound to a Mistral model is `mistral` and bound to a GLM model is
+/// with (so an `opencode` agent bound to a Mistral model is `mistral` and bound to a GLM model is
 /// `zhipu`); a binding the routing cannot place falls back to its agent id in the families file.
 fn bound_family(
     routing: &Routing,
@@ -857,7 +857,7 @@ fn bound_family(
         .or_else(|| families.get(&bound.agent).cloned())
 }
 
-/// The binding as a message names it: `agent vibe`, or `agent pi, model litellm-vibe/glm-5.3`.
+/// The binding as a message names it: `agent vibe`, or `agent opencode, model litellm-vibe/glm-5.3`.
 fn shown(bound: &Bound) -> String {
     match (bound.agent.is_empty(), bound.model.is_empty()) {
         (_, true) => format!("agent {}", bound.agent),

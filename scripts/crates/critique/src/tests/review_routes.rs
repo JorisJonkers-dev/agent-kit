@@ -116,7 +116,7 @@ fn the_full_model_clients_are_family_anchors_that_no_review_route_names() {
     let routing = parse(ROUTING).expect("routing");
     let clients = member(&routing, "clients").as_object().expect("clients");
     let used = reviewer_clients(&routing);
-    for name in ["vibe-glm", "vibe-mistral-large", "pi-opencode-go-glm", "pi-opencode-go-mistral-large"] {
+    for name in ["vibe-glm", "vibe-mistral-large", "opencode-go-glm", "opencode-go-mistral-large"] {
         assert!(clients.get(name).is_none(), "{name} is the full model: use its flash or small client");
     }
     for name in FAMILY_ANCHORS {

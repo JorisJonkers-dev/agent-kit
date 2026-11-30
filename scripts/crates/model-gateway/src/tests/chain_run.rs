@@ -157,7 +157,7 @@ fn an_address_is_told_from_a_client_and_a_model() {
     for address in ["paid/deepseek-flash", "free/x", "auto/x", "local/x", "tier-review", "vibe:paid/x", "opencode:free/x"] {
         assert!(is_chain_address(address), "{address}");
     }
-    for address in ["pi:free/x", "paid/", "cheap/x", "deepseek-flash", "claude-sonnet-5-5", "tier-x/y", "opencode:x"] {
+    for address in ["claude:free/x", "paid/", "cheap/x", "deepseek-flash", "claude-sonnet-5-5", "tier-x/y", "opencode:x"] {
         assert!(!is_chain_address(address), "{address}");
     }
     assert!(names_a_chain(&parse(r#"{"model":"paid/x"}"#).expect("JSON")));

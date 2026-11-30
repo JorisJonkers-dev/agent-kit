@@ -234,7 +234,7 @@ fn a_section_that_is_not_an_object_is_refused() {
 #[test]
 fn a_bad_account_is_refused_with_what_is_wrong() {
     assert!(refused("accounts", r#""cap": 100,"#, r#""cap": 100, "kind": 1,"#).contains("accounts.plan.kind is not a field an account has"));
-    assert!(refused("accounts", r#""bound_to": "vibe""#, r#""bound_to": "pi""#).contains("accounts.plan.bound_to must be any or a client, not pi"));
+    assert!(refused("accounts", r#""bound_to": "vibe""#, r#""bound_to": "codexx""#).contains("accounts.plan.bound_to must be any or a client, not codexx"));
     assert!(refused("accounts", r#""bound_to": "vibe""#, r#""bound_to": 1"#).contains("accounts.plan.bound_to must be a non-empty string"));
     assert!(refused("accounts", r#""cap": 100,"#, "").contains("accounts.plan.cap must be a number"));
     assert!(refused("accounts", r#""cap": 100"#, r#""cap": 0"#).contains("accounts.plan.cap must be above 0"));
@@ -245,7 +245,7 @@ fn a_bad_account_is_refused_with_what_is_wrong() {
 #[test]
 fn a_bad_step_is_refused_with_what_is_wrong() {
     assert!(refused("steps", r#""key": "K""#, r#""key": "K", "colour": 1"#).contains("steps.vibe-plan.colour is not a field a step has"));
-    assert!(refused("steps", r#""client": "vibe""#, r#""client": "pi""#).contains("steps.vibe-plan.client pi is not a client"));
+    assert!(refused("steps", r#""client": "vibe""#, r#""client": "codexx""#).contains("steps.vibe-plan.client codexx is not a client"));
     assert!(refused("steps", r#""route": "direct", "target": "ro/{id}""#, r#""route": "tunnel", "target": "ro/{id}""#).contains("steps.ro.route must be one of proxy, direct"));
     assert!(refused("steps", r#""target": "vibe/{id}""#, r#""target": "vibe""#).contains("steps.vibe-plan.target must contain {id}"));
     assert!(refused("steps", r#""key": "K""#, r#""key": 1"#).contains("steps.vibe-plan.key must be a non-empty string"));
@@ -346,8 +346,8 @@ fn an_opt_in_model_is_reached_by_its_exact_id() {
 fn a_bad_address_is_refused_with_its_own_code() {
     assert_eq!(failure("paid").code, "invalid-input");
     assert_eq!(failure("cheap/m").code, "unknown-pricing");
-    assert_eq!(failure("pi:paid/m").code, "unknown-harness");
-    assert!(failure("pi:paid/m").message.contains("vibe or opencode"));
+    assert_eq!(failure("claude:paid/m").code, "unknown-harness");
+    assert!(failure("claude:paid/m").message.contains("vibe or opencode"));
     assert_eq!(failure("paid/ghost").code, "unknown-model");
     assert_eq!(failure("local/m").code, "unknown-pricing");
     assert!(failure("local/m").message.contains("no template for local"));

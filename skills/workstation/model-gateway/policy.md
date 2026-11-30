@@ -18,7 +18,7 @@ critique writes decides for every repository that is not public. It lives at `$X
   and history; its allowlist entry is not read.
 - A repository whose visibility cannot be read (no gh, offline, an API error, a
   remote not on github.com) counts as private, never as public.
-- A client with `"data_scope": "public"` (`pi-free`, `pi-tier-review`) is never listed for a
+- A client with `"data_scope": "public"` (OpenCode's `litellm-free` and `litellm-auto` models, and its own `-free` models) is never listed for a
   repository that is not public, whatever its entry says of the family.
 - No `repo`, or a path outside any repository, lists only subsidised and
   metered-personal client models, each `inline_only` and allowed to send
@@ -51,8 +51,7 @@ and merges over the shipped defaults:
   may name (`provider-not-allowed` otherwise; `["opencode-go", "litellm-opencode-go"]` by default) and
   the ones a Hermes run may name (`hermes --provider`; empty by default, so no
   Hermes run is allowed until the owner lists one). `openrouter` stays refused
-  whatever it says, on every client; free models run only as `pi-free`'s
-  `free/<model>`.
+  whatever it says, on every client; free models run only as OpenCode's `litellm-free/free/<model>`.
 - `clients.<id>.plan_limits` is what that client's plan allows, window by
   window: a list of `{"window": "5h"|"day"|"week"|"month", "limit_usd": n}`,
   or `{"window": ..., "limit_runs": n}` for a plan that is not billed in

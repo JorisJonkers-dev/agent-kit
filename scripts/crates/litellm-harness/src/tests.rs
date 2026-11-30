@@ -181,9 +181,6 @@ fn setup_lists_the_same_models_for_every_harness_as_the_generated_config() {
     let table_path = root.join("litellm/harnesses.json");
     let table: Value =
         serde_json::from_str(&std::fs::read_to_string(&table_path).unwrap()).unwrap();
-    let pi: Value =
-        serde_json::from_str(&std::fs::read_to_string(root.join("pi/providers.json")).unwrap())
-            .unwrap();
     let tmp = Tmp::new();
     let table_arg = table_path.display().to_string();
     for (harness, name, seed) in [
@@ -222,38 +219,6 @@ fn setup_lists_the_same_models_for_every_harness_as_the_generated_config() {
                 route["provider"]
             );
         }
-    }
-    // Pi's providers are rendered from the same registry: the same routes and the same model ids.
-    // (the per-harness providers, whose models carry the proxy group, are not Pi's)
-    for route in routes(&table).iter().filter(|route| {
-        route["models"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|model| model.get("upstream").is_none())
-    }) {
-        let provider = route["provider"].as_str().unwrap();
-        let wanted: std::collections::BTreeSet<String> =
-            model_ids(route).unwrap().into_iter().collect();
-        let found = pi["providers"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|entry| entry["name"] == provider);
-        let listed: std::collections::BTreeSet<String> = found
-            .map(|entry| {
-                entry["models"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|model| model["id"].as_str().unwrap().to_string())
-                    .collect()
-            })
-            .unwrap_or_default();
-        assert_eq!(
-            listed, wanted,
-            "pi lists other models than the generated config for {provider}"
-        );
     }
 }
 

@@ -582,7 +582,7 @@ fn a_batch_plan_checks_a_direct_go_model_as_the_litellm_one() {
 fn the_free_fallback_an_attempt_is_handed_is_in_its_events_and_its_result() {
     let machine = with_tmp(machine());
     let fallback = crate::free_fallback::FallbackReport {
-        from: "pi-free free/x".into(),
+        from: "opencode litellm-free/free/x".into(),
         to: "claude claude-sonnet-5-5".into(),
         reason: "limiter refusal, back in 90s".into(),
         from_run_id: "r0".into(),
@@ -597,7 +597,7 @@ fn the_free_fallback_an_attempt_is_handed_is_in_its_events_and_its_result() {
         RunCommand { runtime: &machine.runtime }.run_once(&input, &options).expect("a run")
     };
     let json = result.to_json();
-    assert!(text(&json, "summary").starts_with("fell back from pi-free free/x to claude claude-sonnet-5-5: "));
+    assert!(text(&json, "summary").starts_with("fell back from opencode litellm-free/free/x to claude claude-sonnet-5-5: "));
     let object = json.as_object().expect("an object");
     assert_eq!(object.get("available_again_in_s"), Some(&Value::Num(90.0)));
     assert_eq!(object.get("recommendation").and_then(Value::as_str), Some("name tier-free"));
@@ -640,7 +640,7 @@ pub(super) fn a_result() -> RunResult {
         ok: true,
         run_id: "r".into(),
         workflow: "w".into(),
-        client: "pi-free".into(),
+        client: "opencode".into(),
         model: "free/m".into(),
         family: "x".into(),
         mode: RunMode::ReadOnly,
@@ -662,7 +662,7 @@ pub(super) fn a_result() -> RunResult {
         fallback: None,
         retry: None,
         rewrite: None,
-        routing: crate::routing::Routing::unseen("pi-free"),
+        routing: crate::routing::Routing::unseen("opencode"),
         effort: None,
         chain: None,
     }

@@ -13,14 +13,14 @@ A cell is `pass` (the run answered), `blocked` (it cannot run here for a stated 
 prerequisite and not a bug) or `fail` (it should work and does not). Blocked cells are listed, never hidden.
 
 <!-- matrix:start -->
-| role | pi | pi-paid | claude | codex | agy | vibe | hermes | opencode |
-|---|---|---|---|---|---|---|---|---|
-| research | pass | pass | pass | blocked [1] | pass | blocked [2] | pass | pass |
-| implement | pass | pass | pass | blocked [1] | pass | blocked [2] | pass | pass |
-| critique | pass | pass | pass | blocked [1] | pass | blocked [2] | pass | pass |
-| red-team | pass | pass | pass | blocked [1] | pass | blocked [2] | pass | pass |
-| refute | pass | pass | pass | blocked [1] | pass | blocked [2] | pass | pass |
-| triage | pass | pass | pass | blocked [1] | pass | blocked [2] | pass | pass |
+| role | claude | codex | agy | vibe | hermes | opencode |
+|---|---|---|---|---|---|---|
+| research | pass | blocked [1] | pass | blocked [2] | pass | pass |
+| implement | pass | blocked [1] | pass | blocked [2] | pass | pass |
+| critique | pass | blocked [1] | pass | blocked [2] | pass | pass |
+| red-team | pass | blocked [1] | pass | blocked [2] | pass | pass |
+| refute | pass | blocked [1] | pass | blocked [2] | pass | pass |
+| triage | pass | blocked [1] | pass | blocked [2] | pass | pass |
 
 [1] codex: metered-employer: needs a repo whose allowlist names openai, and a grant for the harness-matrix workflow (model-gateway grant write)
 

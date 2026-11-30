@@ -14,14 +14,14 @@ model-gateway batch --input plan.json > batch-result.json 2> batch-progress.log
 ```
 
 `plan.json` is the batch input described in [`batch.md`](batch.md); for a small read-only check, two
-delegations such as `{"id": "a", "model": "pi:free/hy4-flash", "mode": "read-only", "prompt": "...",
+delegations such as `{"id": "a", "model": "free/hy4-flash", "mode": "read-only", "prompt": "...",
 "repo": "/path/to/repo"}` are enough.
 
 In Claude Code, start that with the Bash tool's `run_in_background: true`. Its stderr carries one line per
 delegation state change (`batch <id> <delegation>: queued|running|done|failed|skipped <client>:<model>`), its
 stdout the result JSON, read once at the end. Name the model of each delegation with an address
 (`free/<model>`, `paid/<model>`, `auto/<model>`) and pin the harness with `<harness>:<pricing>/<model>` (for
-example `pi:free/glm-4.7-flash`, `opencode:free/deepseek-v4.1-flash`) when it matters. A pinned address is
+example `opencode:free/deepseek-v4.1-flash`) when it matters. A pinned address is
 never swapped for another harness, the free fallback included.
 
 ## Attach a filtered tail

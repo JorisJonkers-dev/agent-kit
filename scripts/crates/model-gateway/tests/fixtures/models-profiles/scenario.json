@@ -10,11 +10,10 @@
         "bin"
       ],
       "write": {
-        "bin/pi": "#!/bin/sh\nexit 0\n",
-        "home/.pi/agent/models.json": "{\"providers\":{\"litellm-vibe\":{\"api\":\"openai-completions\",\"apiKey\":\"x\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"ministral-8b\"},{\"id\":\"mistral-small\"},{\"id\":\"glm-5.3-flash\"},{\"id\":\"deepseek-v4.1-flash\"},{\"id\":\"glm-5.3\"},{\"id\":\"mistral-large-4\"}]},\"litellm-opencode-go\":{\"api\":\"openai-completions\",\"apiKey\":\"x\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"kimi-k2.7-code\"},{\"id\":\"qwen3.8-flash\"}]},\"litellm-free\":{\"api\":\"openai-completions\",\"apiKey\":\"x\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"free/gemini-3.6-flash\"},{\"id\":\"free/gemini-3.5-flash-lite\"}]}}}"
+        "bin/opencode": "#!/bin/sh\nprintf '%s\\n' 'litellm-vibe/ministral-8b' 'litellm-vibe/mistral-small' 'litellm-vibe/glm-5.3-flash' 'litellm-vibe/deepseek-v4.1-flash' 'litellm-vibe/glm-5.3' 'litellm-vibe/mistral-large-4' 'litellm-opencode-go/kimi-k2.7-code' 'litellm-opencode-go/qwen3.8-flash' 'litellm-free/free/gemini-3.6-flash' 'litellm-free/free/gemini-3.5-flash-lite'\n"
       },
       "exec": [
-        "bin/pi"
+        "bin/opencode"
       ],
       "env": {
         "XDG_CACHE_HOME": "@SANDBOX@/cache"

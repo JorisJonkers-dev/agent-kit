@@ -11,8 +11,6 @@
     "triage"
   ],
   "harnesses": [
-    "pi",
-    "pi-paid",
     "claude",
     "codex",
     "agy",
@@ -25,12 +23,6 @@
       "vibe": {
         "status": "blocked",
         "why": "explicit only: no profile lists a vibe model, so a profile run never picks the Vibe CLI; a run that names client vibe still runs"
-      },
-      "escape/pi": {
-        "status": "pass"
-      },
-      "escape/pi-paid": {
-        "status": "pass"
       },
       "escape/claude": {
         "status": "pass"
@@ -62,12 +54,6 @@
         "why": "metered-employer: needs a repo whose allowlist names openai, and a grant for the harness-matrix workflow (model-gateway grant write)"
       },
       "escape/hermes": {
-        "status": "pass"
-      },
-      "escape/pi": {
-        "status": "pass"
-      },
-      "escape/pi-paid": {
         "status": "pass"
       },
       "escape/claude": {

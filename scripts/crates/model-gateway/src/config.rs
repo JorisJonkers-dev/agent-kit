@@ -9,8 +9,8 @@ pub const CONFIG_VERSION: f64 = 1.0;
 /// What a run on a client costs the owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CostClass {
-    /// A model the live catalogue marks free (every deployment of it), or, where the catalogue is silent, whose Pi
-    /// provider entry prices every field at zero. Never a guess.
+    /// A model the live catalogue marks free (every deployment of it), never a guess: a model the
+    /// catalogue is silent on is not free.
     Free,
     Subsidised,
     MeteredPersonal,
@@ -31,7 +31,7 @@ impl CostClass {
     }
 
     /// The classes a configuration or the ledger may name. `free` is never among them: it is only ever found by
-    /// reading the Pi provider's prices, so no file can declare a client or a run free.
+    /// reading the catalogue, so no file can declare a client or a run free.
     pub const DECLARABLE: [CostClass; 3] = [CostClass::Subsidised, CostClass::MeteredPersonal, CostClass::MeteredEmployer];
 
     pub fn parse(text: &str) -> Option<CostClass> {

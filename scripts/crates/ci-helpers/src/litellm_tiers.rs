@@ -4,8 +4,8 @@
 //! JorisJonkers-dev/litellm: each tier (`tier-free`, `tier-vibe`, ...) is a callable model
 //! name on the proxy with a `ceiling`, `key_models` and ordered `steps`. agent-kit defines
 //! no tier of its own: `registry/litellm-tiers.json` is that key copied verbatim, with where
-//! it came from, and `render_registry.py` renders the delegation profiles, key lists and Pi
-//! providers from it.
+//! it came from, and `render_registry.py` checks the tier names the gateway's defaults state
+//! against it.
 //!
 //! ```text
 //! ci-helpers litellm-tiers --write [--ref REF] [--path FILE]

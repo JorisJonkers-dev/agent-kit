@@ -259,7 +259,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\"}"
+        "{\"workflow\":\"w\",\"client\":\"nope-\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\"}"
       ],
       "path": [
         "bin"
@@ -277,7 +277,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-Vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\"}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-Vibe/mistral-small-latest\",\"prompt\":\"p\"}"
       ],
       "path": [
         "bin"
@@ -295,7 +295,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\"}"
+        "{\"workflow\":\"w\",\"client\":\"nope\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\"}"
       ],
       "path": [
         "bin"

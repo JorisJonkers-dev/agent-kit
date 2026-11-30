@@ -1,4 +1,4 @@
-//! The reach-level cells of Pi, OpenCode, Hermes and Antigravity, proven on
+//! The reach-level cells of OpenCode, Hermes and Antigravity, proven on
 //! each OS (spec #392, story 51; ticket B1-17), in the style of
 //! `claude_reach.rs`.
 //!
@@ -28,7 +28,7 @@ const LEVELS: [&str; 7] = [
     "write",
     "full",
 ];
-const AGENTS: [&str; 4] = ["pi", "opencode", "hermes", "antigravity"];
+const AGENTS: [&str; 3] = ["opencode", "hermes", "antigravity"];
 
 const STUB: &str = r#"echo "reach=$AGENT_KIT_REACH"
 n=0
@@ -61,19 +61,8 @@ fn record_text() -> String {
 /// The levels an agent holds on every OS (the rest are refused).
 fn held(agent: &str) -> &'static [&'static str] {
     match agent {
-        "pi" => &["read", "write-scoped", "write", "full"],
         "opencode" | "hermes" => &["full"],
         _ => &[],
-    }
-}
-
-/// Pi's tool allow-list for a level it holds (`None` for `full`).
-fn pi_tools(level: &str) -> Option<&'static [&'static str]> {
-    match level {
-        "read" => Some(&["read", "grep", "find", "ls"]),
-        "write-scoped" => Some(&["read", "grep", "find", "ls", "write", "edit"]),
-        "write" => Some(&["read", "grep", "find", "ls", "write", "edit", "bash"]),
-        _ => None,
     }
 }
 
@@ -204,12 +193,6 @@ fn launch(f: &Fixture, level: &str, probes: &[PathBuf]) -> Output {
         .unwrap()
 }
 
-/// The `--tools` allow-list a Pi argument list passes (`--tools a,b`).
-fn pi_tool_set(args: &[String]) -> BTreeSet<String> {
-    let at = args.iter().position(|a| a == "--tools").expect("--tools");
-    args[at + 1].split(',').map(String::from).collect()
-}
-
 /// Proves one verified cell on this OS.
 fn prove(agent: &str, level: &str) {
     let f = fixture(agent, level);
@@ -246,32 +229,9 @@ fn prove(agent: &str, level: &str) {
         args, record.agents[agent].levels[level].args,
         "the stub receives exactly the record's arguments"
     );
-    match (agent, pi_tools(level)) {
-        ("pi", Some(tools)) => {
-            let enabled: BTreeSet<String> = tools.iter().map(|t| t.to_string()).collect();
-            assert_eq!(
-                pi_tool_set(&args),
-                enabled,
-                "pi tools for {level}: {args:?}"
-            );
-            assert!(
-                args.contains(&"--no-mcp".to_string()),
-                "no ambient MCP server: {args:?}"
-            );
-            assert!(
-                args.contains(&"--no-extensions".to_string()),
-                "no extension tool: {args:?}"
-            );
-            assert_eq!(
-                enabled.contains("bash"),
-                level == "write",
-                "only write has a shell: {args:?}"
-            );
-        }
-        ("pi", None) | ("hermes", _) => {
-            assert!(args.is_empty(), "full sets no restriction: {args:?}")
-        }
-        ("opencode", _) => assert_eq!(
+    match agent {
+        "hermes" => assert!(args.is_empty(), "full sets no restriction: {args:?}"),
+        "opencode" => assert_eq!(
             args,
             ["--auto"],
             "opencode full auto-approves what is not denied"
@@ -384,10 +344,6 @@ macro_rules! verified {
     };
 }
 
-verified!(pi_reach_read, "pi", "read");
-verified!(pi_reach_write_scoped, "pi", "write-scoped");
-verified!(pi_reach_write, "pi", "write");
-verified!(pi_reach_full, "pi", "full");
 verified!(opencode_reach_full, "opencode", "full");
 verified!(hermes_reach_full, "hermes", "full");
 
@@ -400,9 +356,6 @@ macro_rules! refused {
     };
 }
 
-refused!(pi_refuses_read_web, "pi", "read-web");
-refused!(pi_refuses_research, "pi", "research");
-refused!(pi_refuses_run_one_command, "pi", "run-one-command");
 refused!(opencode_refuses_read, "opencode", "read");
 refused!(opencode_refuses_write, "opencode", "write");
 refused!(hermes_refuses_read, "hermes", "read");

@@ -64,8 +64,8 @@ fn a_malformed_baseline_is_refused_with_what_is_wrong() {
 
 #[test]
 fn a_run_becomes_the_cell_it_came_to() {
-    let pass = classify("a", "x", result(r#"{"status": "ok", "client": "pi-vibe", "model": "m", "cost_usd": 0.5}"#), 12.0);
-    assert_eq!((pass.status, pass.exit, pass.cost_usd, pass.model.as_deref(), pass.error.as_deref()), (Status::Pass, 0, 0.5, Some("pi-vibe:m"), None));
+    let pass = classify("a", "x", result(r#"{"status": "ok", "client": "vibe", "model": "m", "cost_usd": 0.5}"#), 12.0);
+    assert_eq!((pass.status, pass.exit, pass.cost_usd, pass.model.as_deref(), pass.error.as_deref()), (Status::Pass, 0, 0.5, Some("vibe:m"), None));
     assert_eq!(pass.latency_ms, 12.0);
     let free = classify("a", "x", result(r#"{"status": "ok"}"#), 0.0);
     assert_eq!((free.cost_usd, free.model), (0.0, None));

@@ -180,7 +180,7 @@ fn a_listed_model_carries_its_cost_and_the_providers_that_serve_it_in_fallback_o
     assert_eq!(field(5, "cost"), r#"{"class":"subsidised","input_per_mtok":"unknown","output_per_mtok":"unknown"}"#);
     // An auto group tries the free copies and then the paid ones, and says so; its client's class still decides the caps.
     assert!(field(7, "cost").starts_with(r#"{"class":"free, then paid","#), "{}", field(7, "cost"));
-    // Without a catalogue a Pi model has no provider to name; a result that lists no models, or an odd entry, is left as it is.
+    // Without a catalogue a LiteLLM model has no provider to name; a result that lists no models, or an odd entry, is left as it is.
     let bare = annotate(&config, None, listed);
     assert!(crate::json::compact(&bare.as_object().and_then(|object| object.get("models")).map(|models| match models { Value::Arr(items) => items[0].clone(), _ => Value::Null }).expect("first")).contains(r#""providers":[]"#));
     assert_eq!(annotate(&config, None, Value::Null), Value::Null);

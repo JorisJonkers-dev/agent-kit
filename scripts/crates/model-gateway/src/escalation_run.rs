@@ -378,7 +378,7 @@ impl<'a> EscalatedRun<'a> {
         Ok(Plan { pool, requested, free_only, summary_max: config.settings.summary_max_chars })
     }
 
-    /// Whether a client model costs nothing: its cost class says so, or the catalogue (else Pi's price) does.
+    /// Whether a client model costs nothing: its cost class says so, or the catalogue does.
     fn is_free_model(&self, config: &GatewayConfig, catalogue: Option<&LiteLlmCatalogue>, candidate: &Candidate) -> bool {
         candidate.cost_class == CostClass::Free || is_free(config, catalogue, &candidate.client, &candidate.model)
     }

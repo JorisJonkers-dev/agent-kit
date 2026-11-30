@@ -911,8 +911,8 @@ impl RunCommand<'_> {
 
     /// The client, non-interactively, through the gateway's launch path, with the mark that stops a delegate
     /// delegating on. A launch that cannot start at all is a failed run, not an error: the caller still gets a
-    /// result and a ledger line. The failure is the reason the run carries. A tier run or a run on a proxy address on Pi goes through the
-    /// recording proxy, so the routing LiteLLM reports in its headers is known; any other run's routing is unseen.
+    /// result and a ledger line. The failure is the reason the run carries. The routing LiteLLM reports in its headers is never seen by the
+    /// gateway.
     /// It reports to `watch` as the client runs, and says how the client's process ended beside its result.
     #[allow(clippy::type_complexity)]
     pub(crate) fn launch(&self, binary: &str, input: &RunInput, paths: &LaunchPaths, prompt: &str, network: NetworkScope, watch: &dyn LaunchWatch) -> ((ProcessResult, Ending), ClientOutput, Option<String>, Vec<String>, Routing) {

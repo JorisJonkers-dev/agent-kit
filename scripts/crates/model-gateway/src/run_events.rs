@@ -43,7 +43,7 @@ pub const EVENTS_FILE: &str = "events.jsonl";
 pub struct RunIdentity {
     pub run_id: String,
     pub workflow: String,
-    /// The client (harness) that runs the model: `opencode`, `pi-vibe`.
+    /// The client (harness) that runs the model: `opencode`, `vibe`.
     pub client: String,
     pub model: String,
     /// The model family, which OpenTelemetry calls the system.

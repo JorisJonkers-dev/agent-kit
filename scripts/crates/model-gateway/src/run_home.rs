@@ -2,7 +2,7 @@
 //! launch and removed when it ends, that holds only what the run needs. The client is pointed at it through
 //! `HOME`, the XDG variables and its own variables, so the owner's home never reaches the delegate: no MCP
 //! server, skill, `AGENTS.md`, memory or session history the profile did not grant, and no path of the owner's
-//! in its context. Pi has its own (`pi_launch`); this is the same design for every other client, as far as the
+//! in its context. This is the same design for every client, as far as the
 //! client's sign-in allows:
 //!
 //! - OpenCode and Hermes (on a LiteLLM route) hold the provider and a key the launch's wrapper reads from the
