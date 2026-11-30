@@ -1,5 +1,13 @@
 # Changelog
 
+## [6.21.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.20.0...v6.21.0) (2026-11-30)
+
+
+### Features
+
+* **critique:** make the critique hooks opt-in ([#1035](https://github.com/JorisJonkers-dev/agent-kit/issues/1035)) ([a3ea1eb](https://github.com/JorisJonkers-dev/agent-kit/commit/a3ea1ebc5044d418728d5f84fc3b5823e4ba7060))
+* **critique:** review a code diff in parallel windows, from a since commit, under a short try limit ([#1031](https://github.com/JorisJonkers-dev/agent-kit/issues/1031)) ([e913c69](https://github.com/JorisJonkers-dev/agent-kit/commit/e913c6975ea65096ee0b2cb7102bbfac8eece10b))
+
 ## [6.20.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.19.1...v6.20.0) (2026-11-30)
 
 
