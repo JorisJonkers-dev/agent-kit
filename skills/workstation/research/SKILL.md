@@ -51,7 +51,7 @@ to direct delegation".
 
 ## Start the run
 
-Workflow A's fetchers are Pi over LiteLLM, not Anthropic models, and they read
+Workflow A's fetchers are OpenCode and Vibe over LiteLLM, not Anthropic models, and they read
 the plan Opus writes from the question. So the question must be fit for a
 public model: no private repository content, no employer material, no secrets.
 When it is not, do not start the run; delegate directly instead.
@@ -93,9 +93,8 @@ the model gateway. Say exactly one of these, then delegate:
 
 Give the delegation the research question and the repository, and keep the
 gateway's data policy: a repository with a `nedap` remote goes nowhere the policy
-does not permit. Prefer the Pi clients (`pi-<route>`) the gateway lists: they run
-confined to their working directory, and `pi-free` (free models, each named
-`free/<model>`) takes a question only when it carries nothing private and names
+does not permit. Prefer the OpenCode models the gateway lists: they run
+confined to their working directory, and `free/<model>` (free models, on `litellm-free`) takes a question only when it carries nothing private and names
 no repository GitHub does not say is public.
 
 ## What to report

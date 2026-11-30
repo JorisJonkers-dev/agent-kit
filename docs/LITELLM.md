@@ -1,6 +1,6 @@
 # LiteLLM: one proxy, per-key budgets
 
-The cheap agents (Pi, Vibe, OpenCode) reach their models (the paid ones, the
+The cheap agents (Vibe, OpenCode) reach their models (the paid ones, the
 free ones for public work as `free/<model>`, and the local GPU) through one LiteLLM proxy in the estate cluster, shared by both machines, so one budget per
 key holds across machines (spec #392, stories 96-98). Gold Band's own cost and
 token numbers are never used; the proxy's refusal is the only budget signal.
@@ -101,14 +101,14 @@ No other name reaches a free model. The old per-provider names and access groups
 (`openrouter/<x>` in `openrouter-free-public`, `public/<x>` in `google-free-public` with its paid
 fallbacks, `google-free/<x>`, `opencode-go-free/<x>` in `opencode-go-free-public`, and each
 `<route>-free-public`) are gone, and so are the `openrouter` and `public` keys
-(`LITELLM_OPENROUTER_KEY`, `LITELLM_PUBLIC_KEY`): setup removes both from the secret store. The Pi
-provider of the `free` key lists only `free/<model>` names and `tier-free`, from the catalogue
+(`LITELLM_OPENROUTER_KEY`, `LITELLM_PUBLIC_KEY`): setup removes both from the secret store. The
+`litellm-free` provider lists only `free/<model>` names, from the catalogue
 snapshot's `free/` groups.
 
 The render enforces the keys' side (`scripts/render_registry.py`, tested in
 `tests/test_registry_render.py`): a route holding `free` must be `data_scope: public`, a
 `data_scope: public` route must hold it, and a route that names a retired `<x>-free-public`
-group is refused. A public group is listed on a Pi provider only under its `free/` name.
+group is refused. A public group is listed on a provider only under its `free/` name.
 
 **Use a public-only key for public, non-sensitive work only.** Use it for open-source code,
 public documentation and questions you would post publicly. Never send it a private repository,
@@ -116,7 +116,7 @@ employer code (`nedap`), a secret, a transcript, a customer's data or anything u
 never route a critic on a private repository to one. When unsure, use a `canonical` key: a model a
 paid provider serves is reachable there too.
 
-The critique runner enforces the last rule rather than leaving it to care (#737). Every Pi critic
+The critique runner enforces the last rule rather than leaving it to care (#737). Every OpenCode critic
 client in `skills/workstation/critique/routing.json` names its route's `data_scope` (`any` or
 `public`; `tests/test_critique_setup.py` checks it against `routes.json`). A client with
 `data_scope: public` is routed only to a repository GitHub says is public (`gh api
@@ -192,8 +192,8 @@ on it is refused with `tier-key-missing` until a key is provisioned. The paid st
 per-deployment budgeted copies (`vibe-tier`, `opencode-go-tier`), so a tier key carries no cap of
 its own; the proxy's per-deployment budgets bound the spend.
 
-`model-gateway run --tier T` runs a delegation as a tier: it picks the tier's profile and its Pi
-route, and Pi sends the tier's name as the model. The gateway drops to a cheaper tier when the plan
+`model-gateway run --tier T` runs a delegation as a tier: the gateway walks the tier's chain
+(`tiers` in `defaults.json`), one step after another. The gateway drops to a cheaper tier when the plan
 the tier draws on is at 80% of a window; [quota-tiers.md](model-gateway/quota-tiers.md) has the
 ladder, the signals and the settings.
 
@@ -235,7 +235,7 @@ notes, prices) the gateway already lists from the client's own answer, and the l
 
 The proxy is anonymous at the edge (litellm#17): LiteLLM authenticates every request
 itself, so a request carries its virtual key as a standard `Authorization: Bearer sk-...`, which
-any client can send. Pi, Claude Code, Codex, Hermes, OpenCode and Vibe send that one header
+any client can send. Claude Code, Codex, Hermes, OpenCode and Vibe send that one header
 (see "Running a harness on a route"); this repository ships the table, the launchers and the gate.
 
 The old sign-in edge's auth-api service token, `LITELLM_EDGE_TOKEN`, is retired: setup removes
@@ -248,8 +248,7 @@ Each harness has one way to run a LiteLLM model with a route key read from the s
 `litellm-harness` (the Rust crate `scripts/crates/litellm-harness`) does it, installed as `agent-kit-litellm`; the data it uses is
 `registry/generated/litellm/harnesses.json`, rendered from the `litellm` section of the registry
 by `scripts/render_registry.py` (the proxy URL and, per route, `litellm-<agent>`, the key
-variable, the data scope and the models its access groups reach). Pi has its own providers
-(`registry/generated/pi/providers.json`). No file written here holds a key, only the name of the
+variable, the data scope and the models its access groups reach). No file written here holds a key, only the name of the
 variable that does.
 
 ```bash
@@ -275,7 +274,7 @@ exit 2 before anything starts.
 
 Streaming: the proxy sits behind Cloudflare, which cuts a request that is not streamed at about
 120 s with a 524 timeout, so every LiteLLM client must stream (bytes keep the connection alive).
-Checked in each client's own code: Pi (`openai-completions` always sends `stream: true`), OpenCode
+Checked in each client's own code: OpenCode
 (`@ai-sdk/openai-compatible` through `streamText`), Vibe (the generic backend streams every
 completion), Hermes (`chat_completions` streams unless the provider refuses it; `display.streaming`
 only governs what is shown), Codex (`responses` is a stream) and Claude Code. None has a setting
@@ -448,15 +447,7 @@ Readers:
   the models the catalogue calls usable, skips a blocked one with the provider's reason, marks a
   free one `"free": true`, and refuses a run on a refused model (`model-not-usable`). A model the
   catalogue does not list is listed as before. See the gateway's SKILL.md.
-- **The model gateway's Pi clients** (`pi-vibe`, `pi-vibe-study`, `pi-opencode-go`, `pi-local`,
-  `pi-free`: one per route in `registry/generated/litellm/routes.json`; `pi-free` lists free models only, as `free/<model>`, and is sent a repository only when GitHub says it is public; `pi-local` lists the models the `local` deployment serves, when it is probed usable) list the
-  models the home's `~/.pi/agent/models.json` gives the route's `litellm-<route>` provider, which
-  setup wrote from `canonical_groups`, and judge each canonical group by its deployments in the live
-  catalogue: usable when one deployment is, skipped with the provider's reason when every probed
-  deployment is blocked or failed, free when public or every deployment tried first is free. A Pi
-  run goes through `agent-launcher confine`. `pi-free` and `pi-tier-review` (`data_scope: public`)
-  are never sent a repository GitHub does not say is public.
-- **Setup's own writers** (the Pi providers per route) use `scripts/litellm_catalogue.py`:
+- **Setup's own writers** use `scripts/litellm_catalogue.py`:
   `load_catalogue()` returns the live copy, else the snapshot `registry/litellm-catalogue.json`,
   with every problem as a warning; `provider_models(catalogue, provider)` lists one provider
   route's probes; `canonical_groups(catalogue, access_groups)` lists the canonical model names a
@@ -464,16 +455,15 @@ Readers:
   an access group that only `data_scope: public` routes hold in `routes.json`, or the access
   groups the catalogue names on the group itself, so no group name is fixed in the reader.
 
-- **The Pi provider table** (`registry/generated/pi/providers.json`, rendered by
+- **The harness table** (`registry/generated/litellm/harnesses.json`, rendered by
   `scripts/render_registry.py`) takes each route's models from `canonical_groups()`; no model list is
-  kept by hand any more (the old `registry/litellm-access-groups.json` is gone). Only chat groups with
+  kept by hand any more. Only chat groups with
   at least one deployment the catalogue probed `usable` are listed (`usable_group_names()`; a
   deployment's probe is `<route>/<upstream_id>`, and a blocked, error, unknown or not-chat probe does
   not count), so a group with no usable deployment, such as a Gemini transcribe or robotics model,
   is not offered. The `local` route lists only groups with a deployment on the `local` route (its
   `canonical` access group also reaches the cloud models, which the local server does not serve), and
-  a `data_scope: public` route lists only public groups. A route left with no model has no
-  Pi provider at all, and setup removes one it wrote before. Each Pi model entry carries `contextWindow` (the group's `context_length`: the smallest among
+  a `data_scope: public` route lists only public groups. Each model entry carries `contextWindow` (the group's `context_length`: the smallest among
   its first-tried deployments, left out when unknown) and, for a free group, an all-zero `cost`. The
   catalogue holds no price, only whether a model is free, so a paid model has no `cost` entry.
   The render must give the same text on every machine for `--check`, so it reads the checked-in
@@ -483,7 +473,7 @@ Readers:
   reached by exactly those: the `free/<model>` groups name `free`, and the Claude ones name
   `anthropic`, which no workstation key holds. A public group is listed only under its `free/`
   name, so a provider's own name for a free model (`openrouter/<x>`, `public/<x>`) never reaches a
-  Pi provider even while the catalogue still lists it.
+  provider even while the catalogue still lists it.
 
 A missing or stale catalogue is a warning, never a failed run: the gateway lists unchecked when
 it has none and still uses a stale one (older than two days) with a warning.

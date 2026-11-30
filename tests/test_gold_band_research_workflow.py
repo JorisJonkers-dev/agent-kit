@@ -3,7 +3,7 @@
 The template at ``installer/gold-band/workflows/research.json`` is Workflow A
 for the personal instance: the run-start gate, a gate that gives the run its
 own branch of the private research repository, the Opus planning node, the
-fetch shim, one ai-dynamic node that fans out the Pi fetchers within explicit
+fetch shim, one ai-dynamic node that fans out the fetchers within explicit
 limits, the Claude merge worker, the index gate, the read-only verifier and
 the Opus acceptance node.
 
@@ -158,7 +158,7 @@ def test_the_fan_out_declares_every_limit_explicitly(nodes: dict[str, dict[str, 
     assert fetchers["allowedWorkflows"] == []
 
 
-def test_the_fetchers_bind_one_step_each_off_pi(nodes: dict[str, dict[str, Any]]) -> None:
+def test_the_fetchers_bind_one_step_each(nodes: dict[str, dict[str, Any]]) -> None:
     strategy = nodes["research-fetchers"]["agentStrategy"]
     assert _providers(nodes["research-fetchers"]) == {"opencode", "vibe"}
     # A node binds one step, never a tier: the free OpenCode route first, then the Vibe plan.

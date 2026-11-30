@@ -14,7 +14,6 @@ scripts/gold-band/patches/templates-entry-rule.test.ts
 # #809 Rust config and merge library: merge-mcp, package-proxy-merge, instruction-block and the profile scripts
 scripts/fold-profile-settings.py
 scripts/opencode-plugin-skills.py
-scripts/pi-merge-providers.py
 scripts/vibe-no-commit-signature.py
 scripts/vibe-split-homes.py
 scripts/vibe-sync-models.py
@@ -113,8 +112,6 @@ tests/test_oauth_mcp.py
 tests/test_opencode.py
 tests/test_opencode_review.py
 tests/test_package_proxy_setup.py
-tests/test_pi_install.py
-tests/test_pi_providers.py
 tests/test_pinned_marketplaces.py
 tests/test_playwright_pinned.py
 tests/test_private_gate.py

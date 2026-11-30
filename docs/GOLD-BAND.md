@@ -234,7 +234,7 @@ Three general sets follow, one skill each: `agent-session-bootstrap`,
 `kb-first` and `token-economy`. An agent's `skill_set` is one set name or a
 list of them (the skills are merged, and two named sets may not hold the same
 skill), so the three personal-instance agents with a skill directory name
-`[estate, agent-session-bootstrap, kb-first, token-economy]`. `claude`, `pi`,
+`[estate, agent-session-bootstrap, kb-first, token-economy]`. `claude`,
 `agy` and `hermes` keep their own agent directories and resolve to no set.
 The repo group's Claude and Codex renderings of the three skills are
 byte-identical to the workstation sources a set copies, so both groups are
@@ -442,7 +442,7 @@ violator fails, a listed template that now passes fails with "remove it from
 `known-critique-failures.txt`", and a line without a ticket fails. Today: `to-spec`,
 `to-tickets`, `brainstorming`, `grill-me` and `grill-with-docs` have no critic (#795).
 `workflow-c` and `workflow-c-work` passed `critic-family` once their writers and orchestrators
-were bound to one family (#796; before it a Mistral writer met `pi-paid-mistral-small` and a
+were bound to one family (#796; before it a Mistral writer met a Mistral critic and a
 Claude writer met `claude-work`). `workflow-b` and the critique templates pass both rules.
 
 `agent-kit-merge converge gold-band-workflows` runs the same check in process, with the
@@ -589,9 +589,9 @@ prefixed `gold-band-run-start:`:
   `$XDG_CONFIG_HOME/agent-kit/critique-allowlist.json` (or
   `~/.config/agent-kit/`), and the entry's `code` permission, since a workflow
   with a worker sends code. `history` is never required. No entry means the
-  personal default: every family, code. The family is the model's, so a Pi agent
-  (one id, several families) is checked per model: `pi` on `litellm-vibe/glm-5.3` is
-  `zhipu` and on `litellm-vibe/mistral-large-4.0` is `mistral`, and a candidate list
+  personal default: every family, code. The family is the model's, so an OpenCode agent
+  (one id, several families) is checked per model: `opencode` on `litellm-vibe-api/glm-5.3` is
+  `zhipu` and on `litellm-vibe-api/mistral-large-4.0` is `mistral`, and a candidate list
   is refused for each entry whose family the repository does not allow. It resolves
   through the `model-family` crate, the same resolution as `workflow-lint --critique`
   and read from the same `routing.json` (with the machine override of `critic-family`
@@ -931,7 +931,7 @@ gold-band-proof run --workflow installer/gold-band/workflows/workflow-b.json \
   linker flags, so the run is started inside the shell that provides them.
 
 **v2 and the live run.** Workflow B v2's slices, test critics, finding checks, gates and repairs
-bind the same pinned shims and Pi nodes as before (`findings-1`..`findings-3` now check the test critics'
+bind the same pinned shims and model nodes as before (`findings-1`..`findings-3` now check the test critics'
 findings; `-r3` names the final gates). The code review is the runner's `ticket-review` stage, whose gates
 (`gate-critique-ticket-review-prepare` and the rest) and `accept-ticket-review-N` shims are pinned by the live
 wiring of the stage templates, which no template has yet (the node goals name the command only). Until it
@@ -941,7 +941,7 @@ depend on it.
 
 What a live run still does not have: the run-start shim is not a node of
 Workflow B (its family check resolves the family from the bound model since #783,
-so a Pi node is no longer refused for sharing an id; a pinned shim has no family and
+so a model node is no longer refused for sharing an id; a pinned shim has no family and
 is refused unless the families file places its agent id). The report directory is
 writable by the model agents of the run (the operating-system write limit of ticket #432 is not
 applied to Gold Band's adapters yet), so a gate is only as trustworthy as the
@@ -949,9 +949,9 @@ agents beside it.
 
 ### Live runs of Workflow B (personal instance, Linux, 2026-11-14)
 
-Both runs used `litellm-vibe/mistral-large-4-0` (Pi, the test author) and
-`litellm-vibe-study/deepseek-v4.1-flash` (Pi, the writer); the pinned shims ran
-the Rust gates. Pi does not report usage to Gold Band, so
+Both runs used `litellm-vibe/mistral-large-4-0` (the test author) and
+`litellm-vibe-study/deepseek-v4.1-flash` (the writer); the pinned shims ran
+the Rust gates. The agent did not report usage to Gold Band, so
 `acp.prompt-usage.jsonl` holds null token totals and a token figure is not
 recorded. The `litellm-vibe-study` route answers a one-token request in 0.6
 seconds (HTTP 200), so the route and its key are not the cause of the first run.
@@ -1132,7 +1132,7 @@ orchestrators that rule on their review (`spec-verdicts`, `tickets-verdicts`, Vi
 The runner leaves the orchestrator's family out of the critics' roster, so no
 critic the runner picks is of the writer's family (#796; `workflow-lint --critique`
 and the run-start `critic-family` check hold it). Before #796 the drafts were
-Mistral and met `pi-paid-mistral-small` in the roster. No node writes memory and
+Mistral and met a Mistral critic in the roster. No node writes memory and
 none binds Codex or Opus; the grill rounds use Vibe GLM. The work-instance variant is
 `workflow-c-work.json` (next section); this file is not changed by it.
 
@@ -1249,12 +1249,12 @@ Vibe or OpenCode model (agent-kit#737):
 * **The fetchers are `opencode` and `vibe`** (`opencode` on `litellm-free/free/gemma-4-31b-it`, `vibe` on
   `deepseek-v4-1-flash-1017`, which is also the bootstrap and the node's own merge and acceptance model).
   They read the plan and the public pages in the run directory, which holds
-  nothing from the research repository, and write only `RUN/staging/`. Pi has
-  no web tool (`registry/reach-levels.yaml`: `read-web` is unsupported), which
+  nothing from the research repository, and write only `RUN/staging/`. The fetchers
+  have no web tool (`registry/reach-levels.yaml`: `read-web` is unsupported), which
   is why a pinned wrapper fetches the pages and the fetchers only read them. The
-  plan is derived from the owner's question, so the question reaches Pi too: it
+  plan is derived from the owner's question, so the question reaches a public model too: it
   must be fit for a public model, and the research skill says so.
-* **The verifier is not a model.** It reads the private branch, so Pi is ruled
+* **The verifier is not a model.** It reads the private branch, so a public model is ruled
   out, and a quote check is exact: a model asked whether a quote is on a page
   can say yes when it is not. The verify gate's own agent and the copier only
   run the wrapper and read its report.
@@ -1264,7 +1264,7 @@ Vibe or OpenCode model (agent-kit#737):
   gives Opus (their ids end in `-planning` and `-acceptance`, as the workflow
   lint requires). Neither binds a memory-writing agent.
 * The gate and copier agent ids (`gate-research-*`, `copy-research-*`) are
-  bound when the workflow is wired live; Pi cannot hold the
+  bound when the workflow is wired live; OpenCode cannot hold the
   `run-one-command` level they need, so they run on Claude.
 
 ### What Gold Band does with the fan-out (verified headless, v0.19.1)
@@ -1307,8 +1307,7 @@ backoff, jitter, retry limits)?":
   Library; AWS Architecture Blog; RFC 9110; gRPC proposal A6);
 * `research-layout fetch` through `gold-band-gate run` stored all six pages
   (12 to 453 KB of text each), and the copier accepted the report;
-* six Pi fetchers (`pi -p --provider litellm-vibe-study --model
-  deepseek-v4.1-flash`, read-only tools, three at a time) each wrote a note
+* six fetchers (`deepseek-v4.1-flash` on `litellm-vibe-study`, read-only tools, three at a time) each wrote a note
   from its own page;
 * the papers gate made `research/run-20261114` in a worktree of the research
   repository, `adopt` copied the six pages, and `claude -p --model sonnet` at
@@ -1367,7 +1366,7 @@ state in the segment after the last check (see [gold-band-proof.md](gold-band-pr
 ## Workflows choose models by tier (#914)
 
 Gold Band launches a node's harness itself, so a node cannot walk a chain: each node binds one step
-(routes.md, section 3), and no shipped template depends on Pi any more. A node on a Vibe-plan model binds the
+(routes.md, section 3), and no shipped template needs more. A node on a Vibe-plan model binds the
 agent `vibe` (or `vibe-study`, the Study plan) with the Vibe model id; a node that needs the Go, free or API
 routes binds the agent `opencode` with the OpenCode model id (`litellm-free/free/<model>`). The nodes that were
 bound to the `tier-vibe` tier bind the first step of that tier's chain, `vibe` on `deepseek-v4-1-flash-1017`, and
@@ -1385,7 +1384,7 @@ run-start shim and the ledger) still resolves a `tier-*` binding when a workflow
   critics themselves. A tier hides the family, so binding one there would turn `critic-required` and
   `critic-family` off silently. Workflow B and C keep their pinned test author, writer and critic for the same
   reason, and `critique-spec-stage` keeps its Vibe and Antigravity roster.
-* **The lint resolves every tier.** `workflow-lint` refuses a Pi binding whose model is named `tier-*` when the
+* **The lint resolves every tier.** `workflow-lint` refuses a binding whose model is named `tier-*` when the
   tier is not in the snapshot or the provider is not the tier's (`unknown-tier`).
 * **The run-start shim resolves them too.** A tier is a chain of models of several families, so the family check
   takes the families of the chain's steps: each one must be allowed by the repository's entry, and a step with

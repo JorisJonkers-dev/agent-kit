@@ -67,7 +67,7 @@ def _tree(root: Path) -> dict[str, bytes]:
 
 def test_every_declared_personal_agent_names_the_estate_set() -> None:
     agents = _registry()["gold_band"]["agents"]
-    # Other agents (claude, codex, pi and the rest) keep their own directories.
+    # Other agents (claude, codex and the rest) keep their own directories.
     named = [agent for agent in agents if "skill_set" in agent]
     assert [agent["id"] for agent in named] == ["opencode", "vibe", "vibe-study"]
     assert {tuple(agent["skill_set"]) for agent in named} == {("estate", *GENERAL)}

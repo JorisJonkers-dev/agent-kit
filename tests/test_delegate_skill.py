@@ -199,17 +199,17 @@ def test_the_plan_step_comes_before_the_rating() -> None:
     assert text.index("## Plan first") < text.index("## Rate each task")
 
 
-def test_the_choice_prefers_pi_and_keeps_the_public_route_off_repositories() -> None:
+def test_the_choice_prefers_opencode_and_keeps_the_public_route_off_repositories() -> None:
     section = _section("Choose the model")
-    assert "Prefer Pi" in section
-    assert "`pi-<route>` client over any other client" in section
+    assert "Prefer OpenCode" in section
+    assert "take an OpenCode model over any other client" in section
     flat = " ".join(section.split())
     assert (
-        "`pi-free` is the Pi client the data policy never lists for a repository GitHub does not say is public"
-        in flat
+        "`free/<model>` (OpenCode on `litellm-free`) is the route the data policy never lists for a repository "
+        "GitHub does not say is public" in flat
     )
-    assert "`pi-free` runs free models only, each named `free/<model>`" in flat
-    assert "pi-public" not in flat and "pi-openrouter" not in flat
+    assert "It runs free models only, each named `free/<model>`" in flat
+    assert "Pi" not in section
 
 
 def test_the_choice_rule_is_cheapest_class_then_capability_notes() -> None:
@@ -343,7 +343,7 @@ def test_the_money_rules_say_codex_needs_a_grant_and_openrouter_is_free_only_and
     section = _section("Money rules")
     assert "Codex is metered-employer: never without a live grant" in section
     flat = " ".join(section.split())
-    assert "Free models only as `pi-free`'s `free/<model>`, public data only" in flat
+    assert "Free models only as `litellm-free`'s `free/<model>`, public data only" in flat
     assert "OpenRouter is refused on every client" in flat
     assert "OpenRouter is never used" not in section
     assert "`litellm-opencode-go/...`" in section
@@ -400,7 +400,7 @@ def test_work_moves_off_a_busy_client_only_to_the_same_or_a_cheaper_class() -> N
 def test_the_choice_step_restates_the_model_bans() -> None:
     section = _section("Choose the model")
     assert "excluding OpenRouter entirely" not in section
-    assert "any free model that is not `pi-free`'s `free/<model>`" in " ".join(section.split())
+    assert "any free model that is not `litellm-free`'s `free/<model>`" in " ".join(section.split())
     assert "any `opencode/...` model (only `litellm-opencode-go/...`)" in section
     assert "never a model with `tier: null`" in section
 
@@ -524,7 +524,7 @@ PROVIDER_ID = re.compile(
 )
 ADDRESS = re.compile(r"(?:[a-z-]+:)?(?:free|paid|auto)/\S+", re.I)
 CLIENT_MODEL = re.compile(
-    r"\b(?:claude|codex|vibe|antigravity|opencode|pi|pi-vibe|hermes):(?!free/|paid/|auto/)[\w.-]*\d", re.I
+    r"\b(?:claude|codex|vibe|antigravity|opencode|hermes):(?!free/|paid/|auto/)[\w.-]*\d", re.I
 )
 # What must stay, and why: (file name, matched text) -> reason. Nothing has to stay today.
 ADDRESS_ALLOWED: dict[tuple[str, str], str] = {}
@@ -543,6 +543,6 @@ def test_the_skill_names_models_only_through_addresses(path: Path) -> None:
 
 def test_the_address_check_would_catch_a_provider_id() -> None:
     assert _provider_hits('"model": "claude-sonnet-5-5"')
-    assert _provider_hits('"client": "pi-vibe", "model": "glm-5.3"')
+    assert _provider_hits('"client": "vibe", "model": "glm-5.3"')
     assert _provider_hits("use codex:gpt-5.5 here")
-    assert not _provider_hits("use `pi:free/glm-4.7-flash` or `paid/glm-5.3` or `tier-vibe`")
+    assert not _provider_hits("use `opencode:free/glm-4.7-flash` or `paid/glm-5.3` or `tier-vibe`")

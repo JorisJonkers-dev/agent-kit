@@ -67,8 +67,7 @@ per client. See `run.md`, "Setting the effort".
 
 - **`source` is `live`, `config` or `declared`.** `live` is the client's own
   listing: Antigravity's `agy models`, OpenCode's `opencode models`, Vibe's
-  answer to a probe (ADR-0010) and, for a Pi client, the models of its
-  `litellm-<route>` provider in Pi's `models.json`. `config` is Hermes, which
+  answer to a probe (ADR-0010). `config` is Hermes, which
   offers the one model its configuration names as its default. `declared` is
   the shipped catalogue, for Codex and Claude Code. A client whose listing
   fails is named in `missing` with the reason, so a `missing` entry never means
@@ -86,16 +85,15 @@ per client. See `run.md`, "Setting the effort".
   merge for `metered_personal_caps`, and `disabled`, a list of
   `"<client>:<model>"` keys left out of `models`. An unreadable or invalid
   override is `invalid-config` and names the file.
-- **Free models run through one client, by one name.** `pi-free` (the `free`
+- **Free models run through one client, by one name.** OpenCode on `litellm-free` (the `free`
   route) has `data_scope: public` and runs only the proxy's `free/<model>`
   groups (every free copy of one model, never a paid fallback; litellm#106):
   `models` skips a billed one with the reason, `run` refuses it with
   `free-only-refused`, and every client refuses `openrouter` as a provider or an
-  `openrouter/` model id. The old `pi-public`, `pi-openrouter` and
-  `opencode-free` clients are gone.
+  `openrouter/` model id.
 - **The enums are closed.** `cost_class` is `subsidised`,
   `metered-personal` or `metered-employer` in files, and `models` also prints
-  `free` for a model the live LiteLLM catalogue marks free (for a Pi model, a group whose every deployment is free; Pi's zero `cost` stands in only where the catalogue cannot say); `tier` is `trivial`, `routine`,
+  `free` for a model the live LiteLLM catalogue marks free (a group whose every deployment is free); `tier` is `trivial`, `routine`,
   `hard` or `frontier`; `model_source` is `live`, `config` or `declared`. A
   new value is a schema change, not a data change.
 - **`vibe` and `agy` model entries are catalogue entries.** Their tier and
@@ -136,7 +134,7 @@ per client. See `run.md`, "Setting the effort".
 ## Reasoning effort (#1025)
 
 - **Levels are per client and model, and known is not the same as settable now.** A client's `--help` names the words it
-  parses, not the words each model accepts, and clients and proxies change a level without failing (Pi clamps, a
+  parses, not the words each model accepts, and clients and proxies change a level without failing (some clients clamp, a
   LiteLLM proxy with `drop_params` can drop the option, Claude Code runs a level above an organization's cap at the
   cap). So `models` lists the levels a model is known to accept (`levels`), the ones the gateway will pass
   (`settable_now`, from the saved check of the image's own help), whether one can be set now (`can_set_now`, with `why_not`) and the saved check of the client's
@@ -144,7 +142,7 @@ per client. See `run.md`, "Setting the effort".
   escalation, fall-through or free-fallback candidate whose saved check does not let it through is skipped with the
   reason in the result.
 - **What is listed.** Only Claude Code's three declared models (Opus 5.5, Sonnet 5.5, Haiku 5.5): five levels known
-  from its model configuration page (claude 2.1.332); every level can be set once the image's own help lists it. The owner chose to allow them all, knowing that an organization's limit can silently run a level lower and that the gateway cannot see it (`effort_notice`). Pi, Vibe and OpenCode are `unknown` until
+  from its model configuration page (claude 2.1.332); every level can be set once the image's own help lists it. The owner chose to allow them all, knowing that an organization's limit can silently run a level lower and that the gateway cannot see it (`effort_notice`). Vibe and OpenCode are `unknown` until
   verified per-model, per-route data exists (`verified` in `effort.rs` is the one place it goes); Codex, Hermes and
   Antigravity are `unsupported` (Antigravity cannot run through the gateway). `off` is listed nowhere: it is not
   shown to switch reasoning off on any client.
@@ -183,19 +181,17 @@ per client. See `run.md`, "Setting the effort".
   widen it. The refusals are `unknown-profile` and `profile-refused`, each with
   its reason: no allowed model for the repository (never a fallback), a model
   outside the profile, a widening `narrow`, and a tool scope the client cannot
-  enforce (see "Tool scope on Pi" below); every other client is refused a
-  profile that restricts tools. The data policy runs first, so a model the
+  enforce; every client is refused a profile that restricts tools. The data policy runs first, so a model the
   repository does not permit is still `policy-refused`.
 - **Roles are profiles, and `--harness` chooses where one runs (#855).**
   `research`, `implement`, `critique`, `red-team`, `refute` and `triage` are
   profiles in the same registry, each deny-all on tools, capped per run and cut
   by the data policy (a repository GitHub does not say is public never reaches
-  `pi-free`). `run --profile ROLE --harness H` (or `profile` and `harness` in the
+  a free model). `run --profile ROLE --harness H` (or `profile` and `harness` in the
   input) replaces `client` and `model`: the gateway keeps the profile's models
-  for the repository that are on the harness (`pi` is every Pi route, `pi-<route>`
-  one, `claude`, `codex`, `agy` and `vibe` themselves) and runs the cheapest. A
+  for the repository that are on the harness (`claude`, `codex`, `agy`, `vibe` and `opencode` themselves) and runs the cheapest. A
   harness with none (hermes has no model configured) is `profile-refused` with
-  the models that are left. Only Pi enforces a scope by name. Every client now
+  the models that are left. Every client
   runs behind `agent-launcher confine` (#903, ADR-0016), reading its working
   directory and writing its run directory only; `claude`, `hermes` and
   `opencode`, whose per-run home holds no MCP server, skill or plugin,
@@ -204,20 +200,12 @@ per client. See `run.md`, "Setting the effort".
   A client that is neither is refused as before.
   `scripts/crates/model-gateway/src/harness.rs` holds the choice; the
   `run-roles` scenario holds the goldens.
-- **Tiers are profiles too, rendered from litellm (#905).** A LiteLLM tier
-  (`tier-free`, `tier-vibe`, `tier-go-cheap`, `tier-strong-open`, `tier-review`) is
-  a model name the proxy serves, with a cost ceiling and an ordered chain that
-  litellm owns (`catalog/routing.json`, key `tier_groups`). agent-kit holds a
-  snapshot, `registry/litellm-tiers.json` (`ci-helpers
-  litellm-tiers --write --ref REF` refreshes it, `--check --upstream REF` finds drift), and
-  `render_registry.py` renders one profile per tier into `defaults.json`, plus
-  the key list and Pi provider of each tier's route, refusing a route whose models
-  differ from the tier's `key_models`. `run --tier T` (or `tier` in the input)
-  is `--profile T --harness pi`: Pi sends the tier's name as the model, with the
-  key of the route that holds it (`tier-free` uses the `free` key). An unknown
+- **Tiers are chains (ADR-0021).** A tier (`tier-free`, `tier-vibe`, `tier-go-cheap`,
+  `tier-strong-open`, `tier-review`) is an ordered list of steps in `defaults.json`
+  (`tiers`); the gateway walks it and may change the model along the way, which an
+  address never does. `run --tier T` (or `tier` in the input) names one. An unknown
   tier is `unknown-tier`, never a default, and a tier is not combined with a
-  profile, harness, client or model. `tier-strong-open` is an escalation tier
-  with no workstation key, so a run on it is refused with `tier-key-missing`, naming the provider and the key models it needs, until a key is provisioned.
+  profile, harness, client or model.
   A tier is chosen by what is left of its quota: at 80% of a window of the plan it draws on, the
   run drops to the next cheaper tier on the ladder and never to a dearer one, and the ledger line's
   `tier_decision` says what was asked for, what was chosen, why and the signals read
@@ -225,7 +213,7 @@ per client. See `run.md`, "Setting the effort".
   The `run-tier` scenario holds the goldens.
 - **Every run writes its routing (#906).** The run's one ledger line carries
   `tier` (the LiteLLM tier its profile is, else `null`), `harness` (the client's
-  program: `pi`, `claude`, ...), the serving model (`litellm_model_id` from
+  program: `opencode`, `claude`, ...), the serving model (`litellm_model_id` from
   `x-litellm-model-id`, `served_model` from the response body), `attempted_fallbacks`
   (from `x-litellm-attempted-fallbacks`), `fallback_fired` (`attempted_fallbacks >= 1`),
   the cost (`cost_usd`) and `routing_capture`, which says how much the gateway saw:
@@ -233,20 +221,9 @@ per client. See `run.md`, "Setting the effort".
   the client and no request was answered), `hidden` (the client talks to LiteLLM
   itself and shows the gateway no headers: the fields are `null`) or `not-litellm`
   (Claude Code, Codex, Antigravity and OpenCode's own models never call LiteLLM; their
-  fields are `null` and the cost and harness still count). Pi hides the headers, so a
-  **tier run on Pi** goes through a recording proxy (`routing.rs`): the gateway binds
-  `127.0.0.1:<port>`, gives the run a copy of Pi's home whose provider has that address
-  as its base URL (the confinement then allows exactly that port), forwards each
-  request to the real proxy with `curl` (the run's home holds a random per-run token,
-  not the key: the proxy answers 401 without it and adds the real key itself, from a
-  private curl config and never a command line; only `Content-Type` and `Accept` of the
-  client's headers are passed on, and a request head with a control byte is refused;
-  `x-litellm-attempted-fallbacks` is an integer count, and an unreadable one is `null`,
-  never 0; LiteLLM rewrites the body's model to the requested name unless a fallback
-  fired, so `served_model` is then the tier name) and relays the answer as it arrives, noting the headers. Other
-  Pi runs and the other LiteLLM clients (Vibe, OpenCode, Hermes) are `hidden` until
-  they are put behind the same proxy. The `routing` tests hold a stub LiteLLM that
-  forces a fallback (`attempted_fallbacks >= 1`); they need `curl` on `PATH`.
+  fields are `null` and the cost and harness still count).
+  Runs of the LiteLLM clients (Vibe, OpenCode, Hermes) are `hidden`: they talk to LiteLLM
+  themselves and show the gateway no headers.
 - **`matrix` proves them (#856).** `model-gateway matrix` runs each role on each
   harness once and judges the cells against `docs/model-gateway/harness-matrix.json`;
   the stub proof is the `matrix-stub` scenario in CI, `{"live": true}` is the owner's
@@ -267,49 +244,12 @@ per client. See `run.md`, "Setting the effort".
 - **Not yet:** Gold Band agent ids per profile (#784), and spend enforcement
   from LiteLLM key spend (#788).
 
-### Tool scope on Pi (#773)
+### Tool scope
 
-Implemented in the Rust gateway, which is the only gateway now that the node
-runner is retired.
+A profile's `tools` is deny-all: `mcp`, `plugins` and `skills` are left out. No client
+enforces a list of names, so a profile that lists any is refused as
+`profile-refused` unless it names the client in `unenforced_clients`.
 
-A profile's `tools` is the scope a run holds, narrowed by the request. Each of
-`mcp`, `plugins` and `skills` is a list of names, or left out for deny-all:
-
-```yaml
-tools:
-  skills: [lint, review-checklist]   # folders with a SKILL.md
-  plugins: [hello]                   # Pi extensions
-  # mcp is left out: none
-```
-
-For a Pi run the gateway builds a throwaway agent directory (the launch's own
-`PI_CODING_AGENT_DIR`, removed when the run ends, since it holds the route's
-key). It holds the one-provider `models.json`, an empty `settings.json`, and a
-copy of exactly the skills and plugins the effective scope lists, and nothing
-else of the operator's. Pi is started through `agent-launcher confine` with
-`--no-extensions --no-skills --no-mcp --no-prompt-templates --no-themes
---no-context-files --no-approve` as before, and with `--skill <copy>` and
-`-e <copy>` for each listed item, which are the only ones that load (checked
-against Pi 1.5.0: with these flags the session has no command or skill other
-than the listed ones, although `~/.pi/agent/skills`, `~/.agents/skills` and the
-home's `mcp.json` exist).
-
-- **Skills** are found as `<home agent dir>/skills/<name>/SKILL.md`, else
-  `~/.agents/skills/<name>/SKILL.md`; the whole folder is copied.
-- **Plugins** are Pi extensions, found as `<home agent dir>/extensions/<name>`,
-  `<name>.ts` or `<name>.js`, and loaded with `-e`.
-- **Refused, with the reason, as `profile-refused`** (before anything runs):
-  - an `mcp` entry. Pi has a built-in MCP client (it reads `mcp.json`), but a
-    confined launch reaches only the route's proxy port and starts no other
-    program, so a listed server could never connect. `mcp` stays deny-all on Pi
-    and `--no-mcp` is always passed;
-  - `any` for any kind: the home is built only from named items;
-  - an entry that is not a plain name (letters, digits, `.`, `_`, `-`), so a
-    path cannot reach out of the home;
-  - a skill or plugin that is not in the operator's home (the message names
-    the places it looked in).
-- Every other client cannot enforce a scope and is refused a profile that
-  restricts any kind.
 - **Ledger.** A run held to a profile writes `profile` and `tool_scope` (the
   scope it ran with, `{"mcp":[],"plugins":[],"skills":[...]}`, `"any"` for an
   open kind) on its ledger line. `usage` reports totals per client, day and

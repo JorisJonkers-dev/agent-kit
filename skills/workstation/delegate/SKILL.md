@@ -7,8 +7,7 @@ disable-model-invocation: true
 # delegate
 
 You are the **orchestrator**. This skill is how you plan work that other model
-clients carry out through the model gateway: Pi (one client per LiteLLM
-route), Vibe, Antigravity, OpenCode, Hermes, Claude Code and, with the owner's
+clients carry out through the model gateway: Vibe, Antigravity, OpenCode, Hermes, Claude Code and, with the owner's
 grant, Codex. Cheap,
 already-paid-for clients do the work; you spend few tokens planning and checking it.
 
@@ -50,14 +49,14 @@ model-gateway usage --json '{}'
 - The delegation roles are profiles: `research`, `implement`, `critique`,
   `red-team`, `refute` and `triage`. Name the role and the harness, and the
   gateway picks the cheapest model the role leaves on that harness:
-  `model-gateway run --profile red-team --harness pi --json '{"workflow": "...", "mode": "read-only", "prompt": "...", "repo": "<repo root>", "narrow": {"writer_family": "<the writer's family>"}}'`.
-  Pi is the default harness; `--harness` takes `claude`, `codex`, `agy`, `vibe`
-  or `hermes`, or a Pi route such as `pi-paid` (the `paid/<model>` chain through Pi).
+  `model-gateway run --profile red-team --harness opencode --json '{"workflow": "...", "mode": "read-only", "prompt": "...", "repo": "<repo root>", "narrow": {"writer_family": "<the writer's family>"}}'`.
+  OpenCode is the default harness; `--harness` takes `claude`, `codex`, `agy`, `vibe`,
+  `hermes` or `opencode`.
   A role with `exclude_writer_family` (`critique`, `red-team`, `refute`) needs
   `narrow.writer_family`. `red-team` is adversarial and read-only: it reports
   evidence of what breaks, not fixes. Every role is deny-all on tools, capped per
   run, and cut by the data policy: a repository GitHub does not say is public
-  never reaches `pi-free`, which `research` and `triage` list for public-data
+  never reaches a free model, which `research` and `triage` list for public-data
   work only.
 
 ## Choose by tier
@@ -89,18 +88,18 @@ free models only sets `free_only: true`, which refuses anything that is not `fre
 falling back.
 
 - A model covers a tier when its own tier is at least the task's.
-- Prefer Pi. Within a class, take a `pi-<route>` client over any other client
-  whose model covers the tier: Pi runs in a Docker Sandbox with only its working directory, on a
-  LiteLLM route's own budget. Take another client only when no Pi model covers
-  the tier or the family the task needs. `pi-free` is the Pi client the data
+- Prefer OpenCode. Within a class, take an OpenCode model over any other client
+  whose model covers the tier: OpenCode runs in a Docker Sandbox with only its working directory, on a
+  LiteLLM route's own budget. Take another client only when no OpenCode model covers
+  the tier or the family the task needs. `free/<model>` (OpenCode on `litellm-free`) is the route the data
   policy never lists for a repository GitHub does not say is public: use it only for public-data work,
-  a task with no private `repo` and nothing private in the prompt. `pi-free` runs free models only, each named `free/<model>` (the proxy
+  a task with no private `repo` and nothing private in the prompt. It runs free models only, each named `free/<model>` (the proxy
   tries every free copy, never a paid one): the first choice for such a task, and the
   gateway refuses a billed model on it.
-- `pi-auto` (`pi:auto/<model>`, or a family alias `auto/glm-flash`) tries every free copy, then `paid/<model>`:
+- `auto/<model>` (or a family alias `auto/glm-flash`) tries every free copy, then `paid/<model>`:
   public data only, when an answer is needed after the free copies are gone and paid spend is fine.
 - Within one class, choose by the models' capability notes, excluding any `opencode/...` model (only `litellm-opencode-go/...`) and any free model that is not
-  `pi-free`'s `free/<model>`, except OpenCode's `opencode/<id>-free` models (public data
+  `litellm-free`'s `free/<model>`, except OpenCode's `opencode/<id>-free` models (public data
   only; prefer `opencode:free/deepseek-v4.1-flash` and `opencode:free/hy4-flash`, which
   keep nothing and train on nothing), and never a model with `tier: null`.
 - metered-employer (Codex) is not a routine last rung. It is eligible only when a live
