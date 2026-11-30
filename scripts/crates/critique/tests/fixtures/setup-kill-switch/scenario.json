@@ -244,6 +244,22 @@
       "write": {
         "home/.config/agent-kit/critique.json": "{\"enabled\":true}"
       }
+    },
+    {
+      "argv": [
+        "setup",
+        "--json",
+        "{\"action\":\"check\",\"check\":\"kill-switch\",\"force\":true}"
+      ],
+      "mkdir": [
+        "bin"
+      ],
+      "path": [
+        "bin"
+      ],
+      "write": {
+        "home/.config/agent-kit/critique.json": "{\"enabled\":true,\"disabled\":true}"
+      }
     }
   ]
 }

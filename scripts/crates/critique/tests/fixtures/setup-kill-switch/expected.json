@@ -275,6 +275,24 @@
         "home/.local/share/agent-kit/critique/machine-setup.json": "{\n  \"checks\": {\n    \"kill-switch\": {\n      \"checked_at\": \"2026-11-03T12:00:00.000Z\",\n      \"detail\": \"On: the hooks run. CRITIQUE_OFF=1, or {\\\"disabled\\\": true} in @SANDBOX@/home/.config/agent-kit/critique.json, turns every one of them off.\",\n      \"inputs\": {\n        \"files_hash\": \"7e49c910b4170e87ffaaaa3213575b6462eb49344bfb104ba6853f1d2287f776\"\n      },\n      \"result\": \"pass\"\n    }\n  },\n  \"version\": 1\n}\n",
         "work/": null
       }
+    },
+    {
+      "exit": 0,
+      "stdout": "{\n  \"item\": {\n    \"cost\": \"free\",\n    \"fix\": \"Turn the hooks on or off here, or fix the critique configuration file the detail names.\",\n    \"id\": \"kill-switch\",\n    \"kind\": \"kill-switch\",\n    \"title\": \"The critique hooks are turned on or off\",\n    \"why\": \"The hooks are off unless CRITIQUE_ON=1 or the enabled flag in the per-machine critique configuration turns them on; CRITIQUE_OFF=1 or the disabled flag turn every hook off at once.\",\n    \"inputs\": {\n      \"files_hash\": \"7cdaebc7cf65b432f9dfd4f85080bc7366c17a45097ef0e9c3792e172cea836b\"\n    },\n    \"last\": {\n      \"checked_at\": \"2026-11-03T12:00:00.000Z\",\n      \"detail\": \"Off: @SANDBOX@/home/.config/agent-kit/critique.json disables every hook.\",\n      \"inputs\": {\n        \"files_hash\": \"7cdaebc7cf65b432f9dfd4f85080bc7366c17a45097ef0e9c3792e172cea836b\"\n      },\n      \"result\": \"pass\"\n    },\n    \"status\": \"current\"\n  },\n  \"results_path\": \"@SANDBOX@/home/.local/share/agent-kit/critique/machine-setup.json\",\n  \"status\": \"checked\"\n}\n",
+      "stderr": "",
+      "files": {
+        "home/": null,
+        "home/.config/": null,
+        "home/.config/agent-kit/": null,
+        "home/.config/agent-kit/critique.json": "{\"enabled\":true,\"disabled\":true}",
+        "home/.local/": null,
+        "home/.local/share/": null,
+        "home/.local/share/agent-kit/": null,
+        "home/.local/share/agent-kit/critique/": null,
+        "home/.local/share/agent-kit/critique/gate.log.jsonl": "{\"command\":\"true\",\"cwd\":\"@SANDBOX@/home/.config/agent-kit\",\"detail\":\"@SANDBOX@/home/.config/agent-kit/critique.json: Expected property name or '}' in JSON at position 1 (line 1 column 2)\",\"failure\":\"unreadable-state\",\"gate\":null,\"recorded_at\":\"2026-11-03T12:00:00.000Z\"}\n{\"command\":\"true\",\"cwd\":\"@SANDBOX@/home/.config/agent-kit\",\"detail\":\"@SANDBOX@/home/.config/agent-kit/critique.json: disabled must be true or false\",\"failure\":\"unreadable-state\",\"gate\":null,\"recorded_at\":\"2026-11-03T12:00:00.000Z\"}\n",
+        "home/.local/share/agent-kit/critique/machine-setup.json": "{\n  \"checks\": {\n    \"kill-switch\": {\n      \"checked_at\": \"2026-11-03T12:00:00.000Z\",\n      \"detail\": \"Off: @SANDBOX@/home/.config/agent-kit/critique.json disables every hook.\",\n      \"inputs\": {\n        \"files_hash\": \"7cdaebc7cf65b432f9dfd4f85080bc7366c17a45097ef0e9c3792e172cea836b\"\n      },\n      \"result\": \"pass\"\n    }\n  },\n  \"version\": 1\n}\n",
+        "work/": null
+      }
     }
   ]
 }
