@@ -87,9 +87,6 @@ RETIRED_VIBE_HOOKS = ("agent-kit-retain-private",)
 SECRETS_TABLE = Path("registry/generated/workstation-secrets.json")
 LITELLM_ROUTES = Path("registry/generated/litellm/routes.json")
 LITELLM_ADMIN_TOKEN_SCRIPT = Path("registry/generated/litellm/make-admin-token.sh")
-# One Pi provider per LiteLLM route; scripts/pi-merge-providers.py merges it into Pi's models.json.
-PI_PROVIDERS = Path("registry/generated/pi/providers.json")
-PI_MERGE_PROVIDERS = Path("scripts/pi-merge-providers.py")
 # The other harnesses' LiteLLM provider entries and launcher (crates/litellm-harness).
 LITELLM_HARNESSES = Path("registry/generated/litellm/harnesses.json")
 # The Rust tools (crates/litellm-harness and the rest) setup builds into ~/.local/share/agent-kit/bin.
@@ -684,13 +681,8 @@ def validate(data: dict[str, Any], reach_path: Path = REACH_PATH) -> None:
     for cli in _entries(data, "clis"):
         if cli.get("pinned_npm"):
             _validate_pinned_npm_cli(cli, cli["pinned_npm"])
-        # Pi has no permission prompts: it runs only in throwaway repositories,
-        # so an entry for it that does not say so is refused rather than trusted.
-        if cli.get("name") == "pi" and cli.get("throwaway_only") is not True:
-            raise RegistryError(
-                "cli pi must set throwaway_only: true: Pi has no permission prompts, "
-                "so it runs only in throwaway repositories",
-            )
+    for retired_cli in _entries(data, "retired_clis"):
+        _validate_retired_cli(retired_cli)
     for key in ("plugins", "language_servers", "mcp_servers", "skill_sources", "local_skills"):
         for item in _entries(data, key):
             for field in ("cask", "macos_only"):
@@ -731,6 +723,102 @@ def workstation_pins(data: dict[str, Any]) -> list[dict[str, Any]]:
 def pinned_npm_cli_pin_specs(pin: dict[str, Any]) -> list[str]:
     """A `pinned_npm:` block's package@version pins, in the registry's order."""
     return [f"{entry['package']}@{entry['version']}" for entry in pin["packages"]]
+
+
+RETIRED_CLI_FIELDS = {"name", "npm_packages", "provider_files", "note"}
+RETIRED_CLI_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+RETIRED_NPM_PACKAGE = re.compile(r"^(@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*$")
+# A path a retired provider file names: no quote, backtick or newline, so it sits inside double quotes unchanged.
+RETIRED_PATH = re.compile(r"^[A-Za-z0-9_./${}:~ +-]+$")
+
+
+def _validate_retired_cli(entry: dict[str, Any]) -> None:
+    """A `retired_clis:` entry names what setup removes: global npm packages and the providers file it once wrote."""
+    name = entry.get("name")
+    if not isinstance(name, str) or not RETIRED_CLI_NAME.match(name):
+        raise RegistryError(f"retired_clis entry needs a plain `name`: {name!r}")
+    unknown = set(entry) - RETIRED_CLI_FIELDS
+    if unknown:
+        raise RegistryError(f"retired_clis {name} has unknown fields: {', '.join(sorted(unknown))}")
+    for package in entry.get("npm_packages") or []:
+        if not isinstance(package, str) or not RETIRED_NPM_PACKAGE.match(package):
+            raise RegistryError(f"retired_clis {name} npm_packages names a bad package: {package!r}")
+    for files in entry.get("provider_files") or []:
+        if not isinstance(files, dict) or set(files) != {"models_json", "state"}:
+            raise RegistryError(f"retired_clis {name} provider_files take exactly models_json and state")
+        for key in ("models_json", "state"):
+            if not isinstance(files[key], str) or not RETIRED_PATH.match(files[key]):
+                raise RegistryError(f"retired_clis {name} provider_files {key} must be a plain path: {files[key]!r}")
+
+
+# Removes from a models file the providers its state file records, then the state file. A provider setup never
+# recorded, and every other field of the file, stay.
+RETIRED_PROVIDERS_PY = """import json, os, sys
+models_path, state_path = sys.argv[1], sys.argv[2]
+try:
+    recorded = {str(name) for name in json.load(open(state_path)).get("providers") or []}
+except (OSError, ValueError, AttributeError):
+    recorded = set()
+removed = []
+try:
+    models = json.load(open(models_path))
+    providers = models.get("providers")
+    if isinstance(providers, dict):
+        removed = sorted(name for name in recorded if name in providers)
+        for name in removed:
+            del providers[name]
+        if removed:
+            with open(models_path, "w") as handle:
+                json.dump(models, handle, indent=2)
+                handle.write("\\n")
+except (OSError, ValueError, AttributeError):
+    pass
+os.remove(state_path)
+print(", ".join(removed) or "none")
+"""
+
+
+def _retired_clis_block(data: dict[str, Any]) -> list[str]:
+    """Setup's `retire_clis` function: for each retired CLI, uninstall its global npm packages and remove the
+    providers setup wrote into its models file. Only what the registry names goes: a provider the state file
+    never recorded, and everything else in the file, stays."""
+    out: list[str] = [
+        "# Retired CLIs (registry: retired_clis): their global npm packages are uninstalled and the providers",
+        "# setup wrote into their models file are removed. Only what the registry names goes.",
+        "retire_clis() {",
+    ]
+    for entry in _entries(data, "retired_clis"):
+        name = entry["name"]
+        packages = entry.get("npm_packages") or []
+        if packages:
+            out += [
+                "  if command -v npm >/dev/null 2>&1; then",
+                f"    for package in {' '.join(packages)}; do",
+                '      npm ls -g --depth=0 "${package}" >/dev/null 2>&1 || continue',
+                '      if [ "${CHECK_ONLY}" = 1 ]; then',
+                f'        log "would uninstall retired {name} package ${{package}}"',
+                '      elif npm uninstall -g "${package}" >/dev/null 2>&1; then',
+                f'        ok "{name}: retired, uninstalled ${{package}}"',
+                "      else",
+                f'        warn "{name}: could not uninstall ${{package}}"',
+                "      fi",
+                "    done",
+                "  fi",
+            ]
+        for files in entry.get("provider_files") or []:
+            out += [
+                f'  if [ -f "{files["state"]}" ]; then',
+                '    if [ "${CHECK_ONLY}" = 1 ]; then',
+                f'      log "would remove the providers setup wrote for retired {name}"',
+                "    else",
+                f'      retired_providers="$(python3 -c {_q(RETIRED_PROVIDERS_PY)} \\',
+                f'        "{files["models_json"]}" "{files["state"]}")"',
+                f'      ok "{name}: retired, providers removed (${{retired_providers}})"',
+                "    fi",
+                "  fi",
+            ]
+    out += ["  :", "}", ""]
+    return out
 
 
 def _validate_pinned_npm_cli(cli: dict[str, Any], pin: dict[str, Any]) -> None:
@@ -2554,7 +2642,7 @@ def _gateway_step(w: Any, declared: bool) -> None:
         w("model_gateway_rust_setup")
         w("# The live LiteLLM model catalogue (#568): the probed model list the litellm repository")
         w("# publishes, fetched into ${XDG_CACHE_HOME:-~/.cache}/agent-kit/litellm-catalogue.json for the")
-        w("# gateway and the Pi providers. The repository is private, so the fetch goes through gh;")
+        w("# gateway. The repository is private, so the fetch goes through gh;")
         w("# a failed fetch keeps the old copy and is a warning, and readers fall back to the snapshot.")
         w("litellm_catalogue_setup() {")
         w('  if [ "${CLOUD}" = 1 ]; then')
@@ -4376,6 +4464,7 @@ def render_setup_script(data: dict[str, Any]) -> str:
     w("  # end expected_plugin_commit")
     w("}")
     w("")
+    out.extend(_retired_clis_block(data))
     w("# Removes a retired kit command, but only one setup wrote.")
     w("retire_kit_command() {")
     w('  local dest="${HOME}/.local/bin/$1"')
@@ -5164,8 +5253,6 @@ def render_setup_script(data: dict[str, Any]) -> str:
             # The whole step is generated from the pin block, so a pinned
             # npm CLI takes no install:/update:/version_command: of its own.
             pinned = _pinned_npm_cli_block(cli, pin_block)
-            if name == "pi" and data.get("litellm"):
-                pinned = [*pinned, *_pi_providers_block()]
             out.extend(_cloud_guard(pinned, cli, ""))
             continue
         block: list[str] = []
@@ -5500,6 +5587,7 @@ def render_setup_script(data: dict[str, Any]) -> str:
     w("  # Retired: Vibe saves to memory by tool now, not every turn.")
     w("  retire_kit_command vibe-retain-private")
     w("  retire_port_forward_agents")
+    w("  retire_clis")
     w("")
     w("  # ---------------------------------------------------------------")
     w("  # 4. Plugin drift detection.")
@@ -6789,14 +6877,14 @@ def render_litellm_admin_token_script(data: dict[str, Any]) -> str:
     ])
 
 
-# The output tokens Pi may spend on one answer of a LiteLLM model, reasoning included (Pi's own default is 16384).
-PI_MAX_TOKENS = 32768
+# The output tokens a harness may spend on one answer of a LiteLLM model, reasoning included.
+MAX_OUTPUT_TOKENS = 32768
 
 
 def litellm_route_models(
     access_groups: list[str], catalogue: Any = None, route: dict[str, Any] | None = None
 ) -> list[dict[str, Any]]:
-    """The chat models a key holding these access groups reaches, as Pi model entries sorted by id.
+    """The chat models a key holding these access groups reaches, as model entries sorted by id.
 
     The names come from the catalogue's ``canonical_groups()`` (#568). Rendering has to give
     the same text on every machine, so the default catalogue is the checked-in snapshot
@@ -6848,9 +6936,9 @@ def litellm_route_models(
         model: dict[str, Any] = {"id": entry.name}
         if entry.context_length is not None:
             model["contextWindow"] = entry.context_length
-        # Pi's default is 16384 output tokens, and a reasoning model spends its thinking from them, so a long
-        # review was cut short. Twice that, never more than half the context.
-        model["maxTokens"] = min(PI_MAX_TOKENS, entry.context_length // 2) if entry.context_length else PI_MAX_TOKENS
+        # A reasoning model spends its thinking from the output tokens, so a long review was cut short at the
+        # default of 16384. Twice that, never more than half the context.
+        model["maxTokens"] = min(MAX_OUTPUT_TOKENS, entry.context_length // 2) if entry.context_length else MAX_OUTPUT_TOKENS
         # An auto group may fall through to paid, so it never claims a zero cost.
         if entry.free and not auto:
             model["cost"] = {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
@@ -6858,67 +6946,16 @@ def litellm_route_models(
     # A tier a key holds is callable by name; a free tier costs nothing, whatever the models behind it.
     for name, tier in tiers.items():
         if name in held:
-            tier_model: dict[str, Any] = {"id": name, "maxTokens": PI_MAX_TOKENS}
+            tier_model: dict[str, Any] = {"id": name, "maxTokens": MAX_OUTPUT_TOKENS}
             if tier["ceiling"] == "free":
                 tier_model["cost"] = {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
             models.append(tier_model)
     return sorted(models, key=lambda model: model["id"])
 
 
-def pi_provider_name(route: dict[str, Any]) -> str:
-    """The Pi provider a LiteLLM route is, by the estate's naming: ``litellm-<agent>``."""
+def litellm_provider_name(route: dict[str, Any]) -> str:
+    """The provider a LiteLLM route is, by the estate's naming: ``litellm-<agent>``."""
     return f"litellm-{route['agent']}"
-
-
-def render_pi_providers(data: dict[str, Any]) -> str:
-    """One Pi provider per LiteLLM route with a usable model: the proxy URL, the route's key variable, its models.
-
-    No key is in here: setup turns ``key_env`` into an ``apiKey`` command that reads the
-    key from the secret store when Pi sends a request.
-    """
-    section = data.get("litellm") or {}
-    providers = []
-    for route in section.get("routes") or []:
-        # A route that names its providers is a per-harness key: Pi, which is being retired, gets none for it.
-        if "providers" in route:
-            continue
-        models = litellm_route_models(route["models"], route=route)
-        # A route with nothing usable (the local server before any local/* model is probed) gets no
-        # provider, so Pi never lists a model that would be refused; setup removes one it wrote before.
-        if models:
-            providers.append({"name": pi_provider_name(route), "key_env": route["key_env"], "models": models})
-    table = {
-        "generated_from": "registry/estate-tooling.yaml",
-        "base_url": section.get("base_url"),
-        "api": "openai-completions",
-        "providers": providers,
-    }
-    return json.dumps(table, indent=2) + "\n"
-
-
-def _pi_providers_block() -> list[str]:
-    """Setup's step that writes one Pi provider per LiteLLM route into Pi's models.json.
-
-    Each provider's ``apiKey`` is a ``!command`` that runs agent-kit-secret when Pi sends
-    a request, so no key reaches models.json, argv or the environment. Entries the
-    owner added are kept; a provider setup wrote for a route that is gone is removed.
-    """
-    return [
-        "# One Pi provider per LiteLLM route (litellm-<agent>) in Pi's models.json; each",
-        "# reads its route key from the secret store at request time.",
-        'pi_providers_args=(--providers "${KIT_ROOT}/' + str(PI_PROVIDERS) + '"',
-        '  --models-json "${PI_CODING_AGENT_DIR:-${HOME}/.pi/agent}/models.json"',
-        '  --state "${HOME}/.config/agent-kit/pi-providers.json"',
-        '  --secret-helper "${HOME}/.local/bin/agent-kit-secret")',
-        'if [ "${CHECK_ONLY}" = 1 ]; then',
-        "  pi_providers_args+=(--check)",
-        "fi",
-        f'if pi_providers_said="$(python3 "${{KIT_ROOT}}/{PI_MERGE_PROVIDERS}" "${{pi_providers_args[@]}}")"; then',
-        '  ok "pi: LiteLLM providers ${pi_providers_said}"',
-        "else",
-        '  fail "pi: could not merge the LiteLLM providers into Pi\'s models.json"',
-        "fi",
-    ]
 
 
 def render_litellm_harnesses(data: dict[str, Any]) -> str:
@@ -6932,11 +6969,11 @@ def render_litellm_harnesses(data: dict[str, Any]) -> str:
     for route in routes:
         if "providers" in route:
             entries += _harness_provider_entries(route)
-        elif pi_provider_name(route) not in claimed:
+        elif litellm_provider_name(route) not in claimed:
             entries.append(
                 {
                     "agent": route["agent"],
-                    "provider": pi_provider_name(route),
+                    "provider": litellm_provider_name(route),
                     "key_env": route["key_env"],
                     "data_scope": route["data_scope"],
                     "models": litellm_route_models(route["models"], route=route),
@@ -6973,7 +7010,7 @@ def _harness_provider_entries(route: dict[str, Any]) -> list[dict[str, Any]]:
                     "id": model_id,
                     "upstream": group + model_id,
                     **{key: known[key] for key in ("contextWindow",) if key in known},
-                    "maxTokens": known.get("maxTokens", PI_MAX_TOKENS),
+                    "maxTokens": known.get("maxTokens", MAX_OUTPUT_TOKENS),
                 }
             )
         entry = {
@@ -7156,7 +7193,6 @@ def artifacts(data: dict[str, Any]) -> dict[Path, tuple[str, int]]:
         NIXOS_PACKAGES: (render_nixos_packages(data), 0o644),
         LITELLM_ROUTES: (render_litellm_routes(data), 0o644),
         LITELLM_ADMIN_TOKEN_SCRIPT: (render_litellm_admin_token_script(data), 0o755),
-        PI_PROVIDERS: (render_pi_providers(data), 0o644),
         LITELLM_HARNESSES: (render_litellm_harnesses(data), 0o644),
         **{
             VIBE_CRITIC_AGENTS_DIR / f"{agent['name']}.toml": (render_vibe_critic_agent(agent), 0o644)

@@ -5,9 +5,9 @@
 # for it (~/.local/share/agent-kit/critique/critique). There is no other runner: until it is installed the launcher says so and
 # exits 127. A build that fails leaves the installed binary as it was.
 #
-# The same build makes agent-launcher, which the runner starts every Pi critic
+# The same build makes agent-launcher, which the runner starts every confined critic
 # through (`agent-launcher confine`, docs/RUST.md); it is installed on PATH as
-# ~/.local/bin/agent-launcher. Without it a Pi critic is unavailable, never
+# ~/.local/bin/agent-launcher. Without it a confined critic is unavailable, never
 # started unconfined.
 #
 #   --check                    report what would happen; build nothing.
@@ -60,7 +60,7 @@ launcher=$target/release/agent-launcher
 answer=""
 if [ -x "$launcher" ]; then answer=$("$launcher" 2>&1 || true); fi
 if [ ! -x "$launcher" ]; then
-  say "the build left no $launcher; Pi critics stay unavailable"
+  say "the build left no $launcher; confined critics stay unavailable"
 elif [ "${answer#usage: agent-launcher}" = "$answer" ]; then
   say "the new agent-launcher does not answer; the installed one is unchanged"
 elif [ -x "$LAUNCHER_DIR/agent-launcher" ] && cmp -s "$launcher" "$LAUNCHER_DIR/agent-launcher"; then
@@ -69,7 +69,7 @@ elif mkdir -p "$LAUNCHER_DIR" && cp "$launcher" "$LAUNCHER_DIR/.agent-launcher.n
   say "installed $LAUNCHER_DIR/agent-launcher"
 else
   rm -f "$LAUNCHER_DIR/.agent-launcher.new"
-  say "could not install $LAUNCHER_DIR/agent-launcher; Pi critics stay unavailable"
+  say "could not install $LAUNCHER_DIR/agent-launcher; confined critics stay unavailable"
 fi
 if [ -x "$DEST_DIR/critique" ] && cmp -s "$built" "$DEST_DIR/critique"; then
   say "already current: $DEST_DIR/critique"

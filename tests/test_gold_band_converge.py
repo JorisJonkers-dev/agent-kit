@@ -683,12 +683,12 @@ def test_odd_connector_shapes_are_left_alone(tmp_path: Path, monkeypatch: pytest
 
 # --- an agent whose adapter command is the installed binary's absolute path ---
 
-PI = {
-    "id": "pi",
-    "binary": "pi-acp",
+ABSOLUTE = {
+    "id": "tool",
+    "binary": "tool-acp",
     "command_from_binary": True,
-    "adapter": {"displayName": "Pi", "env": {}},
-    "icon": "pi",
+    "adapter": {"displayName": "Tool", "env": {}},
+    "icon": "tool",
 }
 
 
@@ -698,12 +698,12 @@ def test_command_from_binary_writes_the_installed_binarys_absolute_path(
     machine = Machine(
         tmp_path,
         monkeypatch,
-        binaries=("pi-acp",),
-        registry=_registry([PI], allowed=("pi",)),
+        binaries=("tool-acp",),
+        registry=_registry([ABSOLUTE], allowed=("tool",)),
     )
     assert machine.run() == 0
-    entry = machine.agents()["pi"]
-    assert entry["adapter"]["command"] == str(machine.bin / "pi-acp")
+    entry = machine.agents()["tool"]
+    assert entry["adapter"]["command"] == str(machine.bin / "tool-acp")
     assert Path(entry["adapter"]["command"]).is_absolute()
     assert "command_from_binary" not in entry and "binary" not in entry
     before = machine.settings.read_text()
@@ -714,20 +714,20 @@ def test_command_from_binary_writes_the_installed_binarys_absolute_path(
 def test_command_from_binary_with_the_binary_missing_is_skipped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    machine = Machine(tmp_path, monkeypatch, binaries=(), registry=_registry([PI], allowed=("pi",)))
+    machine = Machine(tmp_path, monkeypatch, binaries=(), registry=_registry([ABSOLUTE], allowed=("tool",)))
     assert machine.run() == 0
-    assert "skipped: pi (pi-acp is not installed)" in capsys.readouterr().out
-    assert "pi" not in machine.agents()
+    assert "skipped: tool (tool-acp is not installed)" in capsys.readouterr().out
+    assert "tool" not in machine.agents()
 
 
 @pytest.mark.parametrize("bad", [{"command_from_binary": False}, {"command_from_binary": True, "binary": None}])
 def test_command_from_binary_must_be_true_and_needs_a_binary(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], bad: dict
 ) -> None:
-    agent = {k: v for k, v in {**PI, **bad}.items() if v is not None}
-    machine = Machine(tmp_path, monkeypatch, binaries=("pi-acp",), registry=_registry([agent], allowed=("pi",)))
+    agent = {k: v for k, v in {**ABSOLUTE, **bad}.items() if v is not None}
+    machine = Machine(tmp_path, monkeypatch, binaries=("tool-acp",), registry=_registry([agent], allowed=("tool",)))
     assert machine.run() == 1
-    assert "pi: command_from_binary must be true and needs a binary" in capsys.readouterr().out
+    assert "tool: command_from_binary must be true and needs a binary" in capsys.readouterr().out
 
 
 # --- a launch command declared per OS ---

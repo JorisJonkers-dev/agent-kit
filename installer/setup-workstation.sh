@@ -1089,6 +1089,55 @@ PY
   # end expected_plugin_commit
 }
 
+# Retired CLIs (registry: retired_clis): their global npm packages are uninstalled and the providers
+# setup wrote into their models file are removed. Only what the registry names goes.
+retire_clis() {
+  if command -v npm >/dev/null 2>&1; then
+    for package in @earendil-works/pi-coding-agent pi-acp; do
+      npm ls -g --depth=0 "${package}" >/dev/null 2>&1 || continue
+      if [ "${CHECK_ONLY}" = 1 ]; then
+        log "would uninstall retired pi package ${package}"
+      elif npm uninstall -g "${package}" >/dev/null 2>&1; then
+        ok "pi: retired, uninstalled ${package}"
+      else
+        warn "pi: could not uninstall ${package}"
+      fi
+    done
+  fi
+  if [ -f "${HOME}/.config/agent-kit/pi-providers.json" ]; then
+    if [ "${CHECK_ONLY}" = 1 ]; then
+      log "would remove the providers setup wrote for retired pi"
+    else
+      retired_providers="$(python3 -c 'import json, os, sys
+models_path, state_path = sys.argv[1], sys.argv[2]
+try:
+    recorded = {str(name) for name in json.load(open(state_path)).get("providers") or []}
+except (OSError, ValueError, AttributeError):
+    recorded = set()
+removed = []
+try:
+    models = json.load(open(models_path))
+    providers = models.get("providers")
+    if isinstance(providers, dict):
+        removed = sorted(name for name in recorded if name in providers)
+        for name in removed:
+            del providers[name]
+        if removed:
+            with open(models_path, "w") as handle:
+                json.dump(models, handle, indent=2)
+                handle.write("\n")
+except (OSError, ValueError, AttributeError):
+    pass
+os.remove(state_path)
+print(", ".join(removed) or "none")
+' \
+        "${PI_CODING_AGENT_DIR:-${HOME}/.pi/agent}/models.json" "${HOME}/.config/agent-kit/pi-providers.json")"
+      ok "pi: retired, providers removed (${retired_providers})"
+    fi
+  fi
+  :
+}
+
 # Removes a retired kit command, but only one setup wrote.
 retire_kit_command() {
   local dest="${HOME}/.local/bin/$1"
@@ -2603,114 +2652,6 @@ else
   fi
 fi
 
-# Pi coding agent and its ACP adapter, installed pinned rather
-# than latest (issue #337): npm's install scripts are off, and a
-# release cutoff computed at setup time -- now minus 7 days, UTC
-# -- makes npm resolve every package, transitive ones included, as
-# the registry stood at that moment. Setup refuses a pin published
-# inside that window, and prints the installed binary's absolute
-# path for the Gold Band declaration.
-if [ "${CLOUD}" = 1 ]; then
-  log "pi: not set up in cloud mode"
-else
-  if ! command -v npm >/dev/null 2>&1; then
-    log "pi: npm is not on PATH; skipped (install Node, then re-run)"
-  else
-    # Pinned, install scripts off, behind the release cutoff: --before makes
-    # npm resolve every package (transitive ones included) as the registry
-    # stood at the cutoff, so nothing published in the last 7 days can
-    # install. Each pin's own publish time is proven against the same cutoff
-    # first: a pin younger than that, or one whose age cannot be proven,
-    # fails the step and installs nothing.
-    pi_cutoff="$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%S.000Z"))')"
-    pi_installed=1
-    npm ls -g --depth=0 "@earendil-works/pi-coding-agent@1.6.0" >/dev/null 2>&1 || pi_installed=0
-    npm ls -g --depth=0 "pi-acp@0.0.34" >/dev/null 2>&1 || pi_installed=0
-    _pi_pin_age() {
-      # $1 package, $2 version: prints the version's own publish time and
-      # exits 0 only when it is no younger than the cutoff; an age that
-      # cannot be proven fails closed.
-      npm view "$1@$2" time --json | python3 -c 'import json, sys
-from datetime import datetime
-
-def when(stamp):
-    return datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-
-try:
-    published = when(json.load(sys.stdin)[sys.argv[2]])
-except (ValueError, KeyError, TypeError):
-    sys.exit(1)
-print(published.strftime("%Y-%m-%dT%H:%M:%S.000Z"))
-sys.exit(0 if published <= when(sys.argv[1]) else 1)' "${pi_cutoff}" "$2"
-    }
-    _pi_pin_checksum() {
-      # $1 package, $2 version: the registry's published sha512 digest for the
-      # tarball (npm verifies every download against it); a pin with no sha512
-      # digest fails closed.
-      npm view "$1@$2" dist.integrity | grep -q "^sha512-"
-    }
-    if [ "${pi_installed}" = 1 ]; then
-      ok "pi: pinned packages already installed"
-    else
-      if [ "${CHECK_ONLY}" = 1 ]; then
-        log "pi would be installed at its pins (@earendil-works/pi-coding-agent@1.6.0, pi-acp@0.0.34), behind the 7-day release cutoff"
-      else
-        pi_refused=0
-        if pi_published="$(_pi_pin_age "@earendil-works/pi-coding-agent" "1.6.0")"; then
-          log "pi: @earendil-works/pi-coding-agent@1.6.0 was published ${pi_published}, outside the cutoff"
-        else
-          pi_refused=1
-          fail "pi: @earendil-works/pi-coding-agent@1.6.0 was published ${pi_published:-<no time proven>}, inside the 7-day release cutoff; nothing installed"
-        fi
-        if ! _pi_pin_checksum "@earendil-works/pi-coding-agent" "1.6.0"; then
-          pi_refused=1
-          fail "pi: @earendil-works/pi-coding-agent@1.6.0 has no sha512 checksum to verify; nothing installed"
-        fi
-        if pi_published="$(_pi_pin_age "pi-acp" "0.0.34")"; then
-          log "pi: pi-acp@0.0.34 was published ${pi_published}, outside the cutoff"
-        else
-          pi_refused=1
-          fail "pi: pi-acp@0.0.34 was published ${pi_published:-<no time proven>}, inside the 7-day release cutoff; nothing installed"
-        fi
-        if ! _pi_pin_checksum "pi-acp" "0.0.34"; then
-          pi_refused=1
-          fail "pi: pi-acp@0.0.34 has no sha512 checksum to verify; nothing installed"
-        fi
-        if [ "${pi_refused}" = 0 ]; then
-          npm install -g --ignore-scripts --before="${pi_cutoff}" "@earendil-works/pi-coding-agent@1.6.0" "pi-acp@0.0.34"
-          pi_installed=1
-          npm ls -g --depth=0 "@earendil-works/pi-coding-agent@1.6.0" >/dev/null 2>&1 || pi_installed=0
-          npm ls -g --depth=0 "pi-acp@0.0.34" >/dev/null 2>&1 || pi_installed=0
-          if [ "${pi_installed}" = 1 ]; then
-            ok "pi: installed at its pins"
-            new_binaries+=("pi-acp")
-          else
-            fail "pi: npm install did not leave the pins installed"
-          fi
-        fi
-      fi
-    fi
-    if [ "${pi_installed}" = 1 ]; then
-      pi_bin="$(npm prefix -g)/bin/pi-acp"
-      ok "pi: pi-acp -> ${pi_bin}"
-    fi
-  fi
-  # One Pi provider per LiteLLM route (litellm-<agent>) in Pi's models.json; each
-  # reads its route key from the secret store at request time.
-  pi_providers_args=(--providers "${KIT_ROOT}/registry/generated/pi/providers.json"
-    --models-json "${PI_CODING_AGENT_DIR:-${HOME}/.pi/agent}/models.json"
-    --state "${HOME}/.config/agent-kit/pi-providers.json"
-    --secret-helper "${HOME}/.local/bin/agent-kit-secret")
-  if [ "${CHECK_ONLY}" = 1 ]; then
-    pi_providers_args+=(--check)
-  fi
-  if pi_providers_said="$(python3 "${KIT_ROOT}/scripts/pi-merge-providers.py" "${pi_providers_args[@]}")"; then
-    ok "pi: LiteLLM providers ${pi_providers_said}"
-  else
-    fail "pi: could not merge the LiteLLM providers into Pi's models.json"
-  fi
-fi
-
 # Google Antigravity CLI (`agy`). Gets the workstation MCP fleet
 # minus Private Memory, the agent-kit instructions pointer and the
 # kit's skills.
@@ -3359,6 +3300,7 @@ else
   # Retired: Vibe saves to memory by tool now, not every turn.
   retire_kit_command vibe-retain-private
   retire_port_forward_agents
+  retire_clis
 
   # ---------------------------------------------------------------
   # 4. Plugin drift detection.
@@ -4646,7 +4588,7 @@ model_gateway_rust_setup() {
 model_gateway_rust_setup
 # The live LiteLLM model catalogue (#568): the probed model list the litellm repository
 # publishes, fetched into ${XDG_CACHE_HOME:-~/.cache}/agent-kit/litellm-catalogue.json for the
-# gateway and the Pi providers. The repository is private, so the fetch goes through gh;
+# gateway. The repository is private, so the fetch goes through gh;
 # a failed fetch keeps the old copy and is a warning, and readers fall back to the snapshot.
 litellm_catalogue_setup() {
   if [ "${CLOUD}" = 1 ]; then

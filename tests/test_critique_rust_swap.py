@@ -155,7 +155,7 @@ def test_the_installer_builds_and_installs_the_binary(kit: Kit) -> None:
     assert kit.run().stdout.count("already current") == 1
 
 
-def test_the_installer_puts_agent_launcher_on_path_for_the_pi_critics(kit: Kit) -> None:
+def test_the_installer_puts_agent_launcher_on_path_for_the_confined_critics(kit: Kit) -> None:
     launcher = kit.home / ".local" / "bin" / "agent-launcher"
     assert "the build left no" in kit.run().stdout and not launcher.exists()
     kit.cargo(0, "echo built", launcher="echo 'usage: agent-launcher validate' >&2; exit 2")

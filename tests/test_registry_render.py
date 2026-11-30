@@ -846,7 +846,7 @@ def test_renovate_tracks_every_container_pin() -> None:
         (t["datasource"], t["package"], t["version"])
         for t in [*render_registry.container_tools(_registry()), *render_registry.workstation_pins(_registry())]
     }
-    # A pinned_npm CLI (Pi) carries its own `datasource: npm` lines.
+    # A pinned_npm CLI carries its own `datasource: npm` lines.
     for cli in _registry()["clis"]:
         for pin in (cli.get("pinned_npm") or {}).get("packages", []):
             expected.add((pin["datasource"], pin["package"], pin["version"]))
@@ -1402,7 +1402,7 @@ def _route(data: dict, agent: str) -> dict:
         (lambda r: r.update(providers=[{"name": "opencode", "step": "go"}]), "not litellm-opencode"),
         (lambda r: r.update(providers=r["providers"] * 2), "unique lower-case name"),
         (lambda r: r.update(providers=[{"name": "x", "step": "go", "harnesses": "vibe"}]), "harnesses must be a list"),
-        (lambda r: r.update(providers=[{"name": "x", "step": "go", "harnesses": ["pi"]}]), "harnesses must be a list"),
+        (lambda r: r.update(providers=[{"name": "x", "step": "go", "harnesses": ["claude"]}]), "harnesses must be a list"),
     ],
 )
 def test_a_route_provider_must_be_a_gateway_step_on_the_routes_key(mutate, message: str) -> None:
@@ -1429,11 +1429,8 @@ def test_a_per_harness_key_gives_the_harnesses_the_providers_the_gateway_launche
     # A name taken over is written once, and the older keys' own providers stay.
     assert len(routes) == len(table["routes"])
     assert {"litellm-vibe-study", "litellm-paid", "litellm-auto", "litellm-free", "litellm-local"} <= set(routes)
-    # Hermes names no provider yet, and Pi is given none for a per-harness key.
+    # Hermes names no provider yet.
     assert not [r for r in table["routes"] if r["key_env"] == "LITELLM_HERMES_KEY"]
-    pi = json.loads((KIT_ROOT / "registry" / "generated" / "pi" / "providers.json").read_text())
-    per_harness = {"LITELLM_VIBE_CLI_KEY", "LITELLM_OPENCODE_KEY", "LITELLM_HERMES_KEY"}
-    assert not {p["key_env"] for p in pi["providers"]} & per_harness
 
 
 def test_an_unchecked_secret_may_not_also_name_a_check() -> None:
