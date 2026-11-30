@@ -798,7 +798,7 @@ issues #451 and #797) is the Pocock `implement`, `tdd` and `code-review` loop as
 fixed nodes: the file has no cycle and no `$new-round` edge, so its cost is known
 before it runs. The shape, in order (85 nodes):
 
-1. **The seams and the plan.** `slice-plan` (the test author, Mistral on Pi) reads
+1. **The seams and the plan.** `slice-plan` (the test author, Mistral on Vibe) reads
    the ticket and the spec it names, takes the test seams from the spec's Testing
    Decisions section and writes `slice-plan.json`: at most three vertical slices, each one
    behaviour at a named seam. Every later test author node is told to read the
@@ -806,13 +806,13 @@ before it runs. The shape, in order (85 nodes):
 2. **Three unrolled slices** (`test-author-s1`..`s3`). A slice is `test-author-sN`
    (ONE failing test, run to see it fail for the right reason; no assertion on a private
    function, a call count or an internal field, no value copied from the code's own
-   output), then `test-critic-N`, then the finding check, then `writer-sN` (DeepSeek on Pi:
+   output), then `test-critic-N`, then the finding check, then `writer-sN` (DeepSeek on Vibe Study:
    red, then the least change that turns the test green, then a tidy while
    green; earlier slices stay green). The plan may hold fewer than three slices; an
    empty slice's nodes answer `ok` and change nothing. All tests are no longer
    written before the writer starts (the horizontal slicing the `tdd` skill names as an
    anti-pattern).
-3. **The test critic** (`test-critic-N`, GLM on Pi with the `pf-diff-reviewer` profile) is
+3. **The test critic** (`test-critic-N`, GLM on Vibe with the `pf-diff-reviewer` profile) is
    a third family, neither the test author's (Mistral) nor the writer's (DeepSeek), and runs on
    the slice's test before its writer starts. It looks for tests coupled to the
    implementation and tautological tests (the `test-seams` lens, in the goal), and writes
@@ -1240,14 +1240,14 @@ One success chain, no failure edge and no cycle:
 The branch is left for the owner to review and push; no node holds a GitHub
 credential.
 
-### Which nodes may be Pi, and why
+### Which nodes may be a non-Anthropic model, and why
 
 The research repository is private, so a node that reads or writes it binds an
-Anthropic model; only nodes that see nothing but public material may run Pi
-over LiteLLM (agent-kit#737):
+Anthropic model; only nodes that see nothing but public material may run a
+Vibe or OpenCode model (agent-kit#737):
 
-* **The fetchers are Pi** (`pi`, `litellm-vibe-study/deepseek-v4.1-flash`; the
-  bootstrap and the node's own merge and acceptance `litellm-vibe/mistral-medium-3.5`).
+* **The fetchers are `opencode` and `vibe`** (`opencode` on `litellm-free/free/gemma-4-31b-it`, `vibe` on
+  `deepseek-v4-1-flash-1017`, which is also the bootstrap and the node's own merge and acceptance model).
   They read the plan and the public pages in the run directory, which holds
   nothing from the research repository, and write only `RUN/staging/`. Pi has
   no web tool (`registry/reach-levels.yaml`: `read-web` is unsupported), which
@@ -1270,8 +1270,8 @@ over LiteLLM (agent-kit#737):
 ### What Gold Band does with the fan-out (verified headless, v0.19.1)
 
 * An ai-dynamic node may list an agent id once in `availableAgents`: a second
-  `pi` entry (to give the fetchers two models) is refused at load with
-  `available agent pi is duplicated`.
+  `vibe` entry (to give the fetchers two Vibe models) is refused at load with
+  `available agent vibe is duplicated`.
 * A dynamic fan-out must create at least two nodes: a bootstrap proposal with
   one worker is rejected (`dynamic.fanout.nodes.too-few`) and the run pauses
   as blocked. The proof's stub therefore fans a single worker agent out twice.
@@ -1366,12 +1366,14 @@ state in the segment after the last check (see [gold-band-proof.md](gold-band-pr
 
 ## Workflows choose models by tier (#914)
 
-A workflow file names a LiteLLM tier where a tier fits, and a model where the model is the point. A tier
-binding is the agent `pi` with the model `litellm-<route>/<tier>`, where `litellm-<route>` is the Pi provider of
-the tier's profile in the model gateway's defaults (`tier-free` is `pi-free:tier-free`, so
-`litellm-free/tier-free`; `tier-vibe` is `litellm-tier-vibe/tier-vibe`): the same profiles `model-gateway run
---tier` runs, rendered from `registry/litellm-tiers.json`. LiteLLM walks the tier's chain, so the template no
-longer says which model answers.
+Gold Band launches a node's harness itself, so a node cannot walk a chain: each node binds one step
+(routes.md, section 3), and no shipped template depends on Pi any more. A node on a Vibe-plan model binds the
+agent `vibe` (or `vibe-study`, the Study plan) with the Vibe model id; a node that needs the Go, free or API
+routes binds the agent `opencode` with the OpenCode model id (`litellm-free/free/<model>`). The nodes that were
+bound to the `tier-vibe` tier bind the first step of that tier's chain, `vibe` on `deepseek-v4-1-flash-1017`, and
+the research fetchers' free tier is `opencode` on `litellm-free/free/gemma-4-31b-it`. A node that wants the
+fallthrough of a chain is a gateway-run node, which is a later change. The tier machinery below (the lint, the
+run-start shim and the ledger) still resolves a `tier-*` binding when a workflow names one.
 
 * **Where a tier fits.** The to-spec and to-tickets question rounds, their checks and their escalation check,
   and the `needs-human` node of each critique template run on `tier-vibe`. The research fetchers (and the

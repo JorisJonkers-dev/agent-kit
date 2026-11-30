@@ -158,24 +158,23 @@ def test_the_fan_out_declares_every_limit_explicitly(nodes: dict[str, dict[str, 
     assert fetchers["allowedWorkflows"] == []
 
 
-def test_the_fetchers_are_pi_over_litellm_routes(nodes: dict[str, dict[str, Any]]) -> None:
+def test_the_fetchers_bind_one_step_each_off_pi(nodes: dict[str, dict[str, Any]]) -> None:
     strategy = nodes["research-fetchers"]["agentStrategy"]
-    assert _providers(nodes["research-fetchers"]) == {"pi"}
-    models = [strategy["bootstrapModel"], strategy["acceptanceModel"]] + [
-        agent["model"] for agent in strategy["availableAgents"]
+    assert _providers(nodes["research-fetchers"]) == {"opencode", "vibe"}
+    # A node binds one step, never a tier: the free OpenCode route first, then the Vibe plan.
+    assert [(agent["provider"], agent["model"]) for agent in strategy["availableAgents"]] == [
+        ("opencode", "litellm-free/free/gemma-4-31b-it"),
+        ("vibe", "deepseek-v4-1-flash-1017"),
     ]
-    # The fetchers name tiers, free first and then Vibe, never a model (#914).
-    assert [agent["model"] for agent in strategy["availableAgents"]] == [
-        "litellm-free/tier-free",
-        "litellm-tier-vibe/tier-vibe",
-    ]
-    assert all(model.split("/")[1].startswith("tier-") for model in models)
+    assert (strategy["bootstrapProvider"], strategy["bootstrapModel"]) == ("vibe", "deepseek-v4-1-flash-1017")
+    assert strategy["acceptanceModel"] == "deepseek-v4-1-flash-1017"
+    assert "provider `opencode`" in strategy["routingPrompt"]
 
 
 def test_only_the_fetchers_bind_a_non_anthropic_agent_and_they_never_see_the_private_repository(
     nodes: dict[str, dict[str, Any]],
 ) -> None:
-    """The research repository is private: Pi reads only the plan and the public pages."""
+    """The research repository is private: the fetchers read only the plan and the public pages."""
     for node_id, node in nodes.items():
         if node_id.startswith(("gate-", "copy-")):
             continue

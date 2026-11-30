@@ -279,7 +279,7 @@ fn the_checked_in_pins_bind_every_shim_of_workflow_b_but_the_review_stage_s() {
     let pins =
         parse_pins(&fs::read_to_string(root.join("pins/workflow-b-agent-kit.json")).unwrap())
             .unwrap();
-    let home = instance(&json!({ "agents": { "pi": {}, "claude": {} } }));
+    let home = instance(&json!({ "agents": { "vibe": {}, "vibe-study": {}, "claude": {} } }));
     let (_, result) = build(&workflow, &pins, &home);
     let problems = result.unwrap_err();
     assert!(!problems.is_empty());
