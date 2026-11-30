@@ -13,8 +13,8 @@
         "type": "worker",
         "id": "slice-plan",
         "executionSlotId": "slot-slice-plan",
-        "provider": "pi",
-        "model": "litellm-vibe/mistral-large-4-0",
+        "provider": "vibe",
+        "model": "mistral-large-4-0",
         "profile": "pf-builtin-dev",
         "goal": "You are the test author. Read the ticket's acceptance criteria in the requirement document, then the spec the ticket names under Parent: its Testing Decisions section lists the test seams, the places where behaviour is tested. Plan at most 3 vertical slices (tracer bullets), each one behaviour of the ticket that crosses a seam end to end, in the order the behaviours depend on each other, and write the plan to slice-plan.json in the worktree as {\"slices\": [{\"behaviour\": \"...\", \"seam\": \"...\", \"criterion\": \"...\"}]}. Every slice names a seam the spec lists; when the spec lists none, name the one seam you chose and why. Cover every acceptance criterion in as few slices as possible and never plan more than 3. Write no test and no implementation. Answer with one fenced json block holding ok and nothing else.",
         "output": {
@@ -33,8 +33,8 @@
         "type": "worker",
         "id": "test-author-s1",
         "executionSlotId": "slot-test-author-s1",
-        "provider": "pi",
-        "model": "litellm-vibe/mistral-large-4-0",
+        "provider": "vibe",
+        "model": "mistral-large-4-0",
         "profile": "pf-builtin-dev",
         "goal": "You are the test author, slice 1 of 3, from a different family than the writer. Read slice-plan.json and write ONE failing test, for slice 1's behaviour only, at the seam the slice names (the spec's Testing Decisions), through that seam's public interface, in the repository's own test style. If the plan holds fewer than 1 slices, write nothing and answer ok. A test describes behaviour, never implementation: no assertion on a private function, a call count or an internal field, no expected value copied from the output of the code under test, and no mock of the unit's own collaborators that decides the result. Run the test and see it fail for the right reason before you answer. Write tests only: no implementation, no change to any non-test file, and no test for a later slice. Answer with one fenced json block holding ok and nothing else.",
         "output": {
@@ -53,8 +53,8 @@
         "type": "worker",
         "id": "test-critic-1",
         "executionSlotId": "slot-test-critic-1",
-        "provider": "pi",
-        "model": "litellm-vibe/glm-5.3-flash",
+        "provider": "vibe",
+        "model": "zai-glm-5-3-flash",
         "profile": "pf-diff-reviewer",
         "goal": "You are the test critic for slice 1, from another family than the test author and the writer. Read the ticket's requirement document, slice-plan.json, the spec's Testing Decisions and the test the test author wrote for slice 1 (the git diff against the base branch). Look for tests coupled to the implementation (an assertion on a private function, a call count or an internal field, a mock of the unit's own collaborators, anything a refactor that keeps behaviour would break), for tautological tests (no assertion, a value copied from the output of the code under test, a mock that returns what it asserts, a test that cannot fail) and for tests outside the seams the spec lists. Write your whole answer, one findings document in the critic finding schema (a findings array, each finding with at least one quote evidence item that is copied verbatim from the test or the ticket, and a no_findings_reason when the array is empty; an empty slice 1 has none), to findings/test-critic-1.json in your own worktree, committed. Change no other file. Answer with one fenced json block holding ok and nothing else.",
         "output": {
@@ -138,8 +138,8 @@
         "type": "worker",
         "id": "test-revise-1",
         "executionSlotId": "slot-test-revise-1",
-        "provider": "pi",
-        "model": "litellm-vibe/mistral-large-4-0",
+        "provider": "vibe",
+        "model": "mistral-large-4-0",
         "profile": "pf-builtin-dev",
         "goal": "You are the test author, back for the revision of slice 1's test. Read findings-check.json: fix only the findings under kept, which each name a quote that exists in the diff or the ticket, and never act on a hint. Change the slice 1 test only, write no implementation, and add nothing the findings do not ask for. The code review at the end reads the revised test with fresh critics. Answer with one fenced json block holding ok and nothing else.",
         "output": {
@@ -158,8 +158,8 @@
         "type": "worker",
         "id": "writer-s1",
         "executionSlotId": "slot-writer-s1",
-        "provider": "pi",
-        "model": "litellm-vibe-study/deepseek-v4.1-flash",
+        "provider": "vibe-study",
+        "model": "deepseek-v4-1-flash-1017",
         "profile": "pf-builtin-dev",
         "goal": "You are the writer, slice 1 of 3. Run slice 1's test first and see it fail (red), then write the least change that makes it pass (green), and only then tidy what you just wrote while every test stays green. If slice-plan.json holds fewer than 1 slices, change nothing and answer ok. Change non-test files only, never edit or delete a test, keep the tests of earlier slices passing and add nothing the slice's test and the requirement do not ask for. Answer with one fenced json block holding ok and nothing else.",
         "output": {
@@ -178,8 +178,8 @@
         "type": "worker",
         "id": "test-author-s2",
         "executionSlotId": "slot-test-author-s2",
-        "provider": "pi",
-        "model": "litellm-vibe/mistral-large-4-0",
+        "provider": "vibe",
+        "model": "mistral-large-4-0",
         "profile": "pf-builtin-dev",
         "goal": "You are the test author, slice 2 of 3, from a different family than the writer. Read slice-plan.json and write ONE failing test, for slice 2's behaviour only, at the seam the slice names (the spec's Testing Decisions), through that seam's public interface, in the repository's own test style. If the plan holds fewer than 2 slices, write nothing and answer ok. A test describes behaviour, never implementation: no assertion on a private function, a call count or an internal field, no expected value copied from the output of the code under test, and no mock of the unit's own collaborators that decides the result. Run the test and see it fail for the right reason before you answer. Write tests only: no implementation, no change to any non-test file, and no test for a later slice. Answer with one fenced json block holding ok and nothing else.",
         "output": {
@@ -198,8 +198,8 @@
         "type": "worker",
         "id": "test-critic-2",
         "executionSlotId": "slot-test-critic-2",
-        "provider": "pi",
-        "model": "litellm-vibe/glm-5.3-flash",
+        "provider": "vibe",
+        "model": "zai-glm-5-3-flash",
         "profile": "pf-diff-reviewer",
         "goal": "You are the test critic for slice 2, from another family than the test author and the writer. Read the ticket's requirement document, slice-plan.json, the spec's Testing Decisions and the test the test author wrote for slice 2 (the git diff against the base branch). Look for tests coupled to the implementation (an assertion on a private function, a call count or an internal field, a mock of the unit's own collaborators, anything a refactor that keeps behaviour would break), for tautological tests (no assertion, a value copied from the output of the code under test, a mock that returns what it asserts, a test that cannot fail) and for tests outside the seams the spec lists. Write your whole answer, one findings document in the critic finding schema (a findings array, each finding with at least one quote evidence item that is copied verbatim from the test or the ticket, and a no_findings_reason when the array is empty; an empty slice 2 has none), to findings/test-critic-2.json in your own worktree, committed. Change no other file. Answer with one fenced json block holding ok and nothing else.",
         "output": {
@@ -283,8 +283,8 @@
         "type": "worker",
         "id": "test-revise-2",
         "executionSlotId": "slot-test-revise-2",
-        "provider": "pi",
-        "model": "litellm-vibe/mistral-large-4-0",
+        "provider": "vibe",
+        "model": "mistral-large-4-0",
         "profile": "pf-builtin-dev",
         "goal": "You are the test author, back for the revision of slice 2's test. Read findings-check.json: fix only the findings under kept, which each name a quote that exists in the diff or the ticket, and never act on a hint. Change the slice 2 test only, write no implementation, and add nothing the findings do not ask for. The code review at the end reads the revised test with fresh critics. Answer with one fenced json block holding ok and nothing else.",
         "output": {
@@ -303,8 +303,8 @@
         "type": "worker",
         "id": "writer-s2",
         "executionSlotId": "slot-writer-s2",
-        "provider": "pi",
-        "model": "litellm-vibe-study/deepseek-v4.1-flash",
+        "provider": "vibe-study",
+        "model": "deepseek-v4-1-flash-1017",
         "profile": "pf-builtin-dev",
         "goal": "You are the writer, slice 2 of 3. Run slice 2's test first and see it fail (red), then write the least change that makes it pass (green), and only then tidy what you just wrote while every test stays green. If slice-plan.json holds fewer than 2 slices, change nothing and answer ok. Change non-test files only, never edit or delete a test, keep the tests of earlier slices passing and add nothing the slice's test and the requirement do not ask for. Answer with one fenced json block holding ok and nothing else.",
         "output": {
@@ -323,8 +323,8 @@
         "type": "worker",
         "id": "test-author-s3",
         "executionSlotId": "slot-test-author-s3",
-        "provider": "pi",
-        "model": "litellm-vibe/mistral-large-4-0",
+        "provider": "vibe",
+        "model": "mistral-large-4-0",
         "profile": "pf-builtin-dev",
         "goal": "You are the test author, slice 3 of 3, from a different family than the writer. Read slice-plan.json and write ONE failing test, for slice 3's behaviour only, at the seam the slice names (the spec's Testing Decisions), through that seam's public interface, in the repository's own test style. If the plan holds fewer than 3 slices, write nothing and answer ok. A test describes behaviour, never implementation: no assertion on a private function, a call count or an internal field, no expected value copied from the output of the code under test, and no mock of the unit's own collaborators that decides the result. Run the test and see it fail for the right reason before you answer. Write tests only: no implementation, no change to any non-test file, and no test for a later slice. Answer with one fenced json block holding ok and nothing else.",
         "output": {
@@ -343,8 +343,8 @@
         "type": "worker",
         "id": "test-critic-3",
         "executionSlotId": "slot-test-critic-3",
-        "provider": "pi",
-        "model": "litellm-vibe/glm-5.3-flash",
+        "provider": "vibe",
+        "model": "zai-glm-5-3-flash",
         "profile": "pf-diff-reviewer",
         "goal": "You are the test critic for slice 3, from another family than the test author and the writer. Read the ticket's requirement document, slice-plan.json, the spec's Testing Decisions and the test the test author wrote for slice 3 (the git diff against the base branch). Look for tests coupled to the implementation (an assertion on a private function, a call count or an internal field, a mock of the unit's own collaborators, anything a refactor that keeps behaviour would break), for tautological tests (no assertion, a value copied from the output of the code under test, a mock that returns what it asserts, a test that cannot fail) and for tests outside the seams the spec lists. Write your whole answer, one findings document in the critic finding schema (a findings array, each finding with at least one quote evidence item that is copied verbatim from the test or the ticket, and a no_findings_reason when the array is empty; an empty slice 3 has none), to findings/test-critic-3.json in your own worktree, committed. Change no other file. Answer with one fenced json block holding ok and nothing else.",
         "output": {
@@ -428,8 +428,8 @@
         "type": "worker",
         "id": "test-revise-3",
         "executionSlotId": "slot-test-revise-3",
-        "provider": "pi",
-        "model": "litellm-vibe/mistral-large-4-0",
+        "provider": "vibe",
+        "model": "mistral-large-4-0",
         "profile": "pf-builtin-dev",
         "goal": "You are the test author, back for the revision of slice 3's test. Read findings-check.json: fix only the findings under kept, which each name a quote that exists in the diff or the ticket, and never act on a hint. Change the slice 3 test only, write no implementation, and add nothing the findings do not ask for. The code review at the end reads the revised test with fresh critics. Answer with one fenced json block holding ok and nothing else.",
         "output": {
@@ -448,8 +448,8 @@
         "type": "worker",
         "id": "writer-s3",
         "executionSlotId": "slot-writer-s3",
-        "provider": "pi",
-        "model": "litellm-vibe-study/deepseek-v4.1-flash",
+        "provider": "vibe-study",
+        "model": "deepseek-v4-1-flash-1017",
         "profile": "pf-builtin-dev",
         "goal": "You are the writer, slice 3 of 3. Run slice 3's test first and see it fail (red), then write the least change that makes it pass (green), and only then tidy what you just wrote while every test stays green. If slice-plan.json holds fewer than 3 slices, change nothing and answer ok. Change non-test files only, never edit or delete a test, keep the tests of earlier slices passing and add nothing the slice's test and the requirement do not ask for. Answer with one fenced json block holding ok and nothing else.",
         "output": {
@@ -468,8 +468,8 @@
         "type": "worker",
         "id": "repair-1",
         "executionSlotId": "slot-repair-1",
-        "provider": "pi",
-        "model": "litellm-vibe-study/deepseek-v4.1-flash",
+        "provider": "vibe-study",
+        "model": "deepseek-v4-1-flash-1017",
         "profile": "pf-builtin-dev",
         "goal": "You are the writer, back for repair 1 of 2 after a gate failed. Read gate-output.txt and gate-report.json in the gate report directory of the gate that failed (build, tests, lint or coverage) and fix the cause. Change non-test files only, never edit or delete a test, and add nothing the failure does not ask for; if the failing test itself is wrong, say so in a comment in your change and leave it. The gates run again and fresh critics review the result. Answer with one fenced json block holding ok and nothing else.",
         "output": {
@@ -488,8 +488,8 @@
         "type": "worker",
         "id": "repair-2",
         "executionSlotId": "slot-repair-2",
-        "provider": "pi",
-        "model": "litellm-vibe-study/deepseek-v4.1-flash",
+        "provider": "vibe-study",
+        "model": "deepseek-v4-1-flash-1017",
         "profile": "pf-builtin-dev",
         "goal": "You are the writer, back for repair 2 of 2 after a gate failed. Read gate-output.txt and gate-report.json in the gate report directory of the gate that failed (build, tests, lint or coverage) and fix the cause. Change non-test files only, never edit or delete a test, and add nothing the failure does not ask for; if the failing test itself is wrong, say so in a comment in your change and leave it. The gates run again and fresh critics review the result. Answer with one fenced json block holding ok and nothing else.",
         "output": {
@@ -528,8 +528,8 @@
         "type": "worker",
         "id": "gates-check",
         "executionSlotId": "slot-gates-check",
-        "provider": "pi",
-        "model": "litellm-vibe/glm-5.3",
+        "provider": "vibe",
+        "model": "glm-5-3",
         "profile": "pf-builtin-dev",
         "goal": "The owner reads the gate escalation judgment and the failing gate's output and rules on the ticket; the review of the change still runs after the owner's answer.",
         "manual_check": true
@@ -538,8 +538,8 @@
         "type": "worker",
         "id": "final-check",
         "executionSlotId": "slot-final-check",
-        "provider": "pi",
-        "model": "litellm-vibe/glm-5.3",
+        "provider": "vibe",
+        "model": "glm-5-3",
         "profile": "pf-builtin-dev",
         "goal": "A gate failed after the code review accepted the change: the owner reads the failing gate's output and rules on the ticket. Nothing repairs the change automatically after its review.",
         "manual_check": true
@@ -548,8 +548,8 @@
         "type": "worker",
         "id": "self-review",
         "executionSlotId": "slot-self-review",
-        "provider": "pi",
-        "model": "litellm-vibe-study/deepseek-v4.1-flash",
+        "provider": "vibe-study",
+        "model": "deepseek-v4-1-flash-1017",
         "profile": "pf-builtin-dev",
         "goal": "You are the writer, reviewing your own change before the other families do, along the two axes of the code review. Standards: does the diff follow this repository's documented coding standards (CLAUDE.md, AGENTS.md, CONTEXT.md, the glossary and the ADRs)? Spec: does it do what the ticket and the spec it names ask, all of it and nothing more? Fix only a clear defect you find, in non-test files, and change nothing when there is none; never edit or delete a test. This review does not block anything: the critics that follow decide. Answer with one fenced json block holding ok and nothing else.",
         "output": {
@@ -658,8 +658,8 @@
         "type": "worker",
         "id": "ticket-review-verdicts",
         "executionSlotId": "slot-ticket-review-verdicts",
-        "provider": "pi",
-        "model": "litellm-vibe-study/deepseek-v4.1-flash",
+        "provider": "vibe-study",
+        "model": "deepseek-v4-1-flash-1017",
         "profile": "pf-builtin-dev",
         "goal": "You are the orchestrator of the ticket's code review (/review-implementation). The runner's fan-out left each critic's findings in its run directory. Check every finding's evidence against the packet, rule on each one, and write the verdicts file beside the runner's files; add nothing the findings do not support. Answer with one fenced json block holding the findings you could not settle on your own and nothing else: an empty list when every finding has a verdict.",
         "output": {
@@ -693,8 +693,8 @@
         "type": "worker",
         "id": "ticket-review-needs-human",
         "executionSlotId": "slot-ticket-review-needs-human",
-        "provider": "pi",
-        "model": "litellm-vibe/glm-5.3",
+        "provider": "vibe",
+        "model": "glm-5-3",
         "profile": "pf-builtin-dev",
         "goal": "Some finding of the ticket's code review (/review-implementation) cannot be settled without the owner: read the open findings document and state the needs-human case in one short paragraph, naming each finding's id, its location and what the owner must decide. Do not write any file; the manual check after your answer is where the owner rules.",
         "manual_check": true
@@ -813,8 +813,8 @@
         "type": "worker",
         "id": "ticket-review-revise-1",
         "executionSlotId": "slot-ticket-review-revise-1",
-        "provider": "pi",
-        "model": "litellm-vibe-study/deepseek-v4.1-flash",
+        "provider": "vibe-study",
+        "model": "deepseek-v4-1-flash-1017",
         "profile": "pf-builtin-dev",
         "goal": "You are the author of the ticket's code review (/review-implementation). Round 1 of the ticket's code review (/review-implementation) left accepted findings: read the round's record report and its accepted findings in the run directory and apply exactly those to the ticket's change, read on two axes: Standards (this repository's documented coding standards) and Spec (what the ticket and its spec ask), nothing the findings do not call for and no finding that was not accepted. Fresh critics review the result next. Answer with one fenced json block holding ok and nothing else.",
         "output": {
@@ -923,8 +923,8 @@
         "type": "worker",
         "id": "ticket-review-verdicts-2",
         "executionSlotId": "slot-ticket-review-verdicts-2",
-        "provider": "pi",
-        "model": "litellm-vibe-study/deepseek-v4.1-flash",
+        "provider": "vibe-study",
+        "model": "deepseek-v4-1-flash-1017",
         "profile": "pf-builtin-dev",
         "goal": "You are the orchestrator of the ticket's code review (/review-implementation). The runner's fan-out left each critic's findings in its run directory. Check every finding's evidence against the packet, rule on each one, and write the verdicts file beside the runner's files; add nothing the findings do not support. Answer with one fenced json block holding the findings you could not settle on your own and nothing else: an empty list when every finding has a verdict.",
         "output": {
@@ -958,8 +958,8 @@
         "type": "worker",
         "id": "ticket-review-needs-human-2",
         "executionSlotId": "slot-ticket-review-needs-human-2",
-        "provider": "pi",
-        "model": "litellm-vibe/glm-5.3",
+        "provider": "vibe",
+        "model": "glm-5-3",
         "profile": "pf-builtin-dev",
         "goal": "Some finding of the ticket's code review (/review-implementation) cannot be settled without the owner: read the open findings document and state the needs-human case in one short paragraph, naming each finding's id, its location and what the owner must decide. Do not write any file; the manual check after your answer is where the owner rules.",
         "manual_check": true
@@ -1098,8 +1098,8 @@
         "type": "worker",
         "id": "ticket-review-escalation-check",
         "executionSlotId": "slot-ticket-review-escalation-check",
-        "provider": "pi",
-        "model": "litellm-vibe/glm-5.3",
+        "provider": "vibe",
+        "model": "glm-5-3",
         "profile": "pf-builtin-dev",
         "goal": "the ticket's code review (/review-implementation) could not be accepted in two rounds: read the escalation judge's paragraph and state it to the owner. Do not write any file; the manual check after your answer is where the owner decides, and the run ends here whatever the owner decides: no later stage runs on this artifact automatically.",
         "manual_check": true
@@ -2377,18 +2377,18 @@
     "bindings": [
       {
         "executionSlotId": "slot-slice-plan",
-        "agentId": "pi",
-        "modelId": "litellm-vibe/mistral-large-4-0"
+        "agentId": "vibe",
+        "modelId": "mistral-large-4-0"
       },
       {
         "executionSlotId": "slot-test-author-s1",
-        "agentId": "pi",
-        "modelId": "litellm-vibe/mistral-large-4-0"
+        "agentId": "vibe",
+        "modelId": "mistral-large-4-0"
       },
       {
         "executionSlotId": "slot-test-critic-1",
-        "agentId": "pi",
-        "modelId": "litellm-vibe/glm-5.3-flash"
+        "agentId": "vibe",
+        "modelId": "zai-glm-5-3-flash"
       },
       {
         "executionSlotId": "slot-gate-findings-1",
@@ -2407,23 +2407,23 @@
       },
       {
         "executionSlotId": "slot-test-revise-1",
-        "agentId": "pi",
-        "modelId": "litellm-vibe/mistral-large-4-0"
+        "agentId": "vibe",
+        "modelId": "mistral-large-4-0"
       },
       {
         "executionSlotId": "slot-writer-s1",
-        "agentId": "pi",
-        "modelId": "litellm-vibe-study/deepseek-v4.1-flash"
+        "agentId": "vibe-study",
+        "modelId": "deepseek-v4-1-flash-1017"
       },
       {
         "executionSlotId": "slot-test-author-s2",
-        "agentId": "pi",
-        "modelId": "litellm-vibe/mistral-large-4-0"
+        "agentId": "vibe",
+        "modelId": "mistral-large-4-0"
       },
       {
         "executionSlotId": "slot-test-critic-2",
-        "agentId": "pi",
-        "modelId": "litellm-vibe/glm-5.3-flash"
+        "agentId": "vibe",
+        "modelId": "zai-glm-5-3-flash"
       },
       {
         "executionSlotId": "slot-gate-findings-2",
@@ -2442,23 +2442,23 @@
       },
       {
         "executionSlotId": "slot-test-revise-2",
-        "agentId": "pi",
-        "modelId": "litellm-vibe/mistral-large-4-0"
+        "agentId": "vibe",
+        "modelId": "mistral-large-4-0"
       },
       {
         "executionSlotId": "slot-writer-s2",
-        "agentId": "pi",
-        "modelId": "litellm-vibe-study/deepseek-v4.1-flash"
+        "agentId": "vibe-study",
+        "modelId": "deepseek-v4-1-flash-1017"
       },
       {
         "executionSlotId": "slot-test-author-s3",
-        "agentId": "pi",
-        "modelId": "litellm-vibe/mistral-large-4-0"
+        "agentId": "vibe",
+        "modelId": "mistral-large-4-0"
       },
       {
         "executionSlotId": "slot-test-critic-3",
-        "agentId": "pi",
-        "modelId": "litellm-vibe/glm-5.3-flash"
+        "agentId": "vibe",
+        "modelId": "zai-glm-5-3-flash"
       },
       {
         "executionSlotId": "slot-gate-findings-3",
@@ -2477,23 +2477,23 @@
       },
       {
         "executionSlotId": "slot-test-revise-3",
-        "agentId": "pi",
-        "modelId": "litellm-vibe/mistral-large-4-0"
+        "agentId": "vibe",
+        "modelId": "mistral-large-4-0"
       },
       {
         "executionSlotId": "slot-writer-s3",
-        "agentId": "pi",
-        "modelId": "litellm-vibe-study/deepseek-v4.1-flash"
+        "agentId": "vibe-study",
+        "modelId": "deepseek-v4-1-flash-1017"
       },
       {
         "executionSlotId": "slot-repair-1",
-        "agentId": "pi",
-        "modelId": "litellm-vibe-study/deepseek-v4.1-flash"
+        "agentId": "vibe-study",
+        "modelId": "deepseek-v4-1-flash-1017"
       },
       {
         "executionSlotId": "slot-repair-2",
-        "agentId": "pi",
-        "modelId": "litellm-vibe-study/deepseek-v4.1-flash"
+        "agentId": "vibe-study",
+        "modelId": "deepseek-v4-1-flash-1017"
       },
       {
         "executionSlotId": "slot-gates-escalation",
@@ -2502,18 +2502,18 @@
       },
       {
         "executionSlotId": "slot-gates-check",
-        "agentId": "pi",
-        "modelId": "litellm-vibe/glm-5.3"
+        "agentId": "vibe",
+        "modelId": "glm-5-3"
       },
       {
         "executionSlotId": "slot-final-check",
-        "agentId": "pi",
-        "modelId": "litellm-vibe/glm-5.3"
+        "agentId": "vibe",
+        "modelId": "glm-5-3"
       },
       {
         "executionSlotId": "slot-self-review",
-        "agentId": "pi",
-        "modelId": "litellm-vibe-study/deepseek-v4.1-flash"
+        "agentId": "vibe-study",
+        "modelId": "deepseek-v4-1-flash-1017"
       },
       {
         "executionSlotId": "slot-gate-critique-ticket-review-prepare",
@@ -2537,13 +2537,13 @@
       },
       {
         "executionSlotId": "slot-ticket-review-verdicts",
-        "agentId": "pi",
-        "modelId": "litellm-vibe-study/deepseek-v4.1-flash"
+        "agentId": "vibe-study",
+        "modelId": "deepseek-v4-1-flash-1017"
       },
       {
         "executionSlotId": "slot-ticket-review-needs-human",
-        "agentId": "pi",
-        "modelId": "litellm-vibe/glm-5.3"
+        "agentId": "vibe",
+        "modelId": "glm-5-3"
       },
       {
         "executionSlotId": "slot-gate-critique-ticket-review-refute",
@@ -2572,8 +2572,8 @@
       },
       {
         "executionSlotId": "slot-ticket-review-revise-1",
-        "agentId": "pi",
-        "modelId": "litellm-vibe-study/deepseek-v4.1-flash"
+        "agentId": "vibe-study",
+        "modelId": "deepseek-v4-1-flash-1017"
       },
       {
         "executionSlotId": "slot-gate-critique-ticket-review-prepare-2",
@@ -2597,13 +2597,13 @@
       },
       {
         "executionSlotId": "slot-ticket-review-verdicts-2",
-        "agentId": "pi",
-        "modelId": "litellm-vibe-study/deepseek-v4.1-flash"
+        "agentId": "vibe-study",
+        "modelId": "deepseek-v4-1-flash-1017"
       },
       {
         "executionSlotId": "slot-ticket-review-needs-human-2",
-        "agentId": "pi",
-        "modelId": "litellm-vibe/glm-5.3"
+        "agentId": "vibe",
+        "modelId": "glm-5-3"
       },
       {
         "executionSlotId": "slot-gate-critique-ticket-review-refute-2",
@@ -2637,8 +2637,8 @@
       },
       {
         "executionSlotId": "slot-ticket-review-escalation-check",
-        "agentId": "pi",
-        "modelId": "litellm-vibe/glm-5.3"
+        "agentId": "vibe",
+        "modelId": "glm-5-3"
       },
       {
         "executionSlotId": "slot-gate-build",

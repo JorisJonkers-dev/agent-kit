@@ -276,10 +276,11 @@ fn inspect_gives_every_agent_of_workflow_b_its_role() {
             Role::Accept(round),
         ));
     }
-    // The two model agents also serve every plain node, which they answer as an answer
-    // (Pi serves the nodes that write findings too, so it is mixed).
+    // The model agents also serve every plain node, which they answer as an answer
+    // (the Study Vibe agent serves the nodes that write findings too, so it is mixed).
     expected.push(("claude".to_string(), Role::Answer));
-    expected.push(("pi".to_string(), Role::Mixed));
+    expected.push(("vibe".to_string(), Role::Answer));
+    expected.push(("vibe-study".to_string(), Role::Mixed));
     expected.sort_by(|left, right| left.0.cmp(&right.0));
     let roles: Vec<(String, Role)> = info
         .roles

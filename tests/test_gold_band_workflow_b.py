@@ -196,13 +196,13 @@ def test_the_test_critic_is_a_third_family_reading_for_coupled_and_tautological_
     nodes: list[dict[str, Any]],
 ) -> None:
     author = _node(nodes, "slice-plan")
-    assert (author["provider"], author["model"]) == ("pi", "litellm-vibe/mistral-large-4-0")
+    assert (author["provider"], author["model"]) == ("vibe", "mistral-large-4-0")
     writer = _node(nodes, "writer-s1")
-    assert (writer["provider"], writer["model"]) == ("pi", "litellm-vibe-study/deepseek-v4.1-flash")
+    assert (writer["provider"], writer["model"]) == ("vibe-study", "deepseek-v4-1-flash-1017")
     for n in SLICES:
         critic = _node(nodes, f"test-critic-{n}")
         assert critic["profile"] == "pf-diff-reviewer"
-        assert (critic["provider"], critic["model"]) == ("pi", "litellm-vibe/glm-5.3-flash")
+        assert (critic["provider"], critic["model"]) == ("vibe", "zai-glm-5-3-flash")
         assert len({_family(m["model"]) for m in (author, writer, critic)}) == 3
         goal = critic["goal"]
         assert "implementation" in goal and "tautological" in goal and "quote" in goal
