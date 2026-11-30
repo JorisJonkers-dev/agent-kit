@@ -417,3 +417,21 @@ fn a_row_carries_what_each_client_that_runs_it_accepts_of_the_effort_and_the_tab
     // A row nothing runs has no client to say anything of.
     assert_eq!(crate::json::compact(&row(&view, "claude-sonnet-5-5").effort), "{}");
 }
+
+#[test]
+fn a_provider_a_per_harness_key_names_reads_that_key_and_any_other_reads_its_routes_key() {
+    let routes = r#"{"routes":[{"agent":"opencode-go","key_env":"OLD"},{"agent":"opencode","key_env":"NEW","providers":[{"name":"opencode-go","step":"go"},{"name":"vibe-api"},7]},{"agent":"hermes","key_env":"H","providers":[]},{"agent":"odd","key_env":"O","providers":"none"}]}"#;
+    assert_eq!(crate::catalog::provider_key_in(routes, "opencode-go").as_deref(), Some("NEW"));
+    assert_eq!(crate::catalog::provider_key_in(routes, "vibe-api").as_deref(), Some("NEW"));
+    assert_eq!(crate::catalog::provider_key_in(routes, "hermes"), None);
+    assert_eq!(crate::catalog::provider_key_in(routes, "odd"), None);
+    for text in ["not json", "{}", "[]"] {
+        assert_eq!(crate::catalog::provider_key_in(text, "opencode-go"), None, "{text}");
+    }
+    // the shipped registry: a provider no route names falls back to the route of that name
+    assert_eq!(crate::catalog::provider_key("opencode-go").as_deref(), Some("LITELLM_OPENCODE_KEY"));
+    assert_eq!(crate::catalog::provider_key("vibe-cli").as_deref(), Some("LITELLM_VIBE_CLI_KEY"));
+    assert_eq!(crate::catalog::provider_key("vibe").as_deref(), Some("LITELLM_VIBE_KEY"));
+    assert_eq!(crate::catalog::provider_key("vibe-study").as_deref(), Some("LITELLM_VIBE_STUDY_KEY"));
+    assert_eq!(crate::catalog::provider_key("nowhere"), None);
+}

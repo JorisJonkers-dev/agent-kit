@@ -103,6 +103,60 @@
       ]
     },
     {
+      "agent": "vibe-cli",
+      "key_env": "LITELLM_VIBE_CLI_KEY",
+      "budget_eur": null,
+      "budget_duration": null,
+      "data_scope": "any",
+      "models": [
+        "vibe-cli"
+      ],
+      "providers": [
+        {
+          "name": "vibe-cli",
+          "step": "vibe-plan",
+          "harnesses": [
+            "vibe"
+          ]
+        }
+      ]
+    },
+    {
+      "agent": "opencode",
+      "key_env": "LITELLM_OPENCODE_KEY",
+      "budget_eur": null,
+      "budget_duration": null,
+      "data_scope": "any",
+      "models": [
+        "paid",
+        "vibe-api",
+        "opencode-go",
+        "local"
+      ],
+      "providers": [
+        {
+          "name": "opencode-go",
+          "step": "go"
+        },
+        {
+          "name": "vibe-api",
+          "step": "vibe-api"
+        }
+      ]
+    },
+    {
+      "agent": "hermes",
+      "key_env": "LITELLM_HERMES_KEY",
+      "budget_eur": null,
+      "budget_duration": null,
+      "data_scope": "any",
+      "models": [
+        "vibe-api",
+        "local"
+      ],
+      "providers": []
+    },
+    {
       "agent": "auto",
       "key_env": "LITELLM_AUTO_KEY",
       "budget_eur": null,

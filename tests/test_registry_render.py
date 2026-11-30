@@ -1208,6 +1208,8 @@ def test_litellm_routes_carry_the_owner_caps_and_no_key() -> None:
     assert caps == {
         "vibe": 255, "vibe-study": 127.5, "opencode-go": 60, "local": None,
         "free": None, "tier-vibe": None, "tier-go-cheap": None, "tier-review": None, "paid": None, "auto": None,
+        # The per-harness keys carry no budget: the account caps in LiteLLM are authoritative.
+        "vibe-cli": None, "opencode": None, "hermes": None,
     }
     # A key holds access groups of canonical models, not a provider wildcard each. The free local
     # route alone adds its own wildcard, so local/<id> answers before the catalogue deploys it.
@@ -1225,6 +1227,11 @@ def test_litellm_routes_carry_the_owner_caps_and_no_key() -> None:
         # The dedicated paid key: the paid access group alone, for paid/<model> named by a caller.
         "paid": ["paid"],
         "auto": ["public-repo", "free", "paid"],
+        # The per-harness keys: the Vibe CLI reaches the plan accounts alone, OpenCode the account groups, never the
+        # plan ones, and Hermes the general Mistral API groups and the local server.
+        "vibe-cli": ["vibe-cli"],
+        "opencode": ["paid", "vibe-api", "opencode-go", "local"],
+        "hermes": ["vibe-api", "local"],
     }
     for route in table["routes"]:
         wildcards = [model for model in route["models"] if "*" in model or "/" in model]
@@ -1363,7 +1370,7 @@ def test_the_admin_token_script_makes_a_one_hour_management_key_and_no_agent_key
             ),
             "must be checked with GET",
         ),
-        (lambda d: d["litellm"]["routes"][0].pop("models"), "takes exactly"),
+        (lambda d: d["litellm"]["routes"][0].pop("models"), "takes"),
         (lambda d: d["litellm"].update(base_url="http://litellm.example/v1"), "https URL"),
         (lambda d: d["litellm"].update(routes=[]), "at least one agent id"),
         (lambda d: d["litellm"].update(key_header="x-litellm-api-key"), "key_header is retired"),
@@ -1377,6 +1384,55 @@ def test_a_bad_litellm_section_is_refused(mutate, message: str) -> None:
     mutate(data)
     with pytest.raises(render_registry.RegistryError, match=message):
         render_registry.validate(data)
+
+
+def _route(data: dict, agent: str) -> dict:
+    return next(r for r in data["litellm"]["routes"] if r["agent"] == agent)
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda r: r.update(providers="go"), "providers must be a list"),
+        (lambda r: r.update(providers=["go"]), "name, step and optionally harnesses"),
+        (lambda r: r.update(providers=[{"name": "Go", "step": "go"}]), "unique lower-case name"),
+        (lambda r: r.update(providers=[{"name": "opencode-go", "step": "nowhere"}]), "no proxy step"),
+        (lambda r: r.update(providers=[{"name": "opencode-go", "step": "free-zen"}]), "no proxy step"),
+        (lambda r: r.update(providers=[{"name": "opencode-go", "step": "free-proxy"}]), "not LITELLM_OPENCODE_KEY"),
+        (lambda r: r.update(providers=[{"name": "opencode", "step": "go"}]), "not litellm-opencode"),
+        (lambda r: r.update(providers=r["providers"] * 2), "unique lower-case name"),
+        (lambda r: r.update(providers=[{"name": "x-go", "step": "go", "harnesses": "vibe"}]), "harnesses must be a list"),
+        (lambda r: r.update(providers=[{"name": "x-go", "step": "go", "harnesses": ["pi"]}]), "harnesses must be a list"),
+    ],
+)
+def test_a_route_provider_must_be_a_gateway_step_on_the_routes_key(mutate, message: str) -> None:
+    data = copy.deepcopy(_registry())
+    mutate(_route(data, "opencode"))
+    with pytest.raises(render_registry.RegistryError, match=message):
+        render_registry.validate(data)
+
+
+def test_a_per_harness_key_gives_the_harnesses_the_providers_the_gateway_launches() -> None:
+    """The provider names, keys and proxy names setup writes are the ones the gateway's steps launch."""
+    table = json.loads((KIT_ROOT / "registry" / "generated" / "litellm" / "harnesses.json").read_text())
+    routes = {route["provider"]: route for route in table["routes"]}
+    steps = render_registry.gateway_defaults()["steps"]
+    for step in ("go", "vibe-api", "free-proxy", "local"):
+        assert routes[steps[step]["provider"]]["key_env"] == steps[step]["key"], step
+    assert routes["litellm-vibe-cli"]["key_env"] == steps["vibe-plan"]["key"]
+    # The Vibe plan accounts are for the Vibe CLI alone: no other harness is written a provider for them.
+    assert routes["litellm-vibe-cli"]["harnesses"] == ["vibe"]
+    group = {"litellm-opencode-go": "opencode-go/", "litellm-vibe-api": "vibe-api/", "litellm-vibe-cli": "vibe/"}
+    for provider, prefix in group.items():
+        assert routes[provider]["models"], provider
+        assert all(m["upstream"] == prefix + m["id"] for m in routes[provider]["models"]), provider
+    # A name taken over is written once, and the older keys' own providers stay.
+    assert len(routes) == len(table["routes"])
+    assert {"litellm-vibe-study", "litellm-paid", "litellm-auto", "litellm-free", "litellm-local"} <= set(routes)
+    # Hermes names no provider yet, and Pi is given none for a per-harness key.
+    assert not [r for r in table["routes"] if r["key_env"] == "LITELLM_HERMES_KEY"]
+    pi = json.loads((KIT_ROOT / "registry" / "generated" / "pi" / "providers.json").read_text())
+    assert not {p["key_env"] for p in pi["providers"]} & {"LITELLM_VIBE_CLI_KEY", "LITELLM_OPENCODE_KEY", "LITELLM_HERMES_KEY"}
 
 
 def test_an_unchecked_secret_may_not_also_name_a_check() -> None:
