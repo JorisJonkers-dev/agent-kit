@@ -90,7 +90,7 @@ fn not_a_journal() -> Result<String, String> {
 
 #[test]
 fn the_launch_prints_a_format_the_reader_reads() {
-    let request = LaunchRequest { model: "m".to_string(), time_limit_s: 60.0, max_price_usd: Some(1.0), mode: None, provider: None };
+    let request = LaunchRequest { model: "m".to_string(), time_limit_s: 60.0, max_price_usd: Some(1.0), mode: None, provider: None, effort: None };
     let paths = LaunchPaths { export_dir: "/e".to_string(), prompt_path: "/p.md".to_string(), work_dir: "/w".to_string(), ..LaunchPaths::default() };
     let command = (launcher(RunClient::Vibe).command)("vibe", &request, &paths, "", None);
     let at = command.args.iter().position(|arg| arg == "--output").expect("the launch names an output format");

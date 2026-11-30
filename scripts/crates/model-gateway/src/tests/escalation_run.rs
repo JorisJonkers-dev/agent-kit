@@ -2,6 +2,7 @@
 //! a client that cannot start and the results a delegation ends on. The runs are
 //! scripted, so nothing is launched.
 
+use super::effort_image::{machine_for, FakeSbx};
 use super::machine::{sleeping, Machine, DEFAULTS};
 use crate::error::GatewayError;
 use crate::escalation::{AttemptLink, EscalationEnd, UnavailableResult};
@@ -802,4 +803,94 @@ fn a_first_attempt_success_on_a_free_pi_client_has_no_escalation_note() {
     // Nor is a retry on the same model.
     let (result, _) = drive(&machine, &request_on("pi-free", "free/a", ""), vec![Step::Fail("exit-1"), Step::Pass]);
     assert_eq!(ran(result).run.model, "free/a");
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The effort of a delegation: a retry keeps it, and a candidate that does not accept it is passed over with the reason.
+
+/// The test defaults with the Claude models named the way the gateway declares their levels.
+fn defaults_with_claude_55() -> String {
+    DEFAULTS.replace("claude-opus-5\"", "claude-opus-5-5\"").replace("claude-haiku-5\"", "claude-haiku-5-5\"")
+}
+
+#[test]
+fn a_retry_keeps_the_effort_the_run_asked_for() {
+    let machine = Machine::new(DEFAULTS);
+    let (result, seen) = drive(&machine, &input(r#","effort":"low""#), vec![Step::Fail("exit-1"), Step::Pass]);
+    ran(result);
+    assert_eq!(models(&seen), ["claude-sonnet-5-5", "claude-sonnet-5-5"]);
+    assert_eq!(seen.iter().map(|attempt| attempt.input.effort.as_deref()).collect::<Vec<_>>(), [Some("low"), Some("low")]);
+}
+
+#[test]
+fn a_swap_passes_over_each_candidate_that_does_not_accept_the_effort_says_why_and_keeps_the_effort_for_the_next() {
+    let sbx = FakeSbx::new();
+    let machine = machine_for(&sbx, &defaults_with_claude_55());
+    // The image of Claude Code was checked by an earlier request, so a candidate on it is accepted from the saved result.
+    crate::effort_image::ensure_checked(&machine.runtime, "claude", "claude-sonnet-5-5", "low").expect("checked");
+    let (result, seen) = drive(&machine, &input(r#","family_binding":false,"effort":"low""#), vec![Step::Fail("rate-limited"), Step::Pass]);
+    let escalated = ran(result);
+    assert_eq!(models(&seen), ["claude-sonnet-5-5", "claude-opus-5-5"]);
+    assert_eq!(seen[1].input.effort.as_deref(), Some("low"), "the effort is never dropped or changed");
+    let skipped: Vec<(&str, &str)> = escalated.report.skipped.iter().map(|skip| (skip.model.as_str(), skip.reason.as_str())).collect();
+    assert_eq!(skipped[0], ("claude-sonnet-5-5", "rate-limited"));
+    assert_eq!(skipped.iter().map(|skip| skip.0).collect::<Vec<_>>(), ["claude-sonnet-5-5", "zai-glm-5-3", "opencode-go/kimi-k2"]);
+    assert!(skipped[1].1.starts_with("effort-refused: effort low is refused for vibe:zai-glm-5-3: its effort levels are unknown"), "{}", skipped[1].1);
+    // The same delegation without an effort takes the first candidate, as it always did, and checks nothing.
+    let (_, plain) = drive(&machine, &input(r#","family_binding":false"#), vec![Step::Fail("rate-limited"), Step::Pass]);
+    assert_eq!(models(&plain), ["claude-sonnet-5-5", "zai-glm-5-3"]);
+}
+
+#[test]
+fn a_candidate_whose_image_was_not_checked_is_passed_over_and_the_check_is_never_made_for_it() {
+    let sbx = FakeSbx::new();
+    let machine = machine_for(&sbx, &defaults_with_claude_55());
+    let (result, _) = drive(&machine, &input(r#","family_binding":false,"effort":"low""#), vec![Step::Fail("rate-limited")]);
+    let result = unavailable(result);
+    let opus = result.reasons.iter().find(|reason| reason.model == "claude-opus-5-5").expect("passed over");
+    assert!(opus.reason.starts_with("effort-refused: effort low is refused for claude:claude-opus-5-5: the sandbox image of its client is not checked"), "{}", opus.reason);
+    assert!(sbx.calls.lock().expect("the calls").is_empty(), "a candidate is judged from what was saved, and nothing is started for it");
+}
+
+#[test]
+fn a_climb_with_no_candidate_that_accepts_the_effort_ends_exhausted_and_lists_the_candidate_it_passed_over() {
+    let machine = Machine::new(DEFAULTS);
+    let (result, seen) = drive(&machine, &input(r#","effort":"high""#), vec![Step::Fail("exit-1"), Step::Fail("exit-1")]);
+    let escalated = ran(result);
+    assert_eq!(models(&seen), ["claude-sonnet-5-5", "claude-sonnet-5-5"]);
+    assert_eq!(escalated.report.escalation, Some(EscalationEnd::Exhausted));
+    assert_eq!(escalated.report.skipped.len(), 1);
+    let skipped = &escalated.report.skipped[0];
+    assert_eq!((skipped.client.as_str(), skipped.model.as_str()), ("claude", "claude-opus-5"));
+    assert!(skipped.reason.starts_with("effort-refused: effort high is refused for claude:claude-opus-5: its effort levels are unknown"), "{}", skipped.reason);
+}
+
+#[test]
+fn a_delegation_whose_every_candidate_refuses_the_effort_is_unavailable_with_each_reason() {
+    let machine = Machine::new(DEFAULTS);
+    let result = unavailable(drive(&machine, &input(r#","family_binding":false,"effort":"high""#), vec![Step::Fail("rate-limited")]).0);
+    let reasons: Vec<(&str, bool)> = result.reasons.iter().map(|reason| (reason.model.as_str(), reason.reason.starts_with("effort-refused: "))).collect();
+    assert_eq!(reasons, [("claude-sonnet-5-5", false), ("zai-glm-5-3", true), ("opencode-go/kimi-k2", true), ("claude-opus-5", true)]);
+}
+
+#[test]
+fn the_free_fallback_is_passed_over_when_its_model_does_not_accept_the_effort_and_the_result_says_why() {
+    let machine = free_machine();
+    let said = |skip: &crate::escalation::Unstartable| {
+        assert_eq!((skip.client.as_str(), skip.model.as_str()), ("opencode", "opencode/deepseek-v4.1-flash-free"));
+        assert!(skip.reason.starts_with("effort-refused: effort off is refused for opencode:opencode/deepseek-v4.1-flash-free: its effort levels are unknown"), "{}", skip.reason);
+    };
+    // A delegation that may not escalate ends on the refused run and lists the fallback it passed over.
+    let (result, seen) = drive(&machine, &free_input(r#","escalate":false,"effort":"off""#), vec![Step::Refused(NO_FREE_COPY), Step::Pass]);
+    let escalated = ran(result);
+    assert_eq!(models(&seen), ["free/deepseek-v4.1-flash"]);
+    assert_eq!(statuses(&escalated), [(false, Some("rate-limited"))]);
+    assert_eq!(escalated.report.skipped.len(), 1);
+    said(&escalated.report.skipped[0]);
+    // One that may escalate finds no other model to swap to, and the unavailable result names it with the rest.
+    let (result, seen) = drive(&machine, &free_input(r#","effort":"off""#), vec![Step::Refused(NO_FREE_COPY), Step::Pass]);
+    assert_eq!(models(&seen), ["free/deepseek-v4.1-flash"]);
+    let result = unavailable(result);
+    assert_eq!(result.reasons.len(), 2);
+    said(&result.reasons[1]);
 }

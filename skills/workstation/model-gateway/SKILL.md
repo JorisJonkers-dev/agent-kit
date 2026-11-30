@@ -35,7 +35,7 @@ travel together.
 model-gateway models [--free]                        # client models usable now, with tier and cost class
 model-gateway catalog [--free]                       # every canonical model the proxy serves
 model-gateway usage --json '{"days": 7}'             # what each client can do now and has spent
-model-gateway run   --input run.json                 # one delegation, one result
+model-gateway run   --input run.json                 # one delegation, one result (optional "effort": a level `models` lists)
 model-gateway batch --input plan.json                # a whole plan in one call
 model-gateway ps | status RUN | tail | logs RUN      # what the runs are doing
 model-gateway cancel RUN                             # end a run

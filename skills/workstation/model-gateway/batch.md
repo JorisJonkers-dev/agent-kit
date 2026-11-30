@@ -17,7 +17,7 @@ The input is `workflow` (the batch is one workflow) and `delegations`, a
 non-empty list. Each delegation has a unique `id` (`[A-Za-z0-9._-]{1,40}`), an
 optional `depends_on` (a list of ids), and the fields of a `run`: `client`,
 `model`, `mode`, `prompt`, and optionally `repo`, `base`, `check`, `carries`,
-`time_limit_s`, `escalate` and `max_attempts`. A delegation names no `workflow`
+`time_limit_s`, `escalate`, `max_attempts` and `effort`. A delegation names no `workflow`
 of its own, and it cannot carry `delegations`: a batch never nests. A plan
 with a shape problem (a missing `id`, two delegations with one id, a bad field)
 is `invalid-input` and names the delegation.
@@ -31,6 +31,9 @@ found, each naming its delegation:
 - `unknown-model`, `policy-refused`, `provider-not-allowed` or another refusal
   `run` would give for that delegation (a client model the gateway cannot
   place, or one the data policy forbids for its repository);
+- `effort-refused`: a delegation whose `effort` is not a level its model accepts
+  (see "Setting the effort" in `run`); every delegation's effort is checked
+  here, and each client's and digest's image is checked once, before the first delegation starts;
 - `no-grant`: a metered-employer (Codex) delegation no live grant covers; the
   message names the `grant write` call that would add one;
 - `cap-exceeded`: the metered estimates together do not fit.

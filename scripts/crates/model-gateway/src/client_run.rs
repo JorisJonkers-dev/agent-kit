@@ -156,6 +156,8 @@ impl ClientRun<'_> {
             sbx_launch::preflight(self.process, &request.extras.network.clone().unwrap_or_default())?;
             // A sandbox an ended gateway left behind goes before this run makes its own.
             image_warnings.extend(sbx_launch::prune_orphans(self.process));
+            // An effort check a dead gateway left its empty directory of goes with them.
+            crate::effort_image::sweep_orphans(self.process, self.files, self.env);
         }
         let launcher = launcher(request.client);
         let confine = if request.client == RunClient::Pi { Some(self.confinement_of(request, scope)?) } else { None };
@@ -183,7 +185,7 @@ impl ClientRun<'_> {
         }
         let sandboxed = if backend == SandboxBackend::Sbx {
             let dir = confine.as_ref().map(|confine| confine.agent_dir.clone()).or_else(|| home.as_ref().map(|home| home.dir.clone())).unwrap_or_default();
-            match self.sandboxed(request.client, &command, &dir, &request.extras.network.clone().unwrap_or_default(), request.extras.network_allow.as_deref().unwrap_or_default()) {
+            match self.sandboxed(request.client, Some(&request.launch), &command, &dir, &request.extras.network.clone().unwrap_or_default(), request.extras.network_allow.as_deref().unwrap_or_default()) {
                 Ok((sandboxed, warnings)) => {
                     image_warnings.extend(warnings);
                     Some(sandboxed)
@@ -257,15 +259,19 @@ impl ClientRun<'_> {
         sbx_launch::preflight(self.process, network)?;
         // A sandbox an ended gateway left behind goes first; what cannot be listed or removed is not this launch's to report.
         let _ = sbx_launch::prune_orphans(self.process);
-        let (sandboxed, _) = self.sandboxed(client, command, dir, network, network_allow)?;
+        let (sandboxed, _) = self.sandboxed(client, None, command, dir, network, network_allow)?;
         sbx_launch::run(self.process, self.files, &sandboxed, command, &Unwatched).ran.map_err(ClientRunError::Spawn)
     }
 
     /// The sbx side of a launch: its image is the client's current record (refreshed first when it is stale), its
     /// route is read from the launch's own config, which the sandbox must reach through the host name it sees, so a
     /// loopback base URL is rewritten in that file once the rule for it is taken. The image's warnings come with it.
-    fn sandboxed(&self, client: RunClient, command: &ProcessCommand, dir: &str, network: &NetworkScope, network_allow: &[String]) -> Result<(sbx_launch::SbxLaunch, Vec<String>), GatewayError> {
+    fn sandboxed(&self, client: RunClient, launch: Option<&LaunchRequest>, command: &ProcessCommand, dir: &str, network: &NetworkScope, network_allow: &[String]) -> Result<(sbx_launch::SbxLaunch, Vec<String>), GatewayError> {
         let (reference, warnings) = sbx_images::ensure(self.process, self.files, self.clock, self.env, client.as_str())?;
+        // An effort goes only to the image whose client was checked to take it, which a refresh may have moved on from.
+        if let Some((model, effort)) = launch.and_then(|launch| launch.effort.as_deref().map(|effort| (launch.model.as_str(), effort))) {
+            crate::effort_image::require_launch_digest(self.files, self.env, client.as_str(), model, effort, &reference)?;
+        }
         let path = sbx_launch::config_path(client, dir);
         // Claude Code and Codex reach their own provider at fixed hosts: they have no route file to read.
         let text = if crate::sbx_clients::fixed_hosts(client).is_some() { String::new() } else { self.files.read_text(&path).map_err(|error| GatewayError::new("sandbox-unsupported", format!("{}: the route's config {path} cannot be read: {}", client.as_str(), error.message)))? };

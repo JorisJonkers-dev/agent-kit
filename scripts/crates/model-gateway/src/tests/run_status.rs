@@ -359,6 +359,7 @@ fn view_with(state: &str) -> RunView {
         route_capture: None,
         gateway_fallback: false,
         retry: false,
+        effort: None,
     }
 }
 

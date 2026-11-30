@@ -54,7 +54,14 @@ class and the input and output price per million tokens, `0` for a free model an
 `"unknown"` where nobody states one) and `providers` (each provider serving it
 in fallback order, with the route that reaches it), plus `missing` (each client
 the gateway cannot use and why), `skipped` (each model it cannot offer and why),
-`policy` and `profiles`. Models are sorted by client, then model id.
+`policy` and `profiles`. Models are sorted by client, then model id. Each entry
+also has `effort`: the levels the model accepts of the reasoning effort a run may
+set, with their `source` (`live`, `config` or `declared`, the same words
+`model_source` uses), the `default` (`"unknown"` when nobody states it), the
+`basis` (the primary source and the client version it was checked against) and
+whether the client's sandbox image was checked; `status` is `known`, `unknown` or
+`unsupported`, and unknown is never an empty list. `catalog` rows carry the same
+per client. See `run.md`, "Setting the effort".
 
 ## Choices later tickets rely on
 
@@ -125,6 +132,36 @@ the gateway cannot use and why), `skipped` (each model it cannot offer and why),
   (`scripts/crates/model-gateway/src/escalation.rs`, `bind_family` and
   `escalation_notice`, and `escalation_run.rs` for the `unavailable` message)
   and the node runner print the same words.
+
+## Reasoning effort (#1025)
+
+- **Levels are per client and model, and known is not the same as settable now.** A client's `--help` names the words it
+  parses, not the words each model accepts, and clients and proxies change a level without failing (Pi clamps, a
+  LiteLLM proxy with `drop_params` can drop the option, Claude Code runs a level above an organization's cap at the
+  cap). So `models` lists the levels a model is known to accept (`levels`), the ones the gateway will pass
+  (`settable_now`, from the saved check of the image's own help), whether one can be set now (`can_set_now`, with `why_not`) and the saved check of the client's
+  sandbox image (`image_check`). It never rounds, maps, drops or changes an effort, and a retry keeps it; an
+  escalation, fall-through or free-fallback candidate whose saved check does not let it through is skipped with the
+  reason in the result.
+- **What is listed.** Only Claude Code's three declared models (Opus 5.5, Sonnet 5.5, Haiku 5.5): five levels known
+  from its model configuration page (claude 2.1.332); every level can be set once the image's own help lists it. The owner chose to allow them all, knowing that an organization's limit can silently run a level lower and that the gateway cannot see it (`effort_notice`). Pi, Vibe and OpenCode are `unknown` until
+  verified per-model, per-route data exists (`verified` in `effort.rs` is the one place it goes); Codex, Hermes and
+  Antigravity are `unsupported` (Antigravity cannot run through the gateway). `off` is listed nowhere: it is not
+  shown to switch reasoning off on any client.
+- **The levels must hold for the program that runs.** In a sandbox that is the image's client, and the image tag does
+  not carry its version. `effort_image.rs` checks each client and digest once, only for a request that asks for an
+  effort and has passed every check that starts nothing, in a throwaway sandbox (one empty directory, no credential,
+  no env file, no service secret; created with `--deny-network` so it has no network from its first moment, and
+  confirmed closed with read-only `sbx policy check network` before anything runs in it) that runs `--version` and
+  `--help`, and saves the result with the version of the check that made it. The backend is selected first: a dry
+  run starts nothing and writes nothing, and takes an effort only from a saved pass. The launch runs only a digest a
+  saved check passed for. `models` and `catalog` read saved results and start nothing. The check's network
+  confirmation reads sbx's own policy for eight targets over TCP and UDP; it is sbx reporting an explicit deny, not a
+  connection attempt, and it does not cover ICMP or DNS through the host proxy.
+- **Where it is implemented.** `effort.rs` (levels, refusals, arguments, listing), `effort_image.rs` (the check, its
+  record, the launch guard), `place` and `require_image_checked` in `run_command.rs` (refuse before anything is
+  reserved), `Walk::replacement` and `effort_skip` in `escalation_run.rs` (skip candidates), `sandboxed` in
+  `client_run.rs` (the digest guard), and the Claude launcher (`--effort`, only when asked; no other launcher passes an effort).
 
 ## Delegation profiles (#773, #774)
 

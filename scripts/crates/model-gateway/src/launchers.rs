@@ -167,6 +167,9 @@ pub struct LaunchRequest {
     pub mode: Option<RunMode>,
     /// The provider a client that runs on one uses; Hermes names it on its command line.
     pub provider: Option<String>,
+    /// The reasoning effort the run asked for, already checked against the model's levels. Only Claude Code is given it
+    /// (`--effort`), exactly as asked; no other launcher reads it, since no other client's levels are known.
+    pub effort: Option<String>,
 }
 
 /// What a sandboxed Pi launch runs through: the launch's own agent
@@ -382,6 +385,12 @@ fn effort_of(model: &str) -> &'static str {
     ["low", "medium", "high"].into_iter().find(|effort| model.ends_with(&format!("-{effort}"))).unwrap_or("medium")
 }
 
+/// The arguments that give Claude Code the effort the run asked for; none when it asked for none. No other client's
+/// levels are known, so no other launcher passes one.
+fn effort_args(input: &LaunchRequest) -> Vec<String> {
+    input.effort.as_deref().map(|effort| crate::effort::option_args("claude", effort)).unwrap_or_default()
+}
+
 /// The session settings a read-only agy run gets: every tool family the caller did not name is denied.
 fn read_only_settings(tools: &[String]) -> String {
     let deny = AGY_TOOL_FAMILIES.iter().filter(|family| !tools.iter().any(|tool| tool == *family)).map(|family| Value::Str(format!("{family}(*)"))).collect();
@@ -470,6 +479,8 @@ fn claude_command(binary: &str, input: &LaunchRequest, paths: &LaunchPaths, prom
         "--strict-mcp-config",
         "--disable-slash-commands",
     ]);
+    let mut args = args;
+    args.extend(effort_args(input));
     let mut env = caller_env(extras);
     // A Claude launch signs in with the subscription login alone: an API key, which bills per token, never reaches it.
     for variable in CLAUDE_API_KEY_ENV {
@@ -477,10 +488,22 @@ fn claude_command(binary: &str, input: &LaunchRequest, paths: &LaunchPaths, prom
     }
     env.insert("CLAUDE_CODE_DISABLE_AUTO_MEMORY".to_string(), "1".to_string());
     env.extend(home_env(extras));
+    // A run that sets an effort sets it through `--effort` alone: these variables outrank or override it (Claude Code
+    // model configuration, 'Set the effort level' and 'Send no effort level'), so none reaches the launch, from the
+    // caller or from the run home. A run that sets none keeps what it was given.
+    if input.effort.is_some() {
+        for variable in CLAUDE_EFFORT_ENV {
+            env.remove(variable);
+        }
+    }
     let mut words = behind(extras, input, paths, binary, args, &env, None);
     let command = words.remove(0);
     ProcessCommand { command, args: words, cwd: Some(paths.work_dir.clone()), env, stdin: Some(prompt.to_string()), timeout_ms: limit_ms(input) }
 }
+
+/// The variables that set or replace Claude Code's effort: `CLAUDE_CODE_EFFORT_LEVEL` applies before `--effort`, and an
+/// `output_config.effort` in `CLAUDE_CODE_EXTRA_BODY` is sent in the request body.
+pub const CLAUDE_EFFORT_ENV: [&str; 2] = ["CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_EXTRA_BODY"];
 
 /// The variables that would sign Claude Code in with an API key instead of the subscription login.
 pub const CLAUDE_API_KEY_ENV: [&str; 2] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];

@@ -160,6 +160,10 @@ pub struct RunInput {
     /// `true` says the caller named the client itself (a `<harness>:` address): the client is never swapped
     /// for another, the free fallback included (ADR-0018).
     pub client_pinned: Option<bool>,
+    /// The reasoning effort the caller asks for, in the client's own word (`high`, `xhigh`, `off`). It is checked
+    /// against the levels the client model lists before anything starts, and passed to the client as it was
+    /// asked: never rounded, mapped, dropped or changed, by a retry, a climb or a swap.
+    pub effort: Option<String>,
     /// The members that sit last in the object the node runner holds, in order: an attempt on a candidate moves
     /// `provider` there, and a reservation adds `max_price_usd` there when the caller named none.
     pub tail: Vec<&'static str>,
@@ -236,6 +240,7 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
     let free_only = read_flag(raw.get("free_only"), "free_only")?;
     let free_fallback = read_flag(raw.get("free_fallback"), "free_fallback")?;
     let client_pinned = read_flag(raw.get("client_pinned"), "client_pinned")?.or_else(|| addressed.is_some().then_some(true));
+    let effort = read_optional_string(raw.get("effort"), "effort")?;
     Ok(RunInput {
         workflow,
         client,
@@ -258,6 +263,7 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
         free_only,
         free_fallback,
         client_pinned,
+        effort,
         tail: Vec::new(),
     })
 }
@@ -292,6 +298,7 @@ pub fn input_json(input: &RunInput) -> Value {
             optional("free_only", input.free_only.map(Value::Bool)),
             optional("free_fallback", input.free_fallback.map(Value::Bool)),
             optional("client_pinned", input.client_pinned.map(Value::Bool)),
+            optional("effort", input.effort.as_deref().map(Value::str)),
         ]
         .into_iter()
         .flatten(),

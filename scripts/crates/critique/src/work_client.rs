@@ -160,6 +160,7 @@ fn launch(
             max_price_usd: None,
             mode: Some(RunMode::ReadOnly),
             provider: None,
+            effort: None,
         },
         binary: binary.to_string(),
         // The work clients run on their own gateway client, whatever the config pins as the model's alias.

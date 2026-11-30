@@ -453,6 +453,7 @@ fn launch_run(
             max_price_usd: Some(max_price_usd),
             mode: None,
             provider: None,
+            effort: None,
         },
         binary: config.binary.clone(),
         client: client_of(config)?,

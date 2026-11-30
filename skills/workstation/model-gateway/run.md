@@ -23,7 +23,8 @@ for a repository that is not public, independent of `escalate`),
 `settings.retry_wait` (see "Waiting for a free model" below),
 `max_attempts` (default 3), `headless` (a boolean that
 changes nothing else: a run marked headless is refused and launched exactly
-like any other), `tier` (see below) and `free_only` (a boolean; see below).
+like any other), `tier` (see below), `free_only` (a boolean; see below) and
+`effort` (see "Setting the effort" below).
 `free_only: true` refuses the run, before anything starts, with code
 `free-only-refused` unless the model is `free` (the one definition above); it also turns off the retry,
 the climb and the fall-through, so a free-only run never moves to another
@@ -59,6 +60,98 @@ the free-only rules and the repository's scope (public, `nedap`, private)
 apply to a pinned run as to any other. No profile, tier or critique route may
 name a provider's own model id on a provider's route; the ones that still do are
 listed in `tests/address_audit.rs`, and the list can only shrink.
+
+### Setting the effort
+
+`effort` is the reasoning effort the run asks for, in the client's own word. A request without it launches
+exactly as it always did and starts, reads and saves nothing for effort. `models` says, for each model, which
+levels are known, which can be set now, and why not when none can (see `models`).
+
+| Client | Option given | What is known today |
+|---|---|---|
+| `claude` | `--effort <level>` | Opus 5.5, Sonnet 5.5 and Haiku 5.5 accept low, medium, high, xhigh, max; a level can be set once the image's own help lists it |
+| `pi-<route>` | none | unknown: no verified per-model, per-route data |
+| `vibe` | none | unknown: same |
+| `opencode` | none | unknown: its variants are per model and nothing readable lists them |
+| `agy` | none | unsupported: no sandbox can run it, so nothing can be set on it |
+| `codex` | none | unsupported: out of scope, its launch is unchanged |
+| `hermes` | none | unsupported: no option found in its help |
+
+**An organization's limit can lower a level without a word.** Claude Code runs a level above an organization's cap
+(an Enterprise per-role limit or the `maxEffortLevel` managed setting) at the cap, without failing, and the gateway
+cannot see that limit. The record of a run shows what was requested and the option passed, never what the provider
+used. The owner decided to allow every level a model declares and its image lists, knowing this; every `models`
+result says it once, in `effort_notice`. A level that is missing from the image's own help is still refused.
+
+Why the other clients stay unknown: a client's `--help` names the words it parses, not the words each model accepts,
+and clients and proxies change a level without failing: Pi clamps to the model's nearest level, and for a model
+without `reasoning: true` its `off` only means no reasoning option is sent, which does not switch reasoning off;
+LiteLLM's `drop_params` can drop the option for a model behind the proxy; Claude Code falls back to a lower level for
+a model that lacks one. `off` is listed nowhere. The gateway never rounds, maps, drops or changes an effort.
+
+Where `effort` is refused, always with code `effort-refused`:
+
+1. Before anything is checked, reserved, started or spent, on what no program can change: a level the model does not
+   accept (the error names the levels it accepts), a model whose levels are `unknown`, a client that takes none
+   (Codex, Hermes, Antigravity), a model id that names another effort (`...-high` with `"effort": "low"`). This comes
+   after the data policy, the profile, the provider and the free-only checks, so an effort never relaxes any of them.
+2. Then, after the grant and price checks that start nothing, and before any reservation, grant use, worktree, run
+   sandbox or spend, the client's sandbox image is checked once per client and digest. A sandbox runs the image's
+   client, not the host's, and an image tag does not say which version it holds. The sandbox backend
+   (`AGENT_KIT_SANDBOX`) is selected first: an invalid value is refused with its own error before anything is asked
+   of anything; `sbx-dry-run` starts nothing, makes no registry call, reads files only and writes nothing, and takes
+   an effort into its plan only when a saved result already passes for the digest `sbx-images.json` records
+   (otherwise it refuses and says a dry run makes no check); `sbx` makes the check.
+   The check creates a throwaway sandbox from the digest-pinned image with `--pull missing` (a digest is
+   content-addressed, so what runs is exactly the pinned image, and a digest seen for the first time is pulled by this
+   create, before the sandbox exists), one empty directory as its only mount, `--skills off` (the default mounts a
+   shared skills store), `--static-mcp none`, no credential, no env file and no stored sbx service secret (`sbx
+   secret ls -g --json` must show none), and no network from its first moment: `--deny-network` for `**`,
+   `0.0.0.0/0`, `::/0`, `host.docker.internal` and `localhost`. Per-sandbox denies beat every allow (ADR-0019).
+   Before either program runs, `sbx policy check network --sandbox <name> --json --protocol <tcp|udp> <target>` is
+   asked, read-only, for github.com (which the global policy allowed, so a deny shows the sandbox's rule beating an
+   allow), example.com, example.com:8080, host.docker.internal, localhost:4000, 127.0.0.1:4000, 203.0.113.7 and
+   2001:db8::1, each over both protocols. Each answer must be an explicit deny of that sandbox: exit code exactly 1,
+   no timeout, one complete JSON object, `allowed` false, `context` `sandbox:<name>`, `deny_kind` `explicit`, and
+   `action` and `target` the ones asked about (sbx answers `host.docker.internal` as `localhost:443`). This is sbx's
+   policy engine reporting a deny: no connection is attempted, and it does not prove that every address or protocol
+   (ICMP, DNS through the host proxy) is blocked. An sbx without `--deny-network` fails the create and the effort is
+   refused; the create is never retried without it. The check then runs only `<client> --version` and
+   `<client> --help` with a time limit and an output limit, and removes the sandbox and its directory whatever
+   happened (a removal that fails is reported beside the error that came first, with the sandbox name). A sandbox or
+   directory a crashed gateway left is found by name (`mg-<pid>-<time>`, and `model-gateway-effort-mg-<pid>-...`
+   under the temporary root): the next real launch and the next check sweep both for pids that are gone.
+   It passes when the help is a help (it says usage and names the client, is not empty and is not cut off at the
+   output limit) and has the option's own entry (an entry whose flag column names it exactly, not the text found
+   anywhere), the words that entry lists include the effort, and the version is at least the first the primary
+   source names for the model (Claude Code model configuration: Opus 5.5 v2.1.280, Sonnet 5.5 v2.1.284, Haiku 5.5
+   v2.1.293). The result is saved, atomically, one file per client and digest under the state directory
+   (`effort-images/<client>-<hex>.json`: client, digest, version, option, whether the entry was found, the words
+   listed, time, a format version and a check version). A missing, damaged, old-format or old-check-version
+   record counts as not checked, so a parsing fix is made again for every digest. A check that could not be made
+   (sbx failed, timed out, printed no readable version, an empty, cut-off or unrecognisable help, a network not
+   shown closed) refuses this request, saves nothing, and the next request tries again. A batch makes each client's
+   and digest's check once, before any delegation starts.
+3. At the launch, the image about to run must be the digest a saved check passed for: an image refresh between the
+   check and the launch, or a move to another client, is checked again or refused, and an unchecked digest is never
+   launched with an effort.
+
+`models` and `catalog` only read saved checks and start nothing: `image_check` is `not checked`, `passed` or `failed`.
+A retry keeps the effort. An escalation, fall-through or free-fallback candidate is passed over, with the reason in
+the result's `skipped` (or the `unavailable` result's `reasons`, prefixed `effort-refused:`), unless a saved check of
+its image lets the effort through; no check is made for a candidate.
+
+`--profile`, `--harness` and `--tier` take `effort` too. The gateway keeps the model it would have picked and refuses
+the run clearly when that model does not accept the effort; it does not pick another model to fit it.
+
+The Claude launch removes `CLAUDE_CODE_EFFORT_LEVEL` and `CLAUDE_CODE_EXTRA_BODY` (which can carry
+`output_config.effort`) from the environment of a run that sets an effort, whether they came from the caller or the
+run home, because the first applies before `--effort`. A run without an effort keeps its environment. Skill and
+subagent frontmatter can also set an effort, and `--disable-slash-commands` is part of every Claude launch.
+
+The run's record carries `"effort": {"requested": "low", "option_passed": "--effort low"}` in `result.json`, on
+the ledger line and in the run's `effort` event, and `status` shows it. That is what was asked and what the client
+was given. It is not what the provider used. A run without an effort has no such member anywhere.
 
 ### Waiting for a free model
 
