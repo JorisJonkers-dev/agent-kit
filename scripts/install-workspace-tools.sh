@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Builds the named command-line tools from this kit's pinned cargo workspace and
-# installs each one into ~/.local/bin, where the owner's scripts, the Gold Band
+# Installs the named command-line tools into ~/.local/bin, where the owner's scripts, the Gold Band
 # workflows and the CI helpers call them by name. The registry's
 # `workspace_tools:` list says which; setup passes those names.
 #
@@ -10,8 +9,9 @@
 #   KIT_ROOT                   the kit (default: this script's parent).
 #   WORKSPACE_TOOLS_BIN_DIR    where the binaries go (default ~/.local/bin).
 #
-# One `cargo build --release --locked` covers every name, so the lockfile is the
-# pin and nothing newer is resolved. The build runs from the kit, whatever the
+# The tools are the release's prebuilt ones when the source matches a release
+# (scripts/prebuilt-tools.sh); otherwise one `cargo build --release --locked` from this
+# kit's pinned workspace covers every name, so the lockfile is the pin and nothing newer is resolved. The build runs from the kit, whatever the
 # caller's directory. Each new binary must start and print its usage before anything is
 # replaced, so a bad build leaves every installed binary as it was.
 #
@@ -33,6 +33,14 @@ for name in "$@"; do
 done
 
 say() { printf 'workspace tools: %s\n' "$*"; }
+
+# The release's prebuilt tools, when the source matches a release (scripts/prebuilt-tools.sh);
+# otherwise the build below. A failed release install builds nothing.
+# shellcheck disable=SC1091
+. "$HERE/prebuilt-tools.sh"
+rc=0
+prebuilt_gate "workspace tools" "$CHECK" "$@" || rc=$?
+[ "$rc" = 10 ] || exit "$rc"
 
 if [ ! -f "$MANIFEST" ]; then say "skipped, no cargo workspace at $MANIFEST"; exit 0; fi
 if ! command -v cargo >/dev/null 2>&1; then say "skipped, cargo is not on PATH"; exit 0; fi

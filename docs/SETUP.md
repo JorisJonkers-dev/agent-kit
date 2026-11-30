@@ -55,29 +55,100 @@ it. Edit the registry and re-render — see [REGISTRY.md](REGISTRY.md).
 
 ## The kit's own command-line tools
 
-Setup builds the tools the Gold Band workflows, the hooks and the CI helpers call
-by name from the kit's own cargo workspace, and installs each into
-`~/.local/bin`: `agent-launcher`, `gold-band-gate`, `gold-band-run-start`,
-`gold-band-findings`, `gold-band-proof`, `research-layout`, `ticket-publish`,
-`workflow-lint`, `coverage-gate`, `ci-wait`, `litellm-gate`, `projects-layout-guard`, `estate`, `pr-composer` and `agent-kit-merge`. The list is the
-registry's `workspace_tools:`; each name is a crate under `scripts/crates`
-whose binary has the same name.
+Setup does not compile the kit's Rust tools when a release has them built. Every
+release attaches `agent-kit-tools-<tag>-<target>.tar.gz` (x86_64 and arm64 Linux,
+Apple silicon) to its public GitHub release ([RUST.md](RUST.md), "Release
+binaries"), and one shared step, `scripts/prebuilt-tools.sh`, installs from it.
+GitHub Packages has no Cargo registry and a published crate would still be
+compiled on the machine, so release assets are the source.
 
-* One `cargo build --release --locked` builds them all from `scripts/Cargo.lock`,
-  so the lockfile is the pin. It runs from the kit ([RUST.md](RUST.md)).
-* Every new binary has to start and print its usage before any is installed,
-  and each lands by an atomic rename. A failed build or a binary that does not
-  start leaves every installed tool as it was, and setup warns instead of
-  stopping.
-* `--check` prints `workspace tools: would build and install <path>` for each
-  tool and builds nothing. A run with no `cargo`, or with no workspace, skips
-  the step.
-* A release's kit bundle ships the workspace (`scripts/Cargo.toml`,
-  `scripts/Cargo.lock`, `scripts/crates`), so a setup run
-  from the bundle builds the same tools; `tests/test_publish_installer_artifacts.py`
-  checks that the bundle carries every file setup reads.
-* `agent-launcher` is also built by the critique runner's installer; both
+The tools are listed once, in `scripts/release-tools.list`: the registry's
+`workspace_tools:` (`agent-launcher`, `gold-band-gate`, `gold-band-run-start`,
+`gold-band-findings`, `gold-band-proof`, `research-layout`, `ticket-publish`,
+`workflow-lint`, `coverage-gate`, `ci-wait`, `litellm-gate`, `projects-layout-guard`,
+`estate`, `pr-composer`, `agent-kit-merge`), `code-nav`, `critique`, `model-gateway`,
+`build-tracker`, the workstation tools (`agent-kit-keys`, `litellm-harness`,
+`measure-litellm-budget`, `workstation-kube`) and `gold-band-registry`, which the
+Gold Band instance checks run (setup exports `GOLD_BAND_REGISTRY_BIN` to the
+release's copy, so they no longer `cargo run` it). The release build, the install
+step and `scripts/test-prebuilt-tools.sh` all read that file, so setup's list and
+the tarball's cannot differ unnoticed.
+
+**Where they go.** `~/.local/bin` for most (`WORKSPACE_TOOLS_BIN_DIR`, `XDG_BIN_HOME`
+and `AGENT_KIT_BIN_DIR` move it), `critique` and `model-gateway` in
+`~/.local/share/agent-kit/<tool>/`, the workstation tools in
+`~/.local/share/agent-kit/bin/`. A pin file (`~/.config/agent-kit/critique-node`,
+`model-gateway-node`, `build-tracker-node`) skips that tool.
+
+**Which source.** Setup decides before it installs anything:
+
+| Setup is run from | Result |
+| --- | --- |
+| a release's kit bundle (`curl \| bash` of the release's `setup-workstation.sh`) | that release's tools, never `latest`. The stamped tag is handed to the copy inside the bundle |
+| a git checkout whose build inputs equal the newest release tag reachable from `HEAD` | that tag's tools. Inputs are the workspace, lockfile, every crate, the files crates include from outside `scripts/`, toolchain and cargo config, the release build script, the tool list and the release workflow (`pb_inputs` in `scripts/prebuilt-tools.sh`, checked by the test). Tracked changes, staged changes, untracked files and ignored files that could be read all count |
+| a checkout with a changed or unreleased input, no tag, a tag git cannot prove (not present locally, git missing or failing) | a source build, and setup says why |
+| `--build-from-source` or `AGENT_KIT_BUILD_FROM_SOURCE=1` | a source build, anywhere, nothing downloaded |
+| an unsupported platform | a source build when `cargo` is on PATH (`skipped` otherwise), and setup says so |
+
+The comparison only reads git: nothing is fetched, no ref or the index changes.
+
+**What a release install does.** It downloads `SHA256SUMS` and the tarball once per
+run, checks the tarball against `SHA256SUMS`, refuses a tarball with a path outside
+its directory or a link, checks `VERSION` and the tarball's own `SHA256SUMS`, checks
+that every listed tool is there and starts (`--help`), and only then replaces
+anything: each file is copied beside its destination and renamed into place, so a
+running tool keeps running and a failed copy replaces nothing. The temporary files are
+removed. A record (`~/.local/share/agent-kit/prebuilt-tools.record`: tag, target, a
+sha256 per installed file) is written last. A later run hashes the real files against
+it, and when they match the release nothing is downloaded. `bootstrap.sh` writes the
+same record. `agent-kit-merge` for config merges and the converge steps is the
+release's own; an older one left on disk is never used.
+
+| Case | What setup does |
+| --- | --- |
+| checksum mismatch, wrong `VERSION`, a tool missing or not starting | an error (`FAIL`); the installed tools stay; no source build |
+| assets missing (still being built) or a download failed | an error naming the release; the installed tools stay; no source build unless asked with `--build-from-source` |
+| already installed from that release and unchanged | nothing downloaded |
+| `--check` | downloads and builds nothing, changes nothing; says which source it would use. With a release that is not installed yet, `agent-kit-merge` is unavailable, so merge-based checks are skipped with a warning |
+| `--cloud` | installs only `agent-kit-merge` and `gold-band-registry` from the release; nothing is built |
+
+**Failures never compile.** After a failed release install setup builds nothing: the installers
+exit 1, `agent_kit_merge` returns 127 rather than use an older one (its message, and the warnings that
+follow, say the release's tool is not installed yet), and `GOLD_BAND_REGISTRY_BIN` is set to a path
+that cannot start, so `gold_band_instances.py` never falls back to `cargo run`. A
+`GOLD_BAND_REGISTRY_BIN` or `AGENT_KIT_MERGE` the caller set is an explicit override and setup warns
+that it is used instead of the release's. A saved `AGENT_KIT_PREBUILT_*` result is only believed
+when it came from this setup run (its owning shell is an ancestor and the kit is the same); setup
+clears them all at the start. A checkout that is a release commit (the manifest version changed in
+`HEAD` against its first parent) whose tag is not local stops with "release vX is not available here
+yet": run `git fetch --tags` and try again, or use `--build-from-source`. Replacement is
+rename-by-rename with the old file kept as a hard link; a rename that fails puts the earlier ones
+back, an interrupt does the same and removes its temporary files, and no record exists unless every
+file was replaced and hashed. A start check or download that hangs is stopped (30 s per `--help`; downloads
+30 s to connect, 600 s overall, so about 20 kB/s is enough for the 12 MB tarball, and under 2 kB/s for a
+minute aborts). `scripts/test-prebuilt-safety.sh` covers these.
+
+Trust: `SHA256SUMS` comes from the same release over HTTPS. It detects a corrupt or
+truncated download and a tarball swapped without its sums, but it does not show who
+built the files, and whoever can write the release can replace both. `bootstrap.sh`
+is stronger because the release stamps the sums into the script it ships. Signing or
+attesting the build (a signature over `SHA256SUMS`, build provenance) would close the
+gap and is not part of this.
+
+Source builds are as before, per installer: `scripts/install-workspace-tools.sh`,
+`install-workstation-rust.sh`, `install-model-gateway-rust.sh`,
+`install-critique-rust.sh` and `install-build-tracker-rust.sh` run one
+`cargo build --release --locked` from `scripts/Cargo.lock`, start every new binary
+before any is installed and rename each into place. They read the result of the
+shared step, so a run decides once.
+
+* `agent-launcher` is also installed by the critique runner's installer; both
   install the same binary, so the second finds it current.
+* A release's kit bundle ships the shared script and the list (and still the workspace,
+  for a source build). `tests/test_publish_installer_artifacts.py` checks the bundle
+  carries every file setup reads.
+* `scripts/test-prebuilt-tools.sh` covers all of the above against a fake release
+  over `file://`, with a `cargo` that fails if it is called.
 
 ## Credentials
 
