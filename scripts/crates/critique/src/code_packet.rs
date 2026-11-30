@@ -134,8 +134,10 @@ pub fn read_code_packet(runtime: &Runtime, repository: &Resolved, tracker: &Trac
     let read = read_change(runtime, root, request.since.unwrap_or(base), request.head, limits)?;
     let read = if request.source_only { ReadChange { diff: source_only_diff(&read.diff), ..read } } else { read };
     let windows = split_diff(&read.diff, request.window_bytes);
-    // The cap is met per critic, which reads one window, so the largest window is what it is checked against.
-    let largest = if windows.len() > 1 { windows.iter().max_by_key(|window| window.len()).cloned() } else { None };
+    let window_paths: Vec<String> = if windows.len() > 1 { (1..=windows.len()).map(|number| format!("diff/part-{number:02}.diff")).collect() } else { Vec::new() };
+    // Each window as its file holds it, with its note; the cap is met per critic, which reads one window, so the largest is what it is checked against.
+    let noted: Vec<String> = windows.iter().enumerate().filter(|_| !window_paths.is_empty()).map(|(index, window)| format!("{}{window}", window_note(index + 1, windows.len()))).collect();
+    let largest = noted.iter().max_by_key(|window| window.len()).cloned();
     let (base_commit, head_commit) = (read.base_commit.clone(), read.head_commit.clone());
     let since_commit = request.since.map(|_| base_commit.clone());
     let spec = match tracker.artifact(runtime, request.spec, request.comments)? {
@@ -198,9 +200,8 @@ pub fn read_code_packet(runtime: &Runtime, repository: &Resolved, tracker: &Trac
         Err(refusal) => return Ok(Packet::Refused(refusal)),
     };
     let reference = format!("{base_commit}..{head_commit}");
-    let window_paths: Vec<String> = if largest.is_some() { (1..=windows.len()).map(|number| format!("diff/part-{number:02}.diff")).collect() } else { Vec::new() };
     let mut files = if largest.is_some() {
-        windows.iter().zip(&window_paths).map(|(window, path)| UnfrozenFile::new("diff", path, &reference, &format!("{}{window}", window_note(path, &window_paths)))).collect()
+        noted.iter().zip(&window_paths).map(|(window, path)| UnfrozenFile::new("diff", path, &reference, window)).collect()
     } else {
         vec![UnfrozenFile::new("diff", "diff/change.diff", &reference, &sample.diff)]
     };
@@ -234,7 +235,6 @@ pub fn read_code_packet(runtime: &Runtime, repository: &Resolved, tracker: &Trac
 }
 
 /// The first line of a window's file: which part of the diff it is, and that the other parts are reviewed on their own.
-fn window_note(path: &str, windows: &[String]) -> String {
-    let number = windows.iter().position(|window| window == path).map_or(0, |index| index + 1);
-    format!("Part {number} of {} of the change's diff. The other parts are reviewed on their own, so judge only what this part shows.\n", windows.len())
+fn window_note(number: usize, total: usize) -> String {
+    format!("Part {number} of {total} of the change's diff. The other parts are reviewed on their own, so judge only what this part shows.\n")
 }

@@ -254,3 +254,26 @@ fn a_code_stage_critic_is_held_to_one_short_try_and_another_stage_keeps_its_limi
     assert_eq!(limits("ticket-review", 60, None), [60.0]);
     assert_eq!(limits("spec", 1800, None), [1800.0]);
 }
+
+#[test]
+fn the_windows_of_one_critic_each_get_a_retry_through_the_same_fallback_under_the_try_limit() {
+    let fallbacks = format!(r#"[{{"client":"agy-b","client_config":{}}}]"#, client("agy"));
+    let critic = format!(
+        r#"[{{"client":"agy-main","role":"critic","lenses":[],"max_price_usd":1,"time_limit_s":1800,"critic_id":"c1","client_config":{},"fallbacks":{fallbacks}}}]"#,
+        client("vibe")
+    );
+    let code = r#"{"base":"main","base_commit":"abc","head":"feat","head_commit":"def","changed_files":[],"windows":["diff/part-01.diff","diff/part-02.diff"]}"#;
+    let text = manifest_text(&[("code", code), ("critics", &critic), ("stage", r#""ticket-review""#), ("distinct_families", "true")]);
+    let manifest = parse_manifest(&text).expect("a manifest");
+    let critics: Vec<_> = tasks(&manifest, None).into_iter().map(|task| task.critic).collect();
+    let (one, two) = (run_of("failed", "mistral"), run_of("failed", "mistral"));
+    let retries = retries_through(&critics, true, &[&one, &two], (false, false));
+    // Both windows are retried, each under its own id, and the retry keeps the try limit.
+    assert_eq!(names(&retries), [("c1-w1-retry-agy-b".to_string(), "c1-w1".to_string()), ("c1-w2-retry-agy-b".to_string(), "c1-w2".to_string())]);
+    assert!(retries.iter().all(|(critic, _)| critic.time_limit_s == 300.0));
+    // A second critic's failed window may not take a family another critic's retry took.
+    let mut both = critics.clone();
+    both.push(crate::roster::RosterCritic { critic_id: "c2-w1".to_string(), ..critics[0].clone() });
+    let three = run_of("failed", "mistral");
+    assert_eq!(names(&retries_through(&both, true, &[&one, &two, &three], (false, false))).len(), 2);
+}

@@ -245,7 +245,9 @@ fn launch_all(runtime: &Runtime, wave: &Wave<'_>, jobs: &[(Task, Option<String>)
 /// is past its quota and whether Vibe is at its plan limit.
 /// The retry of each failed critic in `critics`, one run each in `first`: a diff in windows has a critic per window.
 pub(crate) fn retries_through(critics: &[RosterCritic], distinct_families: bool, first: &[&CriticRun], blocked: (bool, bool)) -> Vec<(RosterCritic, String)> {
-    let mut taken: Vec<String> = first.iter().filter(|run| run.status == "ok").map(|run| run.family.clone()).collect();
+    let taken: Vec<String> = first.iter().filter(|run| run.status == "ok").map(|run| run.family.clone()).collect();
+    // The families earlier retries took, by the critic they retried: the windows of one critic may share a fallback.
+    let mut retried: Vec<(String, String)> = Vec::new();
     let mut retries = Vec::new();
     for (critic, outcome) in critics.iter().zip(first) {
         if outcome.status != "failed" {
@@ -257,10 +259,11 @@ pub(crate) fn retries_through(critics: &[RosterCritic], distinct_families: bool,
                 CriticClient::Vibe(_) => blocked.1,
                 _ => false,
             };
-            !held && (!distinct_families || !taken.iter().any(|family| family == candidate.client_config.family()))
+            let family = candidate.client_config.family();
+            !held && (!distinct_families || (!taken.iter().any(|taken| taken == family) && !retried.iter().any(|(of, took)| took == family && *of != whole_critic(&critic.critic_id))))
         });
         let Some(fallback) = fallback else { continue };
-        taken.push(fallback.client_config.family().to_string());
+        retried.push((whole_critic(&critic.critic_id).to_string(), fallback.client_config.family().to_string()));
         retries.push((
             RosterCritic {
                 client: fallback.client.clone(),
@@ -273,6 +276,19 @@ pub(crate) fn retries_through(critics: &[RosterCritic], distinct_families: bool,
         ));
     }
     retries
+}
+
+/// A critic's id without the `-w<k>` a window of the diff adds to it.
+fn whole_critic(critic_id: &str) -> &str {
+    match critic_id.rsplit_once("-w") {
+        Some((whole, number)) if !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()) => whole,
+        _ => critic_id,
+    }
+}
+
+/// The packet path of a window of the run's diff.
+fn files_window_path(manifest: &RunManifest, window: usize) -> String {
+    manifest.code.as_ref().and_then(|code| code.windows.as_ref()).map(|windows| windows[window].clone()).unwrap_or_default()
 }
 
 /// Launches one critic in its own copy of the packet, and records the launch in both ledgers.
@@ -303,7 +319,7 @@ fn attempt(runtime: &Runtime, wave: &Wave<'_>, task: &Task, retry_of: Option<Str
         let slices = match &manifest.code { Some(code) => code.slices.as_deref().unwrap_or(&[]), None => &[] };
         let mut prompt = assemble_prompt(&sources, &files, &manifest.stage, slices, toolset);
         if let Some(window) = task.window {
-            prompt.text.push_str(&window_note(window + 1, windows_total));
+            prompt.text.push_str(&window_note(window + 1, windows_total, &files_window_path(manifest, window)));
         }
         prompt
     };

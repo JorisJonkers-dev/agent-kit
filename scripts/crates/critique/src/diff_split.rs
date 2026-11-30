@@ -18,24 +18,24 @@ const FRAME_BYTES: usize = 80;
 const LEAST_BYTES: usize = 200;
 
 /// The diff in windows of at most about `max` bytes. A diff that fits is one window, as it was; the lines that stand in
-/// for left-out files go in the last window.
+/// for left-out files are packed after the files, like any piece.
 pub fn split_diff(diff: &str, max: usize) -> Vec<String> {
     if diff.len() <= max {
         return vec![diff.to_string()];
     }
     let sections = parse_diff(diff);
-    let standing: String = sections.iter().filter(|section| section.path.is_none()).map(section_text).collect();
+    let standing: Vec<String> = sections.iter().filter(|section| section.path.is_none()).map(section_text).collect();
     let files = rank_files(sections.iter().filter(|section| section.path.is_some()).collect());
     let mut windows: Vec<String> = Vec::new();
     let mut current = String::new();
-    for piece in files.iter().flat_map(|file| pieces(file, max)) {
+    // The lines that stand in for left-out files are packed like any piece, after the files.
+    for piece in files.iter().flat_map(|file| pieces(file, max)).chain(standing) {
         if !current.is_empty() && current.len() + piece.len() > max {
             windows.push(std::mem::take(&mut current));
         }
         current.push_str(&piece);
     }
     // A diff over the window holds a file or a standing line, so the last window is never empty.
-    current.push_str(&standing);
     windows.push(current);
     windows
 }

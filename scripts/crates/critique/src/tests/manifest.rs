@@ -474,6 +474,6 @@ fn a_re_review_and_a_diff_in_windows_are_recorded_in_the_code_source() {
 
 #[test]
 fn a_window_note_says_which_part_a_critic_has() {
-    let note = crate::prompt::window_note(2, 5);
-    assert!(note.contains("## Part 2 of 5") && note.contains("`diff/` holds part 2 only"));
+    let note = crate::prompt::window_note(2, 5, "diff/part-02.diff");
+    assert!(note.contains("## Part 2 of 5") && note.contains("part 2 only, as `diff/part-02.diff`") && note.contains("read `diff/part-02.diff`"));
 }

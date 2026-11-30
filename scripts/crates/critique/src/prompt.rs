@@ -59,8 +59,8 @@ fn code_packet_note(read: &str) -> String {
 
 /// What a critic that reviews one window of a diff is told after its file list: which part it has and that the rest is
 /// reviewed elsewhere.
-pub fn window_note(number: usize, total: usize) -> String {
-    format!("\n\n## Part {number} of {total}\n\nThe diff is too long to review at once, so it is cut by file into {total} parts, each reviewed on its own and the findings merged. `diff/` holds part {number} only. Judge only what it shows: do not report code that may be in another part as missing.\n")
+pub fn window_note(number: usize, total: usize, path: &str) -> String {
+    format!("\n\n## Part {number} of {total}\n\nThe diff is too long to review at once, so it is cut into {total} parts, each reviewed on its own and the findings merged. A part holds whole files where they fit; a long file is split at a hunk or line boundary, each piece under the file's header and its own `@@` line. `diff/` holds part {number} only, as `{path}`: wherever this prompt says `diff/change.diff`, read `{path}`. Judge only what it shows: do not report code that may be in another part as missing.\n")
 }
 
 /// A code packet's context slices, as its prompt lists them.

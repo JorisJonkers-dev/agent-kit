@@ -109,3 +109,13 @@ fn only_source_files_stay_in_a_source_only_diff() {
     assert_eq!(paths(&kept), ["src/a.rs"]);
     assert!(kept.contains(left));
 }
+
+#[test]
+fn the_lines_for_left_out_files_are_packed_into_windows_like_any_piece() {
+    let left: String = (0..30).map(|n| format!("Left out of this diff: lock{n}.lock, a lock file; its 9 changed lines are not shown.\n")).collect();
+    let diff = format!("{}{}{left}", added("src/a.rs", 20, 20), added("src/b.rs", 20, 20));
+    let windows = split_diff(&diff, 700);
+    assert!(windows.len() > 2);
+    assert!(windows.iter().all(|window| window.len() <= 700), "{:?}", windows.iter().map(String::len).collect::<Vec<_>>());
+    assert_eq!(windows.iter().map(|window| window.matches("Left out of this diff").count()).sum::<usize>(), 30);
+}
