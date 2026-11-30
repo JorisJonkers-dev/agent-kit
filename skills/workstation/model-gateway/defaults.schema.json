@@ -4,7 +4,7 @@
   "title": "ModelGatewayDefaults",
   "description": "The model gateway's shipped defaults: the clients on this machine, the client models each offers, and the caps and thresholds a delegation is held to. The machine override in $XDG_CONFIG_HOME/agent-kit/model-gateway.json merges over this file and is not validated by it.",
   "type": "object",
-  "required": ["version", "clients", "models", "settings"],
+  "required": ["version", "clients", "models", "accounts", "steps", "chains", "chain_models", "settings"],
   "additionalProperties": false,
   "properties": {
     "version": {
@@ -30,6 +30,127 @@
       "type": "array",
       "items": { "$ref": "#/$defs/model" }
     },
+    "accounts": {
+      "type": "object",
+      "description": "The accounts behind the steps (docs/model-gateway/routes.md). bound_to is the one client that may spend the account, or any. cap is in LiteLLM spend units (LiteLLM counts spend in USD); the unit names the window.",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z0-9][a-z0-9-]*$": {
+          "$ref": "#/$defs/account"
+        }
+      }
+    },
+    "steps": {
+      "type": "object",
+      "description": "The steps a chain is built from: a client, the route it uses and the accounts behind it.",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z0-9][a-z0-9-]*$": {
+          "$ref": "#/$defs/step"
+        }
+      }
+    },
+    "chains": {
+      "type": "object",
+      "description": "The step templates per pricing, and the tiers as chains.",
+      "required": [
+        "templates",
+        "tiers"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "templates": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "free": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "paid": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "auto": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "local": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "tiers": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^tier-[a-z0-9-]+$": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "step",
+                      "model"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "model": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "tier"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "tier": {
+                        "type": "string",
+                        "pattern": "^tier-[a-z0-9-]+$"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "chain_models": {
+      "type": "array",
+      "description": "The models a chain can run, by canonical id, with the steps that serve each.",
+      "items": {
+        "$ref": "#/$defs/chainModel"
+      }
+    },
     "profiles": {
       "type": "object",
       "additionalProperties": false,
@@ -41,6 +162,196 @@
     "settings": { "$ref": "#/$defs/settings" }
   },
   "$defs": {
+    "account": {
+      "type": "object",
+      "required": [
+        "bound_to",
+        "cost_class"
+      ],
+      "additionalProperties": false,
+      "dependentRequired": {
+        "cap": [
+          "cap_unit"
+        ],
+        "cap_unit": [
+          "cap"
+        ]
+      },
+      "properties": {
+        "bound_to": {
+          "type": "string",
+          "minLength": 1,
+          "description": "`any`, or the client that alone may spend the account."
+        },
+        "cap": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "cap_unit": {
+          "enum": [
+            "units-per-month",
+            "units-per-30-days"
+          ]
+        },
+        "cost_class": {
+          "enum": [
+            "free",
+            "subsidised",
+            "metered-personal",
+            "metered-employer"
+          ]
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": [
+        "client",
+        "route",
+        "target",
+        "accounts",
+        "cost_class",
+        "data_scope",
+        "modes",
+        "inline_only"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "client": {
+          "type": "string",
+          "minLength": 1
+        },
+        "route": {
+          "enum": [
+            "proxy",
+            "direct"
+          ]
+        },
+        "target": {
+          "type": "string",
+          "pattern": "\\{id\\}",
+          "description": "The model string the route is given; {id} is the model's id on this step."
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The environment variable holding the proxy key."
+        },
+        "provider": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The provider inside the harness."
+        },
+        "accounts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The accounts behind the step, in the order they are spent."
+        },
+        "cost_class": {
+          "enum": [
+            "free",
+            "subsidised",
+            "metered-personal",
+            "metered-employer"
+          ]
+        },
+        "data_scope": {
+          "enum": [
+            "any",
+            "public"
+          ]
+        },
+        "modes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "read-only",
+              "write"
+            ]
+          }
+        },
+        "inline_only": {
+          "type": "boolean"
+        }
+      }
+    },
+    "chainModel": {
+      "type": "object",
+      "required": [
+        "model",
+        "family",
+        "runs_on"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "family": {
+          "type": "string",
+          "minLength": 1
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "opt_in_only": {
+          "type": "boolean",
+          "description": "Reached by its exact id only; such a model has no aliases."
+        },
+        "runs_on": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "step",
+              "efforts"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The model's id on this step, where it differs from the canonical id."
+              },
+              "efforts": {
+                "oneOf": [
+                  {
+                    "const": "unknown"
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                ],
+                "description": "The effort levels the step accepts for the model, or `unknown`."
+              }
+            }
+          }
+        }
+      }
+    },
     "modelKey": {
       "type": "string",
       "minLength": 3,

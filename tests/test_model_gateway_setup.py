@@ -361,11 +361,22 @@ def test_the_schema_lets_a_model_record_the_names_its_client_configuration_gives
 
 def test_the_schema_requires_every_key_and_allows_no_others() -> None:
     schema = json.loads(SCHEMA.read_text())
-    assert schema["required"] == ["version", "clients", "models", "settings"]
+    assert schema["required"] == [
+        "version",
+        "clients",
+        "models",
+        "accounts",
+        "steps",
+        "chains",
+        "chain_models",
+        "settings",
+    ]
     assert schema["additionalProperties"] is False
     assert schema["$defs"]["client"]["additionalProperties"] is False
     assert schema["$defs"]["model"]["additionalProperties"] is False
     assert schema["$defs"]["settings"]["additionalProperties"] is False
+    for name in ("account", "step", "chainModel"):
+        assert schema["$defs"][name]["additionalProperties"] is False, name
 
 
 # ---------------------------------------------------------------------------
@@ -1005,3 +1016,61 @@ def test_the_registry_ships_it_to_the_claude_home() -> None:
     setup = (KIT_ROOT / "installer" / "setup-workstation.sh").read_text()
     assert 'dest="${home}/agents/gateway-watch.md"' in setup
     assert '_claude_agents "${CLAUDE_HOME}"' in setup
+
+
+# ---------------------------------------------------------------------------
+# The route layout: accounts, steps, chains and the models they serve
+# ---------------------------------------------------------------------------
+
+
+def _defaults() -> dict:
+    return json.loads(DEFAULTS.read_text())
+
+
+def test_the_schema_states_the_route_layout_sections() -> None:
+    schema = json.loads(SCHEMA.read_text())
+    defs = schema["$defs"]
+    assert defs["account"]["properties"]["cap_unit"]["enum"] == ["units-per-month", "units-per-30-days"]
+    assert defs["step"]["properties"]["route"]["enum"] == ["proxy", "direct"]
+    assert defs["step"]["properties"]["data_scope"]["enum"] == ["any", "public"]
+    assert defs["step"]["properties"]["modes"]["items"]["enum"] == ["read-only", "write"]
+    assert defs["chainModel"]["required"] == ["model", "family", "runs_on"]
+    templates = schema["properties"]["chains"]["properties"]["templates"]["properties"]
+    assert list(templates) == ["free", "paid", "auto", "local"]
+
+
+def test_the_shipped_accounts_carry_the_caps_and_bindings_of_the_layout() -> None:
+    accounts = _defaults()["accounts"]
+    caps = {name: (account.get("cap"), account["bound_to"]) for name, account in accounts.items() if "cap" in account}
+    assert caps == {
+        "vibe-study": (127, "vibe"),
+        "vibe": (255, "vibe"),
+        "vibe-study-api": (12.7, "any"),
+        "vibe-api": (25.5, "any"),
+        "opencode-go": (40, "opencode"),
+    }
+    assert accounts["opencode-go"]["cap_unit"] == "units-per-30-days"
+    assert accounts["opencode-zen"]["bound_to"] == "opencode"
+
+
+def test_every_shipped_step_uses_only_accounts_its_client_may_spend() -> None:
+    defaults = _defaults()
+    for name, step in defaults["steps"].items():
+        for account in step["accounts"]:
+            bound = defaults["accounts"][account]["bound_to"]
+            assert bound in ("any", step["client"]), f"{name} uses {account}, bound to {bound}"
+
+
+def test_the_chain_templates_tiers_and_models_name_only_known_steps() -> None:
+    defaults = _defaults()
+    steps = set(defaults["steps"])
+    for pricing, template in defaults["chains"]["templates"].items():
+        assert set(template) <= steps, pricing
+    tiers = defaults["chains"]["tiers"]
+    for tier, entries in tiers.items():
+        for entry in entries:
+            assert entry.get("step", "go") in steps and entry.get("tier", tier) in tiers, tier
+    for model in defaults["chain_models"]:
+        assert {on["step"] for on in model["runs_on"]} <= steps, model["model"]
+        for on in model["runs_on"]:
+            assert on["efforts"] == "unknown" or isinstance(on["efforts"], list)

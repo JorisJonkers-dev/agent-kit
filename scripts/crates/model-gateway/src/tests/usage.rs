@@ -56,6 +56,7 @@ fn config(clients: Vec<(&str, ClientConfig)>) -> GatewayConfig {
         settings: settings(),
         disabled: vec![],
         profiles: Default::default(),
+        chains: Default::default(),
     }
 }
 
