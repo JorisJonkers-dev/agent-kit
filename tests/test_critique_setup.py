@@ -227,7 +227,7 @@ def test_shipped_routing_puts_opencode_critics_in_every_base_and_deep_slot() -> 
     # Only the routes an OpenCode critic may use: never a Vibe plan account (litellm-vibe, litellm-vibe-study).
     providers = {"litellm-opencode-go", "litellm-vibe-api", "litellm-free", "opencode"}
     assert all(c["model"].split("/")[0] in providers for c in opencode.values())
-    # The Go route and the account chain try the accounts in order themselves, so a paid client has no fallback behind it.
+    # The route tries its accounts in order itself, so a paid client has no fallback behind it.
     for name in ("opencode-paid-mistral-small", "opencode-paid-glm-flash", "opencode-paid-deepseek-flash"):
         behind = routing["fallbacks"].get(name, [])
         assert all(clients[c]["kind"] == "opencode" for c in behind), f"{name} falls back off OpenCode: {behind}"
