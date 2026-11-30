@@ -239,6 +239,13 @@ pub struct BatchTag {
     pub delegation: String,
 }
 
+/// Whether the run asks for an effort on a client model whose levels are unknown. A step of a chain is then planned and
+/// the effort passed through as asked, marked unverified in the plan and the report; an explicit client and model
+/// run is refused (`effort`).
+fn effort_unverified(input: &RunInput) -> bool {
+    input.effort.is_some() && matches!(crate::effort::levels_of(&input.client, &input.model), crate::effort::Knowledge::Unknown { .. })
+}
+
 /// What one attempt is launched with: the escalation's own options, and the reservation a batch already took for it.
 pub struct RunOptions<'a> {
     /// Absent on the first attempt, which nothing links to.
@@ -270,6 +277,8 @@ pub struct ChainLink {
     pub step: String,
     /// The effort the run asked for, which the step was given as asked.
     pub effort_passed: Option<String>,
+    /// The step's accounts all have a declared cap, which bounds the run in place of a price estimate.
+    pub account_capped: bool,
 }
 
 impl ChainLink {
@@ -457,7 +466,11 @@ impl RunCommand<'_> {
         let caps = CapGuard { runtime: self.runtime };
         let estimate = match held {
             Some(reservation) => Some(reservation.estimate.clone()),
-            None => caps.estimate(input, entry.as_ref(), &config)?,
+            None => match caps.estimate(input, entry.as_ref(), &config) {
+                // A chain step on accounts with declared caps runs without a price: the caps bound it.
+                Err(error) if error.code == "no-estimate" && options.chain.as_ref().is_some_and(|link| link.account_capped) => None,
+                estimate => estimate?,
+            },
         };
         self.require_workflow_open(&input.workflow)?;
         let cap = match held {
@@ -465,7 +478,8 @@ impl RunCommand<'_> {
             None => self.cap_source(cost_class, input)?,
         };
         // The last refusal before anything is taken: an effort goes only to an image whose client was checked to take it.
-        if let Err(error) = self.require_image_checked(input) {
+        let unverified = options.chain.is_some() && effort_unverified(input);
+        if let Err(error) = if unverified { Ok(()) } else { self.require_image_checked(input) } {
             let released = (CapGuard { runtime: self.runtime }).release(held, self.runtime.clock.now_ms());
             return Err(with_release_note(error, released).into());
         }
@@ -658,7 +672,9 @@ impl RunCommand<'_> {
         };
         let repository = self.permission(input, &config, &family)?;
         // Last, so every other refusal (the data policy, the profile, the provider) is the one a caller reads first.
-        crate::effort::require(input)?;
+        if !(chain_step && effort_unverified(input)) {
+            crate::effort::require(input)?;
+        }
         Ok(Placed { repository, client, config, entry, family, root })
     }
 
@@ -921,7 +937,9 @@ impl RunCommand<'_> {
                         max_price_usd: input.max_price_usd,
                         mode: Some(input.mode),
                         provider: if client == RunClient::Pi { Some(crate::run::pi_provider(&input.client)) } else { input.provider.clone() },
-                        effort: input.effort.clone(),
+                        // Levels that are unknown reach here only for a chain step, which passes the effort through unchecked:
+                        // no launcher sets an option for such a client, and the image's check is not asked for it.
+                        effort: input.effort.clone().filter(|_| !effort_unverified(input)),
                     },
                     binary: binary.to_string(),
                     client,

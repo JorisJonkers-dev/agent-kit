@@ -428,6 +428,21 @@ pub fn draws(runtime: &Runtime, now_ms: i64) -> Vec<Draw> {
         .collect()
 }
 
+/// Whether `account` has spent its declared `cap` (`routing.json accounts`, `(limit, unit)`) at `now_ms`: a monthly
+/// account counts LiteLLM's price of each request its deployments served since the first of the month, a 30-day
+/// account the allowance its requests drew since the cycle began. This is what lets a chain step with no price
+/// estimate run: its account's cap bounds it, and the step is passed over once the ledger shows the cap reached.
+pub fn cap_reached(draws: &[Draw], account: &str, cap: &(f64, String), now_ms: i64) -> bool {
+    let spent: f64 = if cap.1 == "units-per-month" {
+        let month = month_start(now_ms);
+        draws.iter().filter(|draw| draw.at_ms >= month && draw.account.as_deref() == Some(account)).filter_map(|draw| draw.cost_usd).sum()
+    } else {
+        let cycle = go_cycle_start(now_ms);
+        draws.iter().filter(|draw| draw.at_ms >= cycle).filter_map(|draw| draw.allowance_usd).sum()
+    };
+    spent >= cap.0
+}
+
 /// The start of the 30-day cycle Go's cap runs in at `now_ms`.
 fn go_cycle_start(now_ms: i64) -> i64 {
     let anchor = timestamps::parse(GO_CYCLE_ANCHOR).expect("the anchor is a timestamp");

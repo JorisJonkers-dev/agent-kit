@@ -208,22 +208,22 @@ fn the_logs_of_the_runs_hold_the_chain_events_and_status_reads_them_back() {
 
 #[test]
 fn a_chain_in_which_every_step_is_limited_fails_with_the_last_run_and_names_no_server() {
-    let chain = chain(vec![("vibe", vec![limited("vibe")]), ("opencode", vec![limited("go")])]);
+    let chain = chain(vec![("vibe", vec![limited("vibe")]), ("opencode", vec![limited("go"), limited("vibe-api")])]);
     let result = run(&chain, "paid/deepseek-flash", "").expect("a result");
     assert_eq!(text(&result, "status"), "failed");
     assert_eq!(text(&result, "reason"), "rate-limited");
-    // The last step is metered and the catalogue gives it no price, so it cannot be held to the caps and is not run.
-    assert_eq!(steps(&result)[1..], [entry("vibe-plan", "failed", "rate-limited"), entry("go", "failed", "rate-limited"), entry("vibe-api", "skipped", "cap")]);
+    // The last step is metered and has no price, and its accounts' caps bound it, so it runs.
+    assert_eq!(steps(&result)[1..], [entry("vibe-plan", "failed", "rate-limited"), entry("go", "failed", "rate-limited"), entry("vibe-api", "failed", "rate-limited")]);
     assert_eq!(member(member(&result, "chain"), "served"), &Value::Null);
-    assert_eq!(text(member(&result, "chain"), "summary"), "paid/deepseek-flash: vibe-plan (rate-limited) → go (rate-limited) → vibe-api (cap) (none served)");
+    assert_eq!(text(member(&result, "chain"), "summary"), "paid/deepseek-flash: vibe-plan (rate-limited) → go (rate-limited) → vibe-api (rate-limited) (none served)");
 }
 
 #[test]
 fn a_spent_vibe_budget_and_a_spent_go_allowance_are_rate_limited() {
-    let chain = chain(vec![("vibe", vec![process_result("", "Budget has been exceeded! Current cost: 255", 1)]), ("opencode", vec![process_result("", "Subscription usage limit reached for this month", 1)])]);
+    let chain = chain(vec![("vibe", vec![process_result("", "Budget has been exceeded! Current cost: 255", 1)]), ("opencode", vec![process_result("", "Subscription usage limit reached for this month", 1), limited("vibe-api")])]);
     let result = run(&chain, "paid/deepseek-flash", "").expect("a result");
     assert_eq!(text(&result, "status"), "failed");
-    assert_eq!(steps(&result)[1..], [entry("vibe-plan", "failed", "rate-limited"), entry("go", "failed", "rate-limited"), entry("vibe-api", "skipped", "cap")]);
+    assert_eq!(steps(&result)[1..], [entry("vibe-plan", "failed", "rate-limited"), entry("go", "failed", "rate-limited"), entry("vibe-api", "failed", "rate-limited")]);
 }
 
 #[test]
@@ -290,14 +290,67 @@ fn a_client_that_is_not_installed_skips_its_step() {
 }
 
 #[test]
-fn an_effort_no_step_can_take_skips_every_step_and_a_bad_address_is_refused_before_anything_runs() {
-    let chain = chain(vec![("vibe", vec![served()]), ("opencode", vec![served()])]);
+fn an_effort_on_steps_with_unknown_levels_is_passed_through_marked_unverified_and_a_bad_address_is_refused() {
+    let chain = chain(vec![("vibe", vec![vibe_served()]), ("opencode", vec![served()])]);
     let result = run(&chain, "paid/deepseek-flash", r#","effort":"high""#).expect("a result");
-    // The levels of these clients are unknown, so the gateway refuses to pass one it cannot stand behind, step by step.
-    assert_eq!(text(&result, "status"), "unavailable");
-    assert!(text(&result, "message").contains("vibe-plan (effort)"), "{}", text(&result, "message"));
-    assert!(launched(&chain).is_empty());
+    // The levels of these steps are unknown: the step is planned, the effort passed as asked and the report says it was not verified.
+    assert_eq!(text(&result, "status"), "ok");
+    assert_eq!(steps(&result)[1..], [entry("vibe-plan", "served", ""), entry("go", "not-reached", ""), entry("vibe-api", "not-reached", "")]);
+    assert_eq!(launched(&chain), ["vibe vibe/deepseek-v4.1-flash"]);
+    let report = member(&result, "chain");
+    assert_eq!(text(report, "effort"), "high");
+    let Value::Arr(listed) = member(report, "steps") else { panic!("no steps") };
+    assert_eq!(member(&listed[1], "effort_unverified"), &Value::Bool(true));
+    assert_eq!(text(&listed[1], "effort_passed"), "high");
+    assert_eq!(member(&result, "effort").as_object().and_then(|effort| effort.get("requested")).and_then(Value::as_str), Some("high"));
     assert_eq!(run(&chain, "paid/nope", "").expect_err("unknown").code, "unknown-model");
+}
+
+#[test]
+fn an_explicit_client_and_model_run_still_refuses_an_effort_whose_levels_are_unknown() {
+    let chain = chain(vec![]);
+    let refused = run(&chain, "deepseek-v4.1-flash", r#","client":"vibe","effort":"high""#).expect_err("refused");
+    assert_eq!(refused.code, "effort-refused");
+    assert!(launched(&chain).is_empty());
+}
+
+/// The ledger of a month in which the given accounts spent the given USD.
+fn spent(chain: &Chain, accounts: &[(&str, f64)]) {
+    let lines: Vec<String> = accounts
+        .iter()
+        .map(|(account, usd)| {
+            format!(
+                r#"{{"at":"{}","client":"opencode","cost_usd":0,"litellm_cost_usd":{usd},"litellm_model_id":"{account}/deepseek-v4.1-flash","model":"m","outcome":"ok","run_id":"r-{account}","workflow":"w"}}"#,
+                crate::timestamps::to_iso(super::machine::now_ms() - 1)
+            )
+        })
+        .collect();
+    chain.machine.write_ledger(&lines);
+}
+
+#[test]
+fn a_metered_step_whose_accounts_have_caps_serves_without_a_price_until_the_ledger_shows_the_caps_reached() {
+    let all_limited = || chain(vec![("vibe", vec![limited("vibe")]), ("opencode", vec![limited("opencode"), served()])]);
+    let walked = [entry("agy", "skipped", "not-served"), entry("vibe-plan", "failed", "rate-limited"), entry("go", "failed", "rate-limited")];
+    // No price and no estimate, and the step still serves: its accounts' caps bound it.
+    let open = all_limited();
+    let result = run(&open, "paid/deepseek-flash", "").expect("a result");
+    assert_eq!(text(&result, "status"), "ok");
+    assert_eq!(steps(&result), [walked[0].clone(), walked[1].clone(), walked[2].clone(), entry("vibe-api", "served", "")]);
+    assert_eq!(launched(&open).len(), 3);
+    assert!(launched(&open)[2].starts_with("opencode litellm-vibe-api/"), "{:?}", launched(&open));
+    assert_eq!(text(member(member(&result, "chain"), "served"), "step"), "vibe-api");
+    // One account at its cap leaves the other to serve.
+    let one = all_limited();
+    spent(&one, &[("vibe-study-api", 12.7)]);
+    assert_eq!(text(&run(&one, "paid/deepseek-flash", "").expect("a result"), "status"), "ok");
+    // Both at their caps: the step is skipped as cap and nothing is launched on it.
+    let spent_out = all_limited();
+    spent(&spent_out, &[("vibe-study-api", 12.7), ("vibe-api", 25.5)]);
+    let result = run(&spent_out, "paid/deepseek-flash", "").expect("a result");
+    assert_eq!(text(&result, "status"), "failed");
+    assert_eq!(steps(&result), [walked[0].clone(), walked[1].clone(), walked[2].clone(), entry("vibe-api", "skipped", "cap")]);
+    assert_eq!(launched(&spent_out).len(), 2);
 }
 
 #[test]
@@ -310,11 +363,11 @@ fn a_chain_the_chains_know_no_model_for_is_refused_before_anything_runs() {
 
 #[test]
 fn a_filter_keeps_only_that_clients_steps() {
-    let chain = chain(vec![("opencode", vec![limited("go")])]);
+    let chain = chain(vec![("opencode", vec![limited("go"), limited("vibe-api")])]);
     let result = run(&chain, "opencode:paid/deepseek-flash", "").expect("a result");
     assert_eq!(text(&result, "status"), "failed");
-    assert_eq!(steps(&result), [entry("go", "failed", "rate-limited"), entry("vibe-api", "skipped", "cap")]);
-    assert_eq!(launched(&chain), ["opencode litellm-opencode-go/deepseek-v4.1-flash"]);
+    assert_eq!(steps(&result), [entry("go", "failed", "rate-limited"), entry("vibe-api", "failed", "rate-limited")]);
+    assert_eq!(launched(&chain), ["opencode litellm-opencode-go/deepseek-v4.1-flash", "opencode litellm-vibe-api/deepseek-v4.1-flash"]);
 }
 
 #[test]
@@ -508,7 +561,7 @@ fn a_client_the_configuration_does_not_know_has_nothing_to_check() {
 #[test]
 fn a_step_that_served_says_the_effort_it_was_given_and_a_failed_one_says_why() {
     use crate::run_command::ChainLink;
-    let link = ChainLink { before: Vec::new(), index: 2, step: "go".to_string(), effort_passed: Some("high".to_string()) };
+    let link = ChainLink { before: Vec::new(), index: 2, step: "go".to_string(), effort_passed: Some("high".to_string()), account_capped: false };
     let mut result = super::run_command::a_result();
     let (kind, data) = link.outcome(&result);
     assert_eq!((kind, text(&data, "effort_passed"), text(&data, "step")), ("step.served", "high", "go"));
