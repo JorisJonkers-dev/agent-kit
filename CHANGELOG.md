@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.26.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.25.1...v6.26.0) (2026-11-30)
+
+
+### Features
+
+* **litellm:** per-harness keys and the providers that use them ([#1049](https://github.com/JorisJonkers-dev/agent-kit/issues/1049)) ([9988062](https://github.com/JorisJonkers-dev/agent-kit/commit/99880627111a8b201c3f5f6cf2cc9544b5e615ff))
+
 ## [6.25.1](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.25.0...v6.25.1) (2026-11-30)
 
 
