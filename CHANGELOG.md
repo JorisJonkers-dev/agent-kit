@@ -1,5 +1,13 @@
 # Changelog
 
+## [6.24.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.23.0...v6.24.0) (2026-11-30)
+
+
+### Features
+
+* **critique:** ask triage and the cold read by gateway address ([#1040](https://github.com/JorisJonkers-dev/agent-kit/issues/1040)) ([d3d6a8d](https://github.com/JorisJonkers-dev/agent-kit/commit/d3d6a8d93eef94aee64bf06ee301ba42a1040d38))
+* **gold-band:** bind every workflow node to a Vibe or OpenCode step instead of Pi ([#1042](https://github.com/JorisJonkers-dev/agent-kit/issues/1042)) ([e43541f](https://github.com/JorisJonkers-dev/agent-kit/commit/e43541f6a5f91e11e2ec8eb423bccef6953696cf))
+
 ## [6.23.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.22.0...v6.23.0) (2026-11-30)
 
 
