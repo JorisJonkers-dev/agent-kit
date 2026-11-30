@@ -183,7 +183,7 @@ fn installed(runtime: &Runtime) -> Option<String> {
 pub fn ask_step(runtime: &Runtime, question: &ModelQuestion, step: &AskStep) -> Result<ModelAnswerReport, CritiqueError> {
     let paths = crate::paths::launch_paths(runtime, &question.output_dir, &question.prompt_path, &question.work_dir)?;
     let request = ClientRunRequest {
-        launch: LaunchRequest { model: step.model.clone(), time_limit_s: question.time_limit_s, max_price_usd: Some(question.max_price_usd), mode: Some(RunMode::ReadOnly), provider: None },
+        launch: LaunchRequest { model: step.model.clone(), time_limit_s: question.time_limit_s, max_price_usd: Some(question.max_price_usd), mode: Some(RunMode::ReadOnly), provider: None, effort: None },
         binary: CLIENT.to_string(),
         client: RunClient::Opencode,
         prompt: runtime.files.read_text(&paths.prompt_path).map_err(CritiqueError::from_fs)?,
