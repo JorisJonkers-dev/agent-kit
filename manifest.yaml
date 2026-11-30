@@ -232,6 +232,9 @@ critique:
     - path: skills/workstation/critique/prompts/preamble.md
       sha256: f7da57e294e7012cb20088f2d18f7dda7398396d55119537bd0e56ca5d81aa19
       mode: "0644"
+    - path: skills/workstation/critique/prompts/triage-opencode.md
+      sha256: 67542339afe173c72308a289ca53e925659ba2cb16eb8e63a9944b2fdf198f44
+      mode: "0644"
     - path: skills/workstation/critique/prompts/triage.md
       sha256: 07d06a53117140ea2fb70902a7c0ae999748457ae1c62015709ad471d85b9097
       mode: "0644"
@@ -269,10 +272,10 @@ critique:
       sha256: fa4dceabc2764d7d2fcf4638b376f9444553764b674ce42aec3c295012dfd20a
       mode: "0644"
     - path: skills/workstation/critique/README.md
-      sha256: 9b08f07b3c5b882b12a9f0c478408519e2b582023ecf2ec9291421e6efe8066f
+      sha256: d0f2782f4fc6a47ab4439d9233854e88dc95b1348ac02d8339c7cbc9fec5a548
       mode: "0644"
     - path: skills/workstation/critique/routing.json
-      sha256: 361f1b1667a3da6db8585803a7f24cf7ba0cefbe1ad0bf2b745d3b55b328a7f7
+      sha256: 1a514a7c8d01656d0d22787756e9d3df2224d713ef28e05a8bcba27d799a46a8
       mode: "0644"
     - path: skills/workstation/critique/schemas/finding.schema.json
       sha256: 3e5a5fc33f61562457c628c33a8706b6f9fa3d6e849502bc94b7a73464833bc6

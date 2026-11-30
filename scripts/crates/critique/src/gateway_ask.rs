@@ -66,115 +66,11 @@ pub fn plan_ask(runtime: &Runtime, addresses: &GatewayAddresses, public: bool) -
         Ok(chain) => chain,
         Err(error) => return Planned::Unavailable(format!("{address}: {}", error.message)),
     };
-    let step = chain.steps.iter().find(|step| step.skip.is_none() && step.client == CLIENT);
+    let step = chain.steps.iter().find_map(|step| step.launch_model.as_ref().filter(|_| step.skip.is_none() && step.client == CLIENT).map(|model| (step, model)));
     match (step, chain.family.as_ref()) {
-        (Some(step), Some(family)) => match &step.launch_model {
-            Some(model) => Planned::Step(AskStep { address: address.to_string(), step: step.step.clone(), model: model.clone(), family: family.clone() }),
-            None => Planned::Unavailable(format!("{address}: the {} step names no provider to launch on", step.step)),
-        },
+        (Some((step, model)), Some(family)) => Planned::Step(AskStep { address: address.to_string(), step: step.step.clone(), model: model.clone(), family: family.clone() }),
         _ => Planned::Unavailable(format!("no step of the chain can ask: {}", chain.summary())),
     }
-}
-
-/// Where a question goes: the Vibe client the owner's routing names, or the step the gateway planned.
-pub enum Via<'a> {
-    Vibe { client: &'a str, config: &'a VibeCriticClient },
-    Gateway(AskStep),
-}
-
-impl Via<'_> {
-    /// The name the ledger and the reports call the route by: the Vibe client's, or the gateway address.
-    pub fn name(&self) -> &str {
-        match self {
-            Via::Vibe { client, .. } => client,
-            Via::Gateway(step) => &step.address,
-        }
-    }
-
-    /// The model the route runs: Vibe's own, or the string OpenCode is launched with.
-    pub fn model(&self) -> &str {
-        match self {
-            Via::Vibe { config, .. } => &config.model,
-            Via::Gateway(step) => &step.model,
-        }
-    }
-
-    pub fn family(&self) -> &str {
-        match self {
-            Via::Vibe { config, .. } => &config.family,
-            Via::Gateway(step) => &step.family,
-        }
-    }
-
-    /// The step of the chain that ran, for a gateway route.
-    pub fn step(&self) -> Option<String> {
-        match self {
-            Via::Vibe { .. } => None,
-            Via::Gateway(step) => Some(step.step.clone()),
-        }
-    }
-
-    /// The client as the ledger records it.
-    pub fn ledger_client(&self) -> LedgerClient {
-        match self {
-            Via::Vibe { config, .. } => LedgerClient { kind: "vibe".to_string(), gateway: config.gateway.as_ref().map(gateway_client) },
-            Via::Gateway(step) => LedgerClient { kind: CLIENT.to_string(), gateway: Some(GatewayClient { client: CLIENT.to_string(), model: step.model.clone() }) },
-        }
-    }
-
-    /// What Vibe itself priced the run at, which only a Vibe route has.
-    pub fn vibe_cost(&self, report: &ModelAnswerReport) -> Option<Option<f64>> {
-        matches!(self, Via::Vibe { .. }).then_some(report.vibe_cost_usd)
-    }
-
-    /// Puts the question to the route.
-    pub fn ask(&self, runtime: &Runtime, question: &ModelQuestion) -> Result<ModelAnswerReport, CritiqueError> {
-        match self {
-            Via::Vibe { config, .. } => vibe_ask(runtime, question, config),
-            Via::Gateway(step) => ask_step(runtime, question, step),
-        }
-    }
-}
-
-/// The gateway client model a critic client is pinned to, as the ledger records it.
-pub(crate) fn gateway_client(gateway: &crate::routing::GatewayModel) -> GatewayClient {
-    GatewayClient { client: gateway.client.clone(), model: gateway.model.clone() }
-}
-
-/// Why a question may not be asked: the repository's allowlist does not name the family, the client is at its plan
-/// limit, or it cannot run (no step to ask, the client not installed or not signed in).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Barred {
-    Family,
-    Budget,
-    Unavailable,
-}
-
-/// The route a question goes through, or why it may not run, with the family for `Family` and the reason otherwise.
-/// A gateway address is planned for the repository's data, and the step it plans is held to the allowlist as a Vibe
-/// client is.
-pub fn route_via<'a>(runtime: &Runtime, route: &'a AskRoute, allowed: &[String], public: bool) -> Result<Result<Via<'a>, (Barred, String)>, CritiqueError> {
-    let (via, limited) = match route {
-        AskRoute::Vibe { client, config } => (Via::Vibe { client, config }, "vibe"),
-        AskRoute::Gateway(addresses) => match plan_ask(runtime, addresses, public) {
-            Planned::Step(step) => (Via::Gateway(step), CLIENT),
-            Planned::Unavailable(reason) => return Ok(Err((Barred::Unavailable, reason))),
-        },
-    };
-    if !allowed.iter().any(|family| family == via.family()) {
-        return Ok(Err((Barred::Family, via.family().to_string())));
-    }
-    if let Some(reason) = plan_limit(runtime, limited)?.unable_to_start {
-        return Ok(Err((Barred::Budget, reason)));
-    }
-    let unready = match &via {
-        Via::Vibe { config, .. } => Some(vibe_readiness(runtime, config)?).filter(|ready| !ready.ready).map(|ready| ready.detail.unwrap_or_default()),
-        Via::Gateway(_) => installed(runtime),
-    };
-    Ok(match unready {
-        Some(detail) => Err((Barred::Unavailable, detail)),
-        None => Ok(via),
-    })
 }
 
 /// Why OpenCode cannot run here, or `None` while it can.
