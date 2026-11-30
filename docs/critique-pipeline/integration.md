@@ -2465,7 +2465,7 @@ The pipeline README and `/flow explain` (agent-kit#194) fixed these:
   commit.
 - **`/flow explain` reads it on every call.** The skill maps the owner's
   `<thing>` to one of six `## ` headings (Stages, Lenses, Depth, Routing,
-  Gates and the kill switch, Budget and quota) and answers from that section
+  Gates and the on/off switch, Budget and quota) and answers from that section
   alone; no explanation lives in `skills/workstation/flow/SKILL.md`. A pytest checks that
   each heading the skill names is in the README, that every stage in
   `routing.json` has a row and that every file in `lenses/` has a line, so
