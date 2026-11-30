@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.19.1](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.19.0...v6.19.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **model-gateway:** make write-run worktrees outside the repository's .git ([#1028](https://github.com/JorisJonkers-dev/agent-kit/issues/1028)) ([32847f6](https://github.com/JorisJonkers-dev/agent-kit/commit/32847f6175919c419d85e73aa098187fd0bded34))
+
 ## [6.19.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.18.2...v6.19.0) (2026-11-29)
 
 
