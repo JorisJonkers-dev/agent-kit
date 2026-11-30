@@ -570,6 +570,15 @@ fn an_opencode_critic_reads_with_its_own_tools_alone_and_says_why_the_server_is_
         Ok(ok(&serve(stdin_of(command), leak)))
     }));
     assert!(alone(&leaky, "search is not proven to stay inside the packet: "));
+    let (down, _, _) = searching(Box::new(|command| {
+        if command.args.contains(&"/packet".to_string()) {
+            Ok(ProcessResult { exit_code: 1, stderr: "no root\n".to_string(), ..ok("") })
+        } else {
+            Ok(ok(&serve(stdin_of(command), None)))
+        }
+    }));
+    assert!(alone(&down, "the search server exited 1: no root"));
+    // Without a server it reads alone, silently.
     let bare = run_in(scripted(honest()).0, vec![], &[]);
     assert_eq!(tools_of(&bare).choose(&bare.runtime, &opencode_critic(), "/p"), Ok(ToolChoice { toolset: CriticToolset::OpenCode, search_failure: None }));
 }

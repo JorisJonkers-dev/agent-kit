@@ -1173,3 +1173,15 @@ fn a_machine_without_a_home_cannot_load_its_override() {
     let runtime = runtime(StubFiles::new(), StubGit::new(None, &[]), HashMap::new());
     assert_eq!(error_of(load_config(&runtime)), GatewayError::new("unexpected", "required environment variable is missing: HOME"));
 }
+
+#[test]
+fn a_client_may_say_its_data_scope_and_nothing_else_is_one() {
+    let with = |scope: &str| {
+        let text = format!(r#"{{"clients": {{"opencode": {{"data_scope": {scope}}}}}}}"#);
+        let runtime = runtime(StubFiles::new().with("/home/me/.config/agent-kit/model-gateway.json", &text), StubGit::new(None, &[]), home_env("/home/me"));
+        load_config(&runtime)
+    };
+    assert!(with(r#""public""#).expect("public").clients["opencode"].public_only);
+    assert!(!with(r#""any""#).expect("any").clients["opencode"].public_only);
+    assert!(with(r#""private""#).is_err());
+}

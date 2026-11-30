@@ -341,3 +341,15 @@ fn the_critic_clients_dispatch_an_opencode_critic_to_its_own_client() {
     let report = review_with(&runtime, &launch(&roster, CriticToolset::OpenCode)).unwrap_or_else(|error| panic!("{}", error.message));
     assert_eq!(failure(report.outcome).0, "no-findings-block");
 }
+
+#[test]
+fn a_path_reaches_outside_the_packet_by_how_it_resolves_lexically() {
+    use crate::packet_paths::outside_packet;
+    let root = "/runs/c1/packet";
+    for inside in ["tree/../tree/a.ts", "./a/./b", "@tree/a.ts", "/runs/c1/packet", "/runs/c1/packet/tree/b.ts"] {
+        assert!(!outside_packet(inside, root), "{inside}");
+    }
+    for outside in ["..", "a/../../b", "@/etc/passwd", "~", "/runs/c1/packet/../secret", "/runs/c1/packetx", "/runs", "/../runs/c1/packet/a"] {
+        assert!(outside_packet(outside, root), "{outside}");
+    }
+}

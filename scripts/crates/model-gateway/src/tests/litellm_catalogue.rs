@@ -199,3 +199,23 @@ fn an_opencode_model_on_a_litellm_provider_is_judged_by_the_group_its_provider_n
     assert_eq!(refused.code, "model-not-usable");
     assert!(require_usable(&known, &config, "opencode", "litellm-opencode-go/unknown-group").is_ok());
 }
+
+#[test]
+fn a_group_or_deployment_that_is_not_well_formed_is_passed_over_and_an_order_that_is_no_number_is_zero() {
+    let catalogue = crate::litellm_catalogue::parse_catalogue(
+        &crate::json::parse(
+            r#"{"updated_at":"2026-11-03T11:17:01Z","providers":{},"groups":{
+                "not-an-object": 5,
+                "no-deployments": {"modality": "chat"},
+                "g": {"deployments": [
+                    {"route": "vibe", "upstream_id": "a", "order": "first"},
+                    {"route": "vibe"},
+                    {"route": "go", "upstream_id": "b", "order": 2}]}}}"#,
+        )
+        .expect("json"),
+    )
+    .expect("catalogue");
+    assert_eq!(catalogue.groups.keys().map(String::as_str).collect::<Vec<_>>(), ["g"]);
+    let orders: Vec<(String, i64)> = catalogue.groups["g"].deployments.iter().map(|deployment| (deployment.upstream.clone(), deployment.order)).collect();
+    assert_eq!(orders, [("a".to_string(), 0), ("b".to_string(), 2)]);
+}
