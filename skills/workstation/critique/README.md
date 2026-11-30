@@ -397,8 +397,8 @@ Results go to `refute.json` in the run directory, a `## Refute round`
 section of the report, and one `refute` line each in the ledger (the
 finding, its check, the outcome and answer, and the refuter's client, model
 and cost). A refuter's launch is logged like any critic's, so its spend
-counts against the flow's Vibe cap, agy's against the day's quota, and a Pi
-or OpenCode refuter's against its route's budget. A run
+counts against the flow's Vibe cap, agy's against the day's quota, and an
+OpenCode refuter's against its route's budget. A run
 is refuted once, and only before it is recorded.
 
 The stage skills run refute right after their verdicts, before any fix,
@@ -612,81 +612,6 @@ lists `opencode-signed-in` (free), one `critic:<client>` trivial prompt per Open
 client (cost `opencode`) and a read-only item that is not available, since the run config
 and the stream check stand in for a live proof.
 
-**Pi critics over LiteLLM.** A client of kind `pi` runs one critic or
-refuter through Pi on a LiteLLM route. No shipped client is one any more: only a tier
-reviewer (below) is launched through Pi, until Pi is deleted. It names the route's Pi provider,
-the model id that route reaches, and the model's family; `binary` is
-optional and defaults to `pi`. Its routing name is `pi-<route>-<model>`:
-
-```json
-{
-  "clients": {
-    "pi-vibe-study-glm": { "kind": "pi", "provider": "litellm-vibe-study", "model": "glm-5-3", "family": "zhipu", "data_scope": "any" }
-  }
-}
-```
-
-The provider must be `litellm-<route>`. That is the provider setup writes
-into `~/.pi/agent/models.json`, with the route's key read from the secret
-store at request time. The runner starts Pi in the critic's packet copy,
-with the prompt on stdin, in a Docker Sandbox (ADR-0019; `sbx` is required, and a
-machine without it refuses the critic with `sandbox-unavailable`; install it with
-`brew trust docker/tap && brew install docker/tap/sbx` and sign in with `sbx login`):
-
-```sh
-# the sandbox holds <packet copy> read-only and <critic>/pi-agent written, and reaches the proxy alone
-pi -p --mode json --no-session --offline --provider litellm-vibe-study --model glm-5-3 \
-  --tools read,grep,find,ls --no-extensions --no-skills --no-prompt-templates --no-themes \
-  --no-context-files --no-mcp --no-approve --system-prompt '<read-only reviewer>'
-```
-
-The sandboxed Pi gets only the variables the launch names (`PI_CODING_AGENT_DIR`,
-`TMPDIR` and `PATH`), passed through an env file that is removed after the run.
-
-A Pi critic in a sandbox searches its packet through the runner's own search server, which
-the runner serves on the host: no sandbox image holds the program, so the server speaks MCP
-over HTTP on the host's loopback instead, on a free port, for the length of the critic. The
-sandbox is allowed that one `host.docker.internal:<port>` rule (and `localhost:<port>`), as it
-is for the LiteLLM proxy. The server answers only for the critic's packet copy, the files
-already mounted into the sandbox. A host that cannot start it fails the critic as
-`unconfined`, with that reason.
-`CRITIQUE_SEARCH_OFF=1` gives no critic a search server.
-
-Pi's `read`, `grep`, `find` and `ls` run inside the Pi process itself, so a
-sandbox around Pi's bash tool would not hold them. The whole process runs in the
-sandbox instead (the gateway's launch path, ADR-0019). It can read
-only its packet copy and its own agent directory, can write only that
-directory, and can reach only the proxy's host and port. `<critic>/pi-agent` is made for
-the one launch, with `PI_CODING_AGENT_DIR` pointing at it. Its
-`models.json` (mode 0600) holds only the route's provider, with that
-route's key written in as a literal. The runner reads the key from the
-secret store just before the launch and deletes the directory when Pi ends.
-The key is the route's own budgeted key: a hostile model could have Pi send
-it back to the proxy, and nothing else secret is readable.
-
-A critic that cannot be sandboxed never starts. That covers a machine where
-`sbx` is missing, not signed in or cannot start a microVM, and a key that cannot be
-read. The client is then unavailable with the reason, or the critic fails as
-`unconfined`.
-
-The JSON event stream is still checked after the run as a second layer.
-The review is void (`unsafe-tool`) if the run used any tool other than
-`read`, `grep`, `find` and `ls`, or gave one of them a path or glob that
-reaches past the packet (absolute, `~`, or a `..` that climbs out). The
-tripwire catches writes as it does for every critic. A provider error or an
-aborted run fails the critic even though Pi exits 0. Pi has no time limit of
-its own, so the outer timer is the slot's `time_limit_s`. The launch is
-logged in both ledgers with kind `pi`, charged what Pi priced it at
-(`usage.cost.total`, 0 when the provider's models carry no price). That
-spend comes from the route's team budget, never from the flow's Vibe cap.
-A Pi client is ready when `pi auth check --provider <provider>` answers
-`ready`, `pi --offline --list-models <model>` lists the model under that
-provider and `sbx version` answers. None of these calls
-reaches a model. A Pi client that is not ready falls
-back like any other. `/flow setup` lists `pi-signed-in` (free), one
-`critic:<client>` trivial prompt per Pi client (cost `pi`), and a read-only
-item that is not available, since no read-only proof is wired for Pi yet.
-
 **OpenCode is the default critic.** In the shipped `routing.json` every stage's
 base and deep slot is an OpenCode client or `agy`:
 `opencode-paid-mistral-small` (mistral), `opencode-paid-glm-flash` (zhipu),
@@ -700,7 +625,7 @@ names them, so a slot whose OpenCode client cannot run stays empty.
 `opencode-free-gemini-flash` (the Gemini free tier as `litellm-free/free/gemini-3.6-flash`). The work roster, the triage model and the cold
 read are unchanged.
 
-**Data scope.** A Pi or OpenCode client names the data scope of its route: `any`, or `public` for a
+**Data scope.** An OpenCode client names the data scope of its route: `any`, or `public` for a
 route whose key is for public work only (`free`, `tier-review`), which for an OpenCode client
 is exactly a free model. The field
 is required. A client with
@@ -714,29 +639,25 @@ slot in the shipped routing: `opencode-free-gemini-flash` is only a last fallbac
 so it runs for a public repository when everything before it could not.
 
 **Tier review (#908).** `critique tier-review` runs the spec critique on the
-LiteLLM `tier-review` chain from one command: it prepares a run with `"roster":
+`tier-review` chain from one command: it prepares a run with `"roster":
 "tier-review"`, fans out, and writes `<run_dir>/synthesis.md`. The reviewers are not
 three calls to the alias, since LiteLLM answers an alias with the first step that is
 available and all three could land on one family. `tier_review.rs` reads the chain
-(a compiled-in copy of `registry/litellm-tiers.json`, so it cannot drift from the
-snapshot) and takes the first step of each of three families in ladder order, free,
-then Vibe Flash, then Go Flash, skipping a step whose data scope bars it (a free step
+(a compiled-in copy of `registry/litellm-tiers.json`) and takes the first step of each
+of three families in ladder order, skipping a step whose data scope bars it (a free step
 for a repository GitHub does not say is public), whose family the allowlist does not name,
-is the writer's or is already taken, or whose last answer through the tier's key the
-gateway ledger holds as a refusal that still stands. Each reviewer then calls its own
-step model through the tier's key (`litellm-tier-review`, which holds the steps' access
-groups), in a per-run Pi home behind the gateway's recording proxy, so the headers
-LiteLLM answers with are seen. A reviewer counts only when those headers show the model
-it asked for answered: a fallback, another serving model or no LiteLLM header fails it
-(`routing-collapsed`, `routing-unseen`) and fan-out retries it through the first
-fallback of a family not yet in the review (every eligible step of another family is a
-fallback). Each reviewer's ledger line carries `tier`, `litellm_model_id`,
-`served_model`, `attempted_fallbacks`, `fallback_fired`, `routing_capture` and `harness`,
-as a delegation's does, under the gateway client `pi-tier-review` and with the step
-model as `model`. A rate-limited reviewer (`rate-limited`) leaves its step cooled for the
-next run. When fewer than three families reviewed the command prints `status: failed`
-and exits 3; fewer than three resolvable families is the refusal `too-few-families`.
-`GLM-5.3`, `Kimi K3.1 Pro` and `GPT-6 Luna` are in `tier-strong-open` only. The Pi
+is the writer's or is already taken, or whose last answer the gateway ledger holds as a
+refusal that still stands. A step is launched through OpenCode, read-only like every
+OpenCode critic: a free step on the free proxy (`litellm-free/free/<model>`, public data
+only) and a Go step on the Go account's route (`litellm-opencode-go/<model>`). A Vibe plan
+step is never a reviewer, since a Vibe plan account is spent only by the Vibe CLI; it is
+listed as dropped with the reason `vibe-plan-account`. Each reviewer's ledger line is an
+`opencode` line with the step model as `model`. A rate-limited reviewer (`rate-limited`)
+leaves its step cooled for the next run, and fan-out retries it through the first fallback
+of a family not yet in the review (every eligible step of another family is a fallback).
+When fewer than three families reviewed the command prints `status: failed` and exits 3;
+fewer than three resolvable families is the refusal `too-few-families`.
+`GLM-5.3`, `Kimi K3.1 Pro` and `GPT-6 Luna` are in `tier-strong-open` only. The
 families `openai`, `alibaba`, `minimax` and `xiaomi` join the ones a critic and an
 allowlist entry may name (the allowlist takes the last three).
 

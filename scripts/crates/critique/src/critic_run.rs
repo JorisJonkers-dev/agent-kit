@@ -106,7 +106,7 @@ impl CriticTools {
         }
     }
 
-    /// A Pi or an OpenCode critic searches with its client's own read-only tools, checked against the packet after the
+    /// An OpenCode critic searches with its client's own read-only tools, checked against the packet after the
     /// run, and with the runner's search server too when it proved it cannot see past the packet and started on this
     /// critic's copy. `reads` is the toolset of the client that reads alone, `searches` builds the one that also searches.
     fn own_tools(
@@ -131,10 +131,6 @@ impl CriticTools {
     pub fn choose(&self, runtime: &Runtime, critic: &RosterCritic, packet_dir: &str) -> Result<ToolChoice, CritiqueError> {
         let config = match &critic.client_config {
             CriticClient::Agy(_) => return CriticTools::agy(runtime, critic),
-            CriticClient::Pi(_) => {
-                let searches: fn(Vec<SearchToolName>, SearchLimits, SearchServerLaunch) -> CriticToolset = |search, limits, server| CriticToolset::PiSearch { search, limits, server };
-                return Ok(self.own_tools(runtime, packet_dir, (CriticToolset::Pi, searches)));
-            }
             CriticClient::OpenCode(_) => {
                 let searches: fn(Vec<SearchToolName>, SearchLimits, SearchServerLaunch) -> CriticToolset = |search, limits, server| CriticToolset::OpenCodeSearch { search, limits, server };
                 return Ok(self.own_tools(runtime, packet_dir, (CriticToolset::OpenCode, searches)));
@@ -199,7 +195,7 @@ pub fn run_critic(runtime: &Runtime, launch: &Launch<'_>) -> Result<CriticLaunch
         },
     );
     // The server stops with the critic, whatever came of the launch.
-    if matches!(choice.toolset, CriticToolset::VibeSearch { .. } | CriticToolset::PiSearch { .. } | CriticToolset::OpenCodeSearch { .. }) {
+    if matches!(choice.toolset, CriticToolset::VibeSearch { .. } | CriticToolset::OpenCodeSearch { .. }) {
         stop(runtime, &packet_dir);
     }
     let report = report?;
@@ -238,7 +234,6 @@ pub fn run_critic(runtime: &Runtime, launch: &Launch<'_>) -> Result<CriticLaunch
         export_path: Some(report.export_path.clone()),
         tools: Some(tool_names(&choice.toolset)),
         search_failure: choice.search_failure.clone().or_else(|| report.search_failure.clone()),
-        routing: report.routing.clone(),
     };
     Ok(CriticLaunchResult { findings, run })
 }

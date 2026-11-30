@@ -109,7 +109,7 @@ fn a_write_whose_every_path_crosses_a_record_passes() {
     edges.pop();
     assert!(run(&nodes, &edges, Instance::Personal).is_empty());
     let verdict = [
-        worker("w", "pi", "glm-5.3", Some("implementation")),
+        worker("w", "opencode", "glm-5.3", Some("implementation")),
         worker("verdict-1", "g", "stub-model", None),
     ];
     assert!(run(
@@ -181,16 +181,16 @@ fn an_ai_dynamic_critic_of_the_writers_family_is_refused() {
     let nodes = [
         worker(
             "w",
-            "pi",
+            "opencode",
             "litellm-vibe-study/deepseek-v4.1-flash",
             Some("implementation"),
         ),
         dynamic(
             "critics",
             json!([
-                {"provider":"pi","model":"litellm-vibe/glm-5.3"},
-                {"provider":"pi","model":"litellm-vibe/deepseek-v4.1-flash"},
-                {"provider":"pi","model":"unknown-model"}
+                {"provider":"opencode","model":"litellm-vibe/glm-5.3"},
+                {"provider":"opencode","model":"litellm-vibe/deepseek-v4.1-flash"},
+                {"provider":"opencode","model":"unknown-model"}
             ]),
         ),
         worker("verdict-1", "g", "stub-model", None),
@@ -201,16 +201,16 @@ fn an_ai_dynamic_critic_of_the_writers_family_is_refused() {
         Instance::Personal,
     );
     assert_eq!(rules(&found), ["critics: critic-family"]);
-    assert!(found[0].contains("pi/litellm-vibe/deepseek-v4.1-flash is of family deepseek"));
+    assert!(found[0].contains("opencode/litellm-vibe/deepseek-v4.1-flash is of family deepseek"));
     assert!(found[0].contains(
-        "writer w (pi/litellm-vibe-study/deepseek-v4.1-flash), whose implementation it reviews"
+        "writer w (opencode/litellm-vibe-study/deepseek-v4.1-flash), whose implementation it reviews"
     ));
 }
 
 #[test]
 fn a_dynamic_critic_without_candidates_is_not_compared() {
     let nodes = [
-        worker("w", "pi", "glm-5.3", Some("implementation")),
+        worker("w", "opencode", "glm-5.3", Some("implementation")),
         json!({"type":"ai-dynamic","id":"critics"}),
         worker("verdict-1", "g", "stub-model", None),
     ];
@@ -220,12 +220,12 @@ fn a_dynamic_critic_without_candidates_is_not_compared() {
 
 #[test]
 fn a_review_profile_worker_is_a_critic_with_its_own_binding() {
-    let mut critic = worker("review", "pi", "glm-5.3", None);
+    let mut critic = worker("review", "opencode", "glm-5.3", None);
     critic["profile"] = json!("pf-diff-reviewer");
     let mut unbound = worker("review-2", "x", "stub-model", None);
     unbound["profile"] = json!("pf-diff-reviewer");
     let nodes = [
-        worker("w", "pi", "litellm-vibe/glm-5.3", Some("implementation")),
+        worker("w", "opencode", "litellm-vibe/glm-5.3", Some("implementation")),
         critic,
         unbound,
         worker("verdict-1", "g", "stub-model", None),
@@ -276,7 +276,7 @@ fn only_the_nearest_writer_is_the_one_a_critic_reviews() {
         worker("second", "vibe", "glm-5-3", Some("tickets-draft")),
         dynamic(
             "critics",
-            json!([{"provider":"pi","model":"mistral-large"}]),
+            json!([{"provider":"opencode","model":"mistral-large"}]),
         ),
         worker("verdict-1", "g", "stub-model", None),
     ];
@@ -285,7 +285,7 @@ fn only_the_nearest_writer_is_the_one_a_critic_reviews() {
     // A critic with no writer upstream, and a critic that sits on a loop, review nothing.
     let lone = [dynamic(
         "critics",
-        json!([{"provider":"pi","model":"mistral-large"}]),
+        json!([{"provider":"opencode","model":"mistral-large"}]),
     )];
     let mut loops = chain(&["critics", "x"]);
     loops.push(edge("x", "critics"));

@@ -2488,14 +2488,14 @@ fn inspect_gives_an_agent_that_answers_and_reviews_the_mixed_role() {
         {"id":"only-review","provider":"vibe-study","output":{"schema":{"findings":[]}}},
         {"id":"ask","provider":"vibe","output":{"schema":{"open_questions":[]}}},
         {"id":"also-review","provider":"vibe","output":{"schema":{"findings":[]}}},
-        {"id":"bare","provider":"pi"}
+        {"id":"bare","provider":"opencode"}
     ]}"#;
     let info = inspect(text).expect("inspected");
     assert_eq!(info.roles["codex"], Role::Mixed);
     assert_eq!(info.roles["vibe-study"], Role::Findings);
     // Open questions come first: an agent that asks them answers as the questions agent.
     assert_eq!(info.roles["vibe"], Role::Questions);
-    assert_eq!(info.roles["pi"], Role::Findings);
+    assert_eq!(info.roles["opencode"], Role::Findings);
 }
 
 #[test]

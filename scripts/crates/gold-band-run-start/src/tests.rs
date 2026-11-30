@@ -1228,8 +1228,8 @@ fn a_definition_without_an_edge_list_has_no_critic_pairs_to_check() {
 const GLM: &str = "litellm-vibe/glm-5.3";
 const MISTRAL: &str = "litellm-vibe/mistral-large-4.0";
 
-fn pi_worker(id: &str, model: &str) -> String {
-    format!(r#"{{"type":"worker","id":"{id}","provider":"pi","model":"{model}"}}"#)
+fn opencode_worker(id: &str, model: &str) -> String {
+    format!(r#"{{"type":"worker","id":"{id}","provider":"opencode","model":"{model}"}}"#)
 }
 
 fn personal_with(tag: &str, workflow: &str, families: &str) -> Case {
@@ -1244,22 +1244,22 @@ fn personal_with(tag: &str, workflow: &str, families: &str) -> Case {
 }
 
 #[test]
-fn a_pi_node_is_checked_by_the_family_of_its_model_not_its_agent_id() {
-    // One agent id, two families: pi on a Mistral model is allowed, pi on a GLM model is not.
+fn an_opencode_node_is_checked_by_the_family_of_its_model_not_its_agent_id() {
+    // One agent id, two families: opencode on a Mistral model is allowed, opencode on a GLM model is not.
     let workflow = format!(
         r#"{{"nodes":[{},{}],"edges":[]}}"#,
-        pi_worker("fast", MISTRAL),
-        pi_worker("deep", GLM)
+        opencode_worker("fast", MISTRAL),
+        opencode_worker("deep", GLM)
     );
-    let c = personal_with("pi-two-families", &workflow, r#""mistral""#);
+    let c = personal_with("oc-two-families", &workflow, r#""mistral""#);
     let text = c.go().refused("family-allowlist").to_string();
     assert_eq!(text.lines().count(), 1, "{text}");
     assert!(
-        text.contains(&format!("node deep: family zhipu (agent pi, model {GLM}) is not allowed by entry github.com/jorisjonkers-dev/agent-kit")),
+        text.contains(&format!("node deep: family zhipu (agent opencode, model {GLM}) is not allowed by entry github.com/jorisjonkers-dev/agent-kit")),
         "{text}"
     );
     // The entry that allows both families passes the same workflow.
-    personal_with("pi-both-allowed", &workflow, r#""mistral","zhipu""#)
+    personal_with("oc-both-allowed", &workflow, r#""mistral","zhipu""#)
         .go()
         .passed();
 }
@@ -1267,8 +1267,8 @@ fn a_pi_node_is_checked_by_the_family_of_its_model_not_its_agent_id() {
 #[test]
 fn a_candidate_list_is_refused_for_one_family_and_allowed_when_all_are_allowed() {
     let workflow = format!(
-        r#"{{"nodes":[{{"type":"ai-dynamic","id":"pick","agentStrategy":{{"mode":"dynamic","bootstrapProvider":"pi","bootstrapModel":"{GLM}","acceptanceModel":"{GLM}",
-          "availableAgents":[{{"provider":"pi","model":"{GLM}"}},{{"provider":"claude","model":"sonnet"}}]}}}}],"edges":[]}}"#
+        r#"{{"nodes":[{{"type":"ai-dynamic","id":"pick","agentStrategy":{{"mode":"dynamic","bootstrapProvider":"opencode","bootstrapModel":"{GLM}","acceptanceModel":"{GLM}",
+          "availableAgents":[{{"provider":"opencode","model":"{GLM}"}},{{"provider":"claude","model":"sonnet"}}]}}}}],"edges":[]}}"#
     );
     // `claude` is not in the (empty) families file: only the model places it.
     let refused = personal_with("list-refused", &workflow, r#""anthropic""#);
@@ -1276,7 +1276,7 @@ fn a_candidate_list_is_refused_for_one_family_and_allowed_when_all_are_allowed()
     let lines: Vec<&str> = text.lines().collect();
     // The bootstrap, acceptance and candidate bindings of one agent and model are one binding.
     assert_eq!(lines.len(), 1, "{text}");
-    assert!(lines[0].contains(&format!("node pick: family zhipu (agent pi, model {GLM}) is not allowed")), "{text}");
+    assert!(lines[0].contains(&format!("node pick: family zhipu (agent opencode, model {GLM}) is not allowed")), "{text}");
     personal_with("list-allowed", &workflow, r#""anthropic","zhipu""#)
         .go()
         .passed();
@@ -1286,16 +1286,16 @@ fn a_candidate_list_is_refused_for_one_family_and_allowed_when_all_are_allowed()
 fn a_model_the_routing_cannot_place_falls_back_to_its_agent_id_in_the_families_file() {
     let workflow = format!(
         r#"{{"nodes":[{}],"edges":[]}}"#,
-        pi_worker("odd", "litellm-vibe/unlisted-model-1")
+        opencode_worker("odd", "litellm-vibe/unlisted-model-1")
     );
     let mut c = personal_with("fallback-file", &workflow, r#""mistral""#);
     // Neither the routing nor the file places it: refused, naming the model.
     let text = c.go().refused("family-allowlist").to_string();
-    assert!(text.contains("node odd: agent pi, model litellm-vibe/unlisted-model-1 has no family in the routing or in"), "{text}");
+    assert!(text.contains("node odd: agent opencode, model litellm-vibe/unlisted-model-1 has no family in the routing or in"), "{text}");
     // The families file places the agent id: its family applies.
-    c.families("pi\tmistral\n");
+    c.families("opencode\tmistral\n");
     c.go().passed();
-    c.families("pi\tzhipu\n");
+    c.families("opencode\tzhipu\n");
     assert!(c.go().refused("family-allowlist").contains("family zhipu"));
 }
 
@@ -1303,18 +1303,18 @@ fn a_model_the_routing_cannot_place_falls_back_to_its_agent_id_in_the_families_f
 fn every_model_field_of_a_node_is_bound_and_a_model_alone_names_a_binding() {
     let workflow = format!(
         r#"{{"workflow":{{"nodes":[
-          {{"type":"worker","id":"slot","executionSlotId":"s","provider":"pi","model":"{MISTRAL}"}},
-          {{"type":"ai-dynamic","id":"a","agentStrategy":{{"provider":"pi","model":"{GLM}","acceptanceModel":"{GLM}"}}}},
-          {{"type":"ai-dynamic","id":"b","agentStrategy":{{"bootstrapProvider":"pi","acceptanceModel":"{GLM}"}}}},
+          {{"type":"worker","id":"slot","executionSlotId":"s","provider":"opencode","model":"{MISTRAL}"}},
+          {{"type":"ai-dynamic","id":"a","agentStrategy":{{"provider":"opencode","model":"{GLM}","acceptanceModel":"{GLM}"}}}},
+          {{"type":"ai-dynamic","id":"b","agentStrategy":{{"bootstrapProvider":"opencode","acceptanceModel":"{GLM}"}}}},
           {{"type":"ai-dynamic","id":"c","agentStrategy":{{"acceptanceModel":"{GLM}"}}}}],"edges":[]}},
-         "modelBindings":{{"bindings":[{{"executionSlotId":"s","agentId":"pi","modelId":"{GLM}"}}]}}}}"#
+         "modelBindings":{{"bindings":[{{"executionSlotId":"s","agentId":"opencode","modelId":"{GLM}"}}]}}}}"#
     );
     let c = personal_with("model-fields", &workflow, r#""mistral""#);
     let text = c.go().refused("family-allowlist").to_string();
     for expected in [
-        format!("node slot: family zhipu (agent pi, model {GLM})"),
-        format!("node a: family zhipu (agent pi, model {GLM})"),
-        format!("node b: family zhipu (agent pi, model {GLM})"),
+        format!("node slot: family zhipu (agent opencode, model {GLM})"),
+        format!("node a: family zhipu (agent opencode, model {GLM})"),
+        format!("node b: family zhipu (agent opencode, model {GLM})"),
         format!("node c: family zhipu (model {GLM})"),
     ] {
         assert!(text.contains(&expected), "{expected}\n{text}");
@@ -1334,13 +1334,13 @@ fn a_nedap_repository_keeps_claude_work_and_codex_and_their_families() {
     ));
     c.grants(&grants_of(&[grant(RUN_NAME, "codex", LIVE, None)]));
     c.go().passed();
-    // A Pi node is refused whatever its model is of.
+    // An OpenCode node is refused whatever its model is of.
     c.workflow(&format!(
         r#"{{"nodes":[{}],"edges":[]}}"#,
-        pi_worker("p", MISTRAL)
+        opencode_worker("p", MISTRAL)
     ));
     let text = c.go().refused("family-allowlist").to_string();
-    assert!(text.contains("node p: agent pi, model litellm-vibe/mistral-large-4.0 is not allowed on a nedap repository"), "{text}");
+    assert!(text.contains("node p: agent opencode, model litellm-vibe/mistral-large-4.0 is not allowed on a nedap repository"), "{text}");
     assert_eq!(text.lines().count(), 1, "{text}");
     // An allowed agent id bound to a model of another family is refused as well.
     c.workflow(
@@ -1352,96 +1352,10 @@ fn a_nedap_repository_keeps_claude_work_and_codex_and_their_families() {
 
 #[test]
 fn the_critic_family_rule_compares_the_families_of_models_on_one_agent_id() {
-    // A Pi writer on a GLM model: the shipped roster holds a zhipu critic, the orchestrator is another family.
-    let c = critic_case("critic-pi", ("pi", GLM), ("vibe-study", "deepseek-v4-1-flash-1017"));
+    // An OpenCode writer on a GLM model: the shipped roster holds a zhipu critic, the orchestrator is another family.
+    let c = critic_case("critic-oc", ("opencode", GLM), ("vibe-study", "deepseek-v4-1-flash-1017"));
     let err = c.go().refused("critic-family").to_string();
-    assert!(err.contains("is of family zhipu, the family of writer spec-draft (pi/litellm-vibe/glm-5.3)"), "{err}");
-    // Bound with its orchestrator to one family, the same Pi writer meets no critic of it.
-    critic_case("critic-pi-same", ("pi", GLM), ("pi", GLM)).go().passed();
-}
-
-// ---- tiers (#914) ----------------------------------------------------------
-
-const TIER_RUN: &str = include_str!("../fixtures/tier-run.json");
-const TIER_FAMILIES: &str = "# agent id, family\nclaude\tanthropic\ngate-start\tshim\n";
-
-#[test]
-fn the_ledger_of_a_run_shows_the_tier_of_each_model_node() {
-    let mut c = case("tier-ledger", "gold-band-personal", &[OTHER]);
-    c.workflow(TIER_RUN);
-    c.families(TIER_FAMILIES);
-    c.go().passed();
-    let ledger = fs::read_to_string(c.dir.join("reports").join(LEDGER_FILE)).unwrap();
-    let lines: Vec<Value> = ledger.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
-    let line = |node: &str| lines.iter().find(|l| l["node"] == node).unwrap().clone();
-    // The shim's stub binding is no model node; the other three are.
-    assert_eq!(lines.len(), 3, "{ledger}");
-    assert_eq!(line("fetch")["tier"], "tier-free");
-    assert_eq!(line("fetch")["model"], "litellm-free/tier-free");
-    assert_eq!(line("questions")["tier"], "tier-vibe");
-    assert_eq!(line("accept")["tier"], Value::Null);
-    assert_eq!(line("accept")["run_id"], "run-9");
-    assert_eq!(line("accept")["workflow"], "build-feature");
-    assert_eq!(line("accept")["attempt"], 3);
-}
-
-#[test]
-fn a_refused_run_leaves_no_ledger() {
-    let mut c = case("tier-no-ledger", "gold-band-personal", &[NEDAP]);
-    c.workflow(TIER_RUN);
-    c.families(TIER_FAMILIES);
-    c.go().refused("repository-rule");
-    assert!(!c.dir.join("reports").join(LEDGER_FILE).exists());
-}
-
-#[test]
-fn an_unwritable_ledger_is_exit_2() {
-    let mut c = case("tier-ledger-unwritable", "gold-band-personal", &[OTHER]);
-    c.workflow(TIER_RUN);
-    c.families(TIER_FAMILIES);
-    c.go().passed();
-    // A directory where the ledger file goes.
-    let ledger = c.dir.join("reports").join(LEDGER_FILE);
-    fs::remove_file(&ledger).unwrap();
-    fs::create_dir(&ledger).unwrap();
-    let o = c.go();
-    assert_eq!(o.code, 2);
-    assert!(o.err.contains("cannot write the ledger"), "{}", o.err);
-}
-
-#[test]
-fn an_unknown_tier_is_refused_by_name() {
-    let mut c = case("tier-unknown", "gold-band-personal", &[OTHER]);
-    c.workflow(&TIER_RUN.replace("litellm-free/tier-free", "litellm-free/tier-cheapest"));
-    c.families(TIER_FAMILIES);
-    let o = c.go();
-    let text = o.refused("tier");
-    assert!(text.contains("node fetch: agent pi, model litellm-free/tier-cheapest: tier tier-cheapest is not a LiteLLM tier"), "{text}");
-}
-
-#[test]
-fn an_entry_must_allow_every_family_of_a_tier_and_vouch_for_each_step() {
-    let mut c = case("tier-entry", "gold-band-personal", &[OTHER]);
-    c.workflow(TIER_RUN);
-    c.families(TIER_FAMILIES);
-    c.allowlist(&allowlist_of(
-        "github.com/jorisjonkers-dev/agent-kit",
-        &entry(true, r#""anthropic","zhipu""#),
-    ));
-    let o = c.go();
-    let text = o.refused("family-allowlist");
-    // tier-free's first step has no family in the routing, so no entry can vouch for it.
-    assert!(text.contains("falls to free/hy4-flash, which has no family in the routing, so entry github.com/jorisjonkers-dev/agent-kit cannot vouch for it"), "{text}");
-    // tier-vibe's first step is deepseek, which the entry does not allow.
-    assert!(text.contains("family deepseek (vibe-tier/deepseek-v4-1-flash-1017 of tier tier-vibe) is not allowed by entry"), "{text}");
-}
-
-#[test]
-fn no_tier_is_allowed_on_a_nedap_repository() {
-    let mut c = case("tier-nedap", "gold-band", &[NEDAP]);
-    c.workflow(TIER_RUN);
-    c.families(TIER_FAMILIES);
-    let o = c.go();
-    let text = o.refused("family-allowlist");
-    assert!(text.contains("node fetch: agent pi, model litellm-free/tier-free is not allowed on a nedap repository"), "{text}");
+    assert!(err.contains("is of family zhipu, the family of writer spec-draft (opencode/litellm-vibe/glm-5.3)"), "{err}");
+    // Bound with its orchestrator to one family, the same OpenCode writer meets no critic of it.
+    critic_case("critic-oc-same", ("opencode", GLM), ("opencode", GLM)).go().passed();
 }

@@ -589,9 +589,9 @@ prefixed `gold-band-run-start:`:
   `$XDG_CONFIG_HOME/agent-kit/critique-allowlist.json` (or
   `~/.config/agent-kit/`), and the entry's `code` permission, since a workflow
   with a worker sends code. `history` is never required. No entry means the
-  personal default: every family, code. The family is the model's, so an OpenCode agent
-  (one id, several families) is checked per model: `opencode` on `litellm-vibe-api/glm-5.3` is
-  `zhipu` and on `litellm-vibe-api/mistral-large-4.0` is `mistral`, and a candidate list
+  personal default: every family, code. The family is the model's, so a Pi agent
+  (one id, several families) is checked per model: `pi` on `litellm-vibe/glm-5.3` is
+  `zhipu` and on `litellm-vibe/mistral-large-4.0` is `mistral`, and a candidate list
   is refused for each entry whose family the repository does not allow. It resolves
   through the `model-family` crate, the same resolution as `workflow-lint --critique`
   and read from the same `routing.json` (with the machine override of `critic-family`
@@ -931,7 +931,7 @@ gold-band-proof run --workflow installer/gold-band/workflows/workflow-b.json \
   linker flags, so the run is started inside the shell that provides them.
 
 **v2 and the live run.** Workflow B v2's slices, test critics, finding checks, gates and repairs
-bind the same pinned shims and model nodes as before (`findings-1`..`findings-3` now check the test critics'
+bind the same pinned shims and Pi nodes as before (`findings-1`..`findings-3` now check the test critics'
 findings; `-r3` names the final gates). The code review is the runner's `ticket-review` stage, whose gates
 (`gate-critique-ticket-review-prepare` and the rest) and `accept-ticket-review-N` shims are pinned by the live
 wiring of the stage templates, which no template has yet (the node goals name the command only). Until it
@@ -941,7 +941,7 @@ depend on it.
 
 What a live run still does not have: the run-start shim is not a node of
 Workflow B (its family check resolves the family from the bound model since #783,
-so a model node is no longer refused for sharing an id; a pinned shim has no family and
+so a Pi node is no longer refused for sharing an id; a pinned shim has no family and
 is refused unless the families file places its agent id). The report directory is
 writable by the model agents of the run (the operating-system write limit of ticket #432 is not
 applied to Gold Band's adapters yet), so a gate is only as trustworthy as the
@@ -949,9 +949,9 @@ agents beside it.
 
 ### Live runs of Workflow B (personal instance, Linux, 2026-11-14)
 
-Both runs used `litellm-vibe/mistral-large-4-0` (the test author) and
-`litellm-vibe-study/deepseek-v4.1-flash` (the writer); the pinned shims ran
-the Rust gates. The agent did not report usage to Gold Band, so
+Both runs used `litellm-vibe/mistral-large-4-0` (Pi, the test author) and
+`litellm-vibe-study/deepseek-v4.1-flash` (Pi, the writer); the pinned shims ran
+the Rust gates. Pi does not report usage to Gold Band, so
 `acp.prompt-usage.jsonl` holds null token totals and a token figure is not
 recorded. The `litellm-vibe-study` route answers a one-token request in 0.6
 seconds (HTTP 200), so the route and its key are not the cause of the first run.
@@ -1249,12 +1249,12 @@ Vibe or OpenCode model (agent-kit#737):
 * **The fetchers are `opencode` and `vibe`** (`opencode` on `litellm-free/free/gemma-4-31b-it`, `vibe` on
   `deepseek-v4-1-flash-1017`, which is also the bootstrap and the node's own merge and acceptance model).
   They read the plan and the public pages in the run directory, which holds
-  nothing from the research repository, and write only `RUN/staging/`. The fetchers
-  have no web tool (`registry/reach-levels.yaml`: `read-web` is unsupported), which
+  nothing from the research repository, and write only `RUN/staging/`. Pi has
+  no web tool (`registry/reach-levels.yaml`: `read-web` is unsupported), which
   is why a pinned wrapper fetches the pages and the fetchers only read them. The
-  plan is derived from the owner's question, so the question reaches a public model too: it
+  plan is derived from the owner's question, so the question reaches Pi too: it
   must be fit for a public model, and the research skill says so.
-* **The verifier is not a model.** It reads the private branch, so a public model is ruled
+* **The verifier is not a model.** It reads the private branch, so Pi is ruled
   out, and a quote check is exact: a model asked whether a quote is on a page
   can say yes when it is not. The verify gate's own agent and the copier only
   run the wrapper and read its report.
@@ -1264,7 +1264,7 @@ Vibe or OpenCode model (agent-kit#737):
   gives Opus (their ids end in `-planning` and `-acceptance`, as the workflow
   lint requires). Neither binds a memory-writing agent.
 * The gate and copier agent ids (`gate-research-*`, `copy-research-*`) are
-  bound when the workflow is wired live; OpenCode cannot hold the
+  bound when the workflow is wired live; Pi cannot hold the
   `run-one-command` level they need, so they run on Claude.
 
 ### What Gold Band does with the fan-out (verified headless, v0.19.1)
@@ -1307,7 +1307,8 @@ backoff, jitter, retry limits)?":
   Library; AWS Architecture Blog; RFC 9110; gRPC proposal A6);
 * `research-layout fetch` through `gold-band-gate run` stored all six pages
   (12 to 453 KB of text each), and the copier accepted the report;
-* six fetchers (`deepseek-v4.1-flash` on `litellm-vibe-study`, read-only tools, three at a time) each wrote a note
+* six Pi fetchers (`pi -p --provider litellm-vibe-study --model
+  deepseek-v4.1-flash`, read-only tools, three at a time) each wrote a note
   from its own page;
 * the papers gate made `research/run-20261114` in a worktree of the research
   repository, `adopt` copied the six pages, and `claude -p --model sonnet` at
@@ -1363,39 +1364,22 @@ The proof of each is segmented, as for Workflow C: it pauses (exit 2) at a round
 with an open question, at the check after it, and so on, and ends in its expected
 state in the segment after the last check (see [gold-band-proof.md](gold-band-proof.md)).
 
-## Workflows choose models by tier (#914)
+## Workflows choose models by step
 
 Gold Band launches a node's harness itself, so a node cannot walk a chain: each node binds one step
-(routes.md, section 3), and no shipped template needs more. A node on a Vibe-plan model binds the
-agent `vibe` (or `vibe-study`, the Study plan) with the Vibe model id; a node that needs the Go, free or API
-routes binds the agent `opencode` with the OpenCode model id (`litellm-free/free/<model>`). The nodes that were
-bound to the `tier-vibe` tier bind the first step of that tier's chain, `vibe` on `deepseek-v4-1-flash-1017`, and
-the research fetchers' free tier is `opencode` on `litellm-free/free/gemma-4-31b-it`. A node that wants the
-fallthrough of a chain is a gateway-run node, which is a later change. The tier machinery below (the lint, the
-run-start shim and the ledger) still resolves a `tier-*` binding when a workflow names one.
+(routes.md, section 3). A node on a Vibe-plan model binds the agent `vibe` (or `vibe-study`, the Study plan) with the
+Vibe model id; a node that needs the Go, free or API routes binds the agent `opencode` with the OpenCode model id
+(`litellm-free/free/<model>`). The nodes that once ran on the `tier-vibe` tier bind the first step of that tier's
+chain, `vibe` on `deepseek-v4-1-flash-1017`, and the research fetchers' free tier is `opencode` on
+`litellm-free/free/gemma-4-31b-it`. A node that wants the fallthrough of a chain is a gateway-run node, which is a
+later change. There is no tier binding: the lint has no `unknown-tier` rule and the run-start shim resolves only
+agent and model pairs.
 
-* **Where a tier fits.** The to-spec and to-tickets question rounds, their checks and their escalation check,
-  and the `needs-human` node of each critique template run on `tier-vibe`. The research fetchers (and the
-  ai-dynamic node's bootstrap and acceptance) name `tier-free` first and `tier-vibe` second, since they read
-  public pages only. Claude stays the planner, the merge and the judge (Opus, Sonnet), and Codex and
-  Antigravity keep their pins.
 * **Where a model stays.** A node the critique rules reason about by family stays concrete: the writers
   (`*-write`, `*-draft`), the stage orchestrators (`*-verdicts`, whose family leaves the critic roster) and the
-  critics themselves. A tier hides the family, so binding one there would turn `critic-required` and
-  `critic-family` off silently. Workflow B and C keep their pinned test author, writer and critic for the same
-  reason, and `critique-spec-stage` keeps its Vibe and Antigravity roster.
-* **The lint resolves every tier.** `workflow-lint` refuses a binding whose model is named `tier-*` when the
-  tier is not in the snapshot or the provider is not the tier's (`unknown-tier`).
-* **The run-start shim resolves them too.** A tier is a chain of models of several families, so the family check
-  takes the families of the chain's steps: each one must be allowed by the repository's entry, and a step with
-  no family cannot be vouched for by any entry, so a repository with an entry that names
-  fewer families than the chain holds is refused until its entry is extended with `allow`. A repository with no
-  entry takes the personal default, and a `nedap` repository allows no tier (only `claude-work` and `codex`).
-* **The ledger shows the tier.** Gold Band runs outside the gateway's ledger (ADR-0014), so a passing run-start
-  check writes the run's own ledger, `ledger.jsonl` in the report directory: one line per model node with
-  `run_id`, `attempt`, `workflow`, `node`, `agent`, `model` and `tier` (`null` for a model picked by hand). The
-  line records the binding, not the answer: the model that served a tier call is on the gateway's ledger line
-  of a `model-gateway run`, which Gold Band nodes do not make.
+  critics themselves. Workflow B and C keep their pinned test author, writer and critic, and
+  `critique-spec-stage` keeps its Vibe and Antigravity roster. Claude stays the planner, the merge and the judge
+  (Opus, Sonnet), and Codex and Antigravity keep their pins.
 
 ## What a bare Gold Band node does not guarantee
 
