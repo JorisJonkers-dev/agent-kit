@@ -10,12 +10,12 @@ use crate::clients::{ModelAnswer, ModelAnswerReport, ModelQuestion};
 use crate::code_change::{read_change, ReadChange};
 use crate::error::{CritiqueError, ShapeError};
 use crate::fields::Fields;
-use crate::flow_budget::{FlowBudget, GatewayClient, InvocationContext, LedgerClient, LedgerRun};
+use crate::flow_budget::{FlowBudget, InvocationContext, LedgerRun};
 use crate::gateway_ledger::gateway_ledger_warning;
 use crate::locations::ledger_path;
 use crate::paths::join;
-use crate::plan::plan_limit;
 use crate::repository::{permission, resolve, Resolution, Resolved};
+use crate::gateway_ask::{route_via, too_long_to_read, Barred, Via};
 use crate::routing::TriageRouting;
 use crate::routing_source::load_routing;
 use crate::runtime::Runtime;
@@ -26,7 +26,7 @@ use crate::triage::{
     BUDGET, CODE_NOT_ALLOWED, FAILED, FAMILY_NOT_ALLOWED, LOW_RISK, NOT_OPTED_IN, RISKY, UNAVAILABLE, UNCLEAR_ANSWER,
 };
 use crate::triage_index::{append_triage_index, TriageIndexRecord};
-use crate::vibe_client::{vibe_ask, vibe_readiness};
+
 use model_gateway::json::{self, number_text, Object, Value};
 use model_gateway::run::compact_timestamp;
 use model_gateway::sha256::sha256_hex;
@@ -35,6 +35,8 @@ use model_gateway::timestamps::to_iso;
 
 /// The triage prompt, under the shipped assets.
 const TRIAGE_PROMPT: &str = "prompts/triage.md";
+/// The triage prompt for a model asked through the gateway: OpenCode's own read tool.
+const TRIAGE_GATEWAY_PROMPT: &str = "prompts/triage-opencode.md";
 /// Where the diff sits in the triage model's working directory.
 const DIFF_PATH: &str = "diff/change.diff";
 
@@ -127,7 +129,7 @@ pub fn run(raw: &Value, runtime: &Runtime) -> Result<Value, CritiqueError> {
             ask(runtime, &request)?
         }
     };
-    let summary = [Some(triage_summary(asked.decision, &asked.signal, &triage.model.client)), asked.ledger_warning.as_deref().map(gateway_ledger_warning)]
+    let summary = [Some(triage_summary(asked.decision, &asked.signal, &asked.model.as_ref().map_or_else(|| triage.model.route.label(), |model| model.client.clone()))), asked.ledger_warning.as_deref().map(gateway_ledger_warning)]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
@@ -204,6 +206,9 @@ fn result_json(asked: &Decided, report: &Report<'_>) -> Value {
         if let Some(answer) = model.answer {
             call.set("answer", Value::str(answer));
         }
+        if let Some(step) = &model.step {
+            call.set("step", Value::str(step));
+        }
         result.set("model", Value::Obj(call));
     }
     result.set("run_id", Value::str(report.run_id));
@@ -231,26 +236,24 @@ struct Ask<'a> {
 /// leaves the change risky.
 fn ask(runtime: &Runtime, request: &Ask<'_>) -> Result<Decided, CritiqueError> {
     let (repository, triage) = (request.repository, request.triage);
-    let config = &triage.model.client_config;
     // A repository GitHub says is public is not held to the allowlist; any other needs an entry.
-    let Some(entry) = permission(runtime, repository)?.map(|permission| permission.entry) else {
+    let Some(permission) = permission(runtime, repository)? else {
         return Ok(unavailable(NOT_OPTED_IN, format!("{} has no family allowlist entry on this machine", repository.key)));
     };
-    if !entry.code {
+    if !permission.entry.code {
         return Ok(unavailable(CODE_NOT_ALLOWED, format!("{} allows documents but not code", repository.key)));
     }
-    if !entry.families.contains(&config.family) {
-        return Ok(unavailable(FAMILY_NOT_ALLOWED, format!("{} does not allow the {} family", repository.key, config.family)));
-    }
-    if let Some(reason) = plan_limit(runtime, "vibe")?.unable_to_start {
-        return Ok(unavailable(BUDGET, reason));
-    }
-    let ready = vibe_readiness(runtime, config)?;
-    if !ready.ready {
-        return Ok(unavailable(UNAVAILABLE, ready.detail.unwrap_or_default()));
+    let via = match route_via(runtime, &triage.model.route, &permission.entry.families, permission.public)? {
+        Ok(via) => via,
+        Err((Barred::Family, family)) => return Ok(unavailable(FAMILY_NOT_ALLOWED, format!("{} does not allow the {family} family", repository.key))),
+        Err((Barred::Budget, reason)) => return Ok(unavailable(BUDGET, reason)),
+        Err((Barred::Unavailable, detail)) => return Ok(unavailable(UNAVAILABLE, detail)),
+    };
+    if matches!(via, Via::Gateway(_)) && too_long_to_read(request.diff) {
+        return Ok(unavailable(UNAVAILABLE, "the diff is longer than one read of it shows, so the model could answer from part of it".to_string()));
     }
 
-    let prompt_asset = read_asset(runtime, TRIAGE_PROMPT)?;
+    let prompt_asset = read_asset(runtime, if matches!(via, Via::Gateway(_)) { TRIAGE_GATEWAY_PROMPT } else { TRIAGE_PROMPT })?;
     let work_dir = join(&[request.run_dir, "packet"]);
     let prompt_path = join(&[request.run_dir, "prompt.md"]);
     let write = |place: &str, content: &str| runtime.files.write_text(place, content).map_err(CritiqueError::from_fs);
@@ -263,7 +266,11 @@ fn ask(runtime: &Runtime, request: &Ask<'_>) -> Result<Decided, CritiqueError> {
         time_limit_s: triage.model.time_limit_s,
         work_dir,
     };
-    let report = vibe_ask(runtime, &question, config)?;
+    let report = match via.ask(runtime, &question) {
+        Ok(report) => report,
+        // A client that cannot be started leaves the change risky, as a cold read leaves the record unread.
+        Err(error) => return Ok(unavailable(UNAVAILABLE, format!("the launch failed: {}", error.message))),
+    };
     write(&join(&[request.run_dir, "stdout.json"]), &report.stdout)?;
     write(&join(&[request.run_dir, "stderr.txt"]), &report.stderr)?;
     let (cost_usd, failed) = match &report.answer {
@@ -279,33 +286,30 @@ fn ask(runtime: &Runtime, request: &Ask<'_>) -> Result<Decided, CritiqueError> {
     };
     let run = LedgerRun {
         charged_usd: report.charged_usd,
-        client: triage.model.client.clone(),
+        client: via.name().to_string(),
         cost_usd,
         critic_id: "triage".to_string(),
         duration_ms: None,
         exit_code: Some(f64::from(report.exit_code)),
         failure: None,
-        family: config.family.clone(),
+        family: via.family().to_string(),
         finding_count: None,
         lens_hashes: None,
         lenses: None,
-        model: config.model.clone(),
+        model: via.model().to_string(),
         prompt_hashes: None,
         retry_of: None,
         role: None,
         status: if failed { "failed" } else { "ok" }.to_string(),
         tokens: None,
-        vibe_cost_usd: Some(report.vibe_cost_usd),
+        vibe_cost_usd: via.vibe_cost(&report),
         routing: None,
     };
-    let client = LedgerClient {
-        kind: "vibe".to_string(),
-        gateway: config.gateway.as_ref().map(gateway_client),
-    };
+    let client = via.ledger_client();
     let ledger_warning = FlowBudget::new(runtime).log_invocation(&context, &run, &client, request.spec)?;
     let mut decided = answered(&report);
     decided.ledger_warning = ledger_warning;
-    decided.model = Some(model_call(&triage.model.client, &config.model, &report));
+    decided.model = Some(model_call(via.name(), via.model(), via.step(), &report));
     decided.prompt_hash = Some(sha256_hex(prompt_asset.as_bytes()));
     Ok(decided)
 }
@@ -327,12 +331,12 @@ pub(crate) fn answered(report: &ModelAnswerReport) -> Decided {
     }
 }
 
-fn model_call(client: &str, model: &str, report: &ModelAnswerReport) -> RecordModel {
+fn model_call(client: &str, model: &str, step: Option<String>, report: &ModelAnswerReport) -> RecordModel {
     let (cost_usd, answer) = match &report.answer {
         ModelAnswer::Answered { text, cost_usd } => (*cost_usd, read_triage_answer(text)),
         ModelAnswer::Failed { cost_usd, .. } => (*cost_usd, None),
     };
-    RecordModel { answer, charged_usd: report.charged_usd, client: client.to_string(), cost_usd, model: model.to_string() }
+    RecordModel { answer, charged_usd: report.charged_usd, client: client.to_string(), cost_usd, model: model.to_string(), step }
 }
 
 /// A run id no earlier triage took: the moment, `-triage`, and a count from 2 where the moment is taken.
@@ -345,9 +349,4 @@ fn fresh_run_id(runtime: &Runtime, repository: &Resolved) -> String {
         n += 1.0;
     }
     candidate
-}
-
-/// The gateway client model a critic client is pinned to, as the ledger records it.
-pub(crate) fn gateway_client(gateway: &crate::routing::GatewayModel) -> GatewayClient {
-    GatewayClient { client: gateway.client.clone(), model: gateway.model.clone() }
 }

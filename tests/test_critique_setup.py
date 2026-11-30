@@ -478,10 +478,11 @@ def test_critique_adrs_says_the_cold_read_packet_holds_only_the_rewritten_adr_an
     assert "its spend counts in the run's flow spend" in text
 
 
-def test_shipped_routing_defines_the_cold_read_client_and_its_cap() -> None:
-    """#229: the cold reader is the priced Mistral Small client, capped at three cents a check."""
+def test_shipped_routing_defines_the_cold_read_address_and_its_cap() -> None:
+    """#881: the cold reader asks by gateway address, never through Vibe, capped at three cents a check."""
     cold_read = json.loads(ROUTING.read_text())["cold_read"]
-    assert cold_read["client"] == "vibe-mistral-small"
+    assert "client" not in cold_read
+    assert (cold_read["address"], cold_read["public_address"]) == ("paid/qwen3.8-flash", "auto/deepseek-flash")
     assert cold_read["max_price_usd"] == 0.03
     assert isinstance(cold_read["time_limit_s"], int) and cold_read["time_limit_s"] > 0
 
@@ -876,16 +877,13 @@ def test_every_vibe_client_in_routing_names_the_model_its_agent_pins() -> None:
         assert client["model"] == model["name"], name
 
 
-def test_the_triage_model_runs_through_the_priced_mistral_small_agent() -> None:
-    """#187: triage asks Mistral Small through its own agent, whose priced model entry makes its $0.03 cap real."""
-    routing = json.loads(ROUTING.read_text())
-    client = routing["clients"][routing["triage"]["model"]["client"]]
-    assert (client["kind"], client["agent"], client["family"]) == ("vibe", "critic-mistral-small", "mistral")
-    (model,) = _agent_file(client["agent"])["models"]
-    assert model["name"] == client["model"] == "mistral-small-latest"
-    assert model["input_price"] > 0 and model["output_price"] > 0
-    assert routing["triage"]["model"]["max_price_usd"] == 0.03
-    assert routing["triage"]["model"]["time_limit_s"] == 60
+def test_the_triage_model_is_asked_by_gateway_address_not_through_vibe() -> None:
+    """#881: triage asks Qwen on Go for a private repository and DeepSeek flash for a public one, under a $0.03 cap."""
+    model = json.loads(ROUTING.read_text())["triage"]["model"]
+    assert "client" not in model
+    assert (model["address"], model["public_address"]) == ("paid/qwen3.8-flash", "auto/deepseek-flash")
+    assert model["max_price_usd"] == 0.03
+    assert model["time_limit_s"] == 60
 
 
 def test_every_critic_agent_is_a_generated_artifact() -> None:

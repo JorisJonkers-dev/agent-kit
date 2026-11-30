@@ -103,6 +103,9 @@ pub struct PlannedStep {
     pub client: String,
     /// `proxy:<group>` or `direct:<model>`; `None` when the step does not serve the model.
     pub route: Option<String>,
+    /// The model string the step's client is launched with, `<provider>/<id>` (`litellm-opencode-go/qwen3.8-flash`);
+    /// `None` when the step does not serve the model or runs on no provider of its own.
+    pub launch_model: Option<String>,
     pub accounts: Vec<String>,
     pub cost_class: &'static str,
     pub data_scope: &'static str,
@@ -121,6 +124,8 @@ pub struct ChainPlan {
     pub tier: Option<String>,
     /// The canonical model; `None` for a tier, whose steps name their own.
     pub model: Option<String>,
+    /// The canonical model's family; `None` for a tier.
+    pub family: Option<String>,
     pub conditions: Conditions,
     pub steps: Vec<PlannedStep>,
 }
@@ -228,7 +233,7 @@ pub fn plan(config: &ChainConfig, address: &str, conditions: &Conditions) -> Res
     if steps.is_empty() {
         return Err(refusal("no-step", format!("{address}: no step of the {pricing} chain belongs to the harness it names")));
     }
-    Ok(ChainPlan { address: address.to_string(), pricing: Some(pricing.to_string()), tier: None, model: Some(model.model.clone()), conditions: conditions.clone(), steps })
+    Ok(ChainPlan { address: address.to_string(), pricing: Some(pricing.to_string()), tier: None, model: Some(model.model.clone()), family: Some(model.family.clone()), conditions: conditions.clone(), steps })
 }
 
 fn plan_tier(config: &ChainConfig, name: &str, conditions: &Conditions) -> Result<ChainPlan, GatewayError> {
@@ -236,7 +241,7 @@ fn plan_tier(config: &ChainConfig, name: &str, conditions: &Conditions) -> Resul
         return Err(refusal("unknown-tier", format!("{name} is not a tier the chains state: {}", config.tiers.keys().cloned().collect::<Vec<_>>().join(", "))));
     }
     let steps = tier_slots(config, name).into_iter().map(|(step, model)| plan_step(config, step, config.find_model(model), model, conditions)).collect();
-    Ok(ChainPlan { address: name.to_string(), pricing: None, tier: Some(name.to_string()), model: None, conditions: conditions.clone(), steps })
+    Ok(ChainPlan { address: name.to_string(), pricing: None, tier: Some(name.to_string()), model: None, family: None, conditions: conditions.clone(), steps })
 }
 
 /// A tier's slots in order, the slots of an included tier where it is included.
@@ -250,6 +255,18 @@ fn tier_slots<'a>(config: &'a ChainConfig, name: &str) -> Vec<(&'a str, &'a str)
         .collect()
 }
 
+/// The model string OpenCode is launched with, formed as agent-kit forms OpenCode model ids today: `<provider>/<id>`, as
+/// `litellm-opencode-go/<id>` (`go_route.rs`) and OpenCode's own `opencode/<id>-free`. The one route whose model ids carry
+/// their group (`litellm-free` lists `free/<id>`, as `opencode:free/x` is `litellm-free/free/x` in `address.rs`) keeps the
+/// step's target whole.
+fn launch_model_of(provider: &str, target: &str, id: &str) -> String {
+    if provider == "litellm-free" {
+        format!("{provider}/{}", target.replace("{id}", id))
+    } else {
+        format!("{provider}/{id}")
+    }
+}
+
 fn plan_step(config: &ChainConfig, id: &str, model: Option<&ChainModel>, asked: &str, conditions: &Conditions) -> PlannedStep {
     let step = &config.steps[id];
     let served = model.and_then(|model| model.runs_on.iter().find(|runs_on| runs_on.step == id));
@@ -260,11 +277,13 @@ fn plan_step(config: &ChainConfig, id: &str, model: Option<&ChainModel>, asked: 
     let route = served.zip(model).map(|(runs_on, model)| {
         format!("{}:{}", step.route.as_str(), step.target.replace("{id}", runs_on.id.as_deref().unwrap_or(&model.model)))
     });
+    let launch_model = served.zip(model).zip(step.provider.as_deref()).map(|((runs_on, model), provider)| launch_model_of(provider, &step.target, runs_on.id.as_deref().unwrap_or(&model.model)));
     PlannedStep {
         step: id.to_string(),
         model: model.map_or(asked, |model| model.model.as_str()).to_string(),
         client: step.client.clone(),
         route,
+        launch_model,
         accounts: step.accounts.clone(),
         cost_class: step.cost_class.as_str(),
         data_scope: if step.public_only { "public" } else { "any" },
@@ -314,6 +333,16 @@ pub fn listing_json(config: &ChainConfig) -> Value {
     object(vec![("models", Value::Arr(models.collect())), ("tiers", Value::Arr(tiers.collect()))])
 }
 
+/// The chain of one address under this machine's chains (the shipped defaults with its override): what a caller that
+/// launches a step itself plans from, until the chain runner launches for it.
+pub fn plan_address(runtime: &Runtime, address: &str, conditions: &Conditions) -> Result<ChainPlan, GatewayError> {
+    let config = load_config(runtime)?;
+    if config.chains.is_empty() {
+        return Err(refusal("no-chains", "the defaults state no chains".to_string()));
+    }
+    plan(&config.chains, address, conditions)
+}
+
 /// `plan --json '{"model": "paid/deepseek-flash", "mode": "write", "effort": "high", "repo": "/path"}'`: the chain a
 /// run would walk, with no model call and no launch. Nothing is checked against the ledger or the clients yet, so
 /// no step is skipped as `cap`, `unavailable` or `not-signed-in`.
@@ -332,12 +361,8 @@ pub fn plan_command(input: &Object, runtime: &Runtime) -> Result<Value, GatewayE
         Some(other) => return Err(GatewayError::invalid_input(format!("mode must be read-only or write, not {other}"))),
     };
     let repo = text("repo")?;
-    let config = load_config(runtime)?;
-    if config.chains.is_empty() {
-        return Err(refusal("no-chains", "the defaults state no chains".to_string()));
-    }
     let data = Data::of_scope(&resolve_scope(runtime, repo.as_deref())?);
     let conditions = Conditions { mode: Some(mode), effort: text("effort")?, data, blocked: BTreeMap::new() };
-    let chain = plan(&config.chains, &address, &conditions)?;
+    let chain = plan_address(runtime, &address, &conditions)?;
     Ok(object(vec![("status", Value::str("ok")), ("summary", Value::str(&chain.summary())), ("chain", chain.to_json())]))
 }

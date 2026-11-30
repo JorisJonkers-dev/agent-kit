@@ -9,7 +9,7 @@ use crate::launchers::{GitView, LaunchPaths, LaunchRequest, VIBE_ENV};
 use crate::ports::{Files, FsError, Process, ProcessCommand, ProcessResult};
 use crate::run::{RunClient, RunMode};
 use crate::tests::confined::{unwrapped};
-use crate::run_home::{opencode_config, prepare_hermes, prepare_opencode, prepare_opencode_with, run_home_dir};
+use crate::run_home::{opencode_config, opencode_config_scoped, prepare_hermes, prepare_opencode, prepare_opencode_scoped, prepare_opencode_with, run_home_dir};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
@@ -618,4 +618,17 @@ fn an_opencode_free_model_runs_in_a_bare_home_with_no_login_database_and_no_web_
     assert!(!disk.text("/run/h3/opencode.json").unwrap().contains("websearch"));
     assert!(web.login.is_none());
     assert!(routed.login.is_none());
+}
+
+#[test]
+fn a_run_that_names_its_tools_is_granted_those_read_actions_and_no_web_tool() {
+    let disk = owner();
+    prepare_opencode_scoped(&disk, &env(), "litellm-vibe/glm-5.3", Some(RunMode::ReadOnly), "/run/h", (true, Some(&["read".to_string()]))).expect("a home");
+    let text = disk.text("/run/h/opencode.json").unwrap();
+    assert!(text.contains("\"read\": \"allow\""), "{text}");
+    for tool in ["webfetch", "websearch", "grep", "glob"] {
+        assert!(!text.contains(&format!("\"{tool}\": \"allow\"")) && !text.contains(&format!("\"action\": \"{tool}\"")), "{tool} is granted: {text}");
+    }
+    let open = json::compact(&opencode_config_scoped(Some(RunMode::ReadOnly), None, false, None));
+    assert!(open.contains("webfetch"), "a run that names no tools keeps the shipped set: {open}");
 }

@@ -234,9 +234,14 @@ read.
 A ticket review starts with **triage**: the change is risky when a path
 matches routing's `triage.risk_paths` (auth, crypto, migrations,
 concurrency, API surface, infra), more than 300 lines changed, or the ticket
-is labelled `risk:high`; otherwise Mistral Small answers yes or no. Lines of
-vendored, generated and lock files are not counted, and Mistral Small reads
-the same filtered diff. A low-risk change skips the review, and the skip is
+is labelled `risk:high`; otherwise the triage model answers yes or no: the
+gateway address `triage.model.address` (`paid/qwen3.8-flash`, Go through
+OpenCode) for a private repository, `public_address` (`auto/deepseek-flash`)
+for a public one. The cold read asks the same way. Only an owner's override
+that names a `client` (a `vibe-*` client) sends either through Vibe. Lines of
+vendored, generated and lock files are not counted, and the model reads the
+same filtered diff, which is not asked about when one read of it would cut it
+short (over 2000 lines or 50 KB). A low-risk change skips the review, and the skip is
 logged.
 
 **Evidence decides.** A quote found in no packet file rejects its finding as

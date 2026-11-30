@@ -282,6 +282,7 @@ fn a_risky_ledger_line_names_the_model() {
             cost_usd: Some(0.5),
             charged_usd: 0.25,
             answer: Some("yes"),
+            step: None,
         }),
         Some("abc"),
     ));
@@ -327,6 +328,7 @@ fn a_ledger_line_reduces_its_signals() {
             cost_usd: None,
             charged_usd: 0.75,
             answer: None,
+            step: None,
         }),
         Some("h"),
     ));
@@ -341,4 +343,25 @@ fn a_ledger_line_reduces_its_signals() {
             r#""answer":null,"cost_usd":null,"charged_usd":0.75,"prompt_hash":"h"}"#
         )
     );
+}
+
+#[test]
+fn a_ledger_line_of_a_model_asked_by_address_names_the_step_that_served_it() {
+    let line = triage_ledger_line(&record(
+        RISKY,
+        TriageSignal::Model { answer: "yes" },
+        Vec::new(),
+        Some(RecordModel {
+            client: "paid/qwen3.8-flash".to_string(),
+            model: "litellm-opencode-go/qwen3.8-flash".to_string(),
+            cost_usd: None,
+            charged_usd: 0.0,
+            answer: Some("yes"),
+            step: Some("go".to_string()),
+        }),
+        Some("h"),
+    ));
+    let text = json::compact(&line);
+    assert!(text.contains("\"client\":\"paid/qwen3.8-flash\""), "{text}");
+    assert!(text.ends_with("\"step\":\"go\"}"), "{text}");
 }

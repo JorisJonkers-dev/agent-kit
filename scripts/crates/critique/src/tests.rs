@@ -16,6 +16,7 @@ mod evidence_corpus;
 mod fan_out;
 mod findings;
 mod flow_budget;
+mod gateway_ask;
 mod gh;
 mod js_regex;
 mod ledger_source;

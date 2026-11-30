@@ -134,8 +134,19 @@ const OPENCODE_SEARCH_PROVIDER: &str = "random";
 /// ("Cancelled a request for input this run cannot answer: Web Search"). A run with the open web names its backend
 /// (`websearch.provider`) and so searches without a prompt; any other run does not offer the tool.
 pub fn opencode_config_with(mode: Option<RunMode>, provider: Option<(&str, Value)>, web_search: bool) -> Value {
+    opencode_config_scoped(mode, provider, web_search, None)
+}
+
+/// `opencode_config_with`, with the tools a caller names (`extras.tools`) as the only read actions granted: a run that
+/// is to see inline content alone names `read` and gets no `webfetch`, `websearch`, `grep` or `glob`.
+pub fn opencode_config_scoped(mode: Option<RunMode>, provider: Option<(&str, Value)>, web_search: bool, tools: Option<&[String]>) -> Value {
     let write = mode == Some(RunMode::Write);
-    let granted: Vec<&str> = OPENCODE_READ_ACTIONS.iter().copied().filter(|action| web_search || *action != "websearch").collect();
+    let granted: Vec<&str> = OPENCODE_READ_ACTIONS
+        .iter()
+        .copied()
+        .filter(|action| web_search || *action != "websearch")
+        .filter(|action| tools.is_none_or(|named| named.iter().any(|tool| tool == action)))
+        .collect();
     let mut rules = vec![rule("*", "deny")];
     rules.extend(granted.iter().map(|action| rule(action, "allow")));
     if write {
@@ -233,6 +244,11 @@ pub fn prepare_opencode(files: &dyn Files, env: &HashMap<String, String>, model:
 /// `prepare_opencode` for a run whose reach is the open web when `web_search` is true: its config then offers the
 /// web search tool with its backend chosen, and any other run's does not offer it.
 pub fn prepare_opencode_with(files: &dyn Files, env: &HashMap<String, String>, model: &str, mode: Option<RunMode>, dir: &str, web_search: bool) -> Result<RunHome, String> {
+    prepare_opencode_scoped(files, env, model, mode, dir, (web_search, None))
+}
+
+/// `prepare_opencode_with`, with the tools the caller names (`extras.tools`) as the only read actions the config grants.
+pub fn prepare_opencode_scoped(files: &dyn Files, env: &HashMap<String, String>, model: &str, mode: Option<RunMode>, dir: &str, (web_search, tools): (bool, Option<&[String]>)) -> Result<RunHome, String> {
     let provider = crate::models::open_code_provider(model);
     let litellm = provider.as_deref().filter(|name| name.starts_with("litellm-"));
     let entry = match litellm {
@@ -240,7 +256,7 @@ pub fn prepare_opencode_with(files: &dyn Files, env: &HashMap<String, String>, m
         None => None,
     };
     let config = join(&[dir, "opencode.json"]);
-    files.write_private(&config, &format!("{}\n", json::pretty(&opencode_config_with(mode, entry, web_search)))).map_err(|error| format!("opencode: cannot write the launch's home {dir}: {}", error.message))?;
+    files.write_private(&config, &format!("{}\n", json::pretty(&opencode_config_scoped(mode, entry, web_search, tools)))).map_err(|error| format!("opencode: cannot write the launch's home {dir}: {}", error.message))?;
     made_tmp(files, dir, "opencode")?;
     let mut vars = home_vars(dir);
     let mut writes = Vec::new();

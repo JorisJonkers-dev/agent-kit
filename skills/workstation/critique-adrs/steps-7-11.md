@@ -55,7 +55,8 @@ Its input is `run_dir` (this run's directory) and `files` (the rewritten ADRs,
 as repository paths). For each file the runner builds a one-file packet under
 `<run_dir>/cold-read/<n>/artifact/<basename>` holding only that rewritten ADR:
 no glossary, no other records, no tree, no spec. The `cold-reader` role runs
-on it through the Mistral Small client routing's `cold_read` section names,
+on it through the gateway address routing's `cold_read` section names
+(`paid/qwen3.8-flash`, or `auto/deepseek-flash` for a public repository),
 capped at 0.03 USD per check, and each launch is logged like any critic's, so
 its spend counts in the run's flow spend. The result is
 `<run_dir>/cold-read.json`, and the command prints it: per file `path`,

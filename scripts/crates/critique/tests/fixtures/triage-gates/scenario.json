@@ -338,7 +338,8 @@
         "bin"
       ],
       "write": {
-        "bin/gh": "#!/bin/sh\ncase \"$1 $2 $3\" in\n\"issue view 7\")\nprintf '%s' '{\"number\":7,\"title\":\"T7\",\"body\":\"body 7\",\"url\":\"https://github.com/jorisjonkers-dev/example/issues/7\",\"labels\":[]}'\nprintf '%s' '' >&2\nexit 0\n;;\n\"issue view 8\")\nprintf '%s' '{\"number\":8,\"title\":\"T8\",\"body\":\"body 8\",\"url\":\"https://github.com/jorisjonkers-dev/example/issues/8\",\"labels\":[{\"name\":\"Risk:High\"},{\"name\":\"bug\"}]}'\nprintf '%s' '' >&2\nexit 0\n;;\n\"issue view 9\")\nprintf '%s' '{\"number\":9,\"title\":\"T9\",\"body\":\"body 9\",\"url\":\"https://github.com/jorisjonkers-dev/example/issues/9\",\"labels\":[{\"name\":\"bug\"}]}'\nprintf '%s' '' >&2\nexit 0\n;;\n\"issue view 10\")\nprintf '%s' '{\"number\":10,\"title\":\"T10\",\"body\":\"body 10\",\"url\":\"https://github.com/jorisjonkers-dev/example/issues/10\",\"labels\":[{\"name\":\"feature\"}]}'\nprintf '%s' '' >&2\nexit 0\n;;\n*)\necho \"gh: unexpected: $*\" >&2\nexit 9\n;;\nesac\n"
+        "bin/gh": "#!/bin/sh\ncase \"$1 $2 $3\" in\n\"issue view 7\")\nprintf '%s' '{\"number\":7,\"title\":\"T7\",\"body\":\"body 7\",\"url\":\"https://github.com/jorisjonkers-dev/example/issues/7\",\"labels\":[]}'\nprintf '%s' '' >&2\nexit 0\n;;\n\"issue view 8\")\nprintf '%s' '{\"number\":8,\"title\":\"T8\",\"body\":\"body 8\",\"url\":\"https://github.com/jorisjonkers-dev/example/issues/8\",\"labels\":[{\"name\":\"Risk:High\"},{\"name\":\"bug\"}]}'\nprintf '%s' '' >&2\nexit 0\n;;\n\"issue view 9\")\nprintf '%s' '{\"number\":9,\"title\":\"T9\",\"body\":\"body 9\",\"url\":\"https://github.com/jorisjonkers-dev/example/issues/9\",\"labels\":[{\"name\":\"bug\"}]}'\nprintf '%s' '' >&2\nexit 0\n;;\n\"issue view 10\")\nprintf '%s' '{\"number\":10,\"title\":\"T10\",\"body\":\"body 10\",\"url\":\"https://github.com/jorisjonkers-dev/example/issues/10\",\"labels\":[{\"name\":\"feature\"}]}'\nprintf '%s' '' >&2\nexit 0\n;;\n*)\necho \"gh: unexpected: $*\" >&2\nexit 9\n;;\nesac\n",
+        "home/.config/agent-kit/critique-routing.json": "{\"triage\":{\"model\":{\"client\":\"vibe-mistral-small\"}}}\n"
       },
       "exec": [
         "bin/gh"
@@ -365,7 +366,8 @@
         "bin"
       ],
       "write": {
-        "home/.config/agent-kit/critique-allowlist.json": "{\"repositories\":{\"github.com/jorisjonkers-dev/example\":{\"code\":false,\"families\":[\"mistral\"],\"history\":false,\"updated_at\":\"2026-11-01T00:00:00.000Z\"}},\"version\":1}\n"
+        "home/.config/agent-kit/critique-allowlist.json": "{\"repositories\":{\"github.com/jorisjonkers-dev/example\":{\"code\":false,\"families\":[\"mistral\"],\"history\":false,\"updated_at\":\"2026-11-01T00:00:00.000Z\"}},\"version\":1}\n",
+        "home/.config/agent-kit/critique-routing.json": "{\"triage\":{\"model\":{\"client\":\"vibe-mistral-small\"}}}\n"
       },
       "roots": [
         "repos/g2/.git/critique"
@@ -384,7 +386,8 @@
         "bin"
       ],
       "write": {
-        "home/.config/agent-kit/critique-allowlist.json": "{\"repositories\":{\"github.com/jorisjonkers-dev/example\":{\"code\":true,\"families\":[\"deepseek\",\"zhipu\"],\"history\":false,\"updated_at\":\"2026-11-01T00:00:00.000Z\"}},\"version\":1}\n"
+        "home/.config/agent-kit/critique-allowlist.json": "{\"repositories\":{\"github.com/jorisjonkers-dev/example\":{\"code\":true,\"families\":[\"deepseek\",\"zhipu\"],\"history\":false,\"updated_at\":\"2026-11-01T00:00:00.000Z\"}},\"version\":1}\n",
+        "home/.config/agent-kit/critique-routing.json": "{\"triage\":{\"model\":{\"client\":\"vibe-mistral-small\"}}}\n"
       },
       "roots": [
         "repos/g3/.git/critique"
@@ -403,7 +406,8 @@
         "bin"
       ],
       "write": {
-        "home/.config/agent-kit/critique-allowlist.json": "{\"repositories\":{\"github.com/jorisjonkers-dev/example\":{\"code\":true,\"families\":[\"mistral\"],\"history\":false,\"updated_at\":\"2026-11-01T00:00:00.000Z\"}},\"version\":1}\n"
+        "home/.config/agent-kit/critique-allowlist.json": "{\"repositories\":{\"github.com/jorisjonkers-dev/example\":{\"code\":true,\"families\":[\"mistral\"],\"history\":false,\"updated_at\":\"2026-11-01T00:00:00.000Z\"}},\"version\":1}\n",
+        "home/.config/agent-kit/critique-routing.json": "{\"triage\":{\"model\":{\"client\":\"vibe-mistral-small\"}}}\n"
       },
       "roots": [
         "repos/g4/.git/critique"
@@ -424,7 +428,8 @@
       "write": {
         "bin/vibe": "#!/bin/sh\nout=''\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --output-dir ]; then out=\"$2\"; fi\n  shift\ndone\nmkdir -p \"$out\"\ncase \"$out\" in\n\n*)\nexit 9\n;;\nesac\n",
         "home/.vibe/.env": "MISTRAL_API_KEY=\n",
-        "home/.vibe/agents/critic-mistral-small.toml": "# agent\n"
+        "home/.vibe/agents/critic-mistral-small.toml": "# agent\n",
+        "home/.config/agent-kit/critique-routing.json": "{\"triage\":{\"model\":{\"client\":\"vibe-mistral-small\"}}}\n"
       },
       "exec": [
         "bin/vibe"
@@ -451,7 +456,8 @@
         "bin"
       ],
       "write": {
-        "home/.vibe/.env": "MISTRAL_API_KEY=sk-test\n"
+        "home/.vibe/.env": "MISTRAL_API_KEY=sk-test\n",
+        "home/.config/agent-kit/critique-routing.json": "{\"triage\":{\"model\":{\"client\":\"vibe-mistral-small\"}}}\n"
       },
       "remove": [
         "home/.vibe/agents/critic-mistral-small.toml",
@@ -473,7 +479,8 @@
       "write": {
         "bin/vibe": "#!/bin/sh\nout=''\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --output-dir ]; then out=\"$2\"; fi\n  shift\ndone\nmkdir -p \"$out\"\ncase \"$out\" in\n*/g6/.git/critique/20261103T120000Z-triage/export)\nprintf '%s\\n' '{\"config\":{\"enable_mcp\":false,\"enabled_tools\":[\"read_file\"],\"include_project_context\":false,\"outside_workdir\":\"deny\"},\"cost_usd\":0.002,\"usage\":{\"input_tokens\":1200,\"cached_input_tokens\":200,\"output_tokens\":300}}' > \"$out/export.json\"\nprintf '%s' '[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"text\":\"q\"}]},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"text\":\"no\"}]}]'\nprintf '%s' '' >&2\nexit 0\n;;\n*)\nexit 9\n;;\nesac\n",
         "home/.vibe/.env": "MISTRAL_API_KEY=sk-test\n",
-        "home/.vibe/agents/critic-mistral-small.toml": "# agent\n"
+        "home/.vibe/agents/critic-mistral-small.toml": "# agent\n",
+        "home/.config/agent-kit/critique-routing.json": "{\"triage\":{\"model\":{\"client\":\"vibe-mistral-small\"}}}\n"
       },
       "exec": [
         "bin/vibe"
@@ -500,7 +507,8 @@
         "bin"
       ],
       "write": {
-        "home/.config/agent-kit/model-gateway.json": "{\"clients\":{\"vibe\":{\"plan_limits\":[{\"window\":\"day\",\"limit_usd\":0.0002}]}}}\n"
+        "home/.config/agent-kit/model-gateway.json": "{\"clients\":{\"vibe\":{\"plan_limits\":[{\"window\":\"day\",\"limit_usd\":0.0002}]}}}\n",
+        "home/.config/agent-kit/critique-routing.json": "{\"triage\":{\"model\":{\"client\":\"vibe-mistral-small\"}}}\n"
       },
       "roots": [
         "repos/g7/.git/critique"
@@ -519,7 +527,8 @@
         "bin"
       ],
       "write": {
-        "home/.config/agent-kit/model-gateway.json": "{"
+        "home/.config/agent-kit/model-gateway.json": "{",
+        "home/.config/agent-kit/critique-routing.json": "{\"triage\":{\"model\":{\"client\":\"vibe-mistral-small\"}}}\n"
       },
       "roots": [
         "repos/g7/.git/critique"

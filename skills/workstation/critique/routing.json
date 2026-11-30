@@ -161,10 +161,11 @@
     ],
     "changed_lines_threshold": 300,
     "labels": ["risk:high"],
-    "model": { "client": "vibe-mistral-small", "max_price_usd": 0.03, "time_limit_s": 60 }
+    "model": { "address": "paid/qwen3.8-flash", "public_address": "auto/deepseek-flash", "max_price_usd": 0.03, "time_limit_s": 60 }
   },
   "cold_read": {
-    "client": "vibe-mistral-small",
+    "address": "paid/qwen3.8-flash",
+    "public_address": "auto/deepseek-flash",
     "max_price_usd": 0.03,
     "time_limit_s": 60
   },
