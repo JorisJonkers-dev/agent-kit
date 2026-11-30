@@ -206,7 +206,7 @@ impl ChainRunner<'_> {
             history.push(chain(Vec::new()).outcome(&run));
             let ended = run.ok || !is_cannot_start(run.reason.as_deref());
             if !run.ok && !ended {
-                moved = Some((index, run.reason.clone().unwrap_or_else(|| "failed".to_string())));
+                moved = Some((index, run.reason.clone().unwrap_or("failed".to_string())));
             }
             last = Some(run);
             if ended {
@@ -218,7 +218,7 @@ impl ChainRunner<'_> {
 
     /// The result: the last run with the chain beside it, or `unavailable` when no step ran.
     fn finish(&self, address: &str, input: &RunInput, history: History, last: Option<RunResult>) -> Result<Value, GatewayError> {
-        let report = report_of(&history).ok_or_else(|| GatewayError::new("unexpected", "the chain's plan event is missing"))?;
+        let report = report_of(&history).ok_or(GatewayError::new("unexpected", "the chain's plan event is missing"))?;
         let Some(mut run) = last else {
             return Ok(json::object(vec![
                 ("chain", report.to_json()),

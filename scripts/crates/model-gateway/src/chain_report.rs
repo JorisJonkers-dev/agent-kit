@@ -78,7 +78,7 @@ impl ReportStep {
             account: text("account"),
             cost_class: text("cost_class").unwrap_or_default(),
             model: text("model"),
-            state: text("state").unwrap_or_else(|| "not-reached".to_string()),
+            state: text("state").unwrap_or("not-reached".to_string()),
             reason: text("reason"),
             detail: text("detail"),
             run_id: text("run_id"),
@@ -175,13 +175,13 @@ impl ChainReport {
                 step.state = "failed".to_string();
                 step.reason = text("reason");
                 step.detail = text("detail");
-                step.run_id = text("run_id").or_else(|| step.run_id.take());
+                step.run_id = text("run_id").or(step.run_id.take());
             }
             _ => {
                 step.state = "served".to_string();
                 step.reason = None;
                 step.detail = None;
-                step.run_id = text("run_id").or_else(|| step.run_id.take());
+                step.run_id = text("run_id").or(step.run_id.take());
                 step.effort_passed = text("effort_passed");
                 self.served = Some(at);
             }
