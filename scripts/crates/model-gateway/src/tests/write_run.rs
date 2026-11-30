@@ -377,8 +377,10 @@ fn a_writing_run_works_in_a_worktree_of_its_own_and_stages_what_its_delegate_lef
     let result = write.run(&claude_write("")).expect("a result");
 
     let id = text(&result, "run_id").to_string();
-    let worktree = format!("{}/model-gateway/worktrees/{id}", write.common());
+    let worktree = format!("{}/worktrees/{id}", write.state());
     assert_eq!((text(&result, "status"), text(&result, "mode")), ("ok", "write"));
+    // Regression: the worktree is outside the repository's git directory, where Claude Code refuses every edit.
+    assert!(!worktree.starts_with(&write.common()), "{worktree}");
     assert_eq!(text(&result, "branch"), format!("gateway/{id}"));
     assert_eq!(text(&result, "worktree"), worktree);
     assert_eq!(staged(&result), vec!["a.txt".to_string(), "b/c.txt".to_string()]);
@@ -548,7 +550,7 @@ fn a_worktree_that_cannot_be_created_is_a_worktree_failure_and_leaves_no_directo
     let error = write.run(&claude_write("")).expect_err("worktree failure");
 
     assert_eq!((error.code.as_str(), error.message.as_str()), ("worktree-failed", "/repo: cannot create a worktree off main: no room"));
-    let worktrees = format!("{}/model-gateway/worktrees", write.common());
+    let worktrees = format!("{}/worktrees", write.state());
     let left: Vec<_> = std::fs::read_dir(&worktrees).expect("the worktrees directory").flatten().collect();
     assert!(left.is_empty(), "{left:?}");
     // Nothing was launched, staged or checked.
@@ -569,7 +571,7 @@ fn a_kept_list_that_cannot_take_the_worktree_removes_it_and_its_branch_and_propa
     let calls = write.git.calls();
     let removed = calls.iter().find(|call| call.starts_with("remove /repo ")).expect("the worktree is removed");
     let branch = calls.iter().find(|call| call.starts_with("branch /repo gateway/")).expect("the branch is removed");
-    assert!(removed.contains("/model-gateway/worktrees/"), "{removed}");
+    assert!(removed.contains(&format!("{}/worktrees/", write.state())), "{removed}");
     let run_id = removed.rsplit('/').next().expect("the run id");
     assert_eq!(branch, &format!("branch /repo gateway/{run_id}"));
     assert!(write.process.commands().is_empty());
@@ -623,9 +625,11 @@ fn the_gateways_own_worktrees_are_not_watched() {
     let write = machine();
     write.process.answer("claude", answer(CLAUDE_ANSWER));
     write.process.answer("sh", exited(0, "", ""));
-    let kept = format!("{}/model-gateway/worktrees", write.common());
+    // Where this gateway makes them, and where older gateways made them, in the repository's git directory.
+    let kept = format!("{}/worktrees", write.state());
+    let legacy = format!("{}/model-gateway/worktrees", write.common());
     write.git.set(|state| {
-        state.worktrees = Some(Ok(vec![kept.clone(), format!("{kept}/one"), "/other".to_string()]));
+        state.worktrees = Some(Ok(vec![kept.clone(), format!("{kept}/one"), legacy.clone(), format!("{legacy}/two"), "/other".to_string()]));
         state.statuses.insert("/other".to_string(), vec![Ok(String::new())]);
     });
 

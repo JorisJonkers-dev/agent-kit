@@ -110,9 +110,10 @@ critic.
 
 ### 4. Fan out
 
-Run fan-out with `run_dir`. It returns when the slowest critic ends: up to
-the longest `time_limit_s` in routing (8 minutes) plus a minute. Give the
-shell command that long, or run it in the background and wait.
+Run fan-out with `run_dir`. It returns when the slowest critic ends: a try is
+held to 5 minutes (`try_limit_s`), and a failed try is retried at once, so
+allow 11 minutes. A diff cut into windows runs four critics side by side. Give
+the shell command that long, or run it in the background and wait.
 
 For a critic `failed` because its CLI is missing or signed out, quote the
 `detail` and ask whether to continue with the others.

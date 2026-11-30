@@ -135,6 +135,7 @@ pub fn home_config_problem(toml: &str) -> Option<String> {
 /// `mcp_packet.grep`), its status and, for a failed call, the error code (`tool_denied`).
 pub fn tool_calls(stdout: &str) -> Vec<ToolCall> {
     journal_entries(stdout)
+        .unwrap_or_default()
         .iter()
         .filter(|entry| entry.as_ref().and_then(|entry| entry.get("type")).and_then(Value::as_str) == Some("effect"))
         .map(|entry| {
@@ -157,7 +158,7 @@ fn state_of(entry: Option<&Object>) -> Option<&Object> {
 /// one made after the server died. None when every call completed.
 pub fn search_failure(stdout: &str) -> Option<String> {
     let prefix = format!("mcp_{VIBE_SEARCH_SERVER}.");
-    let entries = journal_entries(stdout);
+    let entries = journal_entries(stdout).unwrap_or_default();
     let calls: Vec<&Object> = entries
         .iter()
         .flatten()

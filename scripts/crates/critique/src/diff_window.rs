@@ -91,7 +91,7 @@ pub fn window_diff(diff: &str, budget: i64) -> WindowedDiff {
 }
 
 /// Source files, then tests, then docs; each by changed lines, most first, then by path.
-fn rank_files(mut files: Vec<&DiffSection>) -> Vec<&DiffSection> {
+pub(crate) fn rank_files(mut files: Vec<&DiffSection>) -> Vec<&DiffSection> {
     let changed = |file: &DiffSection| file.hunks.iter().map(|hunk| count_changed_lines(&hunk.text)).sum::<f64>();
     let path = |file: &DiffSection| file.path.clone().unwrap_or_default();
     files.sort_by(|a, b| {

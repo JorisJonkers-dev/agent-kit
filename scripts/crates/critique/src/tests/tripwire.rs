@@ -213,3 +213,28 @@ fn a_tree_lists_its_files_at_any_depth_and_leaves_out_what_is_not_text() {
     assert_eq!(SystemDirs.read_bytes(&format!("{root}/t/b.txt")), Some(b"b".to_vec()));
     assert_eq!(SystemDirs.read_bytes(&format!("{root}/t")), None);
 }
+
+#[test]
+fn a_critic_of_one_window_holds_that_window_only_while_the_run_keeps_every_one() {
+    let sandbox = Sandbox::new();
+    let root = sandbox.text();
+    write(&format!("{root}/packet/a.md"), "A");
+    write(&format!("{root}/packet/sub/b.md"), "B");
+    let manifest = manifest(&sandbox, &sha256_hex(b"B"));
+    let quiet = runtime(&sandbox, Ok(Vec::new()));
+    let tripwire = ReadOnlyTripwire::load(&quiet, &manifest).expect("a tripwire");
+    let windows = vec!["a.md".to_string(), "sub/b.md".to_string()];
+    let second = tripwire.for_window("sub/b.md", &windows);
+    let copy = format!("{root}/critic/packet");
+    let armed = second.arm(&quiet, &copy).expect("armed");
+    assert!(!std::path::Path::new(&format!("{copy}/a.md")).exists());
+    assert_eq!(std::fs::read_to_string(format!("{copy}/sub/b.md")).expect("copied"), "B");
+    assert!(second.check(&quiet, &armed).expect("checked").is_empty());
+    // A critic that reaches into the run's packet is caught, and that packet is put back whole.
+    write(&format!("{root}/packet/a.md"), "edited");
+    write(&format!("{copy}/sub/b.md"), "edited");
+    assert_eq!(second.check(&quiet, &armed).expect("checked"), ["packet: changed sub/b.md", "run packet: changed a.md"]);
+    assert_eq!(std::fs::read_to_string(format!("{root}/packet/a.md")).expect("restored"), "A");
+    assert!(!std::path::Path::new(&format!("{copy}/a.md")).exists());
+    assert_eq!(std::fs::read_to_string(format!("{copy}/sub/b.md")).expect("restored"), "B");
+}

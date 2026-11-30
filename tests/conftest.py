@@ -110,6 +110,9 @@ def _isolated_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest
         if name not in os.environ and (REAL_HOME / default).is_dir():
             monkeypatch.setenv(name, str(REAL_HOME / default))
     monkeypatch.setenv("HOME", str(home))
+    # Setup installs a release's prebuilt tools when this checkout matches a release tag, which
+    # downloads them; no test may do that. The release path has its own shell test.
+    monkeypatch.setenv("AGENT_KIT_BUILD_FROM_SOURCE", "1")
     # Unset rather than set: each falls back to a path under HOME, and a test that sets one
     # itself still can. Some scripts refuse to run while KUBECONFIG is set at all.
     for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "KUBECONFIG"):

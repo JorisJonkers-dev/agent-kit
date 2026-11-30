@@ -146,6 +146,9 @@ def setup_run(
             # install there and a cloud run would put the runner's real npm ahead of the stubs.
             "AK_SYSTEM_PREFIX": str(root / "no-system-prefix"),
             "AGENT_KIT_MERGE": merge_binary(),
+            # These tests exercise the source-build path; the release path (scripts/prebuilt-tools.sh)
+            # is covered by scripts/test-prebuilt-tools.sh and must never reach for the network here.
+            "AGENT_KIT_BUILD_FROM_SOURCE": "1",
             **(extra_env or {}),
         },
     )

@@ -15,6 +15,9 @@
 #   ./setup-workstation.sh --no-mcp        skip MCP registration
 #   ./setup-workstation.sh --no-profiles   only the primary Claude profile
 #   ./setup-workstation.sh --no-prompt     never ask; report what needs a hand
+#   ./setup-workstation.sh --build-from-source
+#                                          build the Rust tools here instead of
+#                                          installing the release's prebuilt ones
 #   ./setup-workstation.sh --cloud         a Claude Code cloud environment's
 #                                          setup script (docs/CLOUD.md)
 #   ./setup-workstation.sh --uninstall     remove what a PREVIOUS install.sh /
@@ -25,6 +28,10 @@
 # Run outside an agent-kit checkout (`curl | bash`), it fetches the kit
 # bundle attached to its own GitHub release and re-runs the copy inside it.
 # AGENT_KIT_SKILLS_BUNDLE_URL overrides where that bundle comes from.
+#
+# The Rust tools are that release's prebuilt ones, checked against its SHA256SUMS, when the
+# kit is a release bundle or a checkout whose build inputs equal a release tag's; otherwise
+# they are built from source (docs/SETUP.md, "Rust tools").
 #
 # Secrets are read from the environment and never written here:
 #   HINDSIGHT_API_TOKEN  -> the memory-api MCP server
@@ -67,9 +74,10 @@ while [ "$#" -gt 0 ]; do
     --no-mcp) DO_MCP=0 ;;
     --no-profiles) DO_PROFILES=0 ;;
     --no-prompt) PROMPT=0 ;;
+    --build-from-source) export AGENT_KIT_BUILD_FROM_SOURCE=1 ;;
     --cloud) CLOUD=1; DO_PROFILES=0 ;;
     --uninstall) UNINSTALL=1 ;;
-    --help|-h) sed -n '2,34p' "$0"; exit 0 ;;
+    --help|-h) sed -n '2,41p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 64 ;;
   esac
   shift
@@ -139,8 +147,9 @@ interactive() {
 # agent-kit-keys signs you in, mints what is missing and stores it; either way
 # env.sh is rewritten and loaded, so this run registers what needs them.
 AGENT_KIT_BIN="${XDG_DATA_HOME:-${HOME:-}/.local/share}/agent-kit/bin"
-# Builds and installs the workstation's Rust tools (agent-kit-keys, litellm-harness,
-# measure-litellm-budget, workstation-kube) into ${AGENT_KIT_BIN}; a failed build leaves them as they were.
+# Installs the workstation's Rust tools (agent-kit-keys, litellm-harness, measure-litellm-budget,
+# workstation-kube) into ${AGENT_KIT_BIN}, from the release or a source build; a failure
+# leaves them as they were.
 workstation_rust_setup() {
   local rc=0 mode=()
   [ "${CHECK_ONLY}" = 1 ] && mode=(--check)
@@ -1565,7 +1574,9 @@ converge_mcp() {
     --declared opencode=memory-api,n8n,n8n-mcp,kubernetes,code-nav,grimoire,outline,playwright,drawio,overleaf \
     --retired memory-mcp,vuetify --private memory-private 2>&1) || rc=$?
   while IFS= read -r line; do [ -n "${line}" ] && log "${line}"; done <<< "${out}"
-  if [ "${rc}" = 127 ]; then warn "agent-kit-merge is not available; MCP servers not converged"; return 0; fi
+  if [ "${rc}" = 127 ]; then
+    warn "agent-kit-merge is not available${MERGE_WHY:-}; MCP servers not converged"; return 0
+  fi
   [ "${rc}" = 0 ] || fail "MCP servers did not converge (see above)"
 }
 
@@ -1580,7 +1591,9 @@ converge_plugins() {
     --retired-markets hindsight \
     --retired-plugins hindsight-memory@hindsight 2>&1) || rc=$?
   while IFS= read -r line; do [ -n "${line}" ] && log "${line}"; done <<< "${out}"
-  if [ "${rc}" = 127 ]; then warn "agent-kit-merge is not available; plugins not converged"; return 0; fi
+  if [ "${rc}" = 127 ]; then
+    warn "agent-kit-merge is not available${MERGE_WHY:-}; plugins not converged"; return 0
+  fi
   [ "${rc}" = 0 ] || fail "plugins did not converge (see above)"
 }
 
@@ -1797,7 +1810,13 @@ use_kit_bundle() {
   # Under curl | bash the rest of this script is still on stdin: drain it so no
   # command below reads it as input and curl is not cut off mid-write.
   [ -t 0 ] || cat >/dev/null
-  AGENT_KIT_BUNDLE_STAGE="${stage}" exec bash "${stage}/installer/setup-workstation.sh" \
+  # The copy in the bundle carries no stamp; hand it the tag of the release it came from, unless
+  # the bundle came from somewhere the tag does not name.
+  local bundle_tag=""
+  [ -n "${AGENT_KIT_SKILLS_BUNDLE_URL:-}" ] \
+    || case "${AGENT_KIT_RELEASE_TAG}" in v[0-9]*) bundle_tag="${AGENT_KIT_RELEASE_TAG}" ;; esac
+  AGENT_KIT_BUNDLE_STAGE="${stage}" AGENT_KIT_BUNDLE_TAG="${bundle_tag}" \
+    exec bash "${stage}/installer/setup-workstation.sh" \
     ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"} </dev/null
 }
 [ "${UNINSTALL}" = 1 ] || use_kit_bundle
@@ -1818,6 +1837,13 @@ export AK_BIN_DIR AK_OPT_DIR
 
 agent_kit_merge() {
   local bin="${AGENT_KIT_MERGE:-}" candidate target="${CARGO_TARGET_DIR:-${KIT_ROOT}/scripts/target}"
+  # A release run uses the release's own agent-kit-merge, never one an older run left behind.
+  if [ -z "${bin}" ] && [ -n "${AGENT_KIT_PREBUILT_MODE:-}" ] \
+    && [ "${AGENT_KIT_PREBUILT_MODE}" != source ]; then
+    echo "the release's agent-kit-merge is not installed yet (setup without --check installs it," \
+      "or use --build-from-source); an older one is not used" >&2
+    return 127
+  fi
   if [ -z "${bin}" ]; then
     for candidate in "${AK_BIN_DIR}/agent-kit-merge" "${HOME}/.local/bin/agent-kit-merge" \
       "${target}/release/agent-kit-merge"; do
@@ -1841,7 +1867,8 @@ agent_kit_merge() {
 # build fails the step instead of passing for an absent tool.
 agent_kit_merge_current() {
   local target="${CARGO_TARGET_DIR:-${KIT_ROOT}/scripts/target}"
-  if [ -z "${AGENT_KIT_MERGE:-}" ] && command -v cargo >/dev/null 2>&1; then
+  if [ -z "${AGENT_KIT_MERGE:-}" ] && command -v cargo >/dev/null 2>&1 \
+    && { [ -z "${AGENT_KIT_PREBUILT_MODE:-}" ] || [ "${AGENT_KIT_PREBUILT_MODE}" = source ]; }; then
     cargo build --release --locked --quiet -p agent-kit-merge \
       --manifest-path "${KIT_ROOT}/scripts/Cargo.toml" </dev/null >&2 \
       || { echo "agent-kit-merge did not build" >&2; return 1; }
@@ -1850,6 +1877,46 @@ agent_kit_merge_current() {
   fi
   agent_kit_merge "$@"
 }
+
+prebuilt_tools_setup() {
+  [ "${UNINSTALL}" = 1 ] && return 0
+  local rc=0 merge registry ready=0 v
+  # Nothing saved by an earlier run counts: every result is made here.
+  for v in ${!AGENT_KIT_PREBUILT_*}; do unset "${v}"; done
+  if [ ! -f "${KIT_ROOT}/scripts/prebuilt-tools.sh" ]; then
+    log "prebuilt tools: this kit has no scripts/prebuilt-tools.sh; building from source"
+    return 0
+  fi
+  # shellcheck disable=SC1091
+  . "${KIT_ROOT}/scripts/prebuilt-tools.sh"
+  PB_LOG=log PB_WARN=warn PB_FAIL=fail
+  # A cloud session builds nothing but needs the merge tool and the instance checker.
+  [ "${CLOUD}" = 1 ] && export AGENT_KIT_PREBUILT_ONLY="agent-kit-merge gold-band-registry"
+  if [ "${CHECK_ONLY}" = 1 ]; then prebuilt_ensure --check || rc=$?; else prebuilt_ensure || rc=$?; fi
+  # A source build leaves the tools to their old places and to cargo, as before.
+  [ "${AGENT_KIT_PREBUILT_MODE:-}" = source ] && return 0
+  [ "${rc}" = 0 ] && [ "${AGENT_KIT_PREBUILT_PENDING:-0}" != 1 ] && ready=1
+  [ "${ready}" = 1 ] || MERGE_WHY=" (the release's agent-kit-merge is not installed yet)"
+  merge="$(pb_dest_of agent-kit-merge)" || merge=""
+  registry="$(pb_dest_of gold-band-registry)" || registry="${HOME}/.local/share/agent-kit/bin/gold-band-registry"
+  # Past this point nothing compiles: not for a failed install either. A tool the caller named
+  # in the environment is an explicit override and is said so; otherwise it is the release's own
+  # binary, or, while that is not installed (failed, --check), one that cannot be started.
+  if [ -n "${AGENT_KIT_MERGE:-}" ]; then
+    warn "AGENT_KIT_MERGE=${AGENT_KIT_MERGE} from the environment is used"" instead of the release's agent-kit-merge"
+  elif [ "${ready}" = 1 ] && [ -x "${merge}" ]; then
+    export AGENT_KIT_MERGE="${merge}"
+  fi
+  if [ -n "${GOLD_BAND_REGISTRY_BIN:-}" ]; then
+    warn "GOLD_BAND_REGISTRY_BIN=${GOLD_BAND_REGISTRY_BIN} from the environment is used"" instead of the release's gold-band-registry"
+  elif [ "${ready}" = 1 ]; then
+    export GOLD_BAND_REGISTRY_BIN="${registry}"
+  else
+    export GOLD_BAND_REGISTRY_BIN="${registry}.release-not-installed"
+  fi
+  return 0
+}
+prebuilt_tools_setup
 
 if [ "${CLOUD}" = 1 ]; then
   . "${KIT_ROOT}/installer/cloud-session.sh"
@@ -2956,7 +3023,7 @@ gold_band_roles() {
     "${args[@]}" --registry "${KIT_ROOT}/registry/estate-tooling.yaml" 2>&1) || rc=$?
   while IFS= read -r line; do [ -n "${line}" ] && log "${line}"; done <<< "${out}"
   if [ "${rc}" = 127 ]; then
-    warn "agent-kit-merge is not available; the Gold Band roles are not converged"
+    warn "agent-kit-merge is not available${MERGE_WHY:-}; the Gold Band roles are not converged"
     return 0
   fi
   if [ "${rc}" = 4 ]; then
@@ -2996,7 +3063,7 @@ gold_band_workflows() {
     "${args[@]}" --registry "${KIT_ROOT}/registry/estate-tooling.yaml" 2>&1) || rc=$?
   while IFS= read -r line; do [ -n "${line}" ] && log "${line}"; done <<< "${out}"
   if [ "${rc}" = 127 ]; then
-    warn "agent-kit-merge is not available; the Gold Band workflow templates are not converged"
+    warn "agent-kit-merge is not available${MERGE_WHY:-};"" the Gold Band workflow templates are not converged"
     return 0
   fi
   if [ "${rc}" = 4 ]; then
@@ -4181,7 +4248,7 @@ for install in installs:
       log "code-nav: not set up in cloud mode"
     else
       if ! command -v code-nav >/dev/null 2>&1; then
-        run_sh 'cargo install --locked --path "${KIT_ROOT}/scripts/crates/code-nav" --root "${HOME}/.local"' || true
+        run_sh 'bash "${KIT_ROOT}/scripts/install-workspace-tools.sh" code-nav' || true
         command -v code-nav >/dev/null 2>&1 \
           || warn "code-nav: code-nav is not on PATH; skipping"
       fi
@@ -9533,8 +9600,8 @@ git_no_agent_attribution
 purge_leaked_runner_workspace_trust /workspace
 log "critique hooks"
 critique_hooks install
-# The critique runner's Rust build: the skill's launcher prefers it once it is
-# installed (there is no node runner), so a failed build changes nothing.
+# The critique runner's Rust install (the release's prebuilt one or a source build): the skill's launcher
+# prefers it once it is installed (there is no node runner), so a failure changes nothing.
 critique_rust_setup() {
   local rc=0 mode=()
   if [ "${CLOUD}" = 1 ]; then
@@ -9546,7 +9613,8 @@ critique_rust_setup() {
   [ "${rc}" = 0 ] || warn "critique runner (rust): not installed (exit ${rc}); the node runner stays"
 }
 critique_rust_setup
-# The build tracker's Rust build, installed on PATH as ~/.local/bin/build-tracker: the
+# The build tracker's Rust install (the release's prebuilt one or a source build) on PATH as
+# ~/.local/bin/build-tracker: the
 # build-tracker skill's launcher prefers it once it is installed, and runs the node bundle
 # until then, so a failed build changes nothing.
 build_tracker_rust_setup() {
@@ -9561,9 +9629,9 @@ build_tracker_rust_setup() {
 }
 build_tracker_rust_setup
 
-# The kit's own command-line tools (registry workspace_tools:), built from its pinned
-# cargo workspace and installed into ~/.local/bin. A failed
-# build or smoke check leaves every installed tool as it was.
+# The kit's own command-line tools (registry workspace_tools:) in ~/.local/bin: the release's
+# prebuilt ones when the kit matches a release (prebuilt_tools_setup above), else built from its
+# pinned cargo workspace. A failed install, build or smoke check leaves every installed tool as it was.
 workspace_tools_setup() {
   local rc=0 mode=() out line
   if [ "${CLOUD}" = 1 ]; then

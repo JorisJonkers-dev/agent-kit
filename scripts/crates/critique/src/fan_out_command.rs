@@ -18,11 +18,12 @@ use crate::fields::Fields;
 use crate::findings::{CriticFinding, FindingBody, PreVerdict, RunFinding};
 use crate::flow_budget::{FlowBudget, InvocationContext, LedgerClient, LedgerRun};
 use crate::locations::{findings_path, manifest_path};
-use crate::manifest::{listed_files, parse_manifest, spec_reference, RunManifest};
+use crate::manifest::{listed_files, PacketFile, parse_manifest, spec_reference, RunManifest};
 use crate::merge::{merge_findings, CriticFindings, Merged};
 use crate::paths::join;
 use crate::plan::plan_limit;
-use crate::prompt::{assemble_prompt, PromptSources};
+use crate::prompt::{assemble_prompt, window_note, PromptSources};
+use crate::stage_table::is_code_stage;
 use crate::refute_round::{body_json, run_json};
 use crate::roster::RosterCritic;
 use crate::routing::CriticClient;
@@ -30,6 +31,8 @@ use crate::runtime::Runtime;
 use crate::tripwire::ReadOnlyTripwire;
 use model_gateway::json::{self, Object, Value};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 /// What one critic's launch left: its findings, its run, the checks its prompt declared, and why the gateway's ledger
 /// would not take the run, where it would not.
@@ -44,15 +47,53 @@ struct Attempt {
 struct Wave<'a> {
     manifest: &'a RunManifest,
     tripwire: ReadOnlyTripwire,
+    /// The tripwire of a critic that reviews window `i` of the diff, which is the run's with the other windows hidden.
+    window_tripwires: Vec<ReadOnlyTripwire>,
     tools: CriticTools,
+    /// The gateway's ledger takes one line at a time, so critics that run side by side log one after another.
+    ledger: Mutex<()>,
 }
 
-fn read(raw: &Value) -> Result<String, ShapeError> {
-    Fields::of(raw, "")?.string("run_dir")
+/// How long one try of a code stage's critic may take, unless the input names another: a window is short, so a critic
+/// that has not answered in this time is failed and retried at once instead of waiting out its routing limit.
+pub const TRY_LIMIT_S: f64 = 300.0;
+
+/// How many critics run side by side when the diff came in windows.
+const PARALLEL: usize = 4;
+
+/// One critic's launch: the critic, and the window of the diff it reviews, if the diff came in windows.
+#[derive(Clone)]
+pub(crate) struct Task {
+    pub(crate) critic: RosterCritic,
+    pub(crate) window: Option<usize>,
+}
+
+fn read(raw: &Value) -> Result<(String, Option<f64>), ShapeError> {
+    let fields = Fields::of(raw, "")?;
+    let limit = if fields.has("try_limit_s") { Some(fields.positive_integer("try_limit_s")?) } else { None };
+    Ok((fields.string("run_dir")?, limit))
+}
+
+/// Every critic once per window of the diff, in roster order, each under the time limit of one try. A critic of a code
+/// stage is held to `try_limit_s` (or [`TRY_LIMIT_S`]) at most, whatever its routing says; other stages keep theirs.
+pub(crate) fn tasks(manifest: &RunManifest, try_limit_s: Option<f64>) -> Vec<Task> {
+    let windows = manifest.code.as_ref().and_then(|code| code.windows.as_ref()).map_or(0, Vec::len);
+    let limit = if is_code_stage(&manifest.stage) { Some(try_limit_s.unwrap_or(TRY_LIMIT_S)) } else { None };
+    let mut tasks = Vec::new();
+    for critic in &manifest.critics {
+        let critic = RosterCritic { time_limit_s: limit.map_or(critic.time_limit_s, |limit| critic.time_limit_s.min(limit)), ..critic.clone() };
+        if windows == 0 {
+            tasks.push(Task { critic: critic.clone(), window: None });
+        }
+        for window in 0..windows {
+            tasks.push(Task { critic: RosterCritic { critic_id: format!("{}-w{}", critic.critic_id, window + 1), ..critic.clone() }, window: Some(window) });
+        }
+    }
+    tasks
 }
 
 pub fn run(raw: &Value, runtime: &Runtime) -> Result<Value, CritiqueError> {
-    let run_dir = read_input("fan-out", read(raw))?;
+    let (run_dir, try_limit_s) = read_input("fan-out", read(raw))?;
     let manifest = read_json_file(runtime, &manifest_path(&run_dir), "invalid-run", parse_manifest)?;
     // A work client served only the nedap roster, which no run has any more: a run that names one is refused, whatever its manifest says.
     if manifest.work.is_none() {
@@ -66,12 +107,14 @@ pub fn run(raw: &Value, runtime: &Runtime) -> Result<Value, CritiqueError> {
     let tripwire = ReadOnlyTripwire::load(runtime, &manifest)?;
     let packet = index_packet(&read_frozen_packet(runtime, &manifest)?, manifest.ticket_check.as_ref().map_or(&[][..], |check| &check.ticket_ids));
     let tools = CriticTools::new(manifest.limits.search.clone(), join(&[&run_dir, "search-proof"]));
-    let wave = Wave { manifest: &manifest, tripwire, tools };
-    let mut outcomes = Vec::new();
-    for critic in &manifest.critics {
-        outcomes.push(attempt(runtime, &wave, critic, None)?);
-    }
-    let retries = retries(runtime, &wave, &outcomes)?;
+    let windows: Vec<String> = manifest.code.as_ref().and_then(|code| code.windows.clone()).unwrap_or_default();
+    let window_tripwires = windows.iter().map(|window| tripwire.for_window(window, &windows)).collect();
+    let wave = Wave { manifest: &manifest, tripwire, window_tripwires, tools, ledger: Mutex::new(()) };
+    let tasks = tasks(&manifest, try_limit_s);
+    let parallel = if windows.len() > 1 { PARALLEL } else { 1 };
+    let jobs: Vec<(Task, Option<String>)> = tasks.iter().cloned().map(|task| (task, None)).collect();
+    let mut outcomes = launch_all(runtime, &wave, &jobs, parallel)?;
+    let retries = retries(runtime, &wave, &tasks, &outcomes, parallel)?;
     outcomes.extend(retries);
     let merged = merge_findings(
         &outcomes.iter().map(|outcome| CriticFindings { critic_id: outcome.run.critic_id.clone(), findings: outcome.findings.clone() }).collect::<Vec<_>>(),
@@ -156,16 +199,43 @@ pub(crate) fn finding_json(merged: &Merged) -> Value {
 
 /// Once the first wave has ended, retries every failed critic that has a fallback left, with today's agy count and
 /// Vibe's plan read again, since the first wave (and any other session on this machine) has added to them.
-fn retries(runtime: &Runtime, wave: &Wave<'_>, first: &[Attempt]) -> Result<Vec<Attempt>, CritiqueError> {
+fn retries(runtime: &Runtime, wave: &Wave<'_>, tasks: &[Task], first: &[Attempt], parallel: usize) -> Result<Vec<Attempt>, CritiqueError> {
     let manifest = wave.manifest;
     let agy = quota_reached(FlowBudget::new(runtime).agy_invocations_today()?, &manifest.limits.antigravity_quota, &manifest.stage).is_some();
     let vibe = plan_limit(runtime, "vibe")?.unable_to_start.is_some();
-    let mut attempts = Vec::new();
     let runs: Vec<&CriticRun> = first.iter().map(|attempt| &attempt.run).collect();
-    for (critic, retry_of) in fallback_retries(manifest, &runs, (agy, vibe)) {
-        attempts.push(attempt(runtime, wave, &critic, Some(retry_of))?);
+    let critics: Vec<RosterCritic> = tasks.iter().map(|task| task.critic.clone()).collect();
+    let jobs: Vec<(Task, Option<String>)> = retries_through(&critics, manifest.distinct_families, &runs, (agy, vibe))
+        .into_iter()
+        .map(|(critic, retry_of)| {
+            let window = tasks.iter().find(|task| task.critic.critic_id == retry_of).and_then(|task| task.window);
+            (Task { critic, window }, Some(retry_of))
+        })
+        .collect();
+    launch_all(runtime, wave, &jobs, parallel)
+}
+
+/// Launches each job, `parallel` at a time, and returns their attempts in the order of the jobs. The first error any
+/// of them gives is the one returned, once the jobs already running have ended.
+fn launch_all(runtime: &Runtime, wave: &Wave<'_>, jobs: &[(Task, Option<String>)], parallel: usize) -> Result<Vec<Attempt>, CritiqueError> {
+    if parallel <= 1 || jobs.len() <= 1 {
+        return jobs.iter().map(|(task, retry_of)| attempt(runtime, wave, task, retry_of.clone())).collect();
     }
-    Ok(attempts)
+    let next = AtomicUsize::new(0);
+    let done: Mutex<Vec<(usize, Result<Attempt, CritiqueError>)>> = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..parallel.min(jobs.len()) {
+            scope.spawn(|| loop {
+                let index = next.fetch_add(1, Ordering::SeqCst);
+                let Some((task, retry_of)) = jobs.get(index) else { break };
+                let result = attempt(runtime, wave, task, retry_of.clone());
+                done.lock().unwrap_or_else(PoisonError::into_inner).push((index, result));
+            });
+        }
+    });
+    let mut done = done.into_inner().unwrap_or_else(PoisonError::into_inner);
+    done.sort_by_key(|(index, _)| *index);
+    done.into_iter().map(|(_, result)| result).collect()
 }
 
 /// One retry per failed critic, through the first of its fallbacks whose family no critic that reviewed, and no earlier
@@ -173,10 +243,13 @@ fn retries(runtime: &Runtime, wave: &Wave<'_>, first: &[Attempt]) -> Result<Vec<
 /// that wrote once may write again. A retry runs with the failed critic's role, lenses, cap and time limit, under its own
 /// critic id, so it has its own packet copy and tripwire, and it has no fallbacks of its own. `blocked` says whether agy
 /// is past its quota and whether Vibe is at its plan limit.
-pub(crate) fn fallback_retries(manifest: &RunManifest, first: &[&CriticRun], blocked: (bool, bool)) -> Vec<(RosterCritic, String)> {
-    let mut taken: Vec<String> = first.iter().filter(|run| run.status == "ok").map(|run| run.family.clone()).collect();
+/// The retry of each failed critic in `critics`, one run each in `first`: a diff in windows has a critic per window.
+pub(crate) fn retries_through(critics: &[RosterCritic], distinct_families: bool, first: &[&CriticRun], blocked: (bool, bool)) -> Vec<(RosterCritic, String)> {
+    let taken: Vec<String> = first.iter().filter(|run| run.status == "ok").map(|run| run.family.clone()).collect();
+    // The families earlier retries took, by the critic they retried: the windows of one critic may share a fallback.
+    let mut retried: Vec<(String, String)> = Vec::new();
     let mut retries = Vec::new();
-    for (critic, outcome) in manifest.critics.iter().zip(first) {
+    for (critic, outcome) in critics.iter().zip(first) {
         if outcome.status != "failed" {
             continue;
         }
@@ -186,10 +259,11 @@ pub(crate) fn fallback_retries(manifest: &RunManifest, first: &[&CriticRun], blo
                 CriticClient::Vibe(_) => blocked.1,
                 _ => false,
             };
-            !held && (!manifest.distinct_families || !taken.iter().any(|family| family == candidate.client_config.family()))
+            let family = candidate.client_config.family();
+            !held && (!distinct_families || (!taken.iter().any(|taken| taken == family) && !retried.iter().any(|(of, took)| took == family && *of != whole_critic(&critic.critic_id))))
         });
         let Some(fallback) = fallback else { continue };
-        taken.push(fallback.client_config.family().to_string());
+        retried.push((whole_critic(&critic.critic_id).to_string(), fallback.client_config.family().to_string()));
         retries.push((
             RosterCritic {
                 client: fallback.client.clone(),
@@ -204,9 +278,28 @@ pub(crate) fn fallback_retries(manifest: &RunManifest, first: &[&CriticRun], blo
     retries
 }
 
+/// A critic's id without the `-w<k>` a window of the diff adds to it.
+fn whole_critic(critic_id: &str) -> &str {
+    match critic_id.rsplit_once("-w") {
+        Some((whole, number)) if !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()) => whole,
+        _ => critic_id,
+    }
+}
+
+/// The packet path of a window of the run's diff.
+fn files_window_path(manifest: &RunManifest, window: usize) -> String {
+    manifest.code.as_ref().and_then(|code| code.windows.as_ref()).map(|windows| windows[window].clone()).unwrap_or_default()
+}
+
 /// Launches one critic in its own copy of the packet, and records the launch in both ledgers.
-fn attempt(runtime: &Runtime, wave: &Wave<'_>, critic: &RosterCritic, retry_of: Option<String>) -> Result<Attempt, CritiqueError> {
-    let manifest = wave.manifest;
+fn attempt(runtime: &Runtime, wave: &Wave<'_>, task: &Task, retry_of: Option<String>) -> Result<Attempt, CritiqueError> {
+    let (manifest, critic) = (wave.manifest, &task.critic);
+    let tripwire = task.window.map_or(&wave.tripwire, |window| &wave.window_tripwires[window]);
+    let files: Vec<PacketFile> = match (task.window, manifest.code.as_ref().and_then(|code| code.windows.as_ref())) {
+        (Some(window), Some(windows)) => listed_files(manifest).into_iter().filter(|file| file.path == windows[window] || !windows.contains(&file.path)).collect(),
+        _ => listed_files(manifest),
+    };
+    let windows_total = manifest.code.as_ref().and_then(|code| code.windows.as_ref()).map_or(0, Vec::len);
     let critic_dir = join(&[&manifest.run_dir, "critics", &critic.critic_id]);
     let role = read_asset(runtime, &format!("roles/{}.md", critic.role))?;
     let mut lenses = Vec::new();
@@ -224,9 +317,13 @@ fn attempt(runtime: &Runtime, wave: &Wave<'_>, critic: &RosterCritic, retry_of: 
     let checks = declared_checks(&texts);
     let prompt = |toolset: &_| {
         let slices = match &manifest.code { Some(code) => code.slices.as_deref().unwrap_or(&[]), None => &[] };
-        assemble_prompt(&sources, &listed_files(manifest), &manifest.stage, slices, toolset)
+        let mut prompt = assemble_prompt(&sources, &files, &manifest.stage, slices, toolset);
+        if let Some(window) = task.window {
+            prompt.text.push_str(&window_note(window + 1, windows_total, &files_window_path(manifest, window)));
+        }
+        prompt
     };
-    let launched = run_critic(runtime, &Launch { tripwire: &wave.tripwire, critic, critic_dir: &critic_dir, prompt: &prompt, retry_of, tools: &wave.tools })?;
+    let launched = run_critic(runtime, &Launch { tripwire, critic, critic_dir: &critic_dir, prompt: &prompt, retry_of, tools: &wave.tools })?;
     let context = InvocationContext {
         flow: manifest.flow.clone(),
         repository: manifest.repository.clone(),
@@ -234,6 +331,7 @@ fn attempt(runtime: &Runtime, wave: &Wave<'_>, critic: &RosterCritic, retry_of: 
         run_id: manifest.run_id.clone(),
         stage: manifest.stage.clone(),
     };
+    let _one_at_a_time = wave.ledger.lock().unwrap_or_else(PoisonError::into_inner);
     let ledger_warning = FlowBudget::new(runtime).log_invocation(&context, &LedgerRun::of(&launched.run), &LedgerClient::of(&critic.client_config), Some(&spec_reference(manifest)))?;
     Ok(Attempt { findings: launched.findings, run: launched.run, checks, ledger_warning })
 }
