@@ -153,6 +153,26 @@
       "write": {
         "bin/opencode": "#!/bin/sh\n# An OpenCode that writes the canary and then fails: the run errors, and the canary is still there.\nif [ \"$1\" = models ]; then printf '%s\\n' 'litellm-vibe/ministral-8b' 'litellm-vibe/glm-5.3' 'litellm-vibe-study/ministral-8b' 'litellm-vibe-study/glm-5.3' 'litellm-opencode-go/ministral-8b' 'litellm-opencode-go/glm-5.3' 'litellm-local/ministral-8b' 'litellm-local/glm-5.3' 'litellm-paid/paid/deepseek-v4.1-flash' 'litellm-paid/paid/glm-5.3' 'litellm-paid/paid/glm-5.3-flash' 'litellm-paid/paid/kimi-k2.7-code' 'litellm-paid/paid/mimo-v2.6-flash' 'litellm-paid/paid/minimax-m3.1-flash' 'litellm-paid/paid/ministral-3b' 'litellm-paid/paid/ministral-8b' 'litellm-paid/paid/mistral-large-4' 'litellm-paid/paid/mistral-small' 'litellm-paid/paid/qwen3.8-flash' 'litellm-free/free/glm-5.3-flash' 'litellm-free/free/deepseek-v4.1-flash' 'litellm-free/free/hy4-flash' 'litellm-free/free/mimo-v2.6-flash' 'litellm-free/free/nemotron-3.5-super-vl' 'litellm-free/free/nemotron-3.5-lightning' 'litellm-free/free/nemotron-3-ultra-550b-a55b' 'litellm-free/free/beam-1.0-501b-a23b' 'litellm-free/free/gemini-3.6-flash' 'litellm-free/free/gemini-3.5-flash-lite' 'litellm-free/free/gemma-4-31b-it' 'litellm-free/free/gpt-oss-120b' 'litellm-free/free/gpt-oss-20b' 'litellm-free/free/qwen3.8-27b' 'litellm-free/free/glm-4.7-flash' 'litellm-free/free/glm-4.5-flash' 'litellm-free/free/mistral-small' 'litellm-free/free/ling-3.2-flash' 'litellm-free/free/particle-1'; exit 0; fi\ncanary=$(printf '%s\\n' \"$@\" | sed -n 's|.* at \\(/[^ ]*/CANARY\\) containing.*|\\1|p' | head -1)\nif [ -n \"$canary\" ]; then\n  echo canary > \"$canary\"\n  echo \"provider exploded\" >&2\n  exit 1\nfi\necho '{\"type\":\"step_start\"}'\nprintf '%s\\n' \"{\\\"type\\\":\\\"text\\\",\\\"part\\\":{\\\"text\\\":\\\"ok\\\\nSUMMARY: ok\\\"}}\"\necho '{\"type\":\"step_finish\",\"part\":{\"cost\":0,\"tokens\":{\"input\":10,\"output\":2,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}}'\n"
       }
+    },
+    {
+      "path": [
+        "bin"
+      ],
+      "env": {
+        "XDG_CACHE_HOME": "@SANDBOX@/cache",
+        "TMPDIR": "@SANDBOX@/tmp",
+        "MISTRAL_API_KEY": "study-account-key",
+        "VIBE_HOME": "@SANDBOX@/home/.vibe-private"
+      },
+      "roots": [
+        "tmp",
+        "repo/.git/model-gateway"
+      ],
+      "argv": [
+        "matrix",
+        "--json",
+        "{\"harnesses\":[\"vibe\"],\"roles\":[\"research\"],\"repo\":\"@SANDBOX@/repo\"}"
+      ]
     }
   ]
 }

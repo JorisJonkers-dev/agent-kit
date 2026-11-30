@@ -53,7 +53,7 @@ pub fn facts(config: &GatewayConfig, catalogue: Option<&LiteLlmCatalogue>, clien
         ("output_per_mtok", price(known.map(|(_, output)| output))),
     ]);
     let route = if group.is_some() {
-        open_code_provider(model).and_then(|provider| provider.strip_prefix("litellm-").map(str::to_string)).unwrap_or_else(|| client.to_string())
+        open_code_provider(model).unwrap_or_default().trim_start_matches("litellm-").to_string()
     } else {
         config.clients.get(client).and_then(|config| config.litellm_route.clone()).unwrap_or_else(|| client.to_string())
     };
