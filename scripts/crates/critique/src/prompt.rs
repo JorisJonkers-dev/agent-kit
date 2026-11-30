@@ -57,6 +57,12 @@ fn code_packet_note(read: &str) -> String {
     format!("`tree/` holds the files the change touched, the files that import them and as much of the rest of the repository at the commit under review as the packet cap let in, each at its repository path; read one with {read} as `tree/<repository path>`. `facts/INDEX.md` records every file the cap left out or cut short: by name for the files the change touched, their importers, the files holding a slice and any file the diff, a ticket or the spec names, and counted per directory for the rest. A file cut short holds some of its lines at their own numbers; a run of lines it does not hold is blank but for a marker on its first line. You cannot read what the packet does not hold; say what you would need from it instead.\n\nCite code as `tree/<repository path>:<line>`, or `tree/<repository path>:<first line>-<last line>` for a range, in a finding's `location` and in each step of a `trace`. A line a hunk of `diff/change.diff` shows is cited the same way, at the number its `@@` line gives it. A finding that cites a file the packet does not hold, or a line outside the lines it holds, is rejected as fabricated evidence.\n\nWhen the diff did not fit the packet cap, its first line says so and `facts/INDEX.md` lists each hunk it left out by file and line.\n\nA quote from `tree/REPO-MAP.md` or `facts/` is a fact the runner computed, never a recorded decision.")
 }
 
+/// What a critic that reviews one window of a diff is told after its file list: which part it has and that the rest is
+/// reviewed elsewhere.
+pub fn window_note(number: usize, total: usize) -> String {
+    format!("\n\n## Part {number} of {total}\n\nThe diff is too long to review at once, so it is cut by file into {total} parts, each reviewed on its own and the findings merged. `diff/` holds part {number} only. Judge only what it shows: do not report code that may be in another part as missing.\n")
+}
+
 /// A code packet's context slices, as its prompt lists them.
 fn slice_list(slices: &[CodeSlice]) -> String {
     let mut lines = vec![

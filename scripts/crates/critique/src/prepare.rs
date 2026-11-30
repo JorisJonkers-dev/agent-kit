@@ -6,6 +6,7 @@
 
 use crate::adr_packet::{read_adr_packet, AdrRequest, ADR_ARTIFACT};
 use crate::allowlist::Entry;
+use crate::diff_split::DEFAULT_WINDOW_BYTES;
 use crate::architecture_packet::read_architecture_packet;
 use crate::check_tickets::{read_checked_tickets, CheckedRead, CheckedTickets};
 use crate::clients::client_readiness;
@@ -77,6 +78,12 @@ struct PrepareInput {
     staged: bool,
     /// The ticket a ticket review delivers.
     ticket: Option<String>,
+    /// A code stage's re-review: the commit the last review ended at.
+    since: Option<String>,
+    /// A code stage's diff without its test and doc files.
+    source_only: bool,
+    /// The most bytes of diff one critic reads at a time.
+    window_bytes: usize,
     /// The plan stage's plan file; `None` means the one the draft's tracker convention names.
     plan: Option<String>,
     /// Whether the run asked for the free-only roster (`"roster": "free"`): only free models, so only a repository the
@@ -113,7 +120,10 @@ fn read_input(raw: &Value) -> Result<PrepareInput, CritiqueError> {
         StagedInputError::Refused(error) => error,
     })?;
     let ticket = fields.optional_string("ticket").map_err(shape)?;
-    Ok(PrepareInput { stage, orchestrator_family, repo, spec, feature, decision_summary, comments, references, adrs, flow, previous_run_dir, depth, base, head, staged, ticket, plan, free, tier_review })
+    let since = fields.optional_string("since").map_err(shape)?;
+    let source_only = if fields.has("source_only") { fields.boolean("source_only").map_err(shape)? } else { false };
+    let window_bytes = if fields.has("window_bytes") { fields.positive_integer("window_bytes").map_err(shape)? as usize } else { DEFAULT_WINDOW_BYTES };
+    Ok(PrepareInput { since, source_only, window_bytes, stage, orchestrator_family, repo, spec, feature, decision_summary, comments, references, adrs, flow, previous_run_dir, depth, base, head, staged, ticket, plan, free, tier_review })
 }
 
 /// What the stage critiques, whose labels and text its depth signals read.
@@ -417,6 +427,12 @@ fn code_value(code: &CodeSourceOut, staged_diff: Option<&str>) -> Value {
     if let Some(staged) = staged_diff {
         pairs.push(("staged_diff", Value::str(staged)));
     }
+    if let Some(since) = &code.since {
+        pairs.push(("since", Value::str(since)));
+    }
+    if !code.windows.is_empty() {
+        pairs.push(("windows", strings_value(&code.windows)));
+    }
     json::object(pairs)
 }
 
@@ -487,7 +503,7 @@ fn contents(runtime: &Runtime, repository: &Resolved, input: &PrepareInput, head
 
 fn code_contents(runtime: &Runtime, repository: &Resolved, tracker: &Tracker, input: &PrepareInput, spec: &str, head: &str) -> Result<Read, CritiqueError> {
     let routing = load_routing(runtime)?;
-    let request = CodeRequest { stage: &input.stage, spec, ticket: input.ticket.as_deref(), base: input.base.as_deref(), head, comments: input.comments, limits: &routing.packet };
+    let request = CodeRequest { stage: &input.stage, spec, ticket: input.ticket.as_deref(), base: input.base.as_deref(), head, since: input.since.as_deref(), source_only: input.source_only, window_bytes: input.window_bytes, comments: input.comments, limits: &routing.packet };
     match read_code_packet(runtime, repository, tracker, &request)? {
         Packet::Refused(refusal) => Ok(Read::Refused(refusal)),
         Packet::Read(packet) => read(Contents {

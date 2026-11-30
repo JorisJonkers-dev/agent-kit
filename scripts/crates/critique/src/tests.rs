@@ -11,6 +11,7 @@ mod critic_clients;
 mod critic_run;
 mod critic_tools;
 mod diff_filter;
+mod diff_split;
 mod evidence_corpus;
 mod fan_out;
 mod findings;

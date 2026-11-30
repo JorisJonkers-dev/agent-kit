@@ -6,7 +6,8 @@
 //! references; and a capped `tree/` read from git's object store, filled with the context slices around the change
 //! first, then the changed files, their importers and the rest of the tree, with `facts/INDEX.md` recording every drop.
 
-use crate::code_change::read_change;
+use crate::code_change::{read_change, ReadChange};
+use crate::diff_split::{source_only_diff, split_diff};
 use crate::code_nav;
 use crate::code_sample::{sample_code_tree, slice_reason, CodeSampleRequest};
 use crate::context_slices::{context_slices, ChangedFile};
@@ -34,6 +35,12 @@ pub struct CodeRequest<'a> {
     pub base: Option<&'a str>,
     /// The commit under review.
     pub head: &'a str,
+    /// A re-review: the commit the last review ended at. The diff then runs from it to the head.
+    pub since: Option<&'a str>,
+    /// Leave test and doc files out of the diff.
+    pub source_only: bool,
+    /// The most bytes of diff one window holds; a diff over it goes in several windows.
+    pub window_bytes: usize,
     pub comments: bool,
     /// Routing's packet limits.
     pub limits: &'a PacketLimits,
@@ -57,6 +64,10 @@ pub struct CodeSourceOut {
     pub head: String,
     pub head_commit: String,
     pub slices: Vec<CodeSliceSource>,
+    /// The commit a re-review started from, when it was one.
+    pub since: Option<String>,
+    /// The packet path of each window of the diff, when it came in several.
+    pub windows: Vec<String>,
 }
 
 pub struct CodePacket {
@@ -117,8 +128,16 @@ pub fn read_code_packet(runtime: &Runtime, repository: &Resolved, tracker: &Trac
         return Err(CritiqueError::new("invalid-input", "ticket-review needs ticket: the ticket the change delivers"));
     }
     let root = repository.root.as_str();
-    let read = read_change(runtime, root, base, request.head, limits)?;
+    if let Some(since) = request.since {
+        runtime.git.resolve_commit(root, since).map_err(|detail| CritiqueError::new("invalid-input", format!("since {since} names no commit: {detail}")))?;
+    }
+    let read = read_change(runtime, root, request.since.unwrap_or(base), request.head, limits)?;
+    let read = if request.source_only { ReadChange { diff: source_only_diff(&read.diff), ..read } } else { read };
+    let windows = split_diff(&read.diff, request.window_bytes);
+    // The cap is met per critic, which reads one window, so the largest window is what it is checked against.
+    let largest = if windows.len() > 1 { windows.iter().max_by_key(|window| window.len()).cloned() } else { None };
     let (base_commit, head_commit) = (read.base_commit.clone(), read.head_commit.clone());
+    let since_commit = request.since.map(|_| base_commit.clone());
     let spec = match tracker.artifact(runtime, request.spec, request.comments)? {
         ArtifactRead::Refused(refusal) => return Ok(Packet::Refused(refusal)),
         ArtifactRead::Read(spec) => spec,
@@ -164,7 +183,7 @@ pub fn read_code_packet(runtime: &Runtime, repository: &Resolved, tracker: &Trac
         tracked: &tree.tracked,
         excluded: tree.excluded,
         left_out: &read.left_out,
-        diff: &read.diff,
+        diff: largest.as_deref().unwrap_or(&read.diff),
         document_bytes: documents.iter().map(|file| file.text.len() as i64).sum(),
         repo_map: &repo_map,
         changed: &changed,
@@ -178,7 +197,13 @@ pub fn read_code_packet(runtime: &Runtime, repository: &Resolved, tracker: &Trac
         Ok(sample) => sample,
         Err(refusal) => return Ok(Packet::Refused(refusal)),
     };
-    let mut files = vec![UnfrozenFile::new("diff", "diff/change.diff", &format!("{base_commit}..{head_commit}"), &sample.diff)];
+    let reference = format!("{base_commit}..{head_commit}");
+    let window_paths: Vec<String> = if largest.is_some() { (1..=windows.len()).map(|number| format!("diff/part-{number:02}.diff")).collect() } else { Vec::new() };
+    let mut files = if largest.is_some() {
+        windows.iter().zip(&window_paths).map(|(window, path)| UnfrozenFile::new("diff", path, &reference, &format!("{}{window}", window_note(path, &window_paths)))).collect()
+    } else {
+        vec![UnfrozenFile::new("diff", "diff/change.diff", &reference, &sample.diff)]
+    };
     files.extend(documents);
     files.push(UnfrozenFile::new("fact", REPO_MAP_PATH, &head_commit, &repo_map.text));
     files.push(UnfrozenFile::new("fact", FACTS_INDEX_PATH, &head_commit, &sample.index));
@@ -199,9 +224,17 @@ pub fn read_code_packet(runtime: &Runtime, repository: &Resolved, tracker: &Trac
             head: request.head.to_string(),
             head_commit,
             slices: sliced,
+            since: since_commit,
+            windows: window_paths,
         },
         dropped_files: sample.dropped,
         files,
         spec_reference: spec.reference,
     }))
+}
+
+/// The first line of a window's file: which part of the diff it is, and that the other parts are reviewed on their own.
+fn window_note(path: &str, windows: &[String]) -> String {
+    let number = windows.iter().position(|window| window == path).map_or(0, |index| index + 1);
+    format!("Part {number} of {} of the change's diff. The other parts are reviewed on their own, so judge only what this part shows.\n", windows.len())
 }

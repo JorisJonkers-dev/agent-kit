@@ -31,7 +31,7 @@ runner's.
 
 ## Arguments
 
-`/review-pr [spec] [base] [base|deep]`
+`/review-pr [spec] [base] [base|deep] [since <commit>]`
 
 - **spec**: the issue (`181`, `#181`, an issue URL) or, with a local markdown
   tracker, the spec's path. Without one, use the spec whose tickets this
@@ -40,6 +40,10 @@ runner's.
   repository's default branch (`origin/HEAD`, else `origin/main`).
 - **base** or **deep**: the **depth**. Pass it as `"depth"` only when the
   owner named it.
+- **since**: a re-review after a fix round. The commit the last review ended
+  at (`code.head_commit` of that run's manifest); the critics then read only
+  `since..head`. Pass it as `"since"`; without it the review covers the whole
+  change from `base`.
 
 The head is the committed `HEAD` of the feature branch. Uncommitted work is
 outside the review, so ask the owner to commit it first.
@@ -63,7 +67,8 @@ DeepSeek `deepseek`, Gemini `google`.
 ### 1. Prepare
 
 Run prepare with `stage: "feature-review"`, `orchestrator_family`, `repo`
-(`git rev-parse --show-toplevel`), `spec`, `base`, and `depth` when given.
+(`git rev-parse --show-toplevel`), `spec`, `base`, `depth` when given, and `since` for a re-review. Add
+`"source_only": true` when the review should leave the tests and docs out.
 The run's flow defaults to the spec's reference, so this stage's Vibe spend
 counts against the same cap as the spec's other stages.
 
@@ -90,9 +95,10 @@ critic.
 
 ### 2. Fan out
 
-Run fan-out with `run_dir`. It returns when the slowest critic ends: up to
-the longest `time_limit_s` in routing (12 minutes) plus a minute. Give the
-shell command that long, or run it in the background and wait.
+Run fan-out with `run_dir`. It returns when the slowest critic ends: a try is
+held to 5 minutes (`try_limit_s`), and a failed try is retried at once, so
+allow 11 minutes. A diff cut into windows runs four critics side by side. Give
+the shell command that long, or run it in the background and wait.
 
 For a critic `failed` because its CLI is missing or signed out, quote the
 `detail` and ask whether to continue with the others.
