@@ -667,3 +667,28 @@ pub(super) fn a_result() -> RunResult {
         chain: None,
     }
 }
+
+fn run_command_line(machine: &Machine, json: &str) -> crate::cli::CliResult {
+    let argv: Vec<String> = ["run", "--json", json].iter().map(|word| (*word).to_string()).collect();
+    crate::cli::run_cli(&argv, &machine.runtime)
+}
+
+#[test]
+fn a_tier_stands_where_the_model_stands_and_names_nothing_else() {
+    let machine = machine();
+    let base = r#""workflow":"w","mode":"read-only","prompt":"p""#;
+    for (extra, why) in [
+        (r#","tier":5"#, "tier must be a non-empty string"),
+        (r#","tier":"""#, "tier must be a non-empty string"),
+        (r#","tier":"tier-review","model":"x""#, "name tier alone"),
+        (r#","tier":"tier-review","profile":"research""#, "name tier alone"),
+    ] {
+        let result = run_command_line(&machine, &format!("{{{base}{extra}}}"));
+        assert_ne!(result.exit_code, 0, "{extra}");
+        assert!(format!("{}{}", result.stdout, result.stderr).contains(why), "{extra}: {}{}", result.stdout, result.stderr);
+    }
+    // A tier the defaults do not state is a model the gateway cannot place, as any other name would be.
+    let named = run_command_line(&machine, &format!(r#"{{{base},"tier":"tier-nowhere"}}"#));
+    assert_ne!(named.exit_code, 0);
+    assert!(!format!("{}{}", named.stdout, named.stderr).contains("name tier alone"), "{}{}", named.stdout, named.stderr);
+}
