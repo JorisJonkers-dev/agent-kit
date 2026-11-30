@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 /// Paths (or directory prefixes ending in `/`) that may still say it, and why.
-const ALLOWED: [(&str, &str); 9] = [
+const ALLOWED: [(&str, &str); 10] = [
     ("CHANGELOG.md", "release-please history"),
     ("docs/adr/", "historical decision records: ADR text records what was decided when Pi existed"),
     ("docs/specs/", "the Gold Band spec and its ticket graph record what was specified and built then"),
@@ -18,6 +18,7 @@ const ALLOWED: [(&str, &str); 9] = [
     ("docs/REGISTRY.md", "documents the retired record, with Pi as its example"),
     ("installer/git-hooks/allowed-identities", "the commit hook refuses an author named for a coding agent"),
     ("tests/test_registry_render.py", "asserts the retirement"),
+    ("scripts/crates/ci-helpers/tests/no_pi.rs", "this guard names the spellings it looks for"),
 ];
 
 fn root() -> PathBuf {
