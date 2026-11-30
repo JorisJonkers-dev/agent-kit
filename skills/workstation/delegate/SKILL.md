@@ -40,6 +40,9 @@ model-gateway usage --json '{}'
   another client in the same or a cheaper cost class, or keep it.
 - A model with `"tier": null` is never picked: nobody has judged what it
   handles well.
+- Each model's `effort` says which reasoning levels it is known to accept, which are
+  `settable_now` and whether it `can_set_now` (or `unknown`, or `unsupported`). Ask for an
+  effort only with a level listed in `settable_now`; the rules are in [after-choosing-the-model.md](after-choosing-the-model.md).
 - `models` also lists the delegation `profiles`, each with the models it leaves
   for this repository (cheapest first) or the reason it leaves none. A profile
   owns the allowed models and the tool scope; name one as `profile` on the run

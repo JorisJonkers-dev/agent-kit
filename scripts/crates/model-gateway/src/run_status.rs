@@ -91,6 +91,9 @@ pub struct RunView {
     pub route_capture: Option<String>,
     pub gateway_fallback: bool,
     pub retry: bool,
+    /// The effort the run asked for and the option its client was given, from its `effort` event. What was
+    /// asked and passed, never what the provider used.
+    pub effort: Option<(String, String)>,
 }
 
 impl RunView {
@@ -133,6 +136,7 @@ impl RunView {
         members.extend(self.ended_ms.map(|at| ("ended_at", Value::str(&to_iso(at)))));
         members.extend(self.reason.as_deref().map(|reason| ("reason", Value::str(reason))));
         members.extend(self.failure.clone().map(|failure| ("failure", failure)));
+        members.extend(self.effort.as_ref().map(|(requested, option)| ("effort", json::object(vec![("option_passed", Value::str(option)), ("requested", Value::str(requested))]))));
         members.extend(self.client_pid.map(|pid| ("client_pid", Value::Num(f64::from(pid)))));
         members.extend(self.sandbox.as_deref().map(|name| ("sandbox", Value::str(name))));
         json::object(members)
@@ -156,6 +160,7 @@ pub fn summary_of(event: &Value) -> String {
         "cancel" => format!("by {}: {}", text("by"), text("reason")),
         "process.started" => format!("pid {}", num("pid")),
         "sandbox.started" => format!("sandbox {}", text("name")),
+        "effort" => format!("asked for {}, client given {}", text("requested"), text("option_passed")),
         _ => ["text", "gen_ai.tool.name", "name", "message", "tool", "summary", "route"].iter().find_map(|key| text_of(&data, key)).unwrap_or_else(|| json::compact(&Value::Obj(data.clone()))),
     };
     line.replace('\n', " ").chars().take(160).collect()
@@ -201,6 +206,7 @@ pub fn view_of(runtime: &Runtime, run: &IndexedRun, now_ms: i64) -> RunView {
         route_capture: None,
         gateway_fallback: false,
         retry: false,
+        effort: None,
     };
     let mut stalled_at: Option<f64> = None;
     for event in &events {
@@ -237,6 +243,7 @@ pub fn view_of(runtime: &Runtime, run: &IndexedRun, now_ms: i64) -> RunView {
             }
             "fallback" => view.gateway_fallback = true,
             "retry" => view.retry = true,
+            "effort" => view.effort = text_of(&data, "requested").zip(text_of(&data, "option_passed")),
             "usage" => {
                 view.tokens_in += number_of(&data, "gen_ai.usage.input_tokens").unwrap_or(0.0);
                 view.tokens_out += number_of(&data, "gen_ai.usage.output_tokens").unwrap_or(0.0);

@@ -350,6 +350,7 @@ fn result(ok: bool) -> RunResult {
         retry: None,
         rewrite: None,
         routing: crate::routing::Routing::unseen("opencode"),
+        effort: None,
     }
 }
 

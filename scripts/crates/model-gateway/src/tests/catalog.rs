@@ -80,6 +80,7 @@ fn gathered(catalogue: Option<&str>, profiles: Value) -> Gathered {
         permitted,
         profiles,
         policy_reason: "policy".into(),
+        effort: std::collections::BTreeMap::new(),
     }
 }
 
@@ -397,4 +398,22 @@ fn a_deployment_naming_a_key_the_registry_does_not_mint_adds_no_pool() {
     view.pools = vec![crate::catalog::Pool { key: "K".into(), route: "vibe".into(), cap_eur: None, duration: None, spend_eur: None }];
     let json = crate::json::compact(&view.to_json());
     assert!(json.contains(r#"{"key":"K","route":"vibe","monthly_cap_eur":"none","budget_duration":null,"spend_eur":"unknown"}"#), "{json}");
+}
+
+#[test]
+fn a_row_carries_what_each_client_that_runs_it_accepts_of_the_effort_and_the_table_prints_it() {
+    let mut held = gathered(Some(CATALOGUE), profiles());
+    let known = |levels: &str| parse(&format!(r#"{{"status":"known","levels":{levels},"default":"unknown","source":"config"}}"#)).expect("JSON");
+    held.effort.insert(("pi-vibe".into(), "glm-5.3".into()), known(r#"["off"]"#));
+    held.effort.insert(("pi-opencode-go".into(), "glm-5.3".into()), parse(r#"{"status":"unknown","reason":"r"}"#).expect("JSON"));
+    let view = build(&held, &Filter::default());
+    let glm = row(&view, "glm-5.3");
+    assert_eq!(
+        crate::json::compact(&glm.effort),
+        r#"{"pi-vibe":{"status":"known","levels":["off"],"default":"unknown","source":"config"},"pi-opencode-go":{"status":"unknown","reason":"r"}}"#
+    );
+    assert!(view.to_table().contains("    effort: pi-vibe knows off (default unknown, config), settable now none, cannot set now; pi-opencode-go unknown\n"), "{}", view.to_table());
+    assert!(crate::json::compact(&view.to_json()).contains(r#""effort":{"pi-vibe":{"status":"known""#));
+    // A row nothing runs has no client to say anything of.
+    assert_eq!(crate::json::compact(&row(&view, "claude-sonnet-5-5").effort), "{}");
 }

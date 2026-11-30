@@ -120,7 +120,7 @@ fn a_repository_an_empty_directory_or_a_git_that_cannot_say_adds_no_read() {
 }
 
 fn request(mode: Option<RunMode>) -> LaunchRequest {
-    LaunchRequest { model: "m".into(), time_limit_s: 1.0, max_price_usd: None, mode, provider: None }
+    LaunchRequest { model: "m".into(), time_limit_s: 1.0, max_price_usd: None, mode, provider: None, effort: None }
 }
 
 #[test]

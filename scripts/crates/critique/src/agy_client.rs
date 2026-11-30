@@ -93,6 +93,7 @@ pub fn agy_review(runtime: &Runtime, launch: &CriticLaunch<'_>, config: &AgyCrit
             max_price_usd: None,
             mode: None,
             provider: None,
+            effort: None,
         },
         binary: config.binary.clone(),
         client: gateway_client(config.gateway.as_ref(), "agy")?,

@@ -22,9 +22,10 @@ pub const FAILURE_TAIL_CHARS: usize = 1000;
 /// the same terms, so none is retried. Refusals are errors that stop the call before anything is launched; the
 /// codes are listed here as well so one that surfaces as a result's reason (the caps and the grants) is still
 /// never retried.
-const REFUSAL_REASONS: [&str; 18] = [
+const REFUSAL_REASONS: [&str; 19] = [
     "cancelled",
     "cap-exceeded",
+    "effort-refused",
     "grant-expiring",
     "no-grant",
     "invalid-config",

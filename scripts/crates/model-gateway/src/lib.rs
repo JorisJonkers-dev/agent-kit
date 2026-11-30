@@ -22,6 +22,8 @@ pub mod cli;
 pub mod commands;
 pub mod config;
 pub mod config_parse;
+pub mod effort;
+pub mod effort_image;
 pub mod error;
 pub mod escalation;
 pub mod escalation_run;

@@ -104,7 +104,31 @@ characters. It takes "workflow", "client" (vibe, agy, claude, opencode or
 hermes), "model", "mode", "prompt", and optionally "repo", "carries" (code and
 history), "time_limit_s" (900 by default), "max_price_usd" (Vibe only),
 "provider" (which a hermes run must name, and which this machine must allow),
-"escalate", "family_binding" and "max_attempts".
+"escalate", "family_binding", "max_attempts" and "effort".
+"effort" sets the reasoning effort in the client's own word, given to the client as it was asked (only
+claude takes it, as --effort). models lists, under "effort" for each model, the "levels" it is known to
+accept, the "default" ("unknown" when nobody states one), where they came from ("source": live, config or
+declared, "basis" naming the primary source, spelled out once in "effort_sources"), "settable_now" (the
+known levels the saved check of the client's sandbox image lists in its own --help), "can_set_now" with
+"why_not" when it cannot, and "image_check" (not checked, passed or failed, which models only reads). A model
+whose levels nothing verified names says "status": "unknown", and a client the gateway sets no effort on
+(codex, hermes, antigravity, which cannot run through the gateway) says "unsupported", never an empty list;
+catalog lists them per client. An organization's limit on Claude Code can silently run a level lower: the
+gateway cannot see it, and a run's record shows only what was requested and the option passed ("effort_notice").
+An effort that is not a known level, that contradicts the one a model id names, or whose levels are unknown is
+refused with "effort-refused", naming the levels, before anything is checked, reserved, started or spent.
+Only then, and after the data policy, the free-only rule and the grant and price checks, is the client's
+sandbox image checked once per digest: a throwaway sandbox with no mount but an empty directory, no credential
+and no network (created with --deny-network, and shown closed by sbx's own policy for eight targets over TCP
+and UDP before anything runs) runs only the client's --version and --help, which must show the option's own
+entry (and, where it lists words, the effort) and a version the primary source accepts; the result is saved,
+and an effort goes only to that digest. A dry run makes no check: it takes an effort only from a saved pass.
+Nothing is rounded, mapped, dropped or changed, a retry keeps it, and a batch checks every delegation's before
+any starts. An escalation, fall-through or free-fallback candidate whose saved check does not let the effort
+through is skipped and the result's "skipped" says why. The result, the ledger line and status carry
+"effort": {"requested", "option_passed"}, which is what was asked and what the client was given, not what the
+provider used. A run by --profile, --harness or --tier takes "effort" too, keeps the model the gateway picks,
+and is refused the same way when that model does not accept it.
 Instead of "client" and "model", a run may name a delegation role: --profile
 ROLE (or "profile") and --harness H (or "harness"), where the role is a
 delegation profile (research, implement, critique, red-team, refute, triage, or

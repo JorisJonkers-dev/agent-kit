@@ -13,6 +13,7 @@ use crate::caps::Estimate;
 use crate::client_run::{ClientRun, ClientRunError, ClientRunRequest};
 use crate::config::{ClientConfig, CostClass, GatewayConfig, ModelEntry, ToolList, ToolScope};
 use crate::config_parse::load_config;
+use crate::effort::Requested;
 use crate::error::GatewayError;
 use crate::escalation_run::{AttemptError, AttemptOptions, AttemptedRun, Delegation, EscalatedRun};
 use crate::extras::RunExtras;
@@ -94,6 +95,8 @@ pub struct RunResult {
     pub rewrite: Option<Rewrite>,
     /// What LiteLLM's response headers said of how the run was routed; written on the ledger line, not on the result.
     pub routing: Routing,
+    /// The effort the run asked for and the option its client was given. Not what the provider used.
+    pub effort: Option<Requested>,
 }
 
 impl RunResult {
@@ -140,6 +143,7 @@ impl RunResult {
             ("cleanup_warning", self.cleanup_warning.as_deref().map(Value::str)),
             ("warnings", (!self.warnings.is_empty()).then(|| Value::Arr(self.warnings.iter().map(|line| Value::str(line)).collect()))),
             ("rewritten", self.rewrite.as_ref().map(Rewrite::to_json)),
+            ("effort", self.effort.as_ref().map(Requested::to_json)),
         ];
         members.extend(optional.into_iter().filter_map(|(key, value)| value.map(|value| (key, value))));
         members.extend(self.fallback.iter().flat_map(FallbackReport::members));
@@ -354,6 +358,7 @@ impl RunCommand<'_> {
         let estimate = (CapGuard { runtime: self.runtime }).estimate(input, placed.entry.as_ref(), &placed.config)?;
         self.require_workflow_open(&input.workflow)?;
         let cap = self.cap_source(cost_class, input)?;
+        self.require_image_checked(input)?;
         Ok(Checked {
             repository: placed.repository,
             client: placed.client,
@@ -419,6 +424,11 @@ impl RunCommand<'_> {
             Some(_) => CapSource::MeteredPersonal,
             None => self.cap_source(cost_class, input)?,
         };
+        // The last refusal before anything is taken: an effort goes only to an image whose client was checked to take it.
+        if let Err(error) = self.require_image_checked(input) {
+            let released = (CapGuard { runtime: self.runtime }).release(held, self.runtime.clock.now_ms());
+            return Err(with_release_note(error, released).into());
+        }
         let started_at = self.runtime.clock.now_ms();
         let started_ms = self.runtime.clock.monotonic_ms();
         let (run_dir, id) = match held {
@@ -469,6 +479,9 @@ impl RunCommand<'_> {
         if let Some(retry) = &options.retry {
             events.record("retry", retry.to_json());
         }
+        if let Some(effort) = input.effort.as_deref() {
+            events.record("effort", Requested::of(&input.client, effort).to_json());
+        }
         let delegated = self.delegate(&Delegated {
             started_at,
             started_ms,
@@ -517,6 +530,15 @@ impl RunCommand<'_> {
         self.runtime.files.write_text(&join(&[&run_dir, "result.json"]), &text).map_err(GatewayError::from_fs)?;
         events.finish(finished_data(&result));
         Ok(result)
+    }
+
+    /// Checks the sandbox image an effort would go to, making the check when none is saved; a run that asks for no
+    /// effort neither starts nor reads anything here.
+    fn require_image_checked(&self, input: &RunInput) -> Result<(), GatewayError> {
+        match input.effort.as_deref() {
+            Some(effort) => crate::effort_image::ensure_checked(self.runtime, &input.client, &input.model, effort),
+            None => Ok(()),
+        }
     }
 
     /// A metered-employer delegation that starts later than its plan was checked (a batch's dependent) needs its
@@ -583,6 +605,8 @@ impl RunCommand<'_> {
             None => None,
         };
         let repository = self.permission(input, &config, &family)?;
+        // Last, so every other refusal (the data policy, the profile, the provider) is the one a caller reads first.
+        crate::effort::require(input)?;
         Ok(Placed { repository, client, config, entry, family, root })
     }
 
@@ -813,6 +837,7 @@ impl RunCommand<'_> {
             retry: None,
             rewrite: None,
             routing,
+            effort: input.effort.as_deref().map(|effort| Requested::of(&input.client, effort)),
         })
     }
 
@@ -843,6 +868,7 @@ impl RunCommand<'_> {
                         max_price_usd: input.max_price_usd,
                         mode: Some(input.mode),
                         provider: if client == RunClient::Pi { Some(crate::run::pi_provider(&input.client)) } else { input.provider.clone() },
+                        effort: input.effort.clone(),
                     },
                     binary: binary.to_string(),
                     client,
@@ -915,6 +941,8 @@ impl RunCommand<'_> {
             ("litellm_cost_usd", routing.litellm_cost_usd.map(Value::Num)),
             // How the tier of a `--tier` run was chosen: asked for, chosen, why, and the signals read.
             ("tier_decision", self.decision.clone()),
+            // The effort asked for and the option the client was given, which the provider may not have honoured.
+            ("effort", result.effort.as_ref().map(Requested::to_json)),
         ];
         members.extend(optional.into_iter().filter_map(|(key, value)| value.map(|value| (key, value))));
         // A batch's tag goes last, as the node runner spreads it.
@@ -948,6 +976,14 @@ fn held_to(input: &RunInput, reservation: Option<&Reservation>) -> RunInput {
     held.max_price_usd = Some(reservation.estimate.usd);
     held.time_limit_s = input.time_limit_s.min(reservation.time_limit_s);
     held
+}
+
+/// A refusal, with a note when the reservation it held could not be given back: the release error never replaces the refusal.
+pub(crate) fn with_release_note(refusal: GatewayError, released: Result<(), GatewayError>) -> GatewayError {
+    match released {
+        Ok(()) => refusal,
+        Err(failure) => GatewayError::new(&refusal.code, format!("{}; the reservation it held was not released: {}", refusal.message, failure.message)),
+    }
 }
 
 /// The directory temporary directories go in: `TMPDIR`, else `TMP`, else `TEMP`, else `/tmp`, as Node's `os.tmpdir()`.

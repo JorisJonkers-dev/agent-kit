@@ -98,5 +98,17 @@ the owner's opt-in to the Workflow tool for those tasks.
   start) with the cause; keep the task or pick another model of the family. Pass
   `"family_binding": false` only when any family may answer, and then read the summary: it
   opens with `escalated from <family> (...) to <family>` when another family answered.
+- Reasoning effort is optional: send `"effort"` only with a level the model's `effort` entry in
+  `models` lists under `settable_now`, in the client's own word, and only when `can_set_now` is true
+  (today that is Claude's five levels on its three declared models once their image is checked;
+  everything else is `unknown` or `unsupported`, and `off` is never listed). An organization's limit
+  can silently run a level lower, and the gateway cannot see it (`effort_notice`). Nothing is
+  rounded or mapped, so any other level is refused with `effort-refused` before anything is reserved, started or spent.
+  The first request that asks for an effort checks the client's sandbox image once. Do not change
+  the level to get past a refusal: pick a model that lists it, or send none. A retry keeps the
+  effort; a swap skips a model whose saved check does not let it through, and the result's
+  `skipped` says which. A profile, harness or tier run keeps the model the gateway picks and is
+  refused if it does not accept the effort. The result's `effort` says what was asked and what
+  the client was given, never what the provider used.
 - The gateway enforces the caps and the grants. When it refuses, do not work around the
   refusal: keep the task or split it.

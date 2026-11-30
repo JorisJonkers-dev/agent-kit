@@ -42,6 +42,15 @@ fn a_tier_names_its_profile_on_pi_and_an_input_without_one_is_left_alone() {
 }
 
 #[test]
+fn a_tier_run_keeps_the_effort_the_caller_sent_beside_the_profile_and_harness_it_picks() {
+    let machine = Machine::new(&defaults(TIERED));
+    assert_eq!(
+        chosen(&machine, r#"{"tier":"tier-free","prompt":"p","effort":"off"}"#).as_deref(),
+        Ok(r#"{"prompt":"p","effort":"off","profile":"tier-free","harness":"pi"}"#)
+    );
+}
+
+#[test]
 fn an_unknown_tier_is_an_error_that_names_the_tiers_there_are_and_a_profile_that_is_no_tier_does_not_count() {
     let machine = Machine::new(&defaults(TIERED));
     assert_eq!(chosen(&machine, r#"{"tier":"nope"}"#), Err("unknown-tier: no tier nope: the defaults state tier-free".to_string()));

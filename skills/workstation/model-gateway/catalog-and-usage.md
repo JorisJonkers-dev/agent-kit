@@ -15,7 +15,9 @@ status, then indented lines for what serves it and what runs it. `--json` prints
 one JSON object (`status`, `policy`, `updated_at`, `warnings`, `missing`,
 `pools`, `models`) whose entries carry `model`, `modality`, `family`, `tier`,
 `context_length`, `free`, `cost` (as `models` gives it), `status`, `reason`,
-`deployments`, `clients` and `profiles`. Each deployment names the `pool` (the
+`deployments`, `clients`, `profiles` and `effort` (for each client that runs
+the model, what `models` gives it: the levels known, those settable now and whether one can be; the table
+prints them on an `effort:` line, and `models` itself prints JSON only). Each deployment names the `pool` (the
 route's LiteLLM key) it draws on, or `null`. Each `pools` entry gives `key`,
 `route`, `monthly_cap_eur` (`"none"` for an uncapped key), `budget_duration` and
 `spend_eur`, which `measure-litellm-budget --agent ROUTE` reports for a capped
