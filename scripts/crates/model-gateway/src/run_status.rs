@@ -273,11 +273,15 @@ pub fn view_of(runtime: &Runtime, run: &IndexedRun, now_ms: i64) -> RunView {
             _ => {}
         }
     }
-    view.chain = ChainReport::fold(events.iter().filter_map(|event| {
-        let kind = type_of(event);
-        let kind = ["chain", "step.start", "step.skip", "step.fail", "step.served", "fallback"].into_iter().find(|name| *name == kind)?;
-        event.as_object().and_then(|object| object.get("data")).and_then(Value::as_object).map(|data| (kind, data))
-    }));
+    let chain_events: Vec<(&str, &Object)> = events
+        .iter()
+        .filter_map(|event| {
+            let kind = type_of(event);
+            let kind = ["chain", "step.start", "step.skip", "step.fail", "step.served", "fallback"].into_iter().find(|name| *name == kind)?;
+            event.as_object().and_then(|object| object.get("data")).and_then(Value::as_object).map(|data| (kind, data))
+        })
+        .collect();
+    view.chain = ChainReport::fold(&chain_events);
     if events.is_empty() {
         // No log to read: the index's own word, when it has one.
         if let Some((status, reason, at)) = &run.finished {

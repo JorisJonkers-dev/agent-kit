@@ -695,7 +695,7 @@ fn a_result_that_was_watched_says_which_route_served_it() {
     assert!(result.to_json().as_object().is_some_and(|object| object.get("routing").is_none()));
 }
 
-fn a_result() -> RunResult {
+pub(super) fn a_result() -> RunResult {
     RunResult {
         ok: true,
         run_id: "r".into(),

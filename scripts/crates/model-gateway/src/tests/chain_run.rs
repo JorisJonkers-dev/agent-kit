@@ -344,7 +344,8 @@ fn events(text: &str) -> Vec<(String, Object)> {
 
 fn fold(text: &str) -> Option<ChainReport> {
     let events = events(text);
-    ChainReport::fold(events.iter().map(|(kind, data)| (kind.as_str(), data)))
+    let pairs: Vec<(&str, &Object)> = events.iter().map(|(kind, data)| (kind.as_str(), data)).collect();
+    ChainReport::fold(&pairs)
 }
 
 const PLAN: &str = r#"{"kind":"chain","data":{"address":"paid/m","model":"m","mode":"write","effort":"high","steps":[
@@ -502,4 +503,17 @@ fn a_client_the_configuration_does_not_know_has_nothing_to_check() {
     let input = crate::run::read_run_input(&parse(r#"{"workflow":"w","client":"claude","mode":"read-only","model":"m","prompt":"p"}"#).expect("JSON")).expect("an input");
     let unknown = crate::run::RunInput { client: "nobody".to_string(), ..input };
     assert_eq!(start_check(&chain.machine.runtime, &unknown), Ok(None));
+}
+
+#[test]
+fn a_step_that_served_says_the_effort_it_was_given_and_a_failed_one_says_why() {
+    use crate::run_command::ChainLink;
+    let link = ChainLink { before: Vec::new(), index: 2, step: "go".to_string(), effort_passed: Some("high".to_string()) };
+    let mut result = super::run_command::a_result();
+    let (kind, data) = link.outcome(&result);
+    assert_eq!((kind, text(&data, "effort_passed"), text(&data, "step")), ("step.served", "high", "go"));
+    result.ok = false;
+    result.reason = Some("auth".to_string());
+    let (kind, data) = link.outcome(&result);
+    assert_eq!((kind, text(&data, "reason")), ("step.fail", "auth"));
 }

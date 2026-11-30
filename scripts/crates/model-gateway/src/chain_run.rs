@@ -129,7 +129,8 @@ fn event(kind: &'static str, index: usize, planned: &PlannedStep, extra: Vec<(&s
 }
 
 fn report_of(history: &History) -> Option<ChainReport> {
-    ChainReport::fold(history.iter().filter_map(|(kind, data)| data.as_object().map(|data: &Object| (*kind, data))))
+    let events: Vec<(&str, &Object)> = history.iter().filter_map(|(kind, data)| data.as_object().map(|data: &Object| (*kind, data))).collect();
+    ChainReport::fold(&events)
 }
 
 impl ChainRunner<'_> {

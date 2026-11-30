@@ -117,9 +117,9 @@ pub fn plan_event(plan: &ChainPlan) -> Value {
 
 impl ChainReport {
     /// The report the events say, or `None` when none of them is the `chain` plan.
-    pub fn fold<'a>(events: impl IntoIterator<Item = (&'a str, &'a Object)>) -> Option<ChainReport> {
+    pub fn fold(events: &[(&str, &Object)]) -> Option<ChainReport> {
         let mut report: Option<ChainReport> = None;
-        for (kind, data) in events {
+        for &(kind, data) in events {
             match (kind, report.as_mut()) {
                 ("chain", _) => report = ChainReport::from_event(data),
                 (_, Some(report)) => report.apply(kind, data),
