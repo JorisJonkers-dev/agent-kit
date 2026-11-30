@@ -220,5 +220,22 @@ older than two days is still used, with a warning that it is stale. A run on a
 model the catalogue refuses is refused before anything is launched, code
 `model-not-usable`, with the same reason.
 
+## Chains and `plan`
+
+`models` also carries `chains`: per canonical model, every address (`free/`, `paid/`, `auto/`, `local/`) with a step
+that serves it and that address's chain, and every tier. A chain is the pricing's step template cut to the steps that
+serve the model; each step names its client, route, accounts, cost class, data scope and effort levels (`"unknown"`
+until they are checked). The data is `accounts`, `steps`, `chains` and `chain_models` in `defaults.json`
+(docs/model-gateway/routes.md); `run` does not walk it yet.
+
+`plan --json '{"model": "paid/deepseek-flash", "mode": "write", "effort": "high", "repo": "/path"}'` prints one
+address's chain with no model call. `model` is `<pricing>/<model>`, `<harness>:<pricing>/<model>` (the harness is
+`vibe` or `opencode` and keeps only that client's steps) or a tier name. `mode` defaults to `read-only`. Each step is
+`planned` or `skipped` with a `reason`: `not-served`, `mode`, `inline-only` (a repo and the Antigravity step),
+`data-scope` (a free step for a private repository, or any step for a repository nothing may be sent from), `effort`
+(the step's known levels lack the requested one) or, from callers that know them, `cap`, `unavailable` and
+`not-signed-in`. A step whose levels are unknown is planned and carries `effort_unverified: true`. `summary` is one
+line, for example `paid/deepseek-flash: agy (not-served) → vibe-plan → go → vibe-api`.
+
 Any other subcommand answers `{"status":"error","code":"unknown-command",...}`.
 

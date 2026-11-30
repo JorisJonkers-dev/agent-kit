@@ -34,7 +34,7 @@ model-gateway run --json '{"workflow": "w", "model": "paid/deepseek-flash", "mod
 |---|---|
 | `model` | An address: `<pricing>/<model>` or a tier name (section 6). |
 | `mode` | `read-only` or `write`. Steps that cannot serve the mode are skipped. |
-| `effort` | One of the levels `models --json` lists for that address. Steps that do not accept it are skipped. |
+| `effort` | One of the levels `models --json` lists for that address. Steps whose known levels do not include it are skipped; steps with unknown levels are planned, marked `effort_unverified`. |
 | `repo` | Decides the data scope. A private repo skips every free step. |
 
 Address grammar:
@@ -50,8 +50,9 @@ model    := family alias (deepseek-flash, glm-flash, mistral-large, ...) | exact
 - `opencode:paid/<m>` and `vibe:paid/<m>` are **filters**, not launcher choices. The chain is walked
   in the same order, but only that client's steps take part. They exist for tests and overrides.
 - `pi:...`, `pi-*` clients and `--harness pi` no longer exist and are refused as unknown harnesses.
-- `claude`, `agy` and `hermes` are not chain members. They are used only when the caller names
-  them explicitly with `client` and `model`, as today (section 7).
+- `claude` and `hermes` are not chain members. They are used only when the caller names
+  them explicitly with `client` and `model`, as today (section 7). `agy` is a chain step only for
+  `gemini-*` models and cannot be pinned with a harness prefix.
 
 Dry run, with no model call:
 
@@ -149,7 +150,7 @@ Step states: `served`, `failed`, `skipped`, `not-reached`. Skip reasons:
 | `mode` | The step's client cannot run this mode (for example, no read-only confinement). |
 | `inline-only` | The run has a `repo` and the step is `agy`. |
 | `data-scope` | A free step with a private repo, or a step the repository policy refuses. |
-| `effort` | The requested effort is not among the step's levels. |
+| `effort` | The step's levels are known and the requested effort is not among them. A step whose levels are unknown is planned and the effort is passed through, marked `effort_unverified`. |
 | `cap` | The account's cap or allowance is reached (checked before launching). |
 | `unavailable` | The step failed recently with an auth or model-unavailable error. |
 | `not-signed-in` | The CLI is signed out (checked without a model call). |
