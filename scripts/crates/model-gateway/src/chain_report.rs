@@ -177,7 +177,7 @@ impl ChainReport {
                 step.detail = text("detail");
                 step.run_id = text("run_id").or_else(|| step.run_id.take());
             }
-            "step.served" => {
+            _ => {
                 step.state = "served".to_string();
                 step.reason = None;
                 step.detail = None;
@@ -185,7 +185,6 @@ impl ChainReport {
                 step.effort_passed = text("effort_passed");
                 self.served = Some(at);
             }
-            _ => {}
         }
     }
 

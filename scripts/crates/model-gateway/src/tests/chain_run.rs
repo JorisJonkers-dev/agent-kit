@@ -3,7 +3,9 @@
 
 use super::machine::{sleeping, FakeProcess, Machine};
 use crate::chain_report::{ChainReport, CHAIN_EVENTS};
-use crate::chain_run::{is_chain_address, names_a_chain};
+use crate::chain_run::{ended, is_chain_address, names_a_chain, skip_reason, split_reason, start_check, Ended};
+use crate::escalation_run::AttemptError;
+use crate::ports::{Git, GitRemote};
 use crate::config_parse::load_config;
 use crate::error::GatewayError;
 use crate::escalation::bound_client;
@@ -424,4 +426,80 @@ fn the_swap_and_the_climb_never_move_a_plan_model_off_vibe_or_a_go_model_off_ope
     assert!(from_go.iter().all(|candidate| candidate.client == "opencode"));
     let from_claude = candidate_pool(&config, &input("claude", "claude-sonnet-5-5"), &decision.permissions, &granted);
     assert!(from_claude.iter().any(|candidate| candidate.client == "vibe") && from_claude.iter().any(|candidate| candidate.client == "claude"));
+}
+
+/// A git that finds the private repository `acme/x`, whose allowlist entry lets every family read it.
+struct PrivateRepository;
+
+impl Git for PrivateRepository {
+    fn root(&self, path: &str) -> Result<Option<String>, String> {
+        Ok(Some(path.to_string()))
+    }
+    fn remotes(&self, _path: &str) -> Result<Vec<GitRemote>, String> {
+        Ok(vec![GitRemote { name: "origin".into(), url: "git@github.com:acme/x.git".into() }])
+    }
+    fn common_dir(&self, path: &str) -> Result<String, String> {
+        Ok(format!("{path}/.git"))
+    }
+    fn remove_worktree(&self, _repo: &str, _path: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn delete_branch(&self, _repo: &str, _branch: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn add_worktree(&self, _repo: &str, _path: &str) -> Result<(), String> {
+        unreachable!("the test adds no worktree")
+    }
+    fn git_dir(&self, _path: &str) -> Result<String, String> {
+        unreachable!("the test asks for no git directory")
+    }
+    fn create_worktree(&self, _repo: &str, _path: &str, _branch: &str, _base: &str) -> Result<(), String> {
+        unreachable!("the test creates no worktree")
+    }
+    fn stage_all(&self, _path: &str) -> Result<(), String> {
+        unreachable!("the test stages nothing")
+    }
+    fn staged_files(&self, _path: &str, _base: Option<&str>) -> Result<Vec<String>, String> {
+        unreachable!("the test lists nothing")
+    }
+    fn list_worktrees(&self, _repo: &str) -> Result<Vec<String>, String> {
+        unreachable!("the test watches no worktree")
+    }
+    fn status(&self, _path: &str) -> Result<String, String> {
+        unreachable!("the test reads no status")
+    }
+}
+
+#[test]
+fn a_private_repository_skips_every_free_step_and_a_chain_with_no_step_is_refused_with_its_plan() {
+    let mut chain = chain(vec![]);
+    chain.machine.runtime.git = Box::new(PrivateRepository);
+    chain.machine.allow_everything("github.com/acme/x");
+    let error = run(&chain, "free/deepseek-flash", r#","repo":"/repo""#).expect_err("nothing can run it");
+    assert_eq!(error.code, "no-step");
+    assert!(error.message.contains("free-proxy (data-scope) → free-zen (data-scope)"), "{}", error.message);
+    assert!(launched(&chain).is_empty());
+}
+
+#[test]
+fn an_error_of_a_launch_is_a_skip_a_stop_or_a_refusal_of_the_run() {
+    let refused = |code: &str| AttemptError::Refused(GatewayError::new(code, "why"));
+    for (code, reason) in [("effort-refused", "effort"), ("policy-refused", "data-scope"), ("provider-not-allowed", "data-scope"), ("cap-exceeded", "cap"), ("no-estimate", "cap"), ("unknown-model", "not-served"), ("model-not-usable", "not-served")] {
+        assert_eq!(skip_reason(code), Some(reason));
+        assert_eq!(ended(refused(code), false), Ended::Skip(reason.to_string(), "why".to_string()));
+    }
+    assert_eq!(skip_reason("nested-delegation"), None);
+    assert_eq!(ended(refused("nested-delegation"), false), Ended::Refuse("nested-delegation".to_string(), "why".to_string()));
+    assert_eq!(ended(refused("nested-delegation"), true), Ended::Stop("nested-delegation".to_string(), "why".to_string()));
+    assert_eq!(ended(AttemptError::Other("boom".to_string()), false), Ended::Refuse("unexpected".to_string(), "boom".to_string()));
+    assert_eq!(ended(AttemptError::CannotStart("not-signed-in: opencode auth list: none".to_string()), true), Ended::Skip("not-signed-in".to_string(), "opencode auth list: none".to_string()));
+    assert_eq!(split_reason("plain words"), ("unavailable".to_string(), "plain words".to_string()));
+}
+
+#[test]
+fn a_client_the_configuration_does_not_know_has_nothing_to_check() {
+    let chain = chain(vec![]);
+    let input = crate::run::read_run_input(&parse(r#"{"workflow":"w","client":"claude","mode":"read-only","model":"m","prompt":"p"}"#).expect("JSON")).expect("an input");
+    let unknown = crate::run::RunInput { client: "nobody".to_string(), ..input };
+    assert_eq!(start_check(&chain.machine.runtime, &unknown), Ok(None));
 }

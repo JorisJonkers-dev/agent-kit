@@ -50,7 +50,7 @@ pub fn names_a_chain(raw: &Value) -> bool {
 }
 
 /// The reason a refusal of one step is a reason to pass over that step, and not to refuse the whole run.
-fn skip_reason(code: &str) -> Option<&'static str> {
+pub(crate) fn skip_reason(code: &str) -> Option<&'static str> {
     match code {
         "effort-refused" => Some("effort"),
         "policy-refused" | "provider-not-allowed" => Some("data-scope"),
@@ -63,36 +63,55 @@ fn skip_reason(code: &str) -> Option<&'static str> {
 
 /// The model string a step's client is launched with: OpenCode's `<provider>/<id>`, else what the route names
 /// (`vibe/<id>` for the Vibe CLI, the Antigravity id for `agy`).
-fn step_model(step: &PlannedStep) -> Option<String> {
-    if step.client == "opencode" {
-        return step.launch_model.clone();
-    }
-    step.route.as_deref().map(|route| route.split_once(':').map_or(route, |(_, rest)| rest).to_string())
+fn step_model(step: &PlannedStep) -> String {
+    let route = step.route.as_deref().map(|route| route.split_once(':').map_or(route, |(_, rest)| rest));
+    if step.client == "opencode" { step.launch_model.clone() } else { route.map(str::to_string) }.unwrap_or_default()
 }
 
 /// The check that a step's client can start now, without a model call: it is installed and not signed out. What the
 /// ledger remembers of a client's recent failures is not asked: it is the client's, and a step is not.
-fn start_check(runtime: &crate::ports::Runtime, input: &RunInput) -> Result<Option<String>, GatewayError> {
+pub(crate) fn start_check(runtime: &crate::ports::Runtime, input: &RunInput) -> Result<Option<String>, GatewayError> {
     let config = load_config(runtime)?;
-    let Some((id, known)) = config.clients.get_key_value(&input.client) else {
-        return Ok(None);
-    };
-    let reading = crate::availability::read_clients(runtime, std::iter::once((id, known))).into_iter().next();
-    Ok(match reading {
-        Some(reading) if !reading.installed => Some(format!("unavailable: {} is not on PATH", known.binary)),
-        Some(reading) => reading
-            .status
-            .filter(|status| status.signed_in == crate::usage::SignedIn::No)
-            .map(|status| format!("not-signed-in: {}: {}", status.command, status.detail)),
-        None => None,
-    })
+    let Some((id, known)) = config.clients.get_key_value(&input.client) else { return Ok(None) };
+    let reading = crate::availability::read_clients(runtime, std::iter::once((id, known))).into_iter().next().expect("one reading for one client");
+    let signed_out = reading.status.filter(|status| status.signed_in == crate::usage::SignedIn::No);
+    Ok(if reading.installed { signed_out.map(|status| format!("not-signed-in: {}: {}", status.command, status.detail)) } else { Some(format!("unavailable: {} is not on PATH", known.binary)) })
 }
 
 /// A reason and its detail, from the text a refusal or start check gave.
-fn split_reason(message: &str) -> (String, String) {
+pub(crate) fn split_reason(message: &str) -> (String, String) {
     match message.split_once(": ") {
         Some((reason @ ("unavailable" | "not-signed-in"), detail)) => (reason.to_string(), detail.to_string()),
         _ => ("unavailable".to_string(), message.to_string()),
+    }
+}
+
+/// What a launch that ended in an error comes to for the walk.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Ended {
+    /// The step is passed over, with its reason and detail, and the walk goes on.
+    Skip(String, String),
+    /// The step is refused for a reason that is not the step's: the walk ends here with a run already made.
+    Stop(String, String),
+    /// Nothing ran and the refusal is the whole run's: the run is refused with it.
+    Refuse(String, String),
+}
+
+/// How the walk takes an attempt's error; `ran` says whether an earlier step already ran.
+pub(crate) fn ended(error: AttemptError, ran: bool) -> Ended {
+    let (code, message) = match error {
+        AttemptError::CannotStart(message) => (String::new(), message),
+        AttemptError::Refused(refused) => (refused.code, refused.message),
+        AttemptError::Other(message) => ("unexpected".to_string(), message),
+    };
+    match (skip_reason(&code), code.is_empty(), ran) {
+        (Some(reason), _, _) => Ended::Skip(reason.to_string(), message),
+        (None, true, _) => {
+            let (reason, detail) = split_reason(&message);
+            Ended::Skip(reason, detail)
+        }
+        (None, false, true) => Ended::Stop(code, message),
+        (None, false, false) => Ended::Refuse(code, message),
     }
 }
 
@@ -143,10 +162,7 @@ impl ChainRunner<'_> {
                 let from_step = &plan.steps[from];
                 history.push(event("fallback", index, planned, vec![("from", Value::str(&from_step.step)), ("to", Value::str(&planned.step)), ("reason", Value::str(&reason))]));
             }
-            let Some(model) = step_model(planned) else {
-                history.push(event("step.skip", index, planned, vec![("reason", Value::str("not-served"))]));
-                continue;
-            };
+            let model = step_model(planned);
             let family = config.chains.find_model(&planned.model).map(|found| found.family.clone());
             let step_input = RunInput { client: planned.client.clone(), model, provider: None, ..input.clone() };
             let chain = |before: History| ChainLink { before, index, step: planned.step.clone(), effort_passed: input.effort.clone() };
@@ -155,24 +171,9 @@ impl ChainRunner<'_> {
             let mut run = match self.command.run_once(&step_input, &options) {
                 Ok(run) => run,
                 Err(error) => {
-                    let (code, message) = match error {
-                        AttemptError::CannotStart(message) => (String::new(), message),
-                        AttemptError::Refused(refused) => (refused.code, refused.message),
-                        AttemptError::Other(message) => ("unexpected".to_string(), message),
-                    };
-                    let unmapped = skip_reason(&code).is_none() && !code.is_empty();
-                    if unmapped && last.is_none() {
-                        return Err(GatewayError::new(&code, message));
-                    }
-                    let (reason, detail) = match skip_reason(&code) {
-                        Some(reason) => (reason.to_string(), message),
-                        None if code.is_empty() => split_reason(&message),
-                        None => (code, message),
-                    };
+                    let (reason, detail, stop) = match ended(error, last.is_some()) { Ended::Skip(r, d) => (r, d, false), Ended::Stop(r, d) => (r, d, true), Ended::Refuse(c, m) => return Err(GatewayError::new(&c, m)) };
                     history.push(event("step.skip", index, planned, vec![("reason", Value::str(&reason)), ("detail", Value::str(&detail))]));
-                    if unmapped {
-                        break;
-                    }
+                    if stop { break }
                     moved = Some((index, reason));
                     continue;
                 }
@@ -197,13 +198,9 @@ impl ChainRunner<'_> {
                     chain: Some(chain(history.clone())),
                     family: family.clone(),
                 };
-                match self.command.run_once(&step_input, &again) {
-                    Ok(retried) => {
-                        launches += 1;
-                        run = retried;
-                    }
-                    Err(_) => break,
-                }
+                let Ok(retried) = self.command.run_once(&step_input, &again) else { break };
+                launches += 1;
+                run = retried;
             }
             history.push(chain(Vec::new()).outcome(&run));
             let ended = run.ok || !is_cannot_start(run.reason.as_deref());
