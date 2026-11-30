@@ -12,9 +12,14 @@ model-gateway run --json '{"workflow":"spec-293","client":"claude","model":"clau
 ```
 
 1. The gateway creates a worktree off `base` at
-   `<git common dir>/model-gateway/worktrees/<run_id>`, on a new branch
+   `<state dir>/worktrees/<run_id>` (`$XDG_STATE_HOME/agent-kit/model-gateway`,
+   else `~/.local/state/agent-kit/model-gateway`), on a new branch
    `gateway/<run_id>` (`git worktree add -b`). Whatever the model's read-only
-   proof, a writing run works there and never in the repository itself.
+   proof, a writing run works there and never in the repository itself. The
+   worktree is kept outside the repository's `.git` directory because Claude
+   Code refuses to edit any file under a `.git` directory. Worktrees older
+   gateways made under `<git common dir>/model-gateway/worktrees` stay in the
+   kept list and are removed the same way.
 2. The delegate runs in the worktree with write permission: Vibe through the
    `delegate-write` agent (`read_file`, `grep`, `write_file` and `edit`, no
    shell, nothing outside the worktree, no subagents; setup installs it beside

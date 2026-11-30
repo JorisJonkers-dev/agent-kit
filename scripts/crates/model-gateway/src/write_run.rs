@@ -11,6 +11,7 @@ use crate::error::GatewayError;
 use crate::json::{self, Value};
 use crate::kept_file::KeptStore;
 use crate::launchers::DELEGATION_MARK;
+use crate::locations;
 use crate::ports::{ProcessCommand, ProcessResult};
 use crate::run::{RunInput, RunMode, Worker};
 use crate::run_command::{Delegated, RunCommand, Workplace};
@@ -143,10 +144,11 @@ struct CheckOutcome {
 impl RunCommand<'_> {
     /// Every worktree of the repository but nothing of the run's own: where each stands before the delegate
     /// runs, so the run can hold every other checkout of the repository to the state the delegate found it in.
-    /// Worktrees the gateway itself keeps for its runs — everything under the repository's common directory's
-    /// `model-gateway/worktrees` — and the throwaway worktrees of its read-only runs (`model-gateway-worktree-*`)
-    /// are not watched: they are this gateway's own workplaces, which come and go while other runs work, and
-    /// whose changes are its own work and never a change beside the run.
+    /// Worktrees the gateway itself keeps for its runs — everything under the state directory's `worktrees`, and
+    /// under the repository's common directory's `model-gateway/worktrees`, where older gateways made them — and
+    /// the throwaway worktrees of its read-only runs (`model-gateway-worktree-*`) are not watched: they are this
+    /// gateway's own workplaces, which come and go while other runs work, and whose changes are its own work and
+    /// never a change beside the run.
     pub(crate) fn watch_others(&self, repo: &str) -> Result<Vec<WatchedWorktree>, GatewayError> {
         let worktrees = self
             .runtime
@@ -154,10 +156,10 @@ impl RunCommand<'_> {
             .list_worktrees(repo)
             .map_err(|message| GatewayError::new("worktree-failed", format!("{repo}: cannot list the worktrees to watch: {message}")))?;
         let common = self.common_dir(repo)?;
-        let kept = join(&[&common, "model-gateway", "worktrees"]);
+        let kept = [locations::worktrees_dir(&self.runtime.env)?, join(&[&common, "model-gateway", "worktrees"])];
         let mut watched = Vec::new();
         for path in worktrees {
-            if path == kept || path.starts_with(&format!("{kept}/")) || is_throwaway(&path) {
+            if kept.iter().any(|dir| path == *dir || path.starts_with(&format!("{dir}/"))) || is_throwaway(&path) {
                 continue;
             }
             let before = self
@@ -170,12 +172,13 @@ impl RunCommand<'_> {
         Ok(watched)
     }
 
-    /// A writing run's worktree: created off the caller's base, in the repository's gateway directory, on a
-    /// branch of its own named after the run. It is entered in the kept list at once, so whatever the run comes
+    /// A writing run's worktree: created off the caller's base, in the state directory's `worktrees`, on a
+    /// branch of its own named after the run. It is made outside the repository's git directory: a client such
+    /// as Claude Code refuses to edit any file under a `.git` directory, so a worktree there could not be written. It is entered in the kept list at once, so whatever the run comes
     /// to, the workflow's end can remove it; the run itself never does. A list that cannot take it leaves the
     /// worktree nobody would remove, so it and its branch are removed again, and the list's error is the run's.
     pub(crate) fn write_workplace(&self, write: &Writing, root: &str, id: &str, at: i64) -> Result<Workplace, GatewayError> {
-        let dir = join(&[&self.common_dir(root)?, "model-gateway", "worktrees", id]);
+        let dir = join(&[&locations::worktrees_dir(&self.runtime.env)?, id]);
         let branch = format!("gateway/{id}");
         if let Err(message) = self.runtime.git.create_worktree(root, &dir, &branch, write.base) {
             self.runtime.files.remove(&dir).map_err(GatewayError::from_fs)?;
