@@ -198,7 +198,7 @@ fn the_shipped_free_clients_are_free_in_the_snapshot() {
         }
     }
     // No critic reaches a Vibe plan account through OpenCode, and no Pi critic is shipped.
-    assert!(routing.clients.iter().all(|(name, client)| !matches!(client, crate::routing::CriticClient::Pi(_)) && !(matches!(client, crate::routing::CriticClient::OpenCode(opencode) if opencode.model.starts_with("litellm-vibe/") || opencode.model.starts_with("litellm-vibe-study/")))), "a Pi critic or a plan-account route is shipped");
+    assert!(routing.clients.iter().all(|(_, client)| !matches!(client, crate::routing::CriticClient::Pi(_)) && !(matches!(client, crate::routing::CriticClient::OpenCode(opencode) if opencode.model.starts_with("litellm-vibe/") || opencode.model.starts_with("litellm-vibe-study/")))), "a Pi critic or a plan-account route is shipped");
     assert!(routing.stages.iter().all(|(_, stage)| !stage.free.is_empty()), "every stage has a free roster");
 }
 
