@@ -1,5 +1,13 @@
 # Changelog
 
+## [6.25.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.24.0...v6.25.0) (2026-11-30)
+
+
+### Features
+
+* **critique:** replace the Pi critic roster with OpenCode critics ([#1045](https://github.com/JorisJonkers-dev/agent-kit/issues/1045)) ([5217a7d](https://github.com/JorisJonkers-dev/agent-kit/commit/5217a7de28bd15a609b436c2b07c13fd6a786f04))
+* **model-gateway:** run an address by walking its chain and report the walk ([#1044](https://github.com/JorisJonkers-dev/agent-kit/issues/1044)) ([a79e411](https://github.com/JorisJonkers-dev/agent-kit/commit/a79e41183d7baf088ffc6732d78fc5321bff5dfd))
+
 ## [6.24.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.23.0...v6.24.0) (2026-11-30)
 
 
