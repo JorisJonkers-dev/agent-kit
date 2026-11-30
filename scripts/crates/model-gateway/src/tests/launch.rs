@@ -242,7 +242,7 @@ fn strings(parts: &[&str]) -> Vec<String> {
 }
 
 fn server(name: &str, args: &[&str], command: &str) -> AttachedServer {
-    AttachedServer { name: name.to_string(), command: command.to_string(), args: strings(args) }
+    AttachedServer { name: name.to_string(), command: command.to_string(), args: strings(args), url: None }
 }
 
 fn home_with_servers() -> Memory {
@@ -993,4 +993,16 @@ fn a_dry_run_of_a_client_with_a_run_home_removes_the_home_and_starts_nothing() {
     assert!(error.message.contains(r#""workdir":"/run/work""#), "{}", error.message);
     assert_eq!(process.count(), 0);
     assert_eq!(files.removed.lock().expect("removed").as_slice(), ["/run/export.client-home"]);
+}
+
+#[test]
+fn vibe_cannot_reach_a_server_by_url_but_opencode_takes_an_attached_server() {
+    let process = Fake::answering("{}");
+    let remote = AttachedServer { name: "packet".to_string(), command: String::new(), args: Vec::new(), url: Some("http://host.docker.internal:9/mcp".to_string()) };
+    let extras = RunExtras { mcp_servers: Some(vec![remote.clone()]), ..RunExtras::default() };
+    let error = gateway(launch(&Memory::default(), &process, &vibe(extras)).expect_err("a refusal"));
+    assert_eq!((error.code.as_str(), error.message.as_str()), ("extras-not-supported", "vibe cannot reach the packet MCP server by url: it starts a server as a program"));
+    assert_eq!(process.count(), 0);
+    let attached = RunExtras { mcp_servers: Some(vec![remote]), ..RunExtras::default() };
+    crate::client_run::require_supported_extras(RunClient::Opencode, &attached).expect("OpenCode declares attached servers in its run home");
 }

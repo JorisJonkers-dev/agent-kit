@@ -115,6 +115,7 @@ pub fn client_readiness(runtime: &Runtime, config: &CriticClient) -> Result<Clie
         CriticClient::Codex(codex) => crate::work_client::codex_sign_in(runtime, codex),
         CriticClient::Claude(claude) => crate::work_client::claude_sign_in(runtime, claude),
         CriticClient::Pi(pi) => crate::pi_client::pi_readiness(runtime, pi),
+        CriticClient::OpenCode(opencode) => crate::opencode_client::opencode_readiness(runtime, opencode),
     }
 }
 
@@ -126,6 +127,7 @@ pub fn review_with(runtime: &Runtime, launch: &CriticLaunch<'_>) -> Result<Criti
         CriticClient::Codex(codex) => crate::work_client::codex_review(runtime, launch, codex),
         CriticClient::Claude(claude) => crate::work_client::claude_review(runtime, launch, claude),
         CriticClient::Pi(pi) => crate::pi_client::pi_review(runtime, launch, pi),
+        CriticClient::OpenCode(opencode) => crate::opencode_client::opencode_review(runtime, launch, opencode),
     }
 }
 
@@ -138,6 +140,7 @@ pub fn client_sign_in(runtime: &Runtime, config: &CriticClient) -> Result<Client
         CriticClient::Codex(codex) => crate::work_client::codex_sign_in(runtime, codex),
         CriticClient::Claude(claude) => crate::work_client::claude_sign_in(runtime, claude),
         CriticClient::Pi(pi) => crate::pi_client::pi_sign_in(runtime, pi),
+        CriticClient::OpenCode(opencode) => crate::opencode_client::opencode_sign_in(runtime, opencode),
     }
 }
 
@@ -149,6 +152,7 @@ pub fn client_binary(config: &CriticClient) -> &str {
         CriticClient::Codex(client) => &client.binary,
         CriticClient::Claude(client) => &client.binary,
         CriticClient::Pi(client) => &client.binary,
+        CriticClient::OpenCode(client) => &client.binary,
     }
 }
 

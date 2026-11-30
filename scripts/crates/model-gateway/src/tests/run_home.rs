@@ -9,7 +9,7 @@ use crate::launchers::{GitView, LaunchPaths, LaunchRequest, VIBE_ENV};
 use crate::ports::{Files, FsError, Process, ProcessCommand, ProcessResult};
 use crate::run::{RunClient, RunMode};
 use crate::tests::confined::{unwrapped};
-use crate::run_home::{opencode_config, opencode_config_scoped, prepare_hermes, prepare_opencode, prepare_opencode_scoped, prepare_opencode_with, run_home_dir};
+use crate::run_home::{opencode_config, opencode_config_attached, opencode_config_scoped, opencode_route_problem, prepare_hermes, prepare_opencode, prepare_opencode_attached, prepare_opencode_scoped, prepare_opencode_with, run_home_dir};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
@@ -594,7 +594,7 @@ fn vibe_turns_mcp_on_only_for_a_server_the_caller_attaches() {
         programs.first().env
     };
     assert_eq!(launch(RunExtras::default()).get("VIBE_ENABLE_MCP").map(String::as_str), Some("false"));
-    let attached = RunExtras { mcp_servers: Some(vec![AttachedServer { name: "packet".into(), command: "node".into(), args: vec![] }]), ..RunExtras::default() };
+    let attached = RunExtras { mcp_servers: Some(vec![AttachedServer { name: "packet".into(), command: "node".into(), args: vec![], url: None }]), ..RunExtras::default() };
     assert_eq!(launch(attached).get("VIBE_ENABLE_MCP").map(String::as_str), Some("true"));
 }
 
@@ -631,4 +631,34 @@ fn a_run_that_names_its_tools_is_granted_those_read_actions_and_no_web_tool() {
     }
     let open = json::compact(&opencode_config_scoped(Some(RunMode::ReadOnly), None, false, None));
     assert!(open.contains("webfetch"), "a run that names no tools keeps the shipped set: {open}");
+}
+
+#[test]
+fn an_attached_server_is_declared_in_the_runs_own_config_and_its_tools_alone_are_allowed() {
+    use crate::extras::AttachedServer;
+    let local = AttachedServer { name: "packet".into(), command: "/bin/rt".into(), args: vec!["search-server".into(), "--root".into(), "/p".into()], url: None };
+    let remote = AttachedServer { name: "found".into(), command: String::new(), args: vec![], url: Some("http://host.docker.internal:9/mcp".into()) };
+    let config = opencode_config_attached(Some(RunMode::ReadOnly), None, false, Some(&["read".to_string()]), &[local, remote]);
+    let mcp = object(&config, "mcp");
+    assert_eq!(json::compact(object(mcp, "packet")), r#"{"type":"local","command":["/bin/rt","search-server","--root","/p"],"enabled":true}"#);
+    assert_eq!(json::compact(object(mcp, "found")), r#"{"type":"remote","url":"http://host.docker.internal:9/mcp","enabled":true}"#);
+    let text = json::compact(&config);
+    assert!(text.contains(r#""packet_*":"allow""#) && text.contains(r#""found_*":"allow""#) && text.contains(r#""action":"packet_*""#), "{text}");
+    // A run that attaches none declares none.
+    assert!(json::compact(&opencode_config_attached(Some(RunMode::ReadOnly), None, false, None, &[])).find("\"mcp\"").is_none());
+}
+
+#[test]
+fn a_launch_writes_the_attached_servers_into_its_home_and_a_provider_without_a_config_is_reported() {
+    use crate::extras::AttachedServer;
+    let disk = owner();
+    let server = AttachedServer { name: "packet".into(), command: "/bin/rt".into(), args: vec![], url: None };
+    prepare_opencode_attached(&disk, &env(), "litellm-vibe/glm-5.3", Some(RunMode::ReadOnly), "/run/h", (false, Some(&["read".to_string()])), &[server]).expect("a home");
+    assert!(disk.text("/run/h/opencode.json").unwrap().contains("\"packet\""));
+    assert_eq!(opencode_route_problem(&disk, &env(), "litellm-vibe/glm-5.3"), None);
+    assert!(opencode_route_problem(&disk, &env(), "litellm-nowhere/x").unwrap().contains("has no litellm-nowhere provider"));
+    assert!(opencode_route_problem(&Disk::default(), &env(), "litellm-vibe/x").unwrap().contains("cannot be read"));
+    // A model on a provider of OpenCode's own, or naming none, needs nothing of the owner's config.
+    assert_eq!(opencode_route_problem(&Disk::default(), &env(), "opencode/hy4-flash-free"), None);
+    assert_eq!(opencode_route_problem(&Disk::default(), &env(), "bare"), None);
 }

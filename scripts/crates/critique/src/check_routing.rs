@@ -5,8 +5,11 @@
 //! passes: the catalogue has no word on it.
 //!
 //! What is read: the shipped `defaults.json` profiles (`<client>:<model>` keys of the `pi-<route>` clients) and the
-//! shipped `routing.json` Pi clients that a stage slot or a fallback names. Pi names a model by its canonical group,
-//! which the catalogue judges by its deployments (a group with one usable deployment is usable). A client routing marks
+//! shipped `routing.json` Pi and OpenCode clients that a stage slot or a fallback names. Pi names a model by its
+//! canonical group, and an OpenCode client names it as OpenCode launches it, from which the same group follows
+//! (`litellm-free/free/x` is the group `free/x`, an account route's `litellm-opencode-go/x` is `paid/x`); the catalogue
+//! judges a group by its deployments (a group with one usable deployment is usable). OpenCode's own free models are not
+//! LiteLLM groups, so the catalogue has no word on them. A client routing marks
 //! `free` must also be a group the catalogue calls free: a free-only roster costs nothing, so a model the snapshot does
 //! not know or calls billed fails the check, unlike a paid client's unknown model.
 
@@ -41,7 +44,17 @@ pub fn profile_problems(catalogue: &LiteLlmCatalogue, defaults: &Value) -> Vec<S
     problems
 }
 
-/// Every Pi client a stage slot or a fallback of the routing names whose model the catalogue refuses, as
+/// The canonical group an OpenCode critic's model is served from by the proxy, or none for a model of OpenCode's own.
+fn opencode_group(model: &str) -> Option<String> {
+    let (provider, id) = model.split_once('/')?;
+    match provider {
+        "litellm-free" => Some(id.to_string()),
+        "litellm-opencode-go" | "litellm-vibe-api" => Some(format!("paid/{id}")),
+        _ => None,
+    }
+}
+
+/// Every Pi or OpenCode client a stage slot or a fallback of the routing names whose model the catalogue refuses, as
 /// `routing client NAME: ...`. A client no roster names is not checked: it is never launched.
 pub fn routing_problems(catalogue: &LiteLlmCatalogue, routing: &Routing) -> Vec<String> {
     let mut named: Vec<&str> = Vec::new();
@@ -56,15 +69,20 @@ pub fn routing_problems(catalogue: &LiteLlmCatalogue, routing: &Routing) -> Vec<
     }
     let mut problems = Vec::new();
     for (name, client) in &routing.clients {
-        let CriticClient::Pi(pi) = client else { continue };
+        let (model, provider, free, group) = match client {
+            CriticClient::Pi(pi) => (&pi.model, pi.provider.as_str(), pi.free, Some(pi.model.clone())),
+            CriticClient::OpenCode(opencode) => (&opencode.model, "opencode", opencode.free, opencode_group(&opencode.model)),
+            _ => continue,
+        };
         if !named.contains(&name.as_str()) {
             continue;
         }
-        if let Some(reason) = group_problem(catalogue, &pi.model) {
-            problems.push(format!("routing client {name}: {} on {} cannot run: {reason}", pi.model, pi.provider));
+        let Some(group) = group else { continue };
+        if let Some(reason) = group_problem(catalogue, &group) {
+            problems.push(format!("routing client {name}: {model} on {provider} cannot run: {reason}"));
         }
-        if let Some(reason) = pi.free.then(|| not_free(catalogue, &pi.model)).flatten() {
-            problems.push(format!("routing client {name}: {} on {} is marked free but {reason}", pi.model, pi.provider));
+        if let Some(reason) = free.then(|| not_free(catalogue, &group)).flatten() {
+            problems.push(format!("routing client {name}: {model} on {provider} is marked free but {reason}"));
         }
     }
     problems

@@ -19,7 +19,7 @@ use crate::network::NetworkScope;
 use crate::sandbox::{dry_run, SandboxBackend};
 use crate::sbx_images;
 use crate::sbx_launch;
-use crate::run_home::{sync_login, prepare_codex, prepare_hermes, prepare_opencode_scoped, prepare_tmp, prepare_vibe, run_home_dir, RunHome};
+use crate::run_home::{sync_login, prepare_codex, prepare_hermes, prepare_opencode_attached, prepare_tmp, prepare_vibe, run_home_dir, RunHome};
 use std::collections::HashMap;
 
 /// The longest a keychain read may take: it may be locked, and an unattended run must not wait on a dialog.
@@ -93,6 +93,11 @@ pub fn require_supported_extras(client: RunClient, extras: &RunExtras) -> Result
     let name = client.as_str();
     if let Some(unsupported) = EXTRA_NAMES.iter().find(|extra| names(extras, extra) && !launcher.extras.contains(extra)) {
         return Err(GatewayError::new("extras-not-supported", format!("{name} cannot apply the {unsupported} extra")));
+    }
+    if client == RunClient::Vibe {
+        if let Some(server) = extras.mcp_servers.iter().flatten().find(|server| server.url.is_some()) {
+            return Err(GatewayError::new("extras-not-supported", format!("vibe cannot reach the {} MCP server by url: it starts a server as a program", server.name)));
+        }
     }
     let web_tool = if client == RunClient::Vibe {
         extras.tools.as_deref().unwrap_or_default().iter().find(|tool| VIBE_ON_DEMAND_TOOLS.contains(&tool.as_str()))
@@ -384,7 +389,7 @@ impl ClientRun<'_> {
         // What the caller hands the launch: the server programs it attaches (run from their install, and reading the
         // files they are given by path) and the schema file it names, which the client reads.
         let mut run_from = Vec::new();
-        for server in request.extras.mcp_servers.iter().flatten() {
+        for server in request.extras.mcp_servers.iter().flatten().filter(|server| server.url.is_none()) {
             run_from.push(server.command.clone());
             reads.extend(server.args.iter().filter(|arg| arg.starts_with('/') && self.files.exists(arg).unwrap_or(false)).cloned());
         }
@@ -423,7 +428,15 @@ impl ClientRun<'_> {
             return Err(GatewayError::new("unconfined", format!("the launch's home {dir} already exists; a run home is made for one launch and never reused")));
         }
         let made = match request.client {
-            RunClient::Opencode => prepare_opencode_scoped(self.files, self.env, &request.launch.model, request.launch.mode, &dir, (request.extras.network.as_ref().is_some_and(|scope| scope.reach == crate::network::Reach::OpenWeb), request.extras.tools.as_deref())),
+            RunClient::Opencode => prepare_opencode_attached(
+                self.files,
+                self.env,
+                &request.launch.model,
+                request.launch.mode,
+                &dir,
+                (request.extras.network.as_ref().is_some_and(|scope| scope.reach == crate::network::Reach::OpenWeb), request.extras.tools.as_deref()),
+                request.extras.mcp_servers.as_deref().unwrap_or_default(),
+            ),
             RunClient::Hermes => prepare_hermes(self.files, self.env, request.launch.provider.as_deref().unwrap_or("undefined"), &dir),
             RunClient::Codex => prepare_codex(self.files, self.env, &dir),
             RunClient::Vibe => prepare_vibe(self.files, self.env, &dir),

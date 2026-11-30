@@ -2,7 +2,8 @@
 //! from `adapters/pi`.
 
 use crate::clients::CriticOutcome;
-use crate::pi_client::{auth_readiness, classify_pi_run, outside_calls, outside_packet, read_pi_stream, PiToolCall};
+use crate::packet_paths::outside_packet;
+use crate::pi_client::{auth_readiness, classify_pi_run, outside_calls, read_pi_stream, PiToolCall};
 use model_gateway::json::parse;
 use crate::routing::PiCriticClient;
 use model_gateway::ports::ProcessResult;

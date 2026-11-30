@@ -189,13 +189,52 @@ fn a_free_client_must_be_a_model_the_catalogue_calls_free() {
 #[test]
 fn the_shipped_free_clients_are_free_in_the_snapshot() {
     let routing = parse_routing(&json(model_gateway::SHIPPED_ROUTING)).expect("the shipped routing");
-    let free: Vec<&str> = routing.clients.iter().filter(|(_, client)| matches!(client, crate::routing::CriticClient::Pi(pi) if pi.free)).map(|(name, _)| name.as_str()).collect();
-    assert_eq!(free, ["pi-free-gemini-flash", "pi-free-nemotron-ultra", "pi-free-gemma", "pi-free-north-mini-code", "pi-free-beam"]);
-    // Every free client is a free/<model> on the free route, and no other client is on it.
+    let free: Vec<&str> = routing.clients.iter().filter(|(_, client)| matches!(client, crate::routing::CriticClient::OpenCode(opencode) if opencode.free)).map(|(name, _)| name.as_str()).collect();
+    assert_eq!(free, ["opencode-free-gemini-flash", "opencode-free-nemotron-ultra", "opencode-free-gemma", "opencode-free-north-mini-code", "opencode-free-beam"]);
+    // Every free client is a model on the free proxy or OpenCode's own free models, and no other client is.
     for (name, client) in &routing.clients {
-        if let crate::routing::CriticClient::Pi(pi) = client {
-            assert_eq!(pi.free, pi.provider == "litellm-free" && pi.model.starts_with("free/"), "{name}");
+        if let crate::routing::CriticClient::OpenCode(opencode) = client {
+            assert_eq!(opencode.free, opencode.model.starts_with("litellm-free/free/") || opencode.model.starts_with("opencode/"), "{name}");
         }
     }
+    // No critic reaches a Vibe plan account through OpenCode, and no Pi critic is shipped.
+    assert!(routing.clients.iter().all(|(name, client)| !matches!(client, crate::routing::CriticClient::Pi(_)) && !(matches!(client, crate::routing::CriticClient::OpenCode(opencode) if opencode.model.starts_with("litellm-vibe/") || opencode.model.starts_with("litellm-vibe-study/")))), "a Pi critic or a plan-account route is shipped");
     assert!(routing.stages.iter().all(|(_, stage)| !stage.free.is_empty()), "every stage has a free roster");
+}
+
+#[test]
+fn an_opencode_client_is_judged_by_the_proxy_group_its_model_comes_from_and_a_zen_model_is_not_judged() {
+    let group = |name: &str| format!("\"{name}/bad\":{{\"public\":true,\"deployments\":[{{\"route\":\"google\",\"upstream_id\":\"bad\",\"order\":1}}]}}");
+    let text = format!(
+        "{{\"updated_at\":\"2026-11-15T21:17:08Z\",\"providers\":{{\"google\":{{\"models\":[{{\"id\":\"google/bad\",\"metadata\":{{\"status\":\"error\",\"free\":false}}}}]}}}},\"groups\":{{{},{}}}}}",
+        group("paid"),
+        group("free")
+    );
+    let found = parse_catalogue(&json(&text)).expect("a catalogue");
+    let client = |model: &str, family: &str, free: bool| {
+        let scope = if free { "public" } else { "any" };
+        format!("{{\"kind\":\"opencode\",\"model\":\"{model}\",\"family\":\"{family}\",\"data_scope\":\"{scope}\",\"free\":{free}}}")
+    };
+    let slot = |client: &str| format!("{{\"client\":\"{client}\",\"role\":\"gap-critic\",\"lenses\":[],\"max_price_usd\":0.3,\"time_limit_s\":240}}");
+    let text = format!(
+        "{{\"version\":1,\"clients\":{{\"oc-go\":{},\"oc-api\":{},\"oc-zen\":{},\"oc-free\":{}}},\"fallbacks\":{{\"oc-go\":[\"oc-api\",\"oc-zen\"]}},\"stages\":{{\"spec\":{{\"distinct_families\":true,\"base\":[{}],\"free\":[{}]}}}}}}",
+        client("litellm-opencode-go/bad", "zhipu", false),
+        client("litellm-vibe-api/bad", "mistral", false),
+        client("opencode/bad-free", "reflection", true),
+        client("litellm-free/free/bad", "google", true),
+        slot("oc-go"),
+        slot("oc-free"),
+    );
+    let routing = parse_routing(&json(&text)).expect("routing");
+    let problems = routing_problems(&found, &routing);
+    let refused = "the LiteLLM catalogue marks it error on route google";
+    assert_eq!(
+        problems,
+        vec![
+            format!("routing client oc-go: litellm-opencode-go/bad on opencode cannot run: {refused}"),
+            format!("routing client oc-api: litellm-vibe-api/bad on opencode cannot run: {refused}"),
+            format!("routing client oc-free: litellm-free/free/bad on opencode cannot run: {refused}"),
+            "routing client oc-free: litellm-free/free/bad on opencode is marked free but the LiteLLM catalogue does not mark every deployment of it free".to_string(),
+        ]
+    );
 }

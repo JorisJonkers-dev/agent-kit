@@ -12,6 +12,7 @@ use crate::clients::{ClientReadiness, CriticLaunch, CriticOutcome, CriticReport,
 use crate::critic_tools::{pi_search_tool, CriticToolset, SearchServerLaunch, PI_TOOLS, VIBE_SEARCH_SERVER};
 use crate::error::CritiqueError;
 use crate::findings::{parse_findings, FindingsParse};
+use crate::packet_paths::{glob_outside, outside_packet};
 use crate::paths::join;
 use crate::routing::PiCriticClient;
 use crate::tier_routing::TierRouting;
@@ -601,41 +602,6 @@ fn message_text(message: &Object) -> String {
         .filter(|part| part.get("type").and_then(Value::as_str) == Some("text"))
         .filter_map(|part| part.get("text").and_then(Value::as_str))
         .collect()
-}
-
-/// The segments of `path` once `.` and `..` are resolved lexically; none when a `..` climbs above where it starts.
-fn resolved_segments(path: &str) -> Option<Vec<&str>> {
-    let mut segments: Vec<&str> = Vec::new();
-    for segment in path.split('/') {
-        match segment {
-            "" | "." => {}
-            ".." => {
-                segments.pop()?;
-            }
-            _ => segments.push(segment),
-        }
-    }
-    Some(segments)
-}
-
-/// Whether a path a tool was given reaches outside the packet: Pi resolves a relative path against its working
-/// directory, takes an absolute one as it is, expands `~`, and drops a leading `@`.
-pub fn outside_packet(raw: &str, packet_dir: &str) -> bool {
-    let path = raw.strip_prefix('@').unwrap_or(raw);
-    if path.starts_with('~') {
-        return true;
-    }
-    if !path.starts_with('/') {
-        return resolved_segments(path).is_none();
-    }
-    let root: Vec<&str> = packet_dir.split('/').filter(|segment| !segment.is_empty()).collect();
-    let segments = resolved_segments(path).unwrap_or_default();
-    segments.len() < root.len() || root.iter().zip(&segments).any(|(own, other)| own != other)
-}
-
-/// Whether a glob a tool was given can match outside the packet: an absolute or home glob, or one that climbs with `..`.
-fn glob_outside(glob: &str) -> bool {
-    glob.starts_with('/') || glob.starts_with('~') || glob.split('/').any(|segment| segment == "..")
 }
 
 /// Every call that reached outside the packet, as `<tool> <argument>`, in order and once each.

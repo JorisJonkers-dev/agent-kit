@@ -49,6 +49,19 @@ pub fn client_value(client: &CriticClient) -> Value {
             }
             None
         }
+        CriticClient::OpenCode(opencode) => {
+            pairs.extend([
+                ("binary", Value::str(&opencode.binary)),
+                ("data_scope", Value::str(&opencode.data_scope)),
+                ("family", Value::str(&opencode.family)),
+                ("kind", Value::str("opencode")),
+                ("model", Value::str(&opencode.model)),
+            ]);
+            if opencode.free {
+                pairs.push(("free", Value::Bool(true)));
+            }
+            None
+        }
     };
     if let Some(gateway) = gateway {
         pairs.push(("gateway", gateway_value(gateway)));

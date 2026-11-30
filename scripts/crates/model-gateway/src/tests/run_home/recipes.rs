@@ -278,7 +278,7 @@ fn the_servers_and_the_schema_a_caller_attaches_are_run_and_read_by_the_launch()
     use crate::extras::AttachedServer;
     let disk = owner().with("/assets/finding.schema.json", "{}").with("/p/server.mjs", "").with("/p/packet", "").with("/home/me/.vibe/config.toml", "x");
     let mut vibe = request(RunClient::Vibe, "m", None, RunMode::ReadOnly);
-    vibe.extras.mcp_servers = Some(vec![AttachedServer { name: "packet".into(), command: "node".into(), args: strings(&["/p/server.mjs", "--root", "/p/packet", "/p/missing", "relative.mjs"]) }]);
+    vibe.extras.mcp_servers = Some(vec![AttachedServer { name: "packet".into(), command: "node".into(), args: strings(&["/p/server.mjs", "--root", "/p/packet", "/p/missing", "relative.mjs"]), url: None }]);
     let grants = grants_of(&disk, &vibe);
     assert_eq!(grant_values(&grants, "--run-from"), ["client", "node"]);
     // Only the paths that are there and are absolute are read.
