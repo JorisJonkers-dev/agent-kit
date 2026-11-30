@@ -69,4 +69,4 @@ commit", the commit is still blocked, and you say so plainly:
   change, and the commit gate stays shut. Name each critic and why it did
   not report (`ticket_review.critic_failures` in record's result). The
   commit waits for another `/review-implementation` run in which a critic reports;
-  only the owner can turn the gate off with the kill switch.
+  only the owner can turn the gate off, with `CRITIQUE_OFF=1` or by leaving the hooks off.

@@ -18,7 +18,7 @@
       "argv": [
         "setup",
         "--json",
-        "{\"action\":\"kill-switch\",\"disabled\":true}"
+        "{\"action\":\"kill-switch\",\"enabled\":false}"
       ],
       "mkdir": [
         "bin"
@@ -44,7 +44,7 @@
       "argv": [
         "setup",
         "--json",
-        "{\"action\":\"kill-switch\",\"disabled\":false}"
+        "{\"action\":\"kill-switch\",\"enabled\":true}"
       ],
       "mkdir": [
         "bin"
@@ -57,7 +57,7 @@
       "argv": [
         "setup",
         "--json",
-        "{\"action\":\"kill-switch\",\"disabled\":true}"
+        "{\"action\":\"kill-switch\",\"enabled\":true}"
       ],
       "mkdir": [
         "bin"
@@ -66,7 +66,7 @@
         "bin"
       ],
       "write": {
-        "home/.config/agent-kit/critique.json": "{\"other\":1,\"disabled\":false}\n"
+        "home/.config/agent-kit/critique.json": "{\"other\":1,\"disabled\":true}\n"
       }
     },
     {
@@ -89,7 +89,7 @@
       "argv": [
         "setup",
         "--json",
-        "{\"action\":\"kill-switch\",\"disabled\":false}"
+        "{\"action\":\"kill-switch\",\"enabled\":true}"
       ],
       "mkdir": [
         "bin"
@@ -105,7 +105,7 @@
       "argv": [
         "setup",
         "--json",
-        "{\"action\":\"kill-switch\",\"disabled\":false}"
+        "{\"action\":\"kill-switch\",\"enabled\":true}"
       ],
       "mkdir": [
         "bin"
@@ -121,7 +121,7 @@
       "argv": [
         "setup",
         "--json",
-        "{\"action\":\"kill-switch\",\"disabled\":false}"
+        "{\"action\":\"kill-switch\",\"enabled\":true}"
       ],
       "mkdir": [
         "bin"
@@ -185,7 +185,7 @@
       "argv": [
         "setup",
         "--json",
-        "{\"action\":\"kill-switch\",\"disabled\":\"yes\"}"
+        "{\"action\":\"kill-switch\",\"enabled\":\"yes\"}"
       ],
       "mkdir": [
         "bin"
@@ -206,6 +206,44 @@
       "path": [
         "bin"
       ]
+    },
+    {
+      "argv": [
+        "setup",
+        "--json",
+        "{\"action\":\"check\",\"check\":\"kill-switch\",\"force\":true}"
+      ],
+      "mkdir": [
+        "bin"
+      ],
+      "path": [
+        "bin"
+      ],
+      "env": {
+        "CRITIQUE_ON": null
+      },
+      "write": {
+        "home/.config/agent-kit/critique.json": "{}"
+      }
+    },
+    {
+      "argv": [
+        "setup",
+        "--json",
+        "{\"action\":\"check\",\"check\":\"kill-switch\",\"force\":true}"
+      ],
+      "mkdir": [
+        "bin"
+      ],
+      "path": [
+        "bin"
+      ],
+      "env": {
+        "CRITIQUE_ON": null
+      },
+      "write": {
+        "home/.config/agent-kit/critique.json": "{\"enabled\":true}"
+      }
     }
   ]
 }

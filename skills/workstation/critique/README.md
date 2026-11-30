@@ -434,7 +434,7 @@ that fired either way.
   allowlist, your family and readiness, so it may pick a later one or leave
   the slot empty.
 
-## Gates and the kill switch
+## Gates and the on/off switch
 
 - **Commit gate**: a risky staged change needs a passing `/review-implementation` run
   for that exact staged change, matched by a hash taken at record time, fixes
@@ -442,7 +442,7 @@ that fired either way.
   needs another. A review fails ("do not commit") while an accepted critical
   finding is unfixed. A degraded review, in which no critic reported, does
   not pass either: the commit stays blocked until a `/review-implementation` run in
-  which a critic reported, or the kill switch.
+  which a critic reported, or the hooks are off.
 - **Merge commits**: the commit gate also runs before a `git merge` or
   `git pull` that may record a merge commit, and before a `git commit` (or
   `git merge --continue`) while `MERGE_HEAD` is set. A merge goes through
@@ -470,7 +470,7 @@ hooks, for Claude Code and Codex only: `critique-commit-gate` (before
 `git commit`, or a merge that records a merge commit), `critique-pr-gate` (before `gh pr create`, or a push outside
 the feature branch patterns) and `critique-session-start` (one line
 suggesting `/flow setup` when this machine's setup is missing or failing).
-They do nothing in a repository that isn't opted in, call no model or
+They do nothing until turned on (below), nothing in a repository that isn't opted in, call no model or
 network, let the command through on their own errors, and block only on an
 explicit FAIL, with one line naming the skill to run. Setup installs them
 into Claude Code's `settings.json` and Codex's `hooks.json`, merged by name
@@ -478,11 +478,14 @@ beside your own hooks; Codex runs them once you trust them in `/hooks`, and
 `/flow setup`'s "hooks installed" item checks that. The runner's `gate`
 command decides both gates.
 
-**Kill switch**: `CRITIQUE_OFF=1` in the environment, or
-`{"disabled": true}` in `~/.config/agent-kit/critique.json` (the per-machine
-critique configuration), turns every hook into a no-op; `/flow setup`'s
-kill-switch item writes or clears that flag. A stage you start yourself
-still runs.
+**On/off switch**: the hooks are opt-in and do nothing until you turn them
+on, with `CRITIQUE_ON=1` in the environment or `{"enabled": true}` in
+`~/.config/agent-kit/critique.json` (the per-machine critique configuration);
+the session-start line is silent until then too. `CRITIQUE_OFF=1` in the
+environment, or `{"disabled": true}` in the same file, turns every hook off
+and wins over both. `/flow setup`'s kill-switch item shows which state this
+machine is in and writes `enabled`. A stage you start yourself
+(`/review-implementation` and the rest) still runs.
 
 ## Routing
 

@@ -367,6 +367,7 @@ def _hook(name: str, payload: dict, home: Path, **env: str) -> tuple[subprocess.
             "PATH": os.environ["PATH"],
             "GIT_CONFIG_GLOBAL": "/dev/null",
             "AGENT_KIT_CRITIQUE_BIN": os.environ["AGENT_KIT_CRITIQUE_BIN"],
+            "CRITIQUE_ON": "1",
             **env,
         },
     )
@@ -408,6 +409,22 @@ def test_the_gate_scripts_print_nothing_when_they_allow(repo: tuple[Path, Path])
     killed, _ = _hook("critique-commit-gate", _bash(path, "git commit -m x"), home, CRITIQUE_OFF="1")
 
     assert [(r.returncode, r.stdout) for r in (commit_on_pr, pr_on_commit, killed)] == [(0, ""), (0, ""), (0, "")]
+
+
+def test_the_hooks_do_nothing_unless_they_are_turned_on(repo: tuple[Path, Path]) -> None:
+    path, home = repo
+    config = home / ".config" / "agent-kit" / "critique.json"
+    commit = _bash(path, "git commit -m x")
+    off_by_default, _ = _hook("critique-commit-gate", commit, home, CRITIQUE_ON="")
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text('{"enabled": true}\n')
+    on_by_file, _ = _hook("critique-commit-gate", commit, home, CRITIQUE_ON="")
+    off_wins, _ = _hook("critique-commit-gate", commit, home, CRITIQUE_OFF="1")
+    config.unlink()
+
+    assert (off_by_default.returncode, off_by_default.stdout) == (0, "")
+    assert '"permissionDecision": "deny"' in on_by_file.stdout.replace('":"', '": "')
+    assert (off_wins.returncode, off_wins.stdout) == (0, "")
 
 
 def test_the_gate_scripts_allow_everything_when_the_repository_has_no_active_flow(repo: tuple[Path, Path]) -> None:

@@ -57,7 +57,8 @@ reads the flow state instead and names the next step, which needs no hook.
   or says `GATE: FAIL`. The block is one line that explains it and names the
   skill to run.
 - **Kill switch.** `CRITIQUE_OFF=1` in the environment, or critique disabled
-  in the per-machine critique configuration, makes every hook a no-op.
+  in the per-machine critique configuration, makes every hook a no-op. See
+  the amendment on 2026-11-30: the hooks are also off until turned on.
 - **Merged by name.** Setup adds the hooks to the agent's hook file by name and
   removes them on uninstall. The operator's own hooks survive, and so does the
   purge of the retired knowledge hooks.
@@ -211,3 +212,23 @@ facts there.
   with exit 2.
 - The purge of the retired knowledge hooks stays. Its basenames don't overlap
   the new hooks' names.
+
+## Amendment 2026-11-30: the hooks are opt-in
+
+The hooks ran in every opted-in repository unless the kill switch was set, and
+the gates they enforce launch critics, which costs capacity the owner would
+rather spend when asked. The default is now off. This changes the kill-switch
+rule above and nothing else: the three hooks, their events and their other
+rules stand.
+
+- **Off unless turned on.** Each hook is a no-op, exiting 0 with no output,
+  unless `CRITIQUE_ON=1` is set in the environment or the per-machine critique
+  configuration (`~/.config/agent-kit/critique.json`) holds `{"enabled": true}`.
+  The session-start line suggesting `/flow setup` is silent until then too.
+- **Off still wins.** `CRITIQUE_OFF=1` or `{"disabled": true}` turn every hook
+  off whatever else is set, as before.
+- **Stages are unaffected.** A stage a person starts (`/review-implementation`,
+  `/review-pr` and the rest) still runs. Only the hooks that would require
+  them are opt-in.
+- **Setup.** `/flow setup`'s kill-switch item becomes an on/off item that
+  writes `enabled`. It passes in both states and its detail says which.
