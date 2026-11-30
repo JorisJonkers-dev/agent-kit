@@ -8,8 +8,6 @@ use model_gateway::text::{is_js_whitespace, js_trim};
 /// The cheap model asked, only when no rule fired, whether the change warrants a review.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TriageModel {
-    /// A Vibe client of routing's `clients`.
-    pub client: String,
     pub max_price_usd: f64,
     pub time_limit_s: f64,
 }
@@ -34,7 +32,6 @@ pub fn read_triage_rules(fields: &Fields<'_>) -> Result<TriageRules, ShapeError>
         changed_lines_threshold: fields.number("changed_lines_threshold")?,
         labels: fields.strings("labels")?,
         model: TriageModel {
-            client: model.string("client")?,
             max_price_usd: model.number("max_price_usd")?,
             time_limit_s: model.number("time_limit_s")?,
         },
@@ -429,6 +426,8 @@ pub struct RecordModel {
     pub cost_usd: Option<f64>,
     pub charged_usd: f64,
     pub answer: Option<&'static str>,
+    /// The chain step that served a question asked by gateway address; none for a Vibe client.
+    pub step: Option<String>,
 }
 
 /// What a triage's ledger line is made from.
@@ -458,7 +457,7 @@ pub struct TriageRecord {
 pub fn triage_ledger_line(record: &TriageRecord) -> Value {
     let low_risk = record.status == LOW_RISK;
     let model = record.model.as_ref();
-    json::object(vec![
+    let mut members = vec![
         ("type", Value::str(if low_risk { "run" } else { "triage" })),
         ("recorded_at", Value::str(&record.recorded_at)),
         ("repository", Value::str(&record.repository)),
@@ -478,7 +477,11 @@ pub fn triage_ledger_line(record: &TriageRecord) -> Value {
         ("cost_usd", model.and_then(|named| named.cost_usd).map_or(Value::Null, Value::Num)),
         ("charged_usd", model.map_or(Value::Num(0.0), |named| Value::Num(named.charged_usd))),
         ("prompt_hash", record.prompt_hash.as_deref().map_or(Value::Null, Value::str)),
-    ])
+    ];
+    if let Some(step) = model.and_then(|named| named.step.as_deref()) {
+        members.push(("step", Value::str(step)));
+    }
+    json::object(members)
 }
 
 /// The signal as a ledger line keeps it: a risk path hit loses its path, an unavailable model its detail.

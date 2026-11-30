@@ -5,19 +5,18 @@
 //! is cold-read once. The node runner's `application/cold-read.ts` and `domain/cold-read.ts`.
 
 use crate::assets::read_asset;
-use crate::clients::{client_readiness, ModelAnswer, ModelQuestion};
+use crate::clients::{ModelAnswer, ModelQuestion};
+use crate::gateway_ask::{route_via, too_long_to_read, Barred, Via};
 use crate::critic_tools::{tools_section, READ_ONLY_TOOLSET};
 use crate::error::{CritiqueError, ShapeError};
 use crate::fields::Fields;
-use crate::flow_budget::{FlowBudget, GatewayClient, InvocationContext, LedgerClient, LedgerRun};
+use crate::flow_budget::{FlowBudget, InvocationContext, LedgerRun};
 use crate::locations::{cold_read_path, manifest_path};
 use crate::manifest::{parse_manifest, spec_reference, RunManifest};
 use crate::paths::inside_repository;
-use crate::plan::plan_limit;
-use crate::routing::{ColdReadRouting, CriticClient};
+use crate::routing::ColdReadRouting;
 use crate::routing_source::load_routing;
 use crate::runtime::Runtime;
-use crate::vibe_client::vibe_ask;
 use model_gateway::json::{self, Object, Value};
 use crate::paths::join;
 use model_gateway::text::{basename, js_trim};
@@ -149,7 +148,7 @@ pub fn run(raw: &Value, runtime: &Runtime) -> Result<Value, CritiqueError> {
     let Some(cold_read) = load_routing(runtime)?.cold_read else {
         return Err(CritiqueError::new("invalid-routing", "routing has no cold_read, so a rewrite cannot be cold-read"));
     };
-    let blocked = blocked(runtime, &manifest, &cold_read)?;
+    let routed = route_of(runtime, &manifest, &cold_read)?;
     // One launch at a time, in the order the caller named the records, so the ledger reads in that order. Every record
     // is read before the first launch, so a bad path costs nothing and a retry re-charges nothing.
     let texts = working_tree_texts(runtime, &manifest, &input.files)?;
@@ -157,7 +156,7 @@ pub fn run(raw: &Value, runtime: &Runtime) -> Result<Value, CritiqueError> {
     let mut ledger_warnings = Vec::new();
     for (index, (file, text)) in input.files.iter().zip(&texts).enumerate() {
         let record = Record { path: file, text, n: index + 1 };
-        files.push(read(runtime, &manifest, &cold_read, &record, blocked.as_deref(), &mut ledger_warnings)?);
+        files.push(read(runtime, &manifest, &cold_read, &record, &routed, &mut ledger_warnings)?);
     }
     let mut result = Object::new();
     result.set("files", Value::Arr(files));
@@ -195,12 +194,16 @@ fn read(
     manifest: &RunManifest,
     cold_read: &ColdReadRouting,
     record: &Record<'_>,
-    blocked: Option<&str>,
+    routed: &Result<Via<'_>, String>,
     ledger_warnings: &mut Vec<String>,
 ) -> Result<Value, CritiqueError> {
     let Record { path, text, n } = *record;
-    if let Some(reason) = blocked {
-        return Ok(unavailable_file(path, reason));
+    let via = match routed {
+        Ok(via) => via,
+        Err(reason) => return Ok(unavailable_file(path, reason)),
+    };
+    if matches!(via, Via::Gateway(_)) && too_long_to_read(text) {
+        return Ok(unavailable_file(path, "the record is longer than one read of it shows, so the model could answer from part of it"));
     }
     let dir = join(&[&manifest.run_dir, "cold-read", &n.to_string()]);
     let packet_dir = join(&[&dir, "packet"]);
@@ -208,7 +211,7 @@ fn read(
     let write = |place: &str, content: &str| runtime.files.write_text(place, content).map_err(CritiqueError::from_fs);
     write(&join(&[&packet_dir, &packet_path]), text)?;
     let prompt_path = join(&[&dir, "prompt.md"]);
-    write(&prompt_path, &prompt(runtime, &packet_path)?)?;
+    write(&prompt_path, &prompt(runtime, &packet_path, via)?)?;
     let started = runtime.clock.monotonic_ms();
     let question = ModelQuestion {
         max_price_usd: cold_read.max_price_usd,
@@ -217,7 +220,7 @@ fn read(
         time_limit_s: cold_read.time_limit_s,
         work_dir: packet_dir,
     };
-    let report = match vibe_ask(runtime, &question, &cold_read.client_config) {
+    let report = match via.ask(runtime, &question) {
         Ok(report) => report,
         // A launch that fails must not lose the records already read, or a retry would charge them again.
         Err(error) => return Ok(unavailable_file(path, &format!("the launch failed: {}", error.message))),
@@ -230,7 +233,6 @@ fn read(
     };
     write(&join(&[&dir, "stdout.json"]), &report.stdout)?;
     write(&join(&[&dir, "stderr.txt"]), &report.stderr)?;
-    let config = &cold_read.client_config;
     let context = InvocationContext {
         flow: manifest.flow.clone(),
         repository: manifest.repository.clone(),
@@ -240,52 +242,49 @@ fn read(
     };
     let run = LedgerRun {
         charged_usd: report.charged_usd,
-        client: cold_read.client.clone(),
+        client: via.name().to_string(),
         cost_usd,
         critic_id: format!("cold-read-{n}"),
         duration_ms: Some(duration_ms),
         exit_code: Some(f64::from(report.exit_code)),
         failure: None,
-        family: config.family.clone(),
+        family: via.family().to_string(),
         finding_count: None,
         lens_hashes: None,
         lenses: None,
-        model: config.model.clone(),
+        model: via.model().to_string(),
         prompt_hashes: None,
         retry_of: None,
         role: Some("cold-reader".to_string()),
         status: if answers.is_none() { "failed" } else { "ok" }.to_string(),
         tokens: None,
-        vibe_cost_usd: Some(report.vibe_cost_usd),
+        vibe_cost_usd: via.vibe_cost(&report),
         routing: None,
     };
-    let client = LedgerClient {
-        kind: "vibe".to_string(),
-        gateway: config.gateway.as_ref().map(|gateway| GatewayClient { client: gateway.client.clone(), model: gateway.model.clone() }),
-    };
+    let client = via.ledger_client();
     if let Some(warning) = FlowBudget::new(runtime).log_invocation(&context, &run, &client, Some(&spec_reference(manifest)))? {
         ledger_warnings.push(warning);
     }
-    Ok(match (failure, answers) {
+    let mut file = match (failure, answers) {
         (Some(failure), _) => unavailable_file(path, &failure),
         (None, None) => unavailable_file(path, "the cold reader gave no readable answer"),
         (None, Some(answers)) => answered_file(path, &answers),
-    })
+    };
+    // Which step of the chain served the record, for a route chosen by address.
+    if let (Some(step), Value::Obj(object)) = (via.step(), &mut file) {
+        object.set("step", Value::str(&step));
+    }
+    Ok(file)
 }
 
-/// Why the cold reader may not run now, or `None` while it may: the repository's allowlist does not permit its family,
-/// Vibe is at its plan limit, or the client is not ready on this machine. Read once, before the records, so a client
-/// that cannot run costs nothing.
-fn blocked(runtime: &Runtime, manifest: &RunManifest, cold_read: &ColdReadRouting) -> Result<Option<String>, CritiqueError> {
-    let config = &cold_read.client_config;
-    if !manifest.allowed_families.contains(&config.family) {
-        return Ok(Some(format!("the allowlist does not permit the {} family", config.family)));
-    }
-    if let Some(reason) = plan_limit(runtime, "vibe")?.unable_to_start {
-        return Ok(Some(reason));
-    }
-    let ready = client_readiness(runtime, &CriticClient::Vibe(config.clone()))?;
-    Ok(if ready.ready { None } else { ready.detail })
+/// The route the cold reader asks through, or why it may not run now: the repository's allowlist does not permit its
+/// family, its client is at its plan limit, or it is not ready on this machine. Read once, before the records, so a
+/// client that cannot run costs nothing.
+fn route_of<'a>(runtime: &Runtime, manifest: &RunManifest, cold_read: &'a ColdReadRouting) -> Result<Result<Via<'a>, String>, CritiqueError> {
+    Ok(route_via(runtime, &cold_read.route, &manifest.allowed_families, manifest.public_repository)?.map_err(|(barred, detail)| match barred {
+        Barred::Family => format!("the allowlist does not permit the {detail} family"),
+        Barred::Budget | Barred::Unavailable => detail,
+    }))
 }
 
 /// The rewritten records as they sit in the working tree; one missing there is input the command cannot read. Every
@@ -306,15 +305,17 @@ fn working_tree_texts(runtime: &Runtime, manifest: &RunManifest, files: &[String
 }
 
 /// The reader's prompt: its role, the one tool it has, and the one file it reads.
-fn prompt(runtime: &Runtime, packet_path: &str) -> Result<String, CritiqueError> {
+fn prompt(runtime: &Runtime, packet_path: &str, via: &Via<'_>) -> Result<String, CritiqueError> {
+    // Vibe's read tool is `read_file`; OpenCode's is `read`.
+    let tool = if matches!(via, Via::Gateway(_)) { "read" } else { "read_file" };
     let role = read_asset(runtime, COLD_READER_ROLE)?;
     let files = [
         "# Files".to_string(),
         String::new(),
-        "Your working directory holds one file and no others. Read it with `read_file`, using the path exactly as written here:".to_string(),
+        format!("Your working directory holds one file and no others. Read it with `{tool}`, using the path exactly as written here:"),
         String::new(),
         format!("- `{packet_path}`: the decision record you answer about"),
     ]
     .join("\n");
-    Ok(format!("{}\n", [js_trim(&role).to_string(), tools_section(&READ_ONLY_TOOLSET), files].join("\n\n")))
+    Ok(format!("{}\n", [js_trim(&role).to_string(), tools_section(&READ_ONLY_TOOLSET).replace("`read_file`", &format!("`{tool}`")), files].join("\n\n")))
 }

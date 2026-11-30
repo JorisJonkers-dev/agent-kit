@@ -339,7 +339,7 @@
     },
     {
       "exit": 0,
-      "stdout": "{\n  \"files\": [\n    {\n      \"missing\": [\n        \"decided\",\n        \"rejected\",\n        \"revisit\"\n      ],\n      \"path\": \"docs/adr/0001-db.md\",\n      \"reason\": \"vibe: vibe is not on PATH\",\n      \"status\": \"unavailable\"\n    }\n  ],\n  \"run_id\": \"e1\",\n  \"status\": \"checked\"\n}\n",
+      "stdout": "{\n  \"files\": [\n    {\n      \"missing\": [\n        \"decided\",\n        \"rejected\",\n        \"revisit\"\n      ],\n      \"path\": \"docs/adr/0001-db.md\",\n      \"reason\": \"the allowlist does not permit the alibaba family\",\n      \"status\": \"unavailable\"\n    }\n  ],\n  \"run_id\": \"e1\",\n  \"status\": \"checked\"\n}\n",
       "stderr": "",
       "files": {
         "home/": null,

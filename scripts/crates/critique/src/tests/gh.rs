@@ -109,6 +109,6 @@ fn a_comment_and_a_pinned_gateway_client_copy_across_as_they_are() {
     let copied = crate::tracker_resolver::issue_comment(&comment);
     assert_eq!((copied.author.as_str(), copied.created_at.as_str(), copied.body.as_str()), ("ann", "t", "b"));
     let pinned = crate::routing::GatewayModel { client: "vibe".to_string(), model: "m".to_string() };
-    let client = crate::triage_command::gateway_client(&pinned);
+    let client = crate::gateway_ask::gateway_client(&pinned);
     assert_eq!((client.client.as_str(), client.model.as_str()), ("vibe", "m"));
 }

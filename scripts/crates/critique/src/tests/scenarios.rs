@@ -218,7 +218,7 @@ impl Replay {
         // A step that makes a fake of a client gets a plan program that starts what follows its `--` as it is, so the fake answers as before; a Codex also gets the
         // login its home links to, outside the directories the goldens hold.
         let fakes = |client: &str| matches!(field(step, "write"), Some(Value::Obj(writes)) if writes.get(&format!("bin/{client}")).is_some());
-        if ["claude", "codex", "agy", "vibe"].iter().any(|client| fakes(client)) && !sandbox.join("bin/sbx-plan").exists() {
+        if ["claude", "codex", "agy", "vibe", "opencode"].iter().any(|client| fakes(client)) && !sandbox.join("bin/sbx-plan").exists() {
             use std::os::unix::fs::PermissionsExt;
             std::fs::create_dir_all(sandbox.join("bin")).expect("bin");
             std::fs::write(sandbox.join("bin/sbx-plan"), "#!/bin/sh\nwhile [ \"$1\" != \"--\" ]; do shift; done\nshift\ncommand -v \"$1\" >/dev/null || { echo \"$0: exec: $1: not found\" >&2; exit 127; }\nexec \"$@\"\n").expect("launcher shim");

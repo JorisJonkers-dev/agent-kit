@@ -584,3 +584,18 @@ fn the_command_line_runs_plan_and_models_shows_the_chains() {
     let without = crate::cli::run_cli(&args(&["models"]), &machine_without_chains());
     assert!(parse(&without.stdout).unwrap().as_object().unwrap().get("chains").is_none());
 }
+
+#[test]
+fn a_step_is_launched_with_the_opencode_model_id_agent_kit_forms_today() {
+    // An account route's model ids are bare (`litellm-opencode-go/<id>`, go_route.rs); the free route's carry `free/`
+    // (`opencode:free/x` is `litellm-free/free/x`, address.rs).
+    let mut parts = sections();
+    parts.steps = parts.steps.replace(r#""go": {"client": "opencode","#, r#""go": {"provider": "litellm-opencode-go", "client": "opencode","#).replace(r#""free": {"client": "opencode","#, r#""free": {"provider": "litellm-free", "client": "opencode","#);
+    let config = parts.read().expect("chains");
+    let chain = plan(&config, "auto/m", &Conditions { mode: Some(RunMode::ReadOnly), effort: None, data: Data::Public, blocked: BTreeMap::new() }).expect("the plan");
+    let models: Vec<(&str, Option<&str>)> = chain.steps.iter().map(|step| (step.step.as_str(), step.launch_model.as_deref())).collect();
+    assert_eq!(models, [("free", Some("litellm-free/free/m")), ("vibe-plan", Some("p/m")), ("go", Some("litellm-opencode-go/m-go"))]);
+    // A step that does not serve the model has none.
+    let other = plan(&config, "auto/o", &Conditions::listing()).expect("the plan");
+    assert_eq!(other.steps.iter().find(|step| step.step == "free").map(|step| step.launch_model.clone()), Some(None));
+}

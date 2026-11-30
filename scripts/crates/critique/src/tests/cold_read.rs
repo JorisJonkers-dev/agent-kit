@@ -174,6 +174,8 @@ fn cold_read_result(with_launcher: bool) -> Value {
     write("home/.vibe/.env", "MISTRAL_API_KEY=k\n");
     write("home/.vibe/agents/critic-mistral-small.toml", "");
     write("bin/vibe", "");
+    // The owner's routing override names the Vibe client, the only way a cold read reaches it.
+    write("home/.config/agent-kit/critique-routing.json", r#"{"cold_read":{"client":"vibe-mistral-small"}}"#);
     let manifest = format!(
         r#"{{"allowed_families":["mistral"],"artifact":{{"labels":[],"reference":"o/r#1","tracker":"github"}},"created_at":"2026-10-30T12:00:00.000Z","critics":[],"depth":"base","depth_choice":{{"chosen_by":"argument","measures":{{}},"signals":[]}},"distinct_families":true,"dropped":[],"flow":"f","limits":{{"antigravity_quota":{{"daily_cap":20,"reserve_threshold":10,"reserved_stages":["spec"]}},"search":{{"max_bytes":8192,"max_matches":50}}}},"orchestrator_family":"anthropic","packet_dir":"{root}/run/packet","packet_files":[],"repo_root":"{root}/repo","repository":"o/r","run_dir":"{root}/run","run_id":"r1","stage":"spec","version":1}}"#
     );

@@ -161,7 +161,7 @@ fn is_work_client(client: &CriticClient) -> bool {
     matches!(client, CriticClient::Codex(_) | CriticClient::Claude(_))
 }
 
-/// Routing's `triage`, with the Vibe client its model runs through.
+/// Routing's `triage`, with the route its model is asked through.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TriageRouting {
     pub changed_lines_threshold: f64,
@@ -170,24 +170,60 @@ pub struct TriageRouting {
     pub risk_paths: Vec<String>,
 }
 
-/// The triage model, with the Vibe client it asks its yes/no question through.
+/// The triage model, with the route it asks its yes/no question through.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TriageModelWithClient {
-    pub client: String,
-    pub client_config: VibeCriticClient,
+    pub route: AskRoute,
     pub max_price_usd: f64,
     pub time_limit_s: f64,
 }
 
-/// Routing's `cold_read`: the client a rewritten decision record is cold-read
+/// Routing's `cold_read`: the route a rewritten decision record is cold-read
 /// through, and the caps its one launch per record runs under.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ColdReadRouting {
-    /// A Vibe client of routing's `clients`.
-    pub client: String,
-    pub client_config: VibeCriticClient,
+    pub route: AskRoute,
     pub max_price_usd: f64,
     pub time_limit_s: f64,
+}
+
+/// How a plain question (triage's yes/no, the cold read's three answers) reaches a model.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AskRoute {
+    /// A Vibe client of routing's `clients`, named by the owner's override: the only way a question reaches Vibe.
+    Vibe { client: String, config: VibeCriticClient },
+    /// Gateway addresses: the chain of one is planned for the repository and its first planned step asked.
+    Gateway(GatewayAddresses),
+}
+
+/// The gateway addresses a question may go to: one for a private repository and one for a public repository.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GatewayAddresses {
+    pub private: String,
+    pub public: String,
+}
+
+impl AskRoute {
+    /// What a report calls the route when no step was chosen: the Vibe client, or the address (both, when a public
+    /// repository has its own).
+    pub fn label(&self) -> String {
+        match self {
+            AskRoute::Vibe { client, .. } => client.clone(),
+            AskRoute::Gateway(addresses) if addresses.private == addresses.public => addresses.private.clone(),
+            AskRoute::Gateway(addresses) => format!("{} or {}", addresses.private, addresses.public),
+        }
+    }
+}
+
+impl GatewayAddresses {
+    /// The address for a repository.
+    pub fn for_repository(&self, public: bool) -> &str {
+        if public {
+            &self.public
+        } else {
+            &self.private
+        }
+    }
 }
 
 /// One critic of a stage's roster: the client it runs through, its role and its lenses.
@@ -460,53 +496,45 @@ pub fn read_roster_slot(fields: &Fields<'_>) -> Result<RosterSlot, ShapeError> {
     })
 }
 
-/// The triage rules, with the Vibe client its model runs through: the model asks a yes/no question through Vibe.
+/// The triage rules, with the route its model is asked through.
 fn read_triage_routing(fields: &Fields<'_>, clients: &[(String, CriticClient)]) -> Result<TriageRouting, ShapeError> {
     let rules = read_triage_rules(fields)?;
-    let config = match client_named(clients, &rules.model.client) {
-        Some(CriticClient::Vibe(config)) => config.clone(),
-        Some(_) => {
-            return Err(ShapeError(format!(
-                "triage.model.client must name a vibe client of clients; {} is an agy client",
-                rules.model.client
-            )))
-        }
-        None => {
-            return Err(ShapeError(format!(
-                "triage.model.client must name a vibe client of clients; {} is not defined",
-                rules.model.client
-            )))
-        }
-    };
+    let route = read_ask_route(&fields.object("model")?, clients, "triage.model")?;
     Ok(TriageRouting {
         changed_lines_threshold: rules.changed_lines_threshold,
         labels: rules.labels,
-        model: TriageModelWithClient {
-            client: rules.model.client,
-            client_config: config,
-            max_price_usd: rules.model.max_price_usd,
-            time_limit_s: rules.model.time_limit_s,
-        },
+        model: TriageModelWithClient { route, max_price_usd: rules.model.max_price_usd, time_limit_s: rules.model.time_limit_s },
         risk_paths: rules.risk_paths,
     })
 }
 
-/// The cold reader asks its question through Vibe, so its client must be a Vibe client routing defines.
-fn read_cold_read_routing(fields: &Fields<'_>, clients: &[(String, CriticClient)]) -> Result<ColdReadRouting, ShapeError> {
-    let client = fields.string("client")?;
-    let config = match client_named(clients, &client) {
-        Some(CriticClient::Vibe(config)) => config.clone(),
-        Some(other) => {
-            return Err(ShapeError(format!(
-                "cold_read.client must name a vibe client of clients; {client} is an {} client",
-                other.kind()
-            )))
+/// The route a question goes through: a `client` names a Vibe client of `clients` (the owner's explicit choice, and
+/// the only way to Vibe), else `address` is a gateway address, and `public_address` the one a public repository uses
+/// (`address` again when it names none).
+fn read_ask_route(fields: &Fields<'_>, clients: &[(String, CriticClient)], place: &str) -> Result<AskRoute, ShapeError> {
+    if fields.has("client") {
+        let client = fields.string("client")?;
+        return match client_named(clients, &client) {
+            Some(CriticClient::Vibe(config)) => Ok(AskRoute::Vibe { client, config: config.clone() }),
+            Some(other) => Err(ShapeError(format!("{place}.client must name a vibe client of clients; {client} is an {} client", other.kind()))),
+            None => Err(ShapeError(format!("{place}.client must name a vibe client of clients; {client} is not defined"))),
+        };
+    }
+    let private = fields.string("address")?;
+    let public = fields.optional_string("public_address")?.unwrap_or_else(|| private.clone());
+    for (key, address) in [("address", &private), ("public_address", &public)] {
+        if !model_gateway::address::is_proxy_address(address) {
+            return Err(ShapeError(format!("{place}.{key} must be a gateway address, <pricing>/<model> with the pricing one of {}; {address} is not", model_gateway::address::PRICINGS.join(", "))));
         }
-        None => return Err(ShapeError(format!("cold_read.client must name a vibe client of clients; {client} is not defined"))),
-    };
+    }
+    Ok(AskRoute::Gateway(GatewayAddresses { private, public }))
+}
+
+/// The cold reader's route: a Vibe client of routing's `clients`, or gateway addresses.
+fn read_cold_read_routing(fields: &Fields<'_>, clients: &[(String, CriticClient)]) -> Result<ColdReadRouting, ShapeError> {
+    let route = read_ask_route(fields, clients, "cold_read")?;
     Ok(ColdReadRouting {
-        client,
-        client_config: config,
+        route,
         max_price_usd: fields.number("max_price_usd")?,
         time_limit_s: fields.number("time_limit_s")?,
     })

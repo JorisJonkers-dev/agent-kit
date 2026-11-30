@@ -93,7 +93,7 @@ the independent check on a rewrite: it takes `{ "run_dir", "files" }`, the
 run directory and the rewritten ADRs as repository paths, and for each file
 builds a one-file packet under `<run_dir>/cold-read/<n>/artifact/` holding
 only that rewritten ADR, runs the `cold-reader` role on it through the
-Mistral Small client routing's `cold_read` section names (0.03 USD per
+gateway address routing's `cold_read` section names (0.03 USD per
 check, logged like any critic's launch so it counts in the flow's spend),
 and writes `<run_dir>/cold-read.json`: per file `path`, `status` (`answered`
 or `unavailable`), `answers` (`decided`, `rejected`, `revisit`), `missing`
