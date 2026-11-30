@@ -336,7 +336,8 @@ def test_the_shipped_pi_clients_are_one_per_litellm_route_and_only_the_public_on
     routes = json.loads((KIT_ROOT / "registry" / "generated" / "litellm" / "routes.json").read_text())["routes"]
     clients = json.loads(DEFAULTS.read_text())["clients"]
     shipped = {name.removeprefix("pi-"): client for name, client in clients.items() if name.startswith("pi-")}
-    agents = {route["agent"] for route in routes}
+    # A per-harness key (one that names its providers) is for OpenCode, Vibe and Hermes: Pi gets no client for it.
+    agents = {route["agent"] for route in routes if "providers" not in route}
     # A tier no workstation key calls (tier-strong-open, an escalation key) has a client and no route. Every
     # route, the paid one included, has its client.
     assert set(shipped) - agents == {"tier-strong-open"} and agents <= set(shipped)

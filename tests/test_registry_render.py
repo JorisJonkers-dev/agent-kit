@@ -1401,8 +1401,8 @@ def _route(data: dict, agent: str) -> dict:
         (lambda r: r.update(providers=[{"name": "opencode-go", "step": "free-proxy"}]), "not LITELLM_OPENCODE_KEY"),
         (lambda r: r.update(providers=[{"name": "opencode", "step": "go"}]), "not litellm-opencode"),
         (lambda r: r.update(providers=r["providers"] * 2), "unique lower-case name"),
-        (lambda r: r.update(providers=[{"name": "x-go", "step": "go", "harnesses": "vibe"}]), "harnesses must be a list"),
-        (lambda r: r.update(providers=[{"name": "x-go", "step": "go", "harnesses": ["pi"]}]), "harnesses must be a list"),
+        (lambda r: r.update(providers=[{"name": "x", "step": "go", "harnesses": "vibe"}]), "harnesses must be a list"),
+        (lambda r: r.update(providers=[{"name": "x", "step": "go", "harnesses": ["pi"]}]), "harnesses must be a list"),
     ],
 )
 def test_a_route_provider_must_be_a_gateway_step_on_the_routes_key(mutate, message: str) -> None:
@@ -1432,7 +1432,8 @@ def test_a_per_harness_key_gives_the_harnesses_the_providers_the_gateway_launche
     # Hermes names no provider yet, and Pi is given none for a per-harness key.
     assert not [r for r in table["routes"] if r["key_env"] == "LITELLM_HERMES_KEY"]
     pi = json.loads((KIT_ROOT / "registry" / "generated" / "pi" / "providers.json").read_text())
-    assert not {p["key_env"] for p in pi["providers"]} & {"LITELLM_VIBE_CLI_KEY", "LITELLM_OPENCODE_KEY", "LITELLM_HERMES_KEY"}
+    per_harness = {"LITELLM_VIBE_CLI_KEY", "LITELLM_OPENCODE_KEY", "LITELLM_HERMES_KEY"}
+    assert not {p["key_env"] for p in pi["providers"]} & per_harness
 
 
 def test_an_unchecked_secret_may_not_also_name_a_check() -> None:

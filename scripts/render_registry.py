@@ -6662,7 +6662,8 @@ def _validate_litellm(data: dict[str, Any]) -> None:
 
 def gateway_defaults() -> dict[str, Any]:
     """The model gateway's shipped chain data, read from the checkout: steps, and the models each step serves."""
-    return json.loads((KIT_ROOT / GATEWAY_DEFAULTS).read_text(encoding="utf-8"))
+    defaults: dict[str, Any] = json.loads((KIT_ROOT / GATEWAY_DEFAULTS).read_text(encoding="utf-8"))
+    return defaults
 
 
 def _validate_route_providers(route: dict[str, Any], seen: set[str]) -> None:
@@ -6681,7 +6682,8 @@ def _validate_route_providers(route: dict[str, Any], seen: set[str]) -> None:
         harnesses = provider.get("harnesses", [])
         if not isinstance(harnesses, list) or not set(harnesses) <= LITELLM_PROVIDER_HARNESSES:
             raise RegistryError(
-                f"litellm route {agent}: provider {provider['name']} harnesses must be a list of {sorted(LITELLM_PROVIDER_HARNESSES)}",
+                f"litellm route {agent}: provider {provider['name']} harnesses must be a list of "
+                f"{sorted(LITELLM_PROVIDER_HARNESSES)}",
             )
         name, step_id = str(provider["name"]), str(provider["step"])
         if not re.fullmatch(r"[a-z][a-z0-9-]*", name) or name in seen:
@@ -6689,7 +6691,9 @@ def _validate_route_providers(route: dict[str, Any], seen: set[str]) -> None:
         seen.add(name)
         step = steps.get(step_id)
         if step is None or not str(step.get("target", "")).endswith("{id}") or "key" not in step:
-            raise RegistryError(f"litellm route {agent}: provider {name} names step {step_id!r}, which is no proxy step")
+            raise RegistryError(
+                f"litellm route {agent}: provider {name} names step {step_id!r}, which is no proxy step",
+            )
         if step["key"] != route.get("key_env"):
             raise RegistryError(
                 f"litellm route {agent}: provider {name} is step {step_id}, which the gateway calls with "
