@@ -3,7 +3,7 @@
 
 use super::cli::runtime;
 use super::scenarios::Sandbox;
-use crate::check_routing::{check, profile_problems, routing_problems, run};
+use crate::check_routing::{check, routing_problems, run};
 use crate::error::CritiqueError;
 use crate::routing::parse_routing;
 use model_gateway::json::{parse, Value};
@@ -24,7 +24,7 @@ fn catalogue(models: &[(&str, &str)]) -> LiteLlmCatalogue {
     let listed: Vec<String> = models.iter().map(|(id, status)| format!("{{\"id\":\"google/{id}\",\"metadata\":{{\"status\":\"{status}\",\"free\":false}}}}")).collect();
     let groups: Vec<String> = models
         .iter()
-        .map(|(id, _)| format!("\"public/{id}\":{{\"public\":true,\"deployments\":[{{\"route\":\"google\",\"upstream_id\":\"{id}\",\"order\":1}}]}}"))
+        .map(|(id, _)| format!("\"paid/{id}\":{{\"public\":true,\"deployments\":[{{\"route\":\"google\",\"upstream_id\":\"{id}\",\"order\":1}}]}}"))
         .collect();
     let text = format!("{{\"updated_at\":\"2026-11-15T21:17:08Z\",\"providers\":{{\"google\":{{\"models\":[{}]}}}},\"groups\":{{{}}}}}", listed.join(","), groups.join(","));
     parse_catalogue(&json(&text)).expect("a catalogue")
@@ -34,66 +34,47 @@ fn routing(model: &str, extra_stage: &str, fallbacks: &str) -> crate::routing::R
     let slot = |client: &str| format!("{{\"client\":\"{client}\",\"role\":\"gap-critic\",\"lenses\":[],\"max_price_usd\":0.3,\"time_limit_s\":240}}");
     let text = format!(
         "{{\"version\":1,\"clients\":{{\
-         \"pi-a\":{{\"kind\":\"pi\",\"provider\":\"litellm-public\",\"model\":\"{model}\",\"family\":\"google\",\"data_scope\":\"public\"}},\
-         \"pi-b\":{{\"kind\":\"pi\",\"provider\":\"litellm-public\",\"model\":\"public/bad\",\"family\":\"mistral\",\"data_scope\":\"public\"}},\
-         \"pi-unrouted\":{{\"kind\":\"pi\",\"provider\":\"litellm-public\",\"model\":\"public/bad\",\"family\":\"zhipu\",\"data_scope\":\"public\"}},\
+         \"oc-a\":{{\"kind\":\"opencode\",\"model\":\"litellm-opencode-go/{model}\",\"family\":\"google\",\"data_scope\":\"any\"}},\
+         \"oc-b\":{{\"kind\":\"opencode\",\"model\":\"litellm-opencode-go/bad\",\"family\":\"zhipu\",\"data_scope\":\"any\"}},\
+         \"oc-unrouted\":{{\"kind\":\"opencode\",\"model\":\"litellm-opencode-go/bad\",\"family\":\"alibaba\",\"data_scope\":\"any\"}},\
          \"claude-w\":{{\"kind\":\"claude\",\"binary\":\"claude\",\"model\":\"m\",\"family\":\"anthropic\"}}}},\
          \"fallbacks\":{{{fallbacks}}},\
          \"stages\":{{\"spec\":{{\"distinct_families\":true,\"base\":[{}],\"work\":[{}]{extra_stage}}}}}}}",
-        slot("pi-a"),
+        slot("oc-a"),
         slot("claude-w")
     );
     parse_routing(&json(&text)).expect("routing")
 }
 
 #[test]
-fn the_shipped_profiles_and_routing_name_only_models_the_snapshot_can_run() {
-    let defaults = json(model_gateway::SHIPPED_DEFAULTS);
+fn the_shipped_routing_names_only_models_the_snapshot_can_run() {
     let routing = parse_routing(&json(model_gateway::SHIPPED_ROUTING)).expect("the shipped routing");
-    assert_eq!(profile_problems(&snapshot(), &defaults), Vec::<String>::new());
     assert_eq!(routing_problems(&snapshot(), &routing), Vec::<String>::new());
-}
-
-#[test]
-fn a_profile_that_names_a_blocked_or_failed_pi_model_is_reported_with_the_reason() {
-    let found = catalogue(&[("good", "usable"), ("bad", "error"), ("worse", "blocked"), ("odd", "unknown")]);
-    let defaults = json(
-        "{\"profiles\":{\"mixed\":{\"models\":[\"pi-public:public/good\",\"pi-public:public/bad\",\"pi-public:public/worse\",\"pi-public:public/odd\",\"pi-public:public/missing\",\"claude:public/bad\",\"nocolon\"]},\"empty\":{},\"odd\":5}}",
-    );
-    assert_eq!(
-        profile_problems(&found, &defaults),
-        vec![
-            "profile mixed: pi-public:public/bad cannot run: the LiteLLM catalogue marks it error on route google".to_string(),
-            "profile mixed: pi-public:public/worse cannot run: blocked by the provider on LiteLLM route google: ".to_string(),
-        ]
-    );
-    assert_eq!(profile_problems(&found, &json("{}")), Vec::<String>::new());
-    assert_eq!(profile_problems(&found, &json("[]")), Vec::<String>::new());
 }
 
 #[test]
 fn a_routing_client_that_a_roster_names_and_the_catalogue_refuses_is_reported() {
     let found = catalogue(&[("good", "usable"), ("bad", "error")]);
-    // pi-a is in a base slot; pi-b only as a fallback; pi-unrouted nowhere; claude-w is not a Pi client.
-    let named = routing("public/bad", "", "\"pi-a\":[\"pi-b\"]");
+    // oc-a is in a base slot; oc-b only as a fallback; oc-unrouted nowhere; claude-w is not an OpenCode client.
+    let named = routing("bad", "", "\"oc-a\":[\"oc-b\"]");
     assert_eq!(
         routing_problems(&found, &named),
         vec![
-            "routing client pi-a: public/bad on litellm-public cannot run: the LiteLLM catalogue marks it error on route google".to_string(),
-            "routing client pi-b: public/bad on litellm-public cannot run: the LiteLLM catalogue marks it error on route google".to_string(),
+            "routing client oc-a: litellm-opencode-go/bad on opencode cannot run: the LiteLLM catalogue marks it error on route google".to_string(),
+            "routing client oc-b: litellm-opencode-go/bad on opencode cannot run: the LiteLLM catalogue marks it error on route google".to_string(),
         ]
     );
-    let usable = routing("public/good", "", "");
+    let usable = routing("good", "", "");
     assert_eq!(routing_problems(&found, &usable), Vec::<String>::new());
 }
 
 #[test]
 fn deep_and_adr_slots_count_as_named() {
     let found = catalogue(&[("bad", "error")]);
-    let slot = "{\"client\":\"pi-b\",\"role\":\"gap-critic\",\"lenses\":[],\"max_price_usd\":0.3,\"time_limit_s\":240}";
-    let deep = routing("public/good", &format!(",\"deep\":[{slot}]"), "");
+    let slot = "{\"client\":\"oc-b\",\"role\":\"gap-critic\",\"lenses\":[],\"max_price_usd\":0.3,\"time_limit_s\":240}";
+    let deep = routing("good", &format!(",\"deep\":[{slot}]"), "");
     assert_eq!(routing_problems(&found, &deep).len(), 1);
-    let adr = routing("public/good", &format!(",\"adr\":[{slot}]"), "");
+    let adr = routing("good", &format!(",\"adr\":[{slot}]"), "");
     assert_eq!(routing_problems(&found, &adr).len(), 1);
 }
 
@@ -131,11 +112,8 @@ fn check_routing_refuses_input_it_cannot_read() {
 #[test]
 fn a_shipped_file_that_is_not_what_it_should_be_is_named() {
     let found = catalogue(&[("good", "usable")]);
-    let defaults = model_gateway::SHIPPED_DEFAULTS;
-    let routing = model_gateway::SHIPPED_ROUTING;
-    assert_eq!(check(&found, "{", routing).expect_err("bad defaults").code, "unexpected");
-    assert_eq!(check(&found, defaults, "{").expect_err("bad routing").code, "unexpected");
-    assert_eq!(check(&found, defaults, "{}").expect_err("incomplete routing").code, "invalid-routing");
+    assert_eq!(check(&found, "{").expect_err("bad routing").code, "unexpected");
+    assert_eq!(check(&found, "{}").expect_err("incomplete routing").code, "invalid-routing");
 }
 
 /// A catalogue with one route, `openrouter`, probing each model with its free flag, and one `free/<model>` group per
@@ -155,18 +133,18 @@ fn free_catalogue(models: &[(&str, Option<bool>)]) -> LiteLlmCatalogue {
 
 /// Routing with three free clients, each on a model named after it, in the spec stage's free roster or a fallback.
 fn free_routing() -> crate::routing::Routing {
-    let client = |model: &str, family: &str| format!("{{\"kind\":\"pi\",\"provider\":\"litellm-free\",\"model\":\"free/{model}\",\"family\":\"{family}\",\"data_scope\":\"public\",\"free\":true}}");
+    let client = |model: &str, family: &str| format!("{{\"kind\":\"opencode\",\"model\":\"litellm-free/free/{model}\",\"family\":\"{family}\",\"data_scope\":\"public\",\"free\":true}}");
     let slot = |client: &str| format!("{{\"client\":\"{client}\",\"role\":\"gap-critic\",\"lenses\":[],\"max_price_usd\":0.05,\"time_limit_s\":240}}");
     let text = format!(
-        "{{\"version\":1,\"clients\":{{\"pi-paid\":{{\"kind\":\"pi\",\"provider\":\"litellm-public\",\"model\":\"public/good\",\"family\":\"google\",\"data_scope\":\"public\"}},\"pi-free\":{},\"pi-billed\":{},\"pi-unprobed\":{}}},\
-         \"fallbacks\":{{\"pi-free\":[\"pi-unprobed\"]}},\
+        "{{\"version\":1,\"clients\":{{\"oc-paid\":{{\"kind\":\"opencode\",\"model\":\"litellm-opencode-go/good\",\"family\":\"google\",\"data_scope\":\"any\"}},\"oc-free\":{},\"oc-billed\":{},\"oc-unprobed\":{}}},\
+         \"fallbacks\":{{\"oc-free\":[\"oc-unprobed\"]}},\
          \"stages\":{{\"spec\":{{\"distinct_families\":true,\"base\":[{}],\"free\":[{},{}]}}}}}}",
         client("free", "nvidia"),
         client("billed", "cohere"),
         client("unprobed", "reflection"),
-        slot("pi-paid"),
-        slot("pi-free"),
-        slot("pi-billed"),
+        slot("oc-paid"),
+        slot("oc-free"),
+        slot("oc-billed"),
     );
     parse_routing(&json(&text)).expect("routing")
 }
@@ -177,8 +155,8 @@ fn a_free_client_must_be_a_model_the_catalogue_calls_free() {
     assert_eq!(
         routing_problems(&found, &free_routing()),
         vec![
-            "routing client pi-billed: free/billed on litellm-free is marked free but the LiteLLM catalogue does not mark every deployment of it free".to_string(),
-            "routing client pi-unprobed: free/unprobed on litellm-free is marked free but the LiteLLM catalogue has no probe of it, so nothing says it is free".to_string(),
+            "routing client oc-billed: litellm-free/free/billed on opencode is marked free but the LiteLLM catalogue does not mark every deployment of it free".to_string(),
+            "routing client oc-unprobed: litellm-free/free/unprobed on opencode is marked free but the LiteLLM catalogue has no probe of it, so nothing says it is free".to_string(),
         ]
     );
     // A model the catalogue has no group for is no more free than one it never probed; the paid client's unknown model passes.
@@ -197,8 +175,8 @@ fn the_shipped_free_clients_are_free_in_the_snapshot() {
             assert_eq!(opencode.free, opencode.model.starts_with("litellm-free/free/") || opencode.model.starts_with("opencode/"), "{name}");
         }
     }
-    // No critic reaches a Vibe plan account through OpenCode, and no Pi critic is shipped.
-    assert!(routing.clients.iter().all(|(_, client)| !matches!(client, crate::routing::CriticClient::Pi(_)) && !(matches!(client, crate::routing::CriticClient::OpenCode(opencode) if opencode.model.starts_with("litellm-vibe/") || opencode.model.starts_with("litellm-vibe-study/")))), "a Pi critic or a plan-account route is shipped");
+    // No critic reaches a Vibe plan account through OpenCode.
+    assert!(routing.clients.iter().all(|(_, client)| !(matches!(client, crate::routing::CriticClient::OpenCode(opencode) if opencode.model.starts_with("litellm-vibe/") || opencode.model.starts_with("litellm-vibe-study/")))), "a plan-account route is shipped");
     assert!(routing.stages.iter().all(|(_, stage)| !stage.free.is_empty()), "every stage has a free roster");
 }
 

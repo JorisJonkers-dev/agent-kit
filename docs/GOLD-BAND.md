@@ -234,7 +234,7 @@ Three general sets follow, one skill each: `agent-session-bootstrap`,
 `kb-first` and `token-economy`. An agent's `skill_set` is one set name or a
 list of them (the skills are merged, and two named sets may not hold the same
 skill), so the three personal-instance agents with a skill directory name
-`[estate, agent-session-bootstrap, kb-first, token-economy]`. `claude`, `pi`,
+`[estate, agent-session-bootstrap, kb-first, token-economy]`. `claude`,
 `agy` and `hermes` keep their own agent directories and resolve to no set.
 The repo group's Claude and Codex renderings of the three skills are
 byte-identical to the workstation sources a set copies, so both groups are
@@ -442,7 +442,7 @@ violator fails, a listed template that now passes fails with "remove it from
 `known-critique-failures.txt`", and a line without a ticket fails. Today: `to-spec`,
 `to-tickets`, `brainstorming`, `grill-me` and `grill-with-docs` have no critic (#795).
 `workflow-c` and `workflow-c-work` passed `critic-family` once their writers and orchestrators
-were bound to one family (#796; before it a Mistral writer met `pi-paid-mistral-small` and a
+were bound to one family (#796; before it a Mistral writer met a Mistral critic and a
 Claude writer met `claude-work`). `workflow-b` and the critique templates pass both rules.
 
 `agent-kit-merge converge gold-band-workflows` runs the same check in process, with the
@@ -1132,7 +1132,7 @@ orchestrators that rule on their review (`spec-verdicts`, `tickets-verdicts`, Vi
 The runner leaves the orchestrator's family out of the critics' roster, so no
 critic the runner picks is of the writer's family (#796; `workflow-lint --critique`
 and the run-start `critic-family` check hold it). Before #796 the drafts were
-Mistral and met `pi-paid-mistral-small` in the roster. No node writes memory and
+Mistral and met a Mistral critic in the roster. No node writes memory and
 none binds Codex or Opus; the grill rounds use Vibe GLM. The work-instance variant is
 `workflow-c-work.json` (next section); this file is not changed by it.
 
@@ -1364,39 +1364,22 @@ The proof of each is segmented, as for Workflow C: it pauses (exit 2) at a round
 with an open question, at the check after it, and so on, and ends in its expected
 state in the segment after the last check (see [gold-band-proof.md](gold-band-proof.md)).
 
-## Workflows choose models by tier (#914)
+## Workflows choose models by step
 
 Gold Band launches a node's harness itself, so a node cannot walk a chain: each node binds one step
-(routes.md, section 3), and no shipped template depends on Pi any more. A node on a Vibe-plan model binds the
-agent `vibe` (or `vibe-study`, the Study plan) with the Vibe model id; a node that needs the Go, free or API
-routes binds the agent `opencode` with the OpenCode model id (`litellm-free/free/<model>`). The nodes that were
-bound to the `tier-vibe` tier bind the first step of that tier's chain, `vibe` on `deepseek-v4-1-flash-1017`, and
-the research fetchers' free tier is `opencode` on `litellm-free/free/gemma-4-31b-it`. A node that wants the
-fallthrough of a chain is a gateway-run node, which is a later change. The tier machinery below (the lint, the
-run-start shim and the ledger) still resolves a `tier-*` binding when a workflow names one.
+(routes.md, section 3). A node on a Vibe-plan model binds the agent `vibe` (or `vibe-study`, the Study plan) with the
+Vibe model id; a node that needs the Go, free or API routes binds the agent `opencode` with the OpenCode model id
+(`litellm-free/free/<model>`). The nodes that once ran on the `tier-vibe` tier bind the first step of that tier's
+chain, `vibe` on `deepseek-v4-1-flash-1017`, and the research fetchers' free tier is `opencode` on
+`litellm-free/free/gemma-4-31b-it`. A node that wants the fallthrough of a chain is a gateway-run node, which is a
+later change. There is no tier binding: the lint has no `unknown-tier` rule and the run-start shim resolves only
+agent and model pairs.
 
-* **Where a tier fits.** The to-spec and to-tickets question rounds, their checks and their escalation check,
-  and the `needs-human` node of each critique template run on `tier-vibe`. The research fetchers (and the
-  ai-dynamic node's bootstrap and acceptance) name `tier-free` first and `tier-vibe` second, since they read
-  public pages only. Claude stays the planner, the merge and the judge (Opus, Sonnet), and Codex and
-  Antigravity keep their pins.
 * **Where a model stays.** A node the critique rules reason about by family stays concrete: the writers
   (`*-write`, `*-draft`), the stage orchestrators (`*-verdicts`, whose family leaves the critic roster) and the
-  critics themselves. A tier hides the family, so binding one there would turn `critic-required` and
-  `critic-family` off silently. Workflow B and C keep their pinned test author, writer and critic for the same
-  reason, and `critique-spec-stage` keeps its Vibe and Antigravity roster.
-* **The lint resolves every tier.** `workflow-lint` refuses a Pi binding whose model is named `tier-*` when the
-  tier is not in the snapshot or the provider is not the tier's (`unknown-tier`).
-* **The run-start shim resolves them too.** A tier is a chain of models of several families, so the family check
-  takes the families of the chain's steps: each one must be allowed by the repository's entry, and a step with
-  no family cannot be vouched for by any entry, so a repository with an entry that names
-  fewer families than the chain holds is refused until its entry is extended with `allow`. A repository with no
-  entry takes the personal default, and a `nedap` repository allows no tier (only `claude-work` and `codex`).
-* **The ledger shows the tier.** Gold Band runs outside the gateway's ledger (ADR-0014), so a passing run-start
-  check writes the run's own ledger, `ledger.jsonl` in the report directory: one line per model node with
-  `run_id`, `attempt`, `workflow`, `node`, `agent`, `model` and `tier` (`null` for a model picked by hand). The
-  line records the binding, not the answer: the model that served a tier call is on the gateway's ledger line
-  of a `model-gateway run`, which Gold Band nodes do not make.
+  critics themselves. Workflow B and C keep their pinned test author, writer and critic, and
+  `critique-spec-stage` keeps its Vibe and Antigravity roster. Claude stays the planner, the merge and the judge
+  (Opus, Sonnet), and Codex and Antigravity keep their pins.
 
 ## What a bare Gold Band node does not guarantee
 

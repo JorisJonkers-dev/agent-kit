@@ -259,7 +259,6 @@ fn read(
         status: if answers.is_none() { "failed" } else { "ok" }.to_string(),
         tokens: None,
         vibe_cost_usd: via.vibe_cost(&report),
-        routing: None,
     };
     let client = via.ledger_client();
     if let Some(warning) = FlowBudget::new(runtime).log_invocation(&context, &run, &client, Some(&spec_reference(manifest)))? {

@@ -6,13 +6,15 @@
 //! from `registry/litellm-tiers.json`) and picks one step per family in ladder order: free first, then Vibe Flash, then
 //! Go Flash. Each reviewer then calls its step model directly, with the tier's own key, which holds the steps' access
 //! groups. A step is skipped when its data scope bars it, its family is not allowed, is the writer's, or is already
-//! taken, or when the gateway's ledger says its last answer was a refusal that still stands. What the reviewers do after
-//! that (a retry through another family, the check of what served each one) is fan-out's and the Pi client's.
+//! taken, or when the gateway's ledger says its last answer was a refusal that still stands. A free step is launched through
+//! OpenCode on the free proxy and a Go step through OpenCode on the Go account's route; a Vibe plan step is never a
+//! reviewer, since a Vibe plan account is spent only by the Vibe CLI. What the reviewers do after that (a retry through
+//! another family) is fan-out's.
 
 use crate::error::CritiqueError;
 use crate::roster::{DroppedCritic, RosterCritic, RosterFallback};
 use crate::roster_resolve::Roster;
-use crate::routing::{CriticClient, PiCriticClient, RosterSlot, DATA_SCOPE_REASON};
+use crate::routing::{CriticClient, OpenCodeCriticClient, RosterSlot, DATA_SCOPE_REASON};
 use crate::runtime::Runtime;
 use model_gateway::json::{self, Value};
 use model_gateway::ledger::LedgerEntry;
@@ -25,11 +27,8 @@ const SNAPSHOT: &str = include_str!("../../../../registry/litellm-tiers.json");
 /// The tier that serves review.
 pub const TIER: &str = "tier-review";
 
-/// The Pi provider of the tier's key, written by setup.
-pub const PROVIDER: &str = "litellm-tier-review";
-
 /// The gateway client the tier's reviewers are recorded under.
-pub const GATEWAY_CLIENT: &str = "pi-tier-review";
+pub const GATEWAY_CLIENT: &str = "opencode";
 
 /// How many families a review spans at least.
 pub const MIN_FAMILIES: usize = 3;
@@ -114,21 +113,23 @@ fn client_name(model: &str) -> String {
     model.replace('/', "-")
 }
 
+/// The step model without its LiteLLM group (`free/x` is `x`).
+fn bare(model: &str) -> &str {
+    model.rsplit('/').next().unwrap_or(model)
+}
+
+/// The OpenCode client that runs a step: a free step on the free proxy, a Go step on the Go account's route.
 fn client_of(step: &Step, family: &str) -> CriticClient {
     let free = step.cost == "free";
-    CriticClient::Pi(PiCriticClient {
-        binary: "pi".to_string(),
-        provider: PROVIDER.to_string(),
-        model: step.model.clone(),
-        family: family.to_string(),
-        data_scope: if free { "public" } else { "any" }.to_string(),
-        free,
-        tier: Some(TIER.to_string()),
-    })
+    let model = if free { format!("litellm-free/{}", step.model) } else { format!("litellm-opencode-go/{}", bare(&step.model)) };
+    CriticClient::OpenCode(OpenCodeCriticClient { binary: "opencode".to_string(), model, family: family.to_string(), data_scope: if free { "public" } else { "any" }.to_string(), free })
 }
 
 /// Why a step may not review here, or none: its data scope, then its family.
 fn bar(step: &Step, family: &str, request: &Request<'_>) -> Option<(&'static str, Option<String>)> {
+    if step.cost == "vibe" {
+        return Some(("vibe-plan-account", Some("a Vibe plan account is spent only by the Vibe CLI, never through OpenCode".to_string())));
+    }
     if step.cost == "free" && !request.public_repository {
         return Some(("data-scope", Some(DATA_SCOPE_REASON.to_string())));
     }
@@ -138,7 +139,7 @@ fn bar(step: &Step, family: &str, request: &Request<'_>) -> Option<(&'static str
     if family == request.writer_family {
         return Some(("orchestrator-family", None));
     }
-    request.cooled.contains(&step.model).then(|| ("unavailable", Some("its last answer through the tier's key was a refusal that still stands".to_string())))
+    request.cooled.iter().any(|cooled| bare(cooled) == bare(&step.model)).then(|| ("unavailable", Some("its last answer through the tier's key was a refusal that still stands".to_string())))
 }
 
 /// What a run that resolved too few families passed over: each dropped critic with its reason, then each step with no

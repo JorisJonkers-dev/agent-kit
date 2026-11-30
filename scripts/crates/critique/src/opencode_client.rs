@@ -75,7 +75,6 @@ pub(crate) fn unconfined_report(launch: &CriticLaunch<'_>, detail: String) -> Cr
         tokens: None,
         search_failure: None,
         tool_calls: Vec::new(),
-        routing: None,
     }
 }
 
@@ -300,6 +299,5 @@ pub fn opencode_review(runtime: &Runtime, launch: &CriticLaunch<'_>, config: &Op
         tokens,
         search_failure,
         tool_calls,
-        routing: None,
     })
 }

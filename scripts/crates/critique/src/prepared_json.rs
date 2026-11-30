@@ -39,16 +39,6 @@ pub fn client_value(client: &CriticClient) -> Value {
             pairs.extend([("binary", Value::str(&claude.binary)), ("family", Value::str(&claude.family)), ("kind", Value::str("claude")), ("model", Value::str(&claude.model))]);
             claude.gateway.as_ref()
         }
-        CriticClient::Pi(pi) => {
-            pairs.extend([("binary", Value::str(&pi.binary)), ("data_scope", Value::str(&pi.data_scope)), ("family", Value::str(&pi.family)), ("kind", Value::str("pi")), ("model", Value::str(&pi.model)), ("provider", Value::str(&pi.provider))]);
-            if pi.free {
-                pairs.push(("free", Value::Bool(true)));
-            }
-            if let Some(tier) = &pi.tier {
-                pairs.push(("tier", Value::str(tier)));
-            }
-            None
-        }
         CriticClient::OpenCode(opencode) => {
             pairs.extend([
                 ("binary", Value::str(&opencode.binary)),

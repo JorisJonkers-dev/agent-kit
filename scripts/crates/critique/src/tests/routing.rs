@@ -25,74 +25,75 @@ fn client(text: &str) -> Result<CriticClient, String> {
     read_critic_client(&Fields::of(&value, "").expect("object")).map_err(|error| error.0)
 }
 
-const PI: &str = r#"{"kind":"pi","provider":"litellm-public","model":"public/gemini-3.8-flash","family":"google","data_scope":"public"}"#;
+const OPENCODE: &str = r#"{"kind":"opencode","model":"litellm-free/free/gemini-3.8-flash","family":"google","data_scope":"public","free":true}"#;
 
 #[test]
-fn a_pi_client_names_its_route_data_scope() {
-    assert_eq!(client(PI).map(|client| client.kind()), Ok("pi"));
-    assert!(client(&PI.replace("public\"}", "any\"}")).is_ok());
-    assert_eq!(client(&PI.replace(",\"data_scope\":\"public\"", "")), Err("data_scope must be one of any, public".to_string()));
-    assert_eq!(client(&PI.replace("\"data_scope\":\"public\"", "\"data_scope\":\"private\"")), Err("data_scope must be one of any, public".to_string()));
+fn an_opencode_client_names_its_route_data_scope() {
+    assert_eq!(client(OPENCODE).map(|client| client.kind()), Ok("opencode"));
+    assert_eq!(client(&OPENCODE.replace(",\"data_scope\":\"public\"", "")), Err("data_scope must be one of any, public".to_string()));
+    assert_eq!(client(&OPENCODE.replace("\"data_scope\":\"public\"", "\"data_scope\":\"private\"")), Err("data_scope must be one of any, public".to_string()));
 }
 
 #[test]
-fn only_a_public_scope_pi_client_is_barred_and_only_from_a_private_repository() {
-    let public = client(PI).expect("client");
-    let any = client(&PI.replace("public\"}", "any\"}")).expect("client");
+fn only_a_public_scope_opencode_client_is_barred_and_only_from_a_private_repository() {
+    let public = client(OPENCODE).expect("client");
+    let any = client(r#"{"kind":"opencode","model":"litellm-opencode-go/glm-5.3-flash","family":"zhipu","data_scope":"any"}"#).expect("client");
     let vibe = client(r#"{"kind":"vibe","binary":"v","agent":"a","model":"m","family":"mistral"}"#).expect("client");
     assert_eq!([data_scope_bar(&public, false), data_scope_bar(&public, true)], [true, false]);
     assert_eq!([data_scope_bar(&any, false), data_scope_bar(&vibe, false)], [false, false]);
 }
 
-/// Routing whose spec stage's free roster is `free` and whose `pi-free` client and fallbacks are as given.
+/// Routing whose spec stage's free roster is `free` and whose `oc-free` client and fallbacks are as given.
 fn free_routing(free_client: &str, free_slots: &str, fallbacks: &str) -> Result<crate::routing::Routing, String> {
     let slot = |client: &str| format!(r#"{{"client":"{client}","role":"gap-critic","lenses":[],"max_price_usd":0.05,"time_limit_s":240}}"#);
     let text = format!(
-        r#"{{"version":1,"clients":{{"pi-free":{free_client},"pi-also-free":{{"kind":"pi","provider":"litellm-free","model":"free/b","family":"cohere","data_scope":"public","free":true}},"pi-paid":{{"kind":"pi","provider":"litellm-public","model":"public/c","family":"google","data_scope":"public"}}}},"fallbacks":{{{fallbacks}}},"stages":{{"spec":{{"distinct_families":true,"base":[{}],"free":[{free_slots}]}}}}}}"#,
-        slot("pi-paid")
+        r#"{{"version":1,"clients":{{"oc-free":{free_client},"oc-also-free":{{"kind":"opencode","model":"litellm-free/free/b","family":"cohere","data_scope":"public","free":true}},"oc-paid":{{"kind":"opencode","model":"litellm-opencode-go/c","family":"google","data_scope":"any"}}}},"fallbacks":{{{fallbacks}}},"stages":{{"spec":{{"distinct_families":true,"base":[{}],"free":[{free_slots}]}}}}}}"#,
+        slot("oc-paid")
     );
     crate::routing::parse_routing(&parse(&text).expect("json")).map_err(|error| error.0)
 }
 
-const FREE_CLIENT: &str = r#"{"kind":"pi","provider":"litellm-free","model":"free/a","family":"nvidia","data_scope":"public","free":true}"#;
+const FREE_CLIENT: &str = r#"{"kind":"opencode","model":"litellm-free/free/a","family":"nvidia","data_scope":"public","free":true}"#;
 
 #[test]
-fn a_free_roster_holds_free_pi_clients_whose_fallbacks_are_free_too() {
-    let slot = r#"{"client":"pi-free","role":"gap-critic","lenses":[],"max_price_usd":0.05,"time_limit_s":240}"#;
-    let routing = free_routing(FREE_CLIENT, slot, r#""pi-free":["pi-also-free"],"pi-paid":["pi-free"]"#).expect("routing");
+fn a_free_roster_holds_free_opencode_clients_whose_fallbacks_are_free_too() {
+    let slot = r#"{"client":"oc-free","role":"gap-critic","lenses":[],"max_price_usd":0.05,"time_limit_s":240}"#;
+    let routing = free_routing(FREE_CLIENT, slot, r#""oc-free":["oc-also-free"],"oc-paid":["oc-free"]"#).expect("routing");
     let stage = &routing.stages[0].1;
-    assert_eq!(stage.free.iter().map(|slot| slot.client.as_str()).collect::<Vec<_>>(), ["pi-free"]);
-    assert!(matches!(&routing.clients[0].1, CriticClient::Pi(pi) if pi.free));
+    assert_eq!(stage.free.iter().map(|slot| slot.client.as_str()).collect::<Vec<_>>(), ["oc-free"]);
+    assert!(matches!(&routing.clients[0].1, CriticClient::OpenCode(oc) if oc.free));
     // A paid client may fall back to a free one; it is the free roster's clients that may not fall back to a paid one.
-    assert_eq!(free_routing(FREE_CLIENT, slot, r#""pi-free":["pi-paid"]"#).expect_err("paid fallback"), "fallbacks.pi-free names pi-paid, which is not a free client: the client is in a free-only roster");
-    let paid_slot = slot.replace("pi-free", "pi-paid");
-    assert_eq!(free_routing(FREE_CLIENT, &paid_slot, "").expect_err("paid slot"), "stages.spec.free names pi-paid, which is not a free client: a free-only roster holds nothing else");
+    assert_eq!(free_routing(FREE_CLIENT, slot, r#""oc-free":["oc-paid"]"#).expect_err("paid fallback"), "fallbacks.oc-free names oc-paid, which is not a free client: the client is in a free-only roster");
+    let paid_slot = slot.replace("oc-free", "oc-paid");
+    assert_eq!(free_routing(FREE_CLIENT, &paid_slot, "").expect_err("paid slot"), "stages.spec.free names oc-paid, which is not a free client: a free-only roster holds nothing else");
     let private = FREE_CLIENT.replace("\"public\"", "\"any\"");
-    assert_eq!(free_routing(&private, slot, "").expect_err("free on a private route"), "free must be false unless data_scope is public: a free-only roster is for public material alone");
+    assert_eq!(free_routing(&private, slot, "").expect_err("free on a private route"), "a free model is marked free: true with data_scope public, and no other model is: a free-only roster is for public material alone");
 }
 
 #[test]
-fn a_free_model_is_reached_only_as_free_model_on_the_free_route() {
-    let refusal = "a free model is reached only as free/<model> (on litellm-free, or as a tier's step), marked free: true, and litellm-free serves nothing else";
-    assert!(matches!(client(FREE_CLIENT), Ok(CriticClient::Pi(ref pi)) if pi.free));
-    // Unmarked, on another route, or by another name: each is refused.
+fn a_free_model_is_reached_only_as_free_model_on_the_free_route_or_as_an_opencode_free_model() {
+    let refusal = "a free model is marked free: true with data_scope public, and no other model is: a free-only roster is for public material alone";
+    assert!(matches!(client(FREE_CLIENT), Ok(CriticClient::OpenCode(ref oc)) if oc.free));
+    // Unmarked, on another name or on a paid route: each is refused.
     assert_eq!(client(&FREE_CLIENT.replace(",\"free\":true", "")).map(|_| ()), Err(refusal.to_string()));
-    assert_eq!(client(&FREE_CLIENT.replace("free/a", "openrouter/a")).map(|_| ()), Err(refusal.to_string()));
-    assert_eq!(client(&FREE_CLIENT.replace("litellm-free", "litellm-openrouter").replace("free/a", "openrouter/a")).map(|_| ()), Err(refusal.to_string()));
-    // A tier's public-only route reaches its free steps by their free/<model> name.
-    let step = FREE_CLIENT.replace("litellm-free", "litellm-tier-review");
-    assert!(matches!(client(&step), Ok(CriticClient::Pi(ref pi)) if pi.free));
-    // A paid client on another route with any other name is not touched by the rule.
-    assert!(matches!(client(PI), Ok(CriticClient::Pi(ref pi)) if !pi.free));
+    assert_eq!(
+        client(&FREE_CLIENT.replace("litellm-free/free/a", "litellm-free/a")).map(|_| ()),
+        Err("a model on litellm-free is free: name it litellm-free/free/<id>".to_string())
+    );
+    assert_eq!(client(&FREE_CLIENT.replace("litellm-free/free/a", "litellm-opencode-go/a")).map(|_| ()), Err(refusal.to_string()));
+    assert!(matches!(client(&FREE_CLIENT.replace("litellm-free/free/a", "opencode/a-free")), Ok(CriticClient::OpenCode(ref oc)) if oc.free));
+    // A paid client on an account route is not touched by the rule.
+    let paid = r#"{"kind":"opencode","model":"litellm-opencode-go/c","family":"google","data_scope":"any"}"#;
+    assert!(matches!(client(paid), Ok(CriticClient::OpenCode(ref oc)) if !oc.free));
 }
 
 #[test]
 fn a_free_runs_refuters_are_its_free_slots_and_their_fallbacks_only() {
-    let slot = r#"{"client":"pi-free","role":"gap-critic","lenses":[],"max_price_usd":0.05,"time_limit_s":240}"#;
-    let routing = free_routing(FREE_CLIENT, slot, r#""pi-free":["pi-also-free"]"#).expect("routing");
+    let slot = r#"{"client":"oc-free","role":"gap-critic","lenses":[],"max_price_usd":0.05,"time_limit_s":240}"#;
+    let routing = free_routing(FREE_CLIENT, slot, r#""oc-free":["oc-also-free"]"#).expect("routing");
     let names = |free: bool| crate::refute_round::refuter_candidates(&routing, "spec", false, free).expect("candidates").into_iter().map(|candidate| candidate.client).collect::<Vec<_>>();
-    assert_eq!(names(true), ["pi-free", "pi-also-free"]);
-    assert_eq!(names(false), ["pi-paid"]);
+    assert_eq!(names(true), ["oc-free", "oc-also-free"]);
+    assert_eq!(names(false), ["oc-paid"]);
 }
 
 const OPENCODE_GO: &str = r#"{"kind":"opencode","model":"litellm-opencode-go/glm-5.3-flash","family":"zhipu","data_scope":"any"}"#;

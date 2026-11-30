@@ -103,8 +103,6 @@ pub struct CriticReport {
     pub search_failure: Option<String>,
     /// Every tool call the critic's journal records; none for a client that keeps no journal.
     pub tool_calls: Vec<ToolCall>,
-    /// What LiteLLM said of the model that served a tier reviewer; none for any other critic.
-    pub routing: Option<crate::tier_routing::TierRouting>,
 }
 
 /// Asks the client of `config`'s kind whether it can run.
@@ -114,7 +112,6 @@ pub fn client_readiness(runtime: &Runtime, config: &CriticClient) -> Result<Clie
         CriticClient::Agy(agy) => crate::agy_client::agy_readiness(runtime, agy),
         CriticClient::Codex(codex) => crate::work_client::codex_sign_in(runtime, codex),
         CriticClient::Claude(claude) => crate::work_client::claude_sign_in(runtime, claude),
-        CriticClient::Pi(pi) => crate::pi_client::pi_readiness(runtime, pi),
         CriticClient::OpenCode(opencode) => crate::opencode_client::opencode_readiness(runtime, opencode),
     }
 }
@@ -126,7 +123,6 @@ pub fn review_with(runtime: &Runtime, launch: &CriticLaunch<'_>) -> Result<Criti
         CriticClient::Agy(agy) => crate::agy_client::agy_review(runtime, launch, agy),
         CriticClient::Codex(codex) => crate::work_client::codex_review(runtime, launch, codex),
         CriticClient::Claude(claude) => crate::work_client::claude_review(runtime, launch, claude),
-        CriticClient::Pi(pi) => crate::pi_client::pi_review(runtime, launch, pi),
         CriticClient::OpenCode(opencode) => crate::opencode_client::opencode_review(runtime, launch, opencode),
     }
 }
@@ -139,7 +135,6 @@ pub fn client_sign_in(runtime: &Runtime, config: &CriticClient) -> Result<Client
         CriticClient::Agy(agy) => crate::agy_client::agy_readiness(runtime, agy),
         CriticClient::Codex(codex) => crate::work_client::codex_sign_in(runtime, codex),
         CriticClient::Claude(claude) => crate::work_client::claude_sign_in(runtime, claude),
-        CriticClient::Pi(pi) => crate::pi_client::pi_sign_in(runtime, pi),
         CriticClient::OpenCode(opencode) => crate::opencode_client::opencode_sign_in(runtime, opencode),
     }
 }
@@ -151,7 +146,6 @@ pub fn client_binary(config: &CriticClient) -> &str {
         CriticClient::Agy(client) => &client.binary,
         CriticClient::Codex(client) => &client.binary,
         CriticClient::Claude(client) => &client.binary,
-        CriticClient::Pi(client) => &client.binary,
         CriticClient::OpenCode(client) => &client.binary,
     }
 }
