@@ -274,7 +274,35 @@ gateway moves between client models of one cost class on its own, but never
 into a costlier class; that choice belongs to the orchestrator. Metered-personal
 runs are held to a dollar cap per workflow and per day, and metered-employer
 runs to a grant.
-_Avoid_: tier, pricing
+_Avoid_: tier, pricing (a pricing is the address prefix defined below, not who pays)
+
+**Pricing**:
+The part of a model address before the `/`: `free`, `paid`, `auto` or `local`. It says which steps may be
+tried for the model, not who pays: that is the step's cost class. A caller names a pricing and a model, never a
+harness.
+_Avoid_: tier, plan, route
+
+**Chain**:
+The ordered steps the gateway walks for one address, cut from the pricing's template to the steps that serve the model
+(`paid/deepseek-flash`: Vibe plan, then OpenCode Go, then the Mistral API key). A run reports its whole chain: each
+step served, failed, skipped with a reason, or not reached. A chain never changes the model; only a tier does.
+_Avoid_: fallback list, ladder (a ladder climbs to a stronger model on escalation)
+
+**Step**:
+One way to run a model in a chain: a client, the route it uses, the accounts behind it, its cost class, its data scope and the
+modes and effort levels it serves (`vibe-plan`, `go`, `vibe-api`, `free-proxy`, `free-zen`, `free-router`, `agy`, `local`).
+_Avoid_: stage (a critique stage is a point in the spec flow), hop
+
+**Route**:
+How a step reaches its account: through a group of the LiteLLM proxy (`proxy:vibe/<model>`) or directly through the
+client's own sign-in.
+_Avoid_: provider (one family has several), endpoint
+
+**Bound account**:
+An account only one client may spend: a Vibe plan only the Vibe CLI, OpenCode Go and OpenCode Zen only OpenCode. A general
+API key (`vibe-api`) is not bound and any harness may use it. The gateway never puts a bound account in a chain of another
+client.
+_Avoid_: reserved account, private key
 
 **Grant**:
 The owner's permission for one named workflow to send delegations to a
