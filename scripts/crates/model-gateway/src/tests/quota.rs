@@ -545,3 +545,15 @@ fn a_tier_run_that_finds_its_tiers_slots_all_taken_is_refused_before_anything_la
     let next = crate::cli::run_cli(&argv, &machine.runtime);
     assert!(!(next.stdout.contains("tier-busy") || next.stderr.contains("tier-busy")), "{}{}", next.stdout, next.stderr);
 }
+
+#[test]
+fn an_account_cap_is_reached_when_the_month_or_the_cycle_has_spent_it() {
+    let now = now_ms();
+    let draw = |cost: Option<f64>, allowance: Option<f64>, account: &str| Draw { at_ms: now - 1, allowance_usd: allowance, cost_usd: cost, account: Some(account.to_string()) };
+    let monthly = (12.7, "units-per-month".to_string());
+    assert!(quota::cap_reached(&[draw(Some(12.7), None, "vibe-api")], "vibe-api", &monthly, now));
+    assert!(!quota::cap_reached(&[draw(Some(12.6), None, "vibe-api"), draw(Some(50.0), None, "vibe")], "vibe-api", &monthly, now));
+    let cycle = (40.0, "units-per-30-days".to_string());
+    assert!(quota::cap_reached(&[draw(None, Some(40.0), "opencode-go")], "opencode-go", &cycle, now));
+    assert!(!quota::cap_reached(&[draw(None, Some(39.0), "opencode-go")], "opencode-go", &cycle, now));
+}

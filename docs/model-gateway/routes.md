@@ -152,7 +152,7 @@ Step states: `served`, `failed`, `skipped`, `not-reached`. Skip reasons:
 | `inline-only` | The run has a `repo` and the step is `agy`. |
 | `data-scope` | A free step with a private repo, or a step the repository policy refuses. |
 | `effort` | The step's levels are known and the requested effort is not among them. A step whose levels are unknown is planned and the effort is passed through, marked `effort_unverified`. |
-| `cap` | The account's cap or allowance is reached (checked before launching). |
+| `cap` | The account's cap or allowance is reached (checked before launching). A metered step whose accounts all declare a cap, as `vibe-api` does, needs no price estimate: the caps bound it, and it is skipped only once the ledger shows them reached. |
 | `unavailable` | The step failed recently with an auth or model-unavailable error. |
 | `not-signed-in` | The CLI is signed out (checked without a model call). |
 

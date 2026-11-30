@@ -10,7 +10,9 @@
 //! Every step, the state it ended in and the step that served are reported as `chain` in the result, and as events in
 //! the log of each run the walk launched (`chain_report`), which `status` folds back into the same report.
 
-use crate::chain::{plan_address, Conditions, Data, PlannedStep};
+use crate::chain::{plan_address, Conditions, Data, PlannedStep, Skip};
+use crate::chain_config::ChainConfig;
+use crate::config::CostClass;
 use crate::chain_report::{plan_event, ChainReport};
 use crate::config_parse::load_config;
 use crate::error::GatewayError;
@@ -22,7 +24,7 @@ use crate::retry_wait::Waiter;
 use crate::run::{read_run_input, RunInput};
 use crate::run_command::{ChainLink, RunCommand, RunOptions, RunResult};
 use crate::text::{dirname, join};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Whether `model` is an address the chain runner walks: `<pricing>/<model>`, `<harness>:<pricing>/<model>` for a
 /// harness that is a filter, or a tier name.
@@ -59,6 +61,14 @@ pub(crate) fn skip_reason(code: &str) -> Option<&'static str> {
         "unknown-model" | "model-not-usable" => Some("not-served"),
         _ => None,
     }
+}
+
+/// The metered steps whose every account has a declared cap (`accounts` in the defaults): no price is needed to hold
+/// such a step, since its accounts' monthly caps, enforced once per account in LiteLLM, bound it. A metered step with
+/// an account that has no cap stays held to the estimate guard.
+fn account_capped_steps(chains: &ChainConfig) -> BTreeSet<String> {
+    let capped = |accounts: &[String]| accounts.iter().all(|account| chains.accounts.get(account).is_some_and(|found| found.cap.is_some()));
+    chains.steps.iter().filter(|(_, step)| step.cost_class == CostClass::MeteredPersonal && capped(&step.accounts)).map(|(id, _)| id.clone()).collect()
 }
 
 /// The model string a step's client is launched with: OpenCode's `<provider>/<id>`, else what the route names
@@ -146,12 +156,20 @@ impl ChainRunner<'_> {
         self.command.refuse_nested()?;
         let address = input.model.clone();
         let data = Data::of_scope(&resolve_scope(runtime, input.repo.as_deref())?);
-        let conditions = Conditions { mode: Some(input.mode), effort: input.effort.clone(), data, blocked: BTreeMap::new() };
+        let config = load_config(runtime)?;
+        let (capped, mut blocked) = (account_capped_steps(&config.chains), BTreeMap::new());
+        let draws = crate::quota::draws(runtime, runtime.clock.now_ms());
+        for id in &capped {
+            // A step the account caps bound is passed over once the ledger shows every one of its accounts at its cap.
+            if config.chains.steps[id].accounts.iter().all(|account| config.chains.accounts[account].cap.as_ref().is_some_and(|cap| crate::quota::cap_reached(&draws, account, cap, runtime.clock.now_ms()))) {
+                blocked.insert(id.clone(), Skip::Cap);
+            }
+        }
+        let conditions = Conditions { mode: Some(input.mode), effort: input.effort.clone(), data, blocked };
         let plan = plan_address(runtime, &address, &conditions)?;
         if plan.first_planned().is_none() {
             return Err(GatewayError::new("no-step", format!("{address} has no step that can run this: {}", plan.summary())));
         }
-        let config = load_config(runtime)?;
         let mut history: History = vec![("chain", plan_event(&plan))];
         let mut last: Option<RunResult> = None;
         let mut first_run: Option<String> = None;
@@ -166,7 +184,7 @@ impl ChainRunner<'_> {
             let model = step_model(planned);
             let family = config.chains.find_model(&planned.model).map(|found| found.family.clone());
             let step_input = RunInput { client: planned.client.clone(), model, provider: None, ..input.clone() };
-            let chain = |before: History| ChainLink { before, index, step: planned.step.clone(), effort_passed: input.effort.clone() };
+            let chain = |before: History| ChainLink { before, index, step: planned.step.clone(), effort_passed: input.effort.clone(), account_capped: capped.contains(&planned.step) };
             let link = first_run.as_ref().map(|first| AttemptLink { attempt: launches + 1, attempt_of: Some(first.clone()) });
             let options = RunOptions { link, start_check: Some(&check), reservation: None, tag: None, fallback: None, retry: None, chain: Some(chain(history.clone())), family: family.clone() };
             let mut run = match self.command.run_once(&step_input, &options) {
