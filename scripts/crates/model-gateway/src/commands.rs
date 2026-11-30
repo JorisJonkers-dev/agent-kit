@@ -132,6 +132,8 @@ pub struct Gathered {
     pub permitted: policy::PolicyListing,
     pub profiles: Value,
     pub policy_reason: String,
+    /// What each listed client model says of its effort levels, as `models` prints it, by client and model.
+    pub effort: BTreeMap<(String, String), Value>,
 }
 
 /// Lists every client model this machine can use now for the repository the caller works in, and the clients it cannot.
@@ -143,7 +145,7 @@ fn models_command(input: &Object, runtime: &Runtime) -> Result<Value, GatewayErr
     if let (Value::Obj(members), false) = (&mut result, gathered.config.chains.is_empty()) {
         members.set("chains", crate::chain::listing_json(&gathered.config.chains));
     }
-    Ok(result)
+    Ok(crate::effort::annotate(runtime, result))
 }
 
 /// Lists the client models, judges them by the catalogue and holds them to the data policy of the caller's repository.
@@ -183,7 +185,8 @@ pub fn gather(input: &Object, runtime: &Runtime, free_only: bool, read_catalogue
     let permitted = policy::permitted_models(listing, &decision);
     let available = available_models(&permitted);
     let profiles = list_profiles(&config, &available, &decision.reason);
-    Ok(Gathered { config, reading, permitted, profiles, policy_reason: decision.reason })
+    let effort = crate::effort::of_models(runtime, permitted.models.iter().map(|model| (model.listed.client.as_str(), model.listed.model.as_str())));
+    Ok(Gathered { config, reading, permitted, profiles, policy_reason: decision.reason, effort })
 }
 
 /// The models of a permitted listing as a profile picks among them.

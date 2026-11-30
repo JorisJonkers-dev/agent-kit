@@ -1,5 +1,19 @@
 # Changelog
 
+## [6.23.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.22.0...v6.23.0) (2026-11-30)
+
+
+### Features
+
+* **model-gateway:** set the effort of a run and list the effort levels each model accepts ([#1039](https://github.com/JorisJonkers-dev/agent-kit/issues/1039)) ([865ef95](https://github.com/JorisJonkers-dev/agent-kit/commit/865ef954bead892ba05c1eba97f71b81851f118d))
+
+## [6.22.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.21.0...v6.22.0) (2026-11-30)
+
+
+### Features
+
+* **model-gateway:** accounts, steps, chains and a dry-run plan command (data model only) ([#1037](https://github.com/JorisJonkers-dev/agent-kit/issues/1037)) ([7d488ab](https://github.com/JorisJonkers-dev/agent-kit/commit/7d488ab7614cbeaeb31ec72fee574f4530e50954))
+
 ## [6.21.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.20.0...v6.21.0) (2026-11-30)
 
 

@@ -67,6 +67,7 @@ fn reads_the_input_a_caller_sends_with_the_default_time_limit() {
             free_only: None,
             free_fallback: None,
             client_pinned: None,
+            effort: None,
             tail: Vec::new(),
         }
     );

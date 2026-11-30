@@ -185,7 +185,7 @@ fn paths() -> LaunchPaths {
 }
 
 fn launch_request(model: &str) -> LaunchRequest {
-    LaunchRequest { model: model.to_string(), time_limit_s: 900.0, max_price_usd: None, mode: None, provider: None }
+    LaunchRequest { model: model.to_string(), time_limit_s: 900.0, max_price_usd: None, mode: None, provider: None, effort: None }
 }
 
 /// The request a test sends unless it says otherwise: one Vibe launch of a critic's model.

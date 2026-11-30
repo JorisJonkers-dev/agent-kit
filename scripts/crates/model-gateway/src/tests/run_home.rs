@@ -321,7 +321,7 @@ fn a_hermes_launch_the_owners_home_cannot_serve_is_refused() {
 
 fn request(client: RunClient, model: &str, provider: Option<&str>, mode: RunMode) -> ClientRunRequest {
     ClientRunRequest {
-        launch: LaunchRequest { model: model.into(), time_limit_s: 30.0, max_price_usd: None, mode: Some(mode), provider: provider.map(str::to_string) },
+        launch: LaunchRequest { model: model.into(), time_limit_s: 30.0, max_price_usd: None, mode: Some(mode), provider: provider.map(str::to_string), effort: None },
         binary: "client".into(),
         client,
         prompt: "ask".into(),
@@ -413,7 +413,7 @@ fn a_caller_may_not_name_a_variable_the_run_home_sets() {
 fn a_keyed_launch_with_no_run_home_reads_its_key_and_adds_no_variable() {
     use crate::launchers::{launcher, LaunchExtras};
     let paths = LaunchPaths { export_dir: "/e".into(), prompt_path: "/p".into(), run_dir: None, work_dir: "/w".into(), git_writable: None, git_view: GitView::default() };
-    let input = LaunchRequest { model: "litellm-vibe/m".into(), time_limit_s: 30.0, max_price_usd: None, mode: None, provider: Some("litellm-vibe".into()) };
+    let input = LaunchRequest { model: "litellm-vibe/m".into(), time_limit_s: 30.0, max_price_usd: None, mode: None, provider: Some("litellm-vibe".into()), effort: None };
     for client in [RunClient::Opencode, RunClient::Hermes] {
         let command = (launcher(client).command)("bin", &input, &paths, "ask", Some(&LaunchExtras::default()));
         assert_eq!(command.command, "/bin/sh");

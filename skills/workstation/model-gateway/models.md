@@ -68,6 +68,29 @@ catalogue does not know either is left out: it is named in `skipped` with the
 reason, so it never vanishes silently, and adding it to the catalogue in
 `defaults.json` or the machine override brings it back.
 
+Every listed model also carries `effort`, what the model accepts of the reasoning effort a `run` may set (see
+"Setting the effort" in `run`). It separates the levels known from the levels that can be set now:
+
+```json
+"effort": {"status": "known", "levels": ["low","medium","high","xhigh","max"], "default": "medium",
+           "source": "declared", "basis": "claude-model-config", "settable_now": [], "can_set_now": false,
+           "image_check": "not checked", "option": "--effort <level>", "why_not": "..."}
+"effort": {"status": "unknown", "can_set_now": false, "why_not": "..."}
+"effort": {"status": "unsupported", "can_set_now": false, "why_not": "..."}
+```
+
+`levels` are the levels the model is known to accept, in the client's own words. `settable_now` are those the saved
+check of the client's sandbox image lists in its own `--help` (all of them when its entry lists no words), and none
+until the check has passed; `can_set_now` is true when it is not empty, and `why_not` says why otherwise.
+`image_check` is `not checked`, `passed` or `failed` (with `image_version` when passed). `source` is `live`,
+`config` or `declared`, and `basis` is a key whose primary source and client version are written once per result in
+the top-level `effort_sources`, not per model. The top-level `effort_notice` says, once, that an organization's limit
+on Claude Code can silently run a level lower, that the gateway cannot see that limit, and that a run's record shows
+only what was requested and passed. `default` is `"unknown"` when nobody states it. `unknown` is not an empty list.
+`option` appears only where an effort can be used at all, and Antigravity is `unsupported` because it cannot run
+through the gateway. `models` prints JSON only; there is no readable table, and `catalog` prints one `effort:` line
+per row with the same words.
+
 Every listed model also carries `cost` and `providers`. `cost` is
 `{"class": <cost_class>, "input_per_mtok": n, "output_per_mtok": n}`: a free
 model says `0` explicitly, a model with a price in the defaults (or, for a Pi

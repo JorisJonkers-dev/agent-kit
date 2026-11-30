@@ -77,6 +77,8 @@ pub struct Row {
     pub deployments: Vec<DeploymentRow>,
     pub clients: Vec<String>,
     pub profiles: Vec<String>,
+    /// The effort each client that runs the model accepts for it, by client, as `models` prints it.
+    pub effort: Value,
 }
 
 /// The catalog: its rows and what surrounds them.
@@ -307,6 +309,11 @@ fn reason_of(provider: &str, refused: &[(String, String)]) -> String {
         .join("; ")
 }
 
+/// What each client that runs a row's model accepts as effort, by client: the model's levels on that client.
+fn effort_of(gathered: &Gathered, runs: &[(String, String)]) -> Value {
+    object(runs.iter().filter_map(|(client, model)| gathered.effort.get(&(client.clone(), model.clone())).map(|effort| (client.as_str(), effort.clone()))).collect())
+}
+
 /// The row of a canonical group.
 fn group_row(gathered: &Gathered, catalogue: &LiteLlmCatalogue, name: &str, group: &CatalogueGroup) -> (Row, BTreeSet<String>) {
     let names = group_names(name, group);
@@ -340,6 +347,7 @@ fn group_row(gathered: &Gathered, catalogue: &LiteLlmCatalogue, name: &str, grou
         reason: reason_of(&provider_reason, &placed.refused),
         deployments: deployment_rows(catalogue, group),
         profiles: profiles_of(&gathered.profiles, &placed.runs),
+        effort: effort_of(gathered, &placed.runs),
         clients,
     };
     (row, names)
@@ -396,6 +404,7 @@ fn loose_rows(gathered: &Gathered, covered: &BTreeSet<String>) -> Vec<Row> {
                 deployments,
                 clients: placed.runs.iter().map(|(client, _)| client.clone()).collect::<BTreeSet<_>>().into_iter().collect(),
                 profiles: profiles_of(&gathered.profiles, &placed.runs),
+                effort: effort_of(gathered, &placed.runs),
             }
         })
         .collect()
@@ -505,6 +514,7 @@ impl Row {
             ("deployments", Value::Arr(self.deployments.iter().map(DeploymentRow::to_json).collect())),
             ("clients", strings(&self.clients)),
             ("profiles", strings(&self.profiles)),
+            ("effort", self.effort.clone()),
         ])
     }
 }
@@ -548,6 +558,9 @@ impl View {
             let runs = if row.clients.is_empty() { "nothing".to_string() } else { row.clients.join(", ") };
             let profiles = if row.profiles.is_empty() { "none".to_string() } else { row.profiles.join(", ") };
             out.push_str(&format!("    runs on: {runs}; profiles: {profiles}\n"));
+            if let Some(effort) = crate::effort::summary(&row.effort) {
+                out.push_str(&format!("    effort: {effort}\n"));
+            }
             if !row.reason.is_empty() {
                 out.push_str(&format!("    reason: {}\n", row.reason));
             }

@@ -913,6 +913,7 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
         retry: None,
         rewrite: None,
         routing: crate::routing::Routing::unseen("claude"),
+        effort: None,
     };
     assert_eq!(result.check_output_path(), Some("/run/check-output.txt"));
     let keys: Vec<String> = match result.to_json() {

@@ -280,6 +280,7 @@ fn a_run_result_says_what_the_escalation_asks_and_prints_every_optional_member_i
         retry: None,
         rewrite: None,
         routing: crate::routing::Routing::unseen("claude"),
+        effort: None,
     };
     assert!(!result.is_ok() && result.check_output_path().is_none());
     assert_eq!((result.family(), result.summary()), (Some("anthropic"), Some("s")));
@@ -721,5 +722,6 @@ fn a_result() -> RunResult {
         retry: None,
         rewrite: None,
         routing: crate::routing::Routing::unseen("pi-free"),
+        effort: None,
     }
 }

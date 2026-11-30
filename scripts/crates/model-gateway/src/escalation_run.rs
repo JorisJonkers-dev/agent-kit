@@ -138,6 +138,12 @@ enum Step<R> {
     End(Delegation<R>),
 }
 
+/// The free fallback's candidate, when its model does not accept the run's effort: why it was passed over.
+fn effort_skip(runtime: &Runtime, fallen: &RunInput) -> Option<Unstartable> {
+    let why = crate::effort::refusal(runtime, &fallen.client, &fallen.model, fallen.effort.as_deref()?)?;
+    Some(Unstartable { client: fallen.client.clone(), model: fallen.model.clone(), reason: format!("{}: {why}", crate::effort::REFUSED) })
+}
+
 fn launch_of(kind: &'static str, run: &impl AttemptedRun) -> Launch {
     Launch { kind, run_id: run.run_id().to_string(), client: run.client().to_string(), model: run.model().to_string(), ok: run.is_ok(), reason: run.reason().map(str::to_string), route: run.route() }
 }
@@ -171,6 +177,8 @@ struct Walk<'a> {
     /// The model the next swap is measured from: the one the slot wanted, or the one that failed twice when climbing.
     from: Option<Candidate>,
     climbing: bool,
+    /// What the free fallback was passed over for, which the report lists among the skipped.
+    passed: &'a RefCell<Vec<Unstartable>>,
 }
 
 impl<'a> EscalatedRun<'a> {
@@ -186,6 +194,9 @@ impl<'a> EscalatedRun<'a> {
         let mut fell_back = false;
         // Every launch of the attempt in progress: a retry or the fallback is a run of its own, with its own route.
         let launched: RefCell<Vec<Launch>> = RefCell::new(Vec::new());
+        // The free fallback is a candidate too: when it would take the run to a model that does not accept its
+        // effort, it is passed over and the result says so.
+        let passed: RefCell<Vec<Unstartable>> = RefCell::new(Vec::new());
         let mut attempt = |next: &RunInput, options: &AttemptOptions| -> Result<R, AttemptError> {
             launched.borrow_mut().clear();
             let mut run = launch(next, options)?;
@@ -211,6 +222,13 @@ impl<'a> EscalatedRun<'a> {
             let Some((fallen, report)) = refusal.and_then(|text| free_fallback::plan(self.runtime, next, run.run_id(), &text).ok().flatten()) else {
                 return Ok(run);
             };
+            if let Some(skip) = effort_skip(self.runtime, &fallen) {
+                let mut listed = passed.borrow_mut();
+                listed.push(skip);
+                // A later attempt that fails the same way passes over the same fallback; it is listed once.
+                listed.dedup();
+                return Ok(run);
+            }
             fell_back = true;
             match launch(&fallen, &AttemptOptions { link: options.link.clone(), start_check: options.start_check, fallback: Some(report), retry: None }) {
                 Ok(fallback) => {
@@ -223,7 +241,7 @@ impl<'a> EscalatedRun<'a> {
         if input.escalate == Some(false) || input.free_only == Some(true) {
             let only = attempt(input, &AttemptOptions::default()).map_err(AttemptError::into_gateway)?;
             let attempts = vec![summary_of(&only, launched.take())];
-            return Ok(Delegation::Run(Escalated { run: only, report: EscalationReport { attempts, ..EscalationReport::default() } }));
+            return Ok(Delegation::Run(Escalated { run: only, report: EscalationReport { attempts, skipped: passed.take(), ..EscalationReport::default() } }));
         }
         let max_attempts = input.max_attempts.unwrap_or(DEFAULT_MAX_ATTEMPTS);
         let start_check = |checked: &RunInput| self.start_check(checked);
@@ -236,6 +254,7 @@ impl<'a> EscalatedRun<'a> {
             dead: BTreeSet::new(),
             from: None,
             climbing: false,
+            passed: &passed,
         };
         // The model to launch next; `None` is the model the caller asked for, launched as the caller sent it.
         let mut current: Option<Candidate> = None;
@@ -448,7 +467,8 @@ impl Walk<'_> {
                 });
             }
         }
-        let report = EscalationReport { attempts: self.attempts.clone(), escalation, skipped: self.skipped.clone(), stopped_reason, alternatives };
+        let skipped = self.skipped.iter().cloned().chain(self.passed.borrow().iter().cloned()).collect();
+        let report = EscalationReport { attempts: self.attempts.clone(), escalation, skipped, stopped_reason, alternatives };
         Ok(Delegation::Run(Escalated { run, report }))
     }
 
@@ -471,7 +491,7 @@ impl Walk<'_> {
                 from.cost_class.as_str()
             ),
             model: self.input.model.clone(),
-            reasons: self.skipped.clone(),
+            reasons: self.skipped.iter().cloned().chain(self.passed.borrow().iter().cloned()).collect(),
             workflow: self.input.workflow.clone(),
         }))
     }
@@ -489,7 +509,19 @@ impl Walk<'_> {
         let plan = self.planned()?;
         let from = from.as_ref().unwrap_or(&plan.requested);
         let order = if climbing { climb_order(from, &plan.pool) } else { fall_through_order(from, &plan.pool) };
-        Ok(order.into_iter().find(|candidate| !self.dead.contains(&candidate_key(&candidate.client, &candidate.model))))
+        for candidate in order {
+            if self.dead.contains(&candidate_key(&candidate.client, &candidate.model)) {
+                continue;
+            }
+            // A candidate that does not accept the run's effort is passed over, and the result says why: the
+            // effort is never dropped or changed to fit it.
+            let refused = self.input.effort.as_deref().and_then(|effort| crate::effort::refusal(self.escalated.runtime, &candidate.client, &candidate.model, effort));
+            match refused {
+                Some(why) => self.pass_over(&candidate.client, &candidate.model, &format!("{}: {why}", crate::effort::REFUSED)),
+                None => return Ok(Some(candidate)),
+            }
+        }
+        Ok(None)
     }
 
     /// The client of the attempt that just ran cannot start: pass it over, and swap it for another client model,
