@@ -813,7 +813,7 @@ fn an_env_file_is_removed_even_when_the_exec_fails_and_one_that_cannot_be_writte
 /// its git read.
 fn write_request() -> ClientRunRequest {
     let mut request = pi_request(RunClient::Pi, Some(RunMode::Write));
-    request.paths.work_dir = "/repo/.git/model-gateway/worktrees/r1".to_string();
+    request.paths.work_dir = "/state/worktrees/r1".to_string();
     request.paths.git_writable = Some(vec!["/repo/.git/worktrees/r1".to_string(), "/repo/.git/objects".to_string(), "/repo/.git/refs".to_string()]);
     request.paths.git_view.reads = vec!["/repo/.git/HEAD".to_string(), "/repo/.git/packed-refs".to_string()];
     request
@@ -829,16 +829,16 @@ fn a_write_run_mounts_its_worktree_and_git_directories_written_and_never_the_mai
     let create = calls.iter().find(|call| call.starts_with("sbx create ")).expect("a create call");
     let mounts: Vec<&str> = create.split(" shell ").nth(1).expect("mounts").split_whitespace().collect();
     let written: Vec<&str> = mounts.iter().copied().filter(|mount| !mount.ends_with(":ro")).collect();
-    assert_eq!(written[0], "/repo/.git/model-gateway/worktrees/r1", "the worktree is the primary workspace: {mounts:?}");
+    assert_eq!(written[0], "/state/worktrees/r1", "the worktree is the primary workspace: {mounts:?}");
     for dir in ["/repo/.git/worktrees/r1", "/repo/.git/objects", "/repo/.git/refs"] {
         assert!(written.contains(&dir), "{dir} is written: {mounts:?}");
     }
     for read in ["/repo/.git/HEAD:ro", "/repo/.git/packed-refs:ro"] {
         assert!(mounts.contains(&read), "{read} is read-only: {mounts:?}");
     }
-    // Neither the repository's checkout nor its whole git directory is mounted, and the one written path outside the worktree is a git directory.
+    // Neither the repository's checkout nor its whole git directory is mounted, and every written path besides the worktree is a git directory.
     assert!(!mounts.iter().any(|mount| mount.trim_end_matches(":ro") == "/repo" || mount.trim_end_matches(":ro") == "/repo/.git"), "{mounts:?}");
-    assert!(written.iter().all(|mount| mount.starts_with("/repo/.git/") || mount.starts_with("/run/export")), "{written:?}");
+    assert!(written[1..].iter().all(|mount| mount.starts_with("/repo/.git/") || mount.starts_with("/run/export")), "{written:?}");
     assert!(calls.last().expect("calls").starts_with("sbx rm --force mg-"), "{calls:?}");
 }
 

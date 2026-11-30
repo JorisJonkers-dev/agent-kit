@@ -86,6 +86,12 @@ pub fn runs_dir(env: &HashMap<String, String>) -> Result<String, GatewayError> {
     Ok(join(&[&state_dir(env)?, "runs"]))
 }
 
+/// Where writing runs' worktrees are made, one directory per run: outside every repository's git directory, since
+/// a client such as Claude Code refuses to edit a file under a `.git` directory.
+pub fn worktrees_dir(env: &HashMap<String, String>) -> Result<String, GatewayError> {
+    Ok(join(&[&state_dir(env)?, "worktrees"]))
+}
+
 /// The global index of runs: one JSON line per run start, finish and removal, whichever repository a run ran in,
 /// so the status commands list runs without scanning run directories. Rotated copies sit beside it.
 pub fn run_index_path(env: &HashMap<String, String>) -> Result<String, GatewayError> {
