@@ -302,7 +302,7 @@ model_gateway:
       sha256: 74ed73d5366d922ab2ecf6761d88d58a1d39e59b1fa89c8a3b83a039d3b23a8c
       mode: "0644"
     - path: skills/workstation/model-gateway/defaults.json
-      sha256: 5f6cd29f54daff45bc9728ee22c4803fbaf0c5c6f51c91d3d69f7b586bf05148
+      sha256: 21c818b354bed6325ef7296a8fbee7bf07d3063aa899a2b50a96f100e35c67ac
       mode: "0644"
     - path: skills/workstation/model-gateway/defaults.schema.json
       sha256: bbf65850e5a1d7f69049fd24cf402f45c7a3933b0b11562d2c747243c87108c3
