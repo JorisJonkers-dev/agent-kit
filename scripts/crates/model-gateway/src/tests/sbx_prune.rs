@@ -21,9 +21,9 @@ const SHELL: &str = "sha256:4444444444444444444444444444444444444444444444444444
 fn listing() -> String {
     let row = |id: &str, repository: &str, tag: &str, size: u64| format!(r#"{{"id":"{id}","repository":"{repository}","tag":"{tag}","digest":"{id}","size":{size}}}"#);
     let rows = [
-        row(PINNED, "docker.io/sbx/pi-image", "", 800),
+        row(PINNED, "docker.io/sbx/opencode-image", "", 800),
         row(PINNED, "docker.io/library/sandbox-kit-assembled", "aaaa", 800),
-        row(OLD, "docker.io/sbx/pi-image", "", 700),
+        row(OLD, "docker.io/sbx/opencode-image", "", 700),
         row(OLD, "docker.io/library/sandbox-kit-assembled", "bbbb", 700),
         row(BUSY, "docker.io/sbx/opencode-image", "", 600),
         row(SHARED, "docker.io/sbx/vibe-image", "", 500),
@@ -83,7 +83,7 @@ fn machine(sandbox: &Sandbox, process: Fake) -> (Runtime, std::sync::Arc<Fake>) 
     let process = std::sync::Arc::new(process);
     let dir = format!("{}/state/agent-kit/model-gateway", sandbox.text());
     std::fs::create_dir_all(&dir).expect("state dir");
-    let records = BTreeMap::from([("pi".to_string(), Record { tag: "20261125-x".to_string(), digest: PINNED.to_string(), checked_at: NOW })]);
+    let records = BTreeMap::from([("opencode".to_string(), Record { tag: "20261125-x".to_string(), digest: PINNED.to_string(), checked_at: NOW })]);
     struct Shared(std::sync::Arc<Fake>);
     impl Process for Shared {
         fn resolve(&self, binary: &str) -> Option<String> {
@@ -143,7 +143,7 @@ fn a_prune_removes_the_gateways_leftovers_and_only_those_and_reports_what_sbx_sa
 
     let real = cli(&runtime, &["sandbox", "prune"]);
     assert_eq!(real.exit_code, 0, "{}", real.stderr);
-    assert_eq!(real.stdout, format!("removed sandbox mg-100-aa\nremoved image {OLD} docker.io/sbx/pi-image (0.0 MB)\nremoved 0.0 MB (a dry run adds up the listed image sizes, which count shared layers once each)\n"), "{}", real.stdout);
+    assert_eq!(real.stdout, format!("removed sandbox mg-100-aa\nremoved image {OLD} docker.io/sbx/opencode-image (0.0 MB)\nremoved 0.0 MB (a dry run adds up the listed image sizes, which count shared layers once each)\n"), "{}", real.stdout);
     let rms: Vec<String> = calls(&process).into_iter().filter(|call| call.contains(" rm ")).collect();
     assert_eq!(rms, ["sbx rm --force mg-100-aa".to_string(), format!("sbx template rm --force {OLD}")]);
 }
@@ -180,7 +180,7 @@ fn what_cannot_be_removed_is_a_warning_and_a_prune_without_sbx_or_records_remove
     assert_eq!(stopped.exit_code, 0, "{}", stopped.stderr);
     assert!(stopped.stdout.contains("warning: the sandbox mg-100-aa of an ended run was not removed; remove it with sbx rm --force mg-100-aa"), "{}", stopped.stdout);
     assert!(stopped.stdout.contains("warning: the sandbox mg-300-cc of an ended run was not removed"), "{}", stopped.stdout);
-    assert!(stopped.stdout.contains(&format!("warning: the image {OLD} (docker.io/sbx/pi-image) was not removed (no daemon)")), "{}", stopped.stdout);
+    assert!(stopped.stdout.contains(&format!("warning: the image {OLD} (docker.io/sbx/opencode-image) was not removed (no daemon)")), "{}", stopped.stdout);
 
     let refused = Fake::new(|_, args| match args {
         ["template", "ls", ..] => out(&listing()),
@@ -189,7 +189,7 @@ fn what_cannot_be_removed_is_a_warning_and_a_prune_without_sbx_or_records_remove
     });
     let (runtime, _) = machine(&sandbox, refused);
     let answer = cli(&runtime, &["sandbox", "prune"]);
-    assert!(answer.stdout.contains(&format!("warning: the image {OLD} (docker.io/sbx/pi-image) was not removed (sbx template rm exited 1: nope)")), "{}", answer.stdout);
+    assert!(answer.stdout.contains(&format!("warning: the image {OLD} (docker.io/sbx/opencode-image) was not removed (sbx template rm exited 1: nope)")), "{}", answer.stdout);
 
     // Without sbx, or with a listing that is not a list, there is nothing to remove.
     for listing in [Err("sbx missing".to_string()), fail(1), out("not json"), out("{}")] {
@@ -259,8 +259,8 @@ fn a_launch_that_refreshes_a_stale_record_removes_the_superseded_images() {
     };
     let sandbox = Sandbox::new();
     let (runtime, process) = machine(&sandbox, Fake::new(hub));
-    let (reference, warnings) = sbx_images::ensure(runtime.process.as_ref(), runtime.files.as_ref(), &FixedClock(NOW + 3 * 24 * 3_600_000), &runtime.env, "pi").expect("image");
-    assert!(reference.starts_with("docker.io/sbx/pi-image@sha256:"));
+    let (reference, warnings) = sbx_images::ensure(runtime.process.as_ref(), runtime.files.as_ref(), &FixedClock(NOW + 3 * 24 * 3_600_000), &runtime.env, "opencode").expect("image");
+    assert!(reference.starts_with("docker.io/sbx/opencode-image@sha256:"));
     assert!(warnings.is_empty(), "{warnings:?}");
     assert!(calls(&process).iter().any(|call| call.starts_with("sbx template rm --force ")), "{:?}", calls(&process));
 }

@@ -1,4 +1,4 @@
-//! The Docker Sandboxes (`sbx`) run of one Pi, OpenCode, Vibe, Claude Code, Codex or Hermes launch: the only way the gateway starts a client.
+//! The Docker Sandboxes (`sbx`) run of one OpenCode, Vibe, Claude Code, Codex or Hermes launch: the only way the gateway starts a client.
 //!
 //! The plan command the launch is built as is the source: its grants become one sandbox's mounts
 //! (`SbxPlan`), its variables pass by name with their values from the command, and its route's base URL decides the
@@ -12,7 +12,7 @@ use crate::error::GatewayError;
 use crate::json::{self, Value};
 use crate::launchers::{HERMES_KEYED, OPENCODE_KEYED, SECRET_TOOL};
 use crate::network::{self, Egress, NetworkScope, Reach};
-use crate::pi_launch::url_port;
+use crate::text::url_port;
 use crate::ports::{Files, LaunchWatch, Launched, Process, ProcessCommand, ProcessResult};
 use crate::run::RunClient;
 use crate::sandbox::{Mount, SbxPlan};
@@ -32,11 +32,10 @@ pub const SBX_INSTALL: &str = "brew trust docker/tap && brew install docker/tap/
 /// The host name a sandbox reaches the host's loopback by.
 pub const HOST_FROM_SANDBOX: &str = "host.docker.internal";
 
-/// The client's program in its image, which is also the client's name: Pi, OpenCode, Vibe, Claude Code, Codex and Hermes
+/// The client's program in its image, which is also the client's name: OpenCode, Vibe, Claude Code, Codex and Hermes
 /// are the clients the sbx backend runs. Every other client (Antigravity) is refused before anything is made.
 pub fn program_of(client: RunClient) -> Option<&'static str> {
     match client {
-        RunClient::Pi => Some("pi"),
         RunClient::Opencode => Some("opencode"),
         RunClient::Vibe => Some("vibe"),
         RunClient::Claude => Some("claude"),
@@ -309,7 +308,7 @@ pub(crate) fn host_rules(url: &str) -> Result<Vec<String>, GatewayError> {
     Ok(if host == "localhost" || host == "127.0.0.1" { vec![format!("{HOST_FROM_SANDBOX}:{port}"), format!("localhost:{port}")] } else { vec![format!("{host}:{port}")] })
 }
 
-/// The first `baseUrl` (pi) or `baseURL` (OpenCode) string in a config, at any depth.
+/// The first `baseUrl` or `baseURL` string in a config, at any depth.
 fn base_url_in(value: &Value) -> Option<String> {
     match value {
         Value::Obj(object) => {
@@ -348,11 +347,10 @@ pub fn rewritten_config(client: RunClient, route_text: &str) -> Option<String> {
     Some(route_text.replacen(&url, &url.replacen(&host, HOST_FROM_SANDBOX, 1), 1))
 }
 
-/// The config file a route's base URL is read from: Pi's `models.json` in the launch's agent directory, OpenCode's
-/// `opencode.json` in its run home.
+/// The config file a route's base URL is read from: OpenCode's `opencode.json`, Vibe's `config.toml` or Hermes' `config.yaml` in
+/// the launch's run home.
 pub fn config_path(client: RunClient, dir: &str) -> String {
     match client {
-        RunClient::Pi => join(&[dir, "models.json"]),
         RunClient::Vibe => join(&[dir, "vibe", "config.toml"]),
         RunClient::Hermes => join(&[dir, ".hermes", "config.yaml"]),
         _ => join(&[dir, "opencode.json"]),

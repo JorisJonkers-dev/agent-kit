@@ -35,8 +35,7 @@ pub struct Image {
 
 /// Every client that has an image. Every client but Antigravity runs in a sandbox; a client listed with its
 /// flag off is refused until a slice enables it.
-pub const IMAGES: [Image; 6] = [
-    Image { client: "pi", repo: "pi-image", enabled: true },
+pub const IMAGES: [Image; 5] = [
     Image { client: "opencode", repo: "opencode-image", enabled: true },
     Image { client: "claude", repo: "claude-image", enabled: true },
     Image { client: "codex", repo: "codex-image", enabled: true },

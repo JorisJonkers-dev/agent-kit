@@ -2,8 +2,7 @@
 //! now, where that was read from, and the refusal of a request the client would not honour as asked.
 //!
 //! Levels are per client and per model, in the client's own words. A client's `--help` names the words it parses, not
-//! the words each of its models accepts, and several clients quietly change a level they cannot give (Pi clamps to the
-//! model's nearest level, Claude Code falls back to a lower level or runs at an organization's cap), so the gateway
+//! the words each of its models accepts, and several clients quietly change a level they cannot give //! model's nearest level, Claude Code falls back to a lower level or runs at an organization's cap), so the gateway
 //! checks the level itself and refuses one it cannot stand behind. It never rounds, maps, drops or changes an effort.
 //!
 //! What is known is one of three things, and they are never mixed up: the levels (with where they came from and, when
@@ -16,8 +15,8 @@
 //! level above the cap at the cap without failing, and the gateway cannot see that limit: what a run records is what
 //! was requested and what the client was given, never what the provider used (`ORG_LIMIT_NOTICE`).
 //!
-//! `off` is never listed unless it is proven to switch reasoning off for that client and route: Pi's `off` for a model
-//! without `reasoning: true` only means the request carries no reasoning option, which is not the same thing.
+//! `off` is never listed unless it is proven to switch reasoning off for that client and route: a client's `off` may
+//! only mean the request carries no reasoning option, which is not the same thing.
 //!
 //! The levels must hold for the program that runs. In a sandbox that is the image's, so a client that runs in an image
 //! takes an effort only after its image's digest was checked (`effort_image`).
@@ -26,7 +25,7 @@ use crate::config::ModelSource;
 use crate::error::GatewayError;
 use crate::json::{self, Value};
 use crate::ports::Runtime;
-use crate::run::{is_pi_client, RunInput};
+use crate::run::RunInput;
 use crate::sbx_images::image_of;
 use std::collections::BTreeMap;
 
@@ -86,18 +85,9 @@ pub fn named_by_id(client: &str, model: &str) -> Option<&'static str> {
     ID_SUFFIXES.into_iter().find(|effort| model.ends_with(&format!("-{effort}")))
 }
 
-/// The key of the client's image in the records, `pi` for every Pi route.
-pub(crate) fn image_key(client: &str) -> &str {
-    if is_pi_client(client) {
-        "pi"
-    } else {
-        client
-    }
-}
-
 /// Whether the client runs in a sandbox image (every client the sbx backend runs).
 pub fn in_image(client: &str) -> bool {
-    image_of(image_key(client)).is_some_and(|image| image.enabled)
+    image_of(client).is_some_and(|image| image.enabled)
 }
 
 /// What every `models` result says once about Claude Code's levels: an organization's limit can lower one silently.
@@ -123,11 +113,10 @@ fn declared(client: &str, model: &str) -> Option<Levels> {
     })
 }
 
-// Per-model, per-route levels for Pi, Vibe and OpenCode are listed only after one was shown, for that client, model and route,
+// Per-model, per-route levels for Vibe and OpenCode are listed only after one was shown, for that client, model and route,
 // to be taken by the program and not dropped on the way (LiteLLM's `drop_params` can drop a reasoning option silently, and
-// Pi's own `off` is not a switch). None has been shown yet, so those clients are unknown below.
+// a client's own `off` is not a switch). None has been shown yet, so those clients are unknown below.
 
-const PI_REASON: &str = "Pi's own list is not the model's: a model without reasoning: true takes `off` only, which sends no reasoning option and does not switch reasoning off, one with it gets Pi's generic list, and LiteLLM's drop_params can drop the option silently for a model behind the proxy; no verified per-model, per-route data exists yet";
 const VIBE_REASON: &str = "a model's thinking_levels in Vibe's config.toml name what Vibe offers, not what the LiteLLM route behind it passes (drop_params can drop the option silently), and `off` is not shown to switch reasoning off; no verified per-model, per-route data exists yet";
 const OPENCODE_REASON: &str = "OpenCode takes a per-model variant (provider/model#variant) named by the model's own metadata; `opencode models` (2.4.1) prints no variants and takes no flag for them, and the config setup writes defines none";
 const HERMES_REASON: &str = "Hermes names no effort option in its top-level or acp help (checked on 0.19.0), so the gateway sets none until a supported way is shown";
@@ -144,7 +133,6 @@ pub fn levels_of(client: &str, model: &str) -> Knowledge {
         "claude" => declared(client, model).map_or_else(|| Knowledge::Unknown { reason: format!("no source names the levels of {model}: the gateway declares those of claude-opus-5-5, claude-sonnet-5-5 and claude-haiku-5-5") }, Knowledge::Known),
         "opencode" => unknown(OPENCODE_REASON),
         "vibe" => unknown(VIBE_REASON),
-        client if is_pi_client(client) => unknown(PI_REASON),
         _ => Knowledge::Unknown { reason: format!("the gateway knows no effort option for {client}") },
     }
 }

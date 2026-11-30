@@ -105,7 +105,7 @@ fn owner_config(machine: &Machine) {
 fn run(chain: &Chain, model: &str, extra: &str) -> Result<Value, GatewayError> {
     let _held = super::scenarios::EXEC_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let input = format!(r#"{{"workflow":"w","mode":"read-only","model":"{model}","prompt":"p"{extra}}}"#);
-    RunCommand { runtime: &chain.machine.runtime, decision: None }.run(&parse(&input).expect("JSON"))
+    RunCommand { runtime: &chain.machine.runtime }.run(&parse(&input).expect("JSON"))
 }
 
 fn member<'a>(value: &'a Value, key: &str) -> &'a Value {

@@ -51,7 +51,7 @@ fn plan(count: usize) -> String {
 }
 
 fn run_batch(runtime: &Runtime, lines: &Mutex<Vec<String>>) -> Value {
-    let runs = RunCommand { runtime, decision: None };
+    let runs = RunCommand { runtime };
     let progress = |line: &str| lines.lock().expect("lines").push(line.to_string());
     BatchCommand { runtime, runs: &runs, progress: &progress }.run(&parse(&plan(3)).expect("JSON")).expect("a result")
 }
@@ -188,7 +188,7 @@ fn a_run_is_found_by_its_id_or_the_start_of_it_and_a_bad_name_says_what_is_wrong
 fn start_run<'a>(machine: &'a Machine, id: &str, workflow: &str) -> RunEvents<'a> {
     let dir = format!("{}/state/agent-kit/model-gateway/runs/{id}", machine.sandbox.text());
     std::fs::create_dir_all(&dir).expect("run dir");
-    let identity = RunIdentity { run_id: id.into(), workflow: workflow.into(), client: "pi".into(), model: "free/hy4-flash".into(), family: "tencent".into() };
+    let identity = RunIdentity { run_id: id.into(), workflow: workflow.into(), client: "opencode".into(), model: "free/hy4-flash".into(), family: "tencent".into() };
     let index = crate::locations::run_index_path(&machine.runtime.env).expect("index path");
     RunEvents::start(machine.runtime.files.as_ref(), machine.runtime.clock.as_ref(), &dir, identity, &RunStart { mode: "read-only", time_limit_s: 900.0 }).indexed(Some(&index))
 }
@@ -259,7 +259,7 @@ fn a_run_whose_gateway_is_gone_and_wrote_no_finish_is_lost_and_one_with_no_log_s
         run_id: id.into(),
         run_dir: format!("{runs_dir}/{id}"),
         workflow: "w".into(),
-        client: "pi".into(),
+        client: "opencode".into(),
         model: "m".into(),
         family: "f".into(),
         mode: "read-only".into(),
@@ -305,7 +305,7 @@ fn ps_narrows_by_workflow_and_state_and_limit_and_hides_what_is_old_unless_asked
     let index = RunIndex::new(machine.runtime.files.as_ref(), machine.runtime.clock.as_ref(), &crate::locations::run_index_path(&machine.runtime.env).expect("path"));
     for (id, finished) in [("r-old", true), ("r-old-running", false)] {
         std::fs::create_dir_all(format!("{}/{id}", machine.sandbox.text())).expect("run dir");
-        let mut entry = IndexEntry { kind: IndexKind::Started, ts_ms: now_ms() - 3 * 86_400_000, run_id: id.into(), run_dir: format!("{}/{id}", machine.sandbox.text()), workflow: "a".into(), client: "pi".into(), model: "m".into(), family: "f".into(), mode: "read-only".into(), gateway_pid: Some(std::process::id()), status: None, reason: None };
+        let mut entry = IndexEntry { kind: IndexKind::Started, ts_ms: now_ms() - 3 * 86_400_000, run_id: id.into(), run_dir: format!("{}/{id}", machine.sandbox.text()), workflow: "a".into(), client: "opencode".into(), model: "m".into(), family: "f".into(), mode: "read-only".into(), gateway_pid: Some(std::process::id()), status: None, reason: None };
         index.record(&entry);
         if finished {
             entry.kind = IndexKind::Finished;
@@ -416,7 +416,7 @@ fn old_run(machine: &Machine, id: &str, days_ago: i64, finished: bool, place: &s
     std::fs::create_dir_all(&dir).expect("run dir");
     std::fs::write(format!("{dir}/events.jsonl"), "").expect("log");
     let index = RunIndex::new(machine.runtime.files.as_ref(), machine.runtime.clock.as_ref(), &crate::locations::run_index_path(&machine.runtime.env).expect("path"));
-    let mut entry = IndexEntry { kind: IndexKind::Started, ts_ms: now_ms() - days_ago * 86_400_000, run_id: id.into(), run_dir: dir.clone(), workflow: "w".into(), client: "pi".into(), model: "m".into(), family: "f".into(), mode: "read-only".into(), gateway_pid: Some(std::process::id()), status: None, reason: None };
+    let mut entry = IndexEntry { kind: IndexKind::Started, ts_ms: now_ms() - days_ago * 86_400_000, run_id: id.into(), run_dir: dir.clone(), workflow: "w".into(), client: "opencode".into(), model: "m".into(), family: "f".into(), mode: "read-only".into(), gateway_pid: Some(std::process::id()), status: None, reason: None };
     index.record(&entry);
     if finished {
         entry.kind = IndexKind::Finished;
@@ -442,7 +442,7 @@ fn gc_removes_the_runs_older_than_thirty_days_and_nothing_else() {
         run_id: "r-elsewhere".into(),
         run_dir: odd_index.clone(),
         workflow: "w".into(),
-        client: "pi".into(),
+        client: "opencode".into(),
         model: "m".into(),
         family: "f".into(),
         mode: "read-only".into(),
@@ -537,7 +537,7 @@ fn a_run_that_was_cancelled_ends_as_cancelled_with_one_finish_and_is_not_retried
     }
     machine.runtime.process = Box::new(Shared(Arc::clone(&process)));
     // `escalate` is on by default, and a cancelled run is still tried once.
-    let result = RunCommand { runtime: &machine.runtime, decision: None }
+    let result = RunCommand { runtime: &machine.runtime }
         .run(&parse(r#"{"workflow":"w","client":"claude","model":"claude-sonnet-5-5","mode":"read-only","prompt":"x"}"#).expect("JSON"))
         .expect("a result");
     assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "cancelled"));

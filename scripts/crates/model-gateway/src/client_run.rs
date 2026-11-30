@@ -3,15 +3,13 @@
 //! client exported. A caller that parses its own output, as critique does,
 //! reads `result` and `exported`; a delegation reads `output` too.
 
-use crate::config::ToolScope;
 use crate::client_confine::Confinement;
 use crate::error::GatewayError;
 use crate::extras::{RunExtras, EXTRA_NAMES};
 use crate::home_mcp::home_mcp_servers;
 use crate::json::{self, Value};
-use crate::launchers::{launcher, LaunchExtras, LaunchPaths, LaunchRequest, PiConfinement};
+use crate::launchers::{launcher, LaunchExtras, LaunchPaths, LaunchRequest};
 use crate::outputs::ClientOutput;
-use crate::pi_launch::prepare_pi;
 use crate::ports::{Clock, Ending, Files, LaunchWatch, Launched, Process, ProcessCommand, ProcessResult, Unwatched};
 use crate::text::join;
 use crate::run::RunClient;
@@ -137,17 +135,11 @@ pub struct ClientRun<'a> {
 
 impl ClientRun<'_> {
     pub fn launch(&self, request: &ClientRunRequest) -> Result<ClientRunOutcome, ClientRunError> {
-        self.launch_scoped(request, None)
+        self.launch_watched(request, &Unwatched)
     }
 
-    /// The launch, with the tool scope a delegation profile gives a Pi run: its home holds exactly the skills
-    /// and plugins the scope lists.
-    pub fn launch_scoped(&self, request: &ClientRunRequest, scope: Option<&ToolScope>) -> Result<ClientRunOutcome, ClientRunError> {
-        self.launch_watched(request, scope, &Unwatched)
-    }
-
-    /// `launch_scoped`, with what the client does reported to `watch` as it happens (a run's event log).
-    pub fn launch_watched(&self, request: &ClientRunRequest, scope: Option<&ToolScope>, watch: &dyn LaunchWatch) -> Result<ClientRunOutcome, ClientRunError> {
+    /// `launch`, with what the client does reported to `watch` as it happens (a run's event log).
+    pub fn launch_watched(&self, request: &ClientRunRequest, watch: &dyn LaunchWatch) -> Result<ClientRunOutcome, ClientRunError> {
         require_supported_extras(request.client, &request.extras)?;
         let mut image_warnings = Vec::new();
         let backend = SandboxBackend::select(self.env)?;
@@ -165,7 +157,6 @@ impl ClientRun<'_> {
             crate::effort_image::sweep_orphans(self.process, self.files, self.env);
         }
         let launcher = launcher(request.client);
-        let confine = if request.client == RunClient::Pi { Some(self.confinement_of(request, scope)?) } else { None };
         let home = self.home_of(request)?;
         // A client that can sign in from an environment variable gets its credential that way and no keychain: the
         // gateway asks the keychain, outside the confinement, for the one item the client needs.
@@ -177,11 +168,11 @@ impl ClientRun<'_> {
             }
         };
         let confinement = self.confinement_of_client(request, home.as_ref(), credential.is_some());
-        let mut extras = LaunchExtras { confine: confine.clone(), home: home.clone(), confinement, ..self.extras_of(request)? };
+        let mut extras = LaunchExtras { home: home.clone(), confinement, ..self.extras_of(request)? };
         extras.env.extend(credential);
         let command = (launcher.command)(&request.binary, &request.launch, &request.paths, &request.prompt, Some(&extras));
         // The launch's own directories may hold a key or a link to a login: they go before any refusal.
-        let discard = || confine.iter().map(|confine| confine.agent_dir.clone()).chain(home.iter().map(|home| home.dir.clone())).for_each(|dir| {
+        let discard = || home.iter().map(|home| home.dir.clone()).for_each(|dir| {
             let _ = self.files.remove(&dir);
         });
         if backend == SandboxBackend::SbxDryRun {
@@ -189,7 +180,7 @@ impl ClientRun<'_> {
             return Err(dry_run(request.client.as_str(), &command).into());
         }
         let sandboxed = if backend == SandboxBackend::Sbx {
-            let dir = confine.as_ref().map(|confine| confine.agent_dir.clone()).or_else(|| home.as_ref().map(|home| home.dir.clone())).unwrap_or_default();
+            let dir = home.as_ref().map(|home| home.dir.clone()).unwrap_or_default();
             match self.sandboxed(request.client, Some(&request.launch), &command, &dir, &request.extras.network.clone().unwrap_or_default(), request.extras.network_allow.as_deref().unwrap_or_default()) {
                 Ok((sandboxed, warnings)) => {
                     image_warnings.extend(warnings);
@@ -213,12 +204,11 @@ impl ClientRun<'_> {
         };
         // What the launch refreshed in its copy of a login goes back to the owner's, before the home goes.
         let unsynced: Vec<String> = home.iter().filter_map(|home| home.login.as_ref()).filter_map(|(owner, copy)| sync_login(self.files, owner, copy).err()).collect();
-        // The agent directory holds the route's key, so it goes the moment the launch ends, and so does a run home; a
-        // directory that stays is reported, never left unsaid. `remove` does not follow a symlink.
-        let leftovers: Vec<String> = confine
+        // A run home may hold a key, so it goes the moment the launch ends; a directory that stays is reported, never
+        // left unsaid. `remove` does not follow a symlink.
+        let leftovers: Vec<String> = home
             .iter()
-            .map(|confine| confine.agent_dir.clone())
-            .chain(home.iter().map(|home| home.dir.clone()))
+            .map(|home| home.dir.clone())
             .filter_map(|dir| self.files.remove(&dir).err().map(|error| format!("the launch's directory {dir} was not removed: {}", error.message)))
             .chain(unsynced)
             .chain(sandbox_warnings)
@@ -292,15 +282,6 @@ impl ClientRun<'_> {
         Ok((sandboxed, warnings))
     }
 
-    /// What a Pi launch runs through, or the refusal that says why it cannot start.
-    fn confinement_of(&self, request: &ClientRunRequest, scope: Option<&ToolScope>) -> Result<PiConfinement, GatewayError> {
-        let Some(provider) = request.launch.provider.as_deref() else {
-            return Err(GatewayError::new("unconfined", "a pi launch must name its provider"));
-        };
-        let agent_dir = join(&[&request.paths.export_dir, "pi-agent"]);
-        prepare_pi(self.files, self.process, self.env, provider, &request.launch.model, &agent_dir, scope).map_err(|message| GatewayError::new("unconfined", message))
-    }
-
     /// The credential of a client that signs in from an environment variable, found outside the confinement:
     /// Claude Code's `CLAUDE_CODE_OAUTH_TOKEN` (the access token of its subscription login) and Vibe's
     /// `MISTRAL_API_KEY`. The macOS keychain is asked first, with `security`. Where it has none (Linux keeps the
@@ -368,7 +349,7 @@ impl ClientRun<'_> {
         }
     }
 
-    /// What a client but Pi is granted in its sandbox: the grants of its recipe (the sbx plan's input, ADR-0019),
+    /// What a client is granted in its sandbox: the grants of its recipe (the sbx plan's input, ADR-0019),
     /// or why it cannot be given them.
     fn confinement_of_client(&self, request: &ClientRunRequest, home: Option<&RunHome>, has_credential: bool) -> Option<Confinement> {
         let home = home?;
@@ -415,13 +396,10 @@ impl ClientRun<'_> {
         Some(Confinement { reads, run_from, writes, ports, loopback, keychain, preferences, env })
     }
 
-    /// The home of a launch of a client but Pi (#903): what the client runs in, and what the confinement grants for
+    /// The home of a launch of a client (#903): what the client runs in, and what the confinement grants for
     /// it. A launch whose provider the owner's home does not declare, or whose login is not there, is refused rather
     /// than started in the owner's own home.
     fn home_of(&self, request: &ClientRunRequest) -> Result<Option<RunHome>, GatewayError> {
-        if request.client == RunClient::Pi {
-            return Ok(None);
-        }
         let dir = run_home_dir(&request.paths);
         // A run's directory is its own (run ids are unique), so a home that is already there is not this launch's: it is never reused.
         if self.files.exists(&dir).unwrap_or(false) {
@@ -451,7 +429,6 @@ impl ClientRun<'_> {
         let extras = &request.extras;
         let home_servers = if extras.disable_home_mcp == Some(true) { home_mcp_servers(self.files, self.env)? } else { Vec::new() };
         Ok(LaunchExtras {
-            confine: None,
             agent: extras.agent.clone(),
             env: extras.env.clone().unwrap_or_default(),
             home_servers,

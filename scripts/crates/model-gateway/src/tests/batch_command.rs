@@ -35,7 +35,7 @@ fn machine() -> Machine {
 
 /// Runs one batch over the machine's runtime.
 fn batch(machine: &Machine, input: &str) -> Result<Value, GatewayError> {
-    let runs = RunCommand { runtime: &machine.runtime, decision: None };
+    let runs = RunCommand { runtime: &machine.runtime };
     BatchCommand { runtime: &machine.runtime, runs: &runs, progress: &|_| {} }.run(&parse(input).expect("JSON"))
 }
 
@@ -530,7 +530,7 @@ fn a_free_delegation_that_fails_in_a_batch_never_climbs_to_a_client_that_bills_u
 fn a_free_run_that_fails_never_climbs_to_a_client_that_bills_unless_the_input_says_so() {
     let run = |machine: &Machine, extra: &str| {
         let input = format!(r#"{{"workflow":"w","client":"opencode","model":"opencode/zen-free","mode":"read-only","prompt":"p"{extra}}}"#);
-        RunCommand { runtime: &machine.runtime, decision: None }.run(&parse(&input).expect("JSON")).expect("a result")
+        RunCommand { runtime: &machine.runtime }.run(&parse(&input).expect("JSON")).expect("a result")
     };
     let machine = free_zen_machine();
     let result = run(&machine, "");

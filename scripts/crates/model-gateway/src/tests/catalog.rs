@@ -59,18 +59,18 @@ fn gathered(catalogue: Option<&str>, profiles: Value) -> Gathered {
     let catalogue = catalogue.map(|text| parse_catalogue(&parse(text).expect("json")).expect("catalogue"));
     let permitted = PolicyListing {
         models: vec![
-            listed("pi-vibe", "glm-5.3", "zhipu", CostClass::Subsidised, Some(Tier::Routine), false),
-            listed("pi-opencode-go", "glm-5.3", "zhipu", CostClass::Subsidised, Some(Tier::Routine), false),
+            listed("opencode", "litellm-vibe/glm-5.3", "zhipu", CostClass::Subsidised, Some(Tier::Routine), false),
+            listed("vibe", "glm-5.3", "zhipu", CostClass::Subsidised, Some(Tier::Routine), false),
             listed("claude", "claude-opus-5-5", "anthropic", CostClass::Subsidised, Some(Tier::Frontier), false),
             listed("codex", "gpt-5.5", "openai", CostClass::MeteredEmployer, None, false),
-            listed("pi-free", "free-one", "acme", CostClass::Free, Some(Tier::Trivial), true),
-            listed("pi-vibe", "free-one", "acme", CostClass::Free, Some(Tier::Trivial), true),
+            listed("opencode", "litellm-free/free-one", "acme", CostClass::Free, Some(Tier::Trivial), true),
+            listed("opencode", "litellm-vibe/free-one", "acme", CostClass::Free, Some(Tier::Trivial), true),
         ],
         missing: vec![MissingClient { client: "hermes".into(), reason: "no model".into() }],
         skipped: vec![
-            skipped("pi-vibe", "embed-1", "r1"),
-            skipped("pi-opencode-go", "embed-1", "r1"),
-            skipped("pi-public", "embed-1", "r2"),
+            skipped("opencode", "litellm-vibe/embed-1", "r1"),
+            skipped("vibe", "embed-1", "r1"),
+            skipped("hermes", "embed-1", "r2"),
             skipped("hermes", "mystery", "no"),
         ],
     };
@@ -86,9 +86,9 @@ fn gathered(catalogue: Option<&str>, profiles: Value) -> Gathered {
 
 fn profiles() -> Value {
     parse(
-        r#"[{"name":"b-profile","models":[{"client":"pi-vibe","model":"glm-5.3"}]},
-            {"name":"a-profile","models":[{"client":"pi-opencode-go","model":"glm-5.3"},{"client":"claude","model":"claude-opus-5-5"}]},
-            {"name":"other","models":[{"client":"pi-vibe","model":"unrelated"}]},
+        r#"[{"name":"b-profile","models":[{"client":"opencode","model":"litellm-vibe/glm-5.3"}]},
+            {"name":"a-profile","models":[{"client":"vibe","model":"glm-5.3"},{"client":"claude","model":"claude-opus-5-5"}]},
+            {"name":"other","models":[{"client":"opencode","model":"litellm-vibe/unrelated"}]},
             {"name":"empty"},7]"#,
     )
     .expect("json")
@@ -107,7 +107,7 @@ fn a_group_row_says_what_serves_it_in_fallback_order_what_it_costs_and_what_runs
     let served: Vec<(i64, &str, &str, Option<&str>, &str)> =
         glm.deployments.iter().map(|d| (d.order, d.provider.as_str(), d.route.as_str(), d.key.as_deref(), d.status.as_str())).collect();
     assert_eq!(served, vec![(1, "Mistral", "vibe", Some("VIBE_API_KEY"), "usable"), (2, "OpenCode Go", "opencode-go", Some("OPENCODE_GO_API_KEY"), "usable")]);
-    assert_eq!(glm.clients, vec!["pi-opencode-go", "pi-vibe"]);
+    assert_eq!(glm.clients, vec!["opencode", "vibe"]);
     assert_eq!(glm.profiles, vec!["a-profile", "b-profile"]);
     assert_eq!((glm.status.as_str(), glm.reason.as_str(), glm.free), ("usable", "", false));
     // A model another client lists by the id a deployment serves it under joins the group; its tier is the client's.
@@ -128,7 +128,7 @@ fn a_model_that_cannot_run_is_a_row_with_the_providers_reason_and_every_clients_
     let view = build(&gathered(Some(CATALOGUE), profiles()), &Filter::default());
     let embed = row(&view, "embed-1");
     assert_eq!((embed.modality.as_str(), embed.status.as_str(), embed.tier), ("embedding", "not-chat", None));
-    assert_eq!(embed.reason, "an embedding model; pi-vibe, pi-opencode-go: r1; pi-public: r2");
+    assert_eq!(embed.reason, "an embedding model; opencode, vibe: r1; hermes: r2");
     assert!(embed.clients.is_empty());
     // A group the catalogue holds no probe for is unprobed, with no modality or tier to claim.
     let gone = row(&view, "gone");
@@ -155,9 +155,9 @@ fn a_model_no_group_covers_is_a_row_of_its_own_and_so_is_one_that_was_skipped() 
     assert_eq!((gpt.deployments[0].provider.as_str(), gpt.deployments[0].status.as_str(), gpt.deployments[0].order), ("codex", "unprobed", 1));
     assert!(gpt.profiles.is_empty());
     assert_eq!(crate::json::compact(&gpt.cost), r#"{"class":"metered-employer","input_per_mtok":1.25,"output_per_mtok":10}"#);
-    // One row for a model two clients list; a Pi group nobody serves has no provider to name.
+    // One row for a model two clients list; a group nobody serves has no provider to name.
     let free = row(&view, "free-one");
-    assert_eq!(free.clients, vec!["pi-free", "pi-vibe"]);
+    assert_eq!(free.clients, vec!["opencode"]);
     assert!(free.deployments.is_empty());
     let mystery = row(&view, "mystery");
     assert_eq!((mystery.status.as_str(), mystery.modality.as_str(), mystery.reason.as_str(), mystery.family.as_str()), ("unusable", "unknown", "hermes: no", "mystery"));
@@ -177,8 +177,8 @@ fn filters_keep_the_rows_of_a_route_a_status_a_modality_or_the_free_ones() {
     let all = gathered(Some(CATALOGUE), profiles());
     let names = |filter: Filter| build(&all, &filter).rows.iter().map(|row| row.model.clone()).collect::<Vec<_>>();
     assert_eq!(names(Filter { route: Some("opencode-go".into()), ..Filter::default() }), vec!["beam", "glm-5.3"]);
-    // A client's route counts, with or without the `pi-` prefix; so does the client itself.
-    assert_eq!(names(Filter { route: Some("free".into()), ..Filter::default() }), vec!["free-one"]);
+    // The client itself counts as a route.
+    assert_eq!(names(Filter { route: Some("opencode".into()), ..Filter::default() }), vec!["free-one", "glm-5.3"]);
     assert_eq!(names(Filter { route: Some("codex".into()), ..Filter::default() }), vec!["gpt-5.5"]);
     assert_eq!(names(Filter { status: Some("not-chat".into()), ..Filter::default() }), vec!["embed-1"]);
     assert_eq!(names(Filter { status: Some("unprobed".into()), ..Filter::default() }).len(), 4);
@@ -216,10 +216,10 @@ fn the_table_has_a_line_per_model_then_its_deployments_clients_and_reason() {
         "subsidised 1.4/4.4",
         "    1. Mistral via route vibe, key VIBE_API_KEY, pool LITELLM_VIBE_KEY as zai-glm-5-3 [usable]\n",
         "    2. OpenCode Go via route opencode-go, key OPENCODE_GO_API_KEY, pool LITELLM_OPENCODE_GO_KEY as glm-5.3 [usable]\n",
-        "    runs on: pi-opencode-go, pi-vibe; profiles: a-profile, b-profile\n",
+        "    runs on: opencode, vibe; profiles: a-profile, b-profile\n",
         "    runs on: nothing; profiles: none\n",
         "    1. Mistral via route vibe, key VIBE_API_KEY, pool LITELLM_VIBE_KEY as embed-1 [not-chat: an embedding model]\n",
-        "    reason: an embedding model; pi-vibe, pi-opencode-go: r1; pi-public: r2\n",
+        "    reason: an embedding model; opencode, vibe: r1; hermes: r2\n",
         "200000",
         "free 0/0",
         "missing client hermes: no model\n",
@@ -267,7 +267,7 @@ fn the_command_prints_a_table_by_default_and_one_json_object_with_json() {
     let table = cli(&runtime, &["catalog", "--route", "opencode-go"]);
     assert_eq!(table.exit_code, 0, "{}", table.stderr);
     assert!(table.stdout.contains("glm-5.3") && table.stdout.contains("    1. Mistral via route vibe"), "{}", table.stdout);
-    assert!(table.stdout.contains("missing client pi-vibe"), "{}", table.stdout);
+    assert!(table.stdout.contains("missing client hermes"), "{}", table.stdout);
     let json = cli(&runtime, &["catalog", "--json", "--status", "not-chat", "--modality", "embedding", "--free", "--repo", "/nowhere/at/all"]);
     assert_eq!(json.exit_code, 1, "a repository path git cannot read is an error: {}", json.stdout);
     let chat = cli(&runtime, &["catalog", "--json", "--route", "opencode-go", "--modality", "chat"]);
@@ -404,16 +404,16 @@ fn a_deployment_naming_a_key_the_registry_does_not_mint_adds_no_pool() {
 fn a_row_carries_what_each_client_that_runs_it_accepts_of_the_effort_and_the_table_prints_it() {
     let mut held = gathered(Some(CATALOGUE), profiles());
     let known = |levels: &str| parse(&format!(r#"{{"status":"known","levels":{levels},"default":"unknown","source":"config"}}"#)).expect("JSON");
-    held.effort.insert(("pi-vibe".into(), "glm-5.3".into()), known(r#"["off"]"#));
-    held.effort.insert(("pi-opencode-go".into(), "glm-5.3".into()), parse(r#"{"status":"unknown","reason":"r"}"#).expect("JSON"));
+    held.effort.insert(("opencode".into(), "litellm-vibe/glm-5.3".into()), known(r#"["off"]"#));
+    held.effort.insert(("vibe".into(), "glm-5.3".into()), parse(r#"{"status":"unknown","reason":"r"}"#).expect("JSON"));
     let view = build(&held, &Filter::default());
     let glm = row(&view, "glm-5.3");
     assert_eq!(
         crate::json::compact(&glm.effort),
-        r#"{"pi-vibe":{"status":"known","levels":["off"],"default":"unknown","source":"config"},"pi-opencode-go":{"status":"unknown","reason":"r"}}"#
+        r#"{"opencode":{"status":"known","levels":["off"],"default":"unknown","source":"config"},"vibe":{"status":"unknown","reason":"r"}}"#
     );
-    assert!(view.to_table().contains("    effort: pi-vibe knows off (default unknown, config), settable now none, cannot set now; pi-opencode-go unknown\n"), "{}", view.to_table());
-    assert!(crate::json::compact(&view.to_json()).contains(r#""effort":{"pi-vibe":{"status":"known""#));
+    assert!(view.to_table().contains("    effort: opencode knows off (default unknown, config), settable now none, cannot set now; vibe unknown\n"), "{}", view.to_table());
+    assert!(crate::json::compact(&view.to_json()).contains(r#""effort":{"opencode":{"status":"known""#));
     // A row nothing runs has no client to say anything of.
     assert_eq!(crate::json::compact(&row(&view, "claude-sonnet-5-5").effort), "{}");
 }

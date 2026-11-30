@@ -3,7 +3,7 @@
 
 use crate::adapters::fs::SystemFiles;
 use crate::client_confine::Confinement;
-use crate::launchers::{base_grants, git_install, git_view, pi_grants, GitView, LaunchPaths, LaunchRequest, PiConfinement};
+use crate::launchers::{base_grants, git_install, git_view, GitView, LaunchPaths, LaunchRequest};
 use crate::ports::{Git, GitRemote};
 use crate::run::RunMode;
 
@@ -129,9 +129,7 @@ fn every_confined_launch_starts_from_the_same_grants_with_the_git_it_sees() {
     let paths = LaunchPaths { export_dir: "/e".into(), prompt_path: "/p".into(), run_dir: None, work_dir: "/w".into(), git_writable: None, git_view: view };
     let base = base_grants(&request(Some(RunMode::ReadOnly)), &paths, "tool");
     assert_eq!(base, ["--read", "/w", "--read", "/repo/.git/worktrees/w", "--read", "/repo/.git/HEAD", "--run", "/clt", "--run-from", "tool"]);
-    // Pi and every other client begin with exactly these.
-    let confine = PiConfinement { agent_dir: "/a".into(), bin: None, port: 8, path: None, skills: Vec::new(), extensions: Vec::new() };
-    assert_eq!(pi_grants(&request(None), &paths, "tool", &confine)[..base.len()], base[..]);
+    // Every client begins with exactly these.
     let client = Confinement { ..Confinement::default() }.args(&request(None), &paths, "tool", &[]);
     assert_eq!(client[1..=base.len()], base[..]);
     let writing = base_grants(&request(Some(RunMode::Write)), &LaunchPaths { git_writable: Some(vec!["/g".into()]), ..paths.clone() }, "tool");

@@ -11,7 +11,7 @@
 use crate::cap_guard::{run_cost_class, CapGuard, CapSource, Reservation, ReserveArgs, MIN_GRANT_TIME_LEFT_S};
 use crate::caps::Estimate;
 use crate::client_run::{ClientRun, ClientRunError, ClientRunRequest};
-use crate::config::{ClientConfig, CostClass, GatewayConfig, ModelEntry, ToolList, ToolScope};
+use crate::config::{ClientConfig, CostClass, GatewayConfig, ModelEntry, ToolScope};
 use crate::config_parse::load_config;
 use crate::effort::Requested;
 use crate::error::GatewayError;
@@ -32,10 +32,10 @@ use crate::proof::read_proof_files;
 use crate::network::{NetworkScope, Reach};
 use crate::profiles::{hold_to_profile, run_scope, tools_json};
 use crate::retry_wait::RetryReport;
-use crate::routing::{recorded, Routing};
+use crate::routing::Routing;
 use crate::run::{
     input_json, named_reset, price_run, read_only_proof, read_run_input, require_allowed_provider, run_failure_reason, run_id, summary_of, wrapped_prompt,
-    ClientReport, LaunchExit, ReadOnlyProof, RunClient, RunInput, RunMode, RunTokens, FORBIDDEN_PROVIDERS, FREE_CLIENT, FREE_ONLY_CLIENTS, NO_TOKENS, PROVIDER_CLIENTS,
+    ClientReport, LaunchExit, ReadOnlyProof, RunClient, RunInput, RunMode, RunTokens, FORBIDDEN_PROVIDERS, NO_TOKENS, PROVIDER_CLIENTS,
 };
 use crate::slots::SlotGuard;
 use crate::state_file::Workflows;
@@ -152,7 +152,7 @@ impl RunResult {
         members.extend(self.fallback.iter().flat_map(FallbackReport::members));
         members.extend(self.retry.iter().map(|retry| ("retry", retry.to_json())));
         members.extend(self.chain.iter().map(|chain| ("chain", chain.clone())));
-        if self.routing.watched() || self.fallback.is_some() {
+        if self.fallback.is_some() {
             members.push(("routing", self.routing.report(&self.client, &self.model, self.fallback.is_some())));
         }
         let mut object = Object::new();
@@ -354,8 +354,6 @@ pub(crate) struct Delegated<'a> {
 
 pub struct RunCommand<'a> {
     pub runtime: &'a Runtime,
-    /// How a `--tier` run's tier was chosen, written on the run's ledger line; `None` for a run that named none.
-    pub decision: Option<Value>,
 }
 
 impl RunCommand<'_> {
@@ -564,7 +562,7 @@ impl RunCommand<'_> {
         result.rewrite = rerouted.map(|(_, rewrite)| rewrite);
         result.fallback = options.fallback.clone();
         result.retry = options.retry.clone();
-        if result.routing.watched() || result.fallback.is_some() {
+        if result.fallback.is_some() {
             events.record("routing", result.routing.report(&result.client, &result.model, result.fallback.is_some()));
         }
         if let Some(fallback) = &result.fallback {
@@ -575,7 +573,7 @@ impl RunCommand<'_> {
             result.attempt_of = link.attempt_of.clone();
         }
         result.cleanup_warning = warning;
-        (LedgerStore { runtime: self.runtime }).append_run(&self.ledger_record(&result, repository.as_deref(), started_ms, cost_class, options.tag.as_ref(), (input.profile.as_deref(), run_scope(&config, input.profile.as_deref(), input.narrow.as_ref())), (tier_of(&config, input.profile.as_deref()), &client.binary)))?;
+        (LedgerStore { runtime: self.runtime }).append_run(&self.ledger_record(&result, repository.as_deref(), started_ms, cost_class, options.tag.as_ref(), (input.profile.as_deref(), run_scope(&config, input.profile.as_deref(), input.narrow.as_ref()), &client.binary)))?;
         caps.settle(reservation.as_ref(), result.cost_usd, self.runtime.clock.now_ms())?;
         let ledger = (LedgerStore { runtime: self.runtime }).read()?;
         let windows = plan_windows(
@@ -656,7 +654,8 @@ impl RunCommand<'_> {
         require_provider(input, &client)?;
         let entry = catalogue_entry(&config, &input.client, &input.model)?;
         crate::litellm_catalogue::require_usable(self.runtime, &config, &input.client, &input.model)?;
-        if FREE_ONLY_CLIENTS.contains(&input.client.as_str()) && !self.is_free(&config, &input.client, &input.model) {
+        // A chain step on the free proxy is the chain's own: its address says free, and the chain never leaves the free half.
+        if !chain_step && crate::run::is_free_only(&input.client, &input.model) && !self.is_free(&config, &input.client, &input.model) {
             return Err(GatewayError::new(
                 "free-only-refused",
                 format!("{}:{} is not priced at zero: this client runs free models only, so a billed one is never run", input.client, input.model),
@@ -713,14 +712,7 @@ impl RunCommand<'_> {
                 .map(|model| PolicySubject { client: model.client.clone(), model: model.model.clone(), family: model.family.clone() })
                 .collect();
             let decision = decide_policy(config, &scope, &every);
-            let is_pi = crate::run::is_pi_client(&input.client);
-            hold_to_profile(config, &decision, profile, input.narrow.as_ref(), &input.client, &input.model, input.provider.as_deref(), is_pi)?;
-            // A Pi run's home holds the skills and plugins the scope lists, so one that is not in the home is refused here.
-            run_scope(config, Some(profile), input.narrow.as_ref())
-                .filter(|_| is_pi)
-                .map(|scope| crate::pi_launch::resolve_scope(self.runtime.files.as_ref(), &self.runtime.env, &scope))
-                .transpose()
-                .map_err(|reason| GatewayError::new("profile-refused", format!("profile {profile} cannot run on {}: {reason}", input.client)))?;
+            hold_to_profile(config, &decision, profile, input.narrow.as_ref(), &input.client, &input.model, input.provider.as_deref())?;
         }
         Ok(match scope {
             DataScope::Repository { key, .. } | DataScope::Public { key } => Some(key),
@@ -728,10 +720,10 @@ impl RunCommand<'_> {
         })
     }
 
-    /// Whether a client model is free: the catalogue's flag, else Pi's zero price where the catalogue is silent.
+    /// Whether a client model is free: the catalogue's flag; a model the catalogue is silent on is not.
     fn is_free(&self, config: &GatewayConfig, client: &str, model: &str) -> bool {
         let reading = crate::litellm_catalogue::read_catalogue(self.runtime);
-        crate::litellm_catalogue::is_free(self.runtime, config, reading.catalogue.as_ref(), client, model)
+        crate::litellm_catalogue::is_free(config, reading.catalogue.as_ref(), client, model)
     }
 
     /// Whether the run must work in a throwaway directory: a client model goes in place only when its read-only
@@ -843,12 +835,10 @@ impl RunCommand<'_> {
         files.write_text(&paths.prompt_path, &prompt).map_err(GatewayError::from_fs)?;
         let input_text = format!("{}\n", json::pretty(&input_json(input)));
         files.write_text(&join(&[run.run_dir, "input.json"]), &input_text).map_err(GatewayError::from_fs)?;
-        let scope = run_scope(run.config, input.profile.as_deref(), input.narrow.as_ref());
-        let tiered = input.profile.as_deref().and_then(|name| run.config.profiles.get(name)).is_some_and(|profile| profile.tier.is_some());
         let network = self.network_scope(run);
         // A client the gateway drives over ACP is told what to ask it.
         run.events.drive(&prompt, &paths.work_dir);
-        let (launched, output, failure, launch_warnings, routing) = run.events.beating(|| self.launch(run.binary, input, &paths, &prompt, (scope.as_ref(), tiered, network.clone()), run.events));
+        let (launched, output, failure, launch_warnings, routing) = run.events.beating(|| self.launch(run.binary, input, &paths, &prompt, network.clone(), run.events));
         let (result, ending) = launched;
         let exit = LaunchExit { exit_code: result.exit_code, timed_out: result.timed_out, stderr: crate::event_adapters::error_channel(&input.client, &result.stderr) };
         let report = ClientReport { failure: output.failure.clone(), error: output.error.clone() };
@@ -925,8 +915,7 @@ impl RunCommand<'_> {
     /// recording proxy, so the routing LiteLLM reports in its headers is known; any other run's routing is unseen.
     /// It reports to `watch` as the client runs, and says how the client's process ended beside its result.
     #[allow(clippy::type_complexity)]
-    pub(crate) fn launch(&self, binary: &str, input: &RunInput, paths: &LaunchPaths, prompt: &str, scoped: (Option<&ToolScope>, bool, NetworkScope), watch: &dyn LaunchWatch) -> ((ProcessResult, Ending), ClientOutput, Option<String>, Vec<String>, Routing) {
-        let (scope, tiered, network) = scoped;
+    pub(crate) fn launch(&self, binary: &str, input: &RunInput, paths: &LaunchPaths, prompt: &str, network: NetworkScope, watch: &dyn LaunchWatch) -> ((ProcessResult, Ending), ClientOutput, Option<String>, Vec<String>, Routing) {
         let client = RunClient::parse(&input.client);
         let go = |env: &std::collections::HashMap<String, String>| {
             client.ok_or_else(|| ClientRunError::Spawn(format!("{} is not a client a run can launch", input.client))).and_then(|client| {
@@ -936,7 +925,7 @@ impl RunCommand<'_> {
                         time_limit_s: input.time_limit_s,
                         max_price_usd: input.max_price_usd,
                         mode: Some(input.mode),
-                        provider: if client == RunClient::Pi { Some(crate::run::pi_provider(&input.client)) } else { input.provider.clone() },
+                        provider: input.provider.clone(),
                         // Levels that are unknown reach here only for a chain step, which passes the effort through unchecked:
                         // no launcher sets an option for such a client, and the image's check is not asked for it.
                         effort: input.effort.clone().filter(|_| !effort_unverified(input)),
@@ -946,20 +935,11 @@ impl RunCommand<'_> {
                     prompt: prompt.to_string(),
                     paths: paths.clone(),
                     extras: RunExtras { env: Some(BTreeMap::from([(DELEGATION_MARK.to_string(), "1".to_string())])), network: Some(network.clone()), ..RunExtras::default() },
-                }, scope, watch)
+                }, watch)
             })
         };
-        let (launched, routing) = match client {
-            // A tier run and a run on a proxy address (`free/<model>`, `paid/<model>`, `auto/<model>`) is recorded. The
-            // recording proxy's home holds the route and nothing else, so a run that carries tools of its own (a skill,
-            // an MCP server, a plugin) runs on the real home and its routing is unseen.
-            Some(RunClient::Pi) if (tiered || crate::address::is_proxy_address(&input.model)) && !scope.is_some_and(carries_tools) => {
-                let mut launched = None;
-                let routing = recorded(self.runtime, "curl", &join(&[&paths.export_dir, "proxy-home"]), &crate::run::pi_provider(&input.client), &input.client, &mut |env| launched = Some(go(env)));
-                (launched.expect("the launch ran, with or without the proxy"), routing)
-            }
-            _ => (go(&self.runtime.env), Routing::unseen(&input.client)),
-        };
+        let launched = go(&self.runtime.env);
+        let routing = Routing::unseen(&input.client);
         match launched {
             Ok(outcome) => ((outcome.result, outcome.ending), outcome.output, None, outcome.warnings, routing),
             Err(error) => {
@@ -971,31 +951,30 @@ impl RunCommand<'_> {
     }
 
     /// The run's one ledger line: what it was, what it cost and how it ended.
-    fn ledger_record(&self, result: &RunResult, repository: Option<&str>, started_ms: f64, cost_class: CostClass, tag: Option<&BatchTag>, profile: (Option<&str>, Option<ToolScope>), routed: (Option<&str>, &str)) -> Value {
-        // The routing record: the tier asked for (null when none), the harness, and what LiteLLM's headers said of the
-        // serving model and the fallbacks (null where the gateway could not see them; `routing_capture` says why).
+    fn ledger_record(&self, result: &RunResult, repository: Option<&str>, started_ms: f64, cost_class: CostClass, tag: Option<&BatchTag>, profile: (Option<&str>, Option<ToolScope>, &str)) -> Value {
+        let harness = profile.2;
+        // The routing record: the harness, and what LiteLLM's headers said of the serving model and the fallbacks (null
+        // where the gateway could not see them; `routing_capture` says why).
         let routing = &result.routing;
-        let (tier, harness) = routed;
-        let seen = |value: Option<Value>| value.unwrap_or(Value::Null);
         let mut members = vec![
             ("at", Value::Str(to_iso(self.runtime.clock.now_ms()))),
-            ("attempted_fallbacks", seen(routing.attempted_fallbacks.map(|count| Value::Num(count as f64)))),
+            ("attempted_fallbacks", Value::Null),
             ("client", Value::str(&result.client)),
             ("cost_class", Value::str(cost_class.as_str())),
             ("cost_usd", Value::Num(result.cost_usd)),
             ("duration_s", Value::Num((self.runtime.clock.monotonic_ms() - started_ms + 0.5).floor() / 1000.0)),
-            ("fallback_fired", seen(routing.fallback_fired().map(Value::Bool))),
+            ("fallback_fired", Value::Null),
             ("family", Value::str(&result.family)),
             ("harness", Value::str(harness)),
-            ("litellm_model_id", seen(routing.model_id.as_deref().map(Value::str))),
+            ("litellm_model_id", Value::Null),
             ("mode", Value::str(result.mode.as_str())),
             ("model", Value::str(&result.model)),
             ("outcome", Value::str(if result.ok { "ok" } else { "failed" })),
             ("repository", repository.map_or(Value::Null, Value::str)),
             ("routing_capture", Value::str(routing.capture.as_str())),
             ("run_id", Value::str(&result.run_id)),
-            ("served_model", seen(routing.served_model.as_deref().map(Value::str))),
-            ("tier", tier.map_or(Value::Null, Value::str)),
+            ("served_model", Value::Null),
+            ("tier", Value::Null),
             ("tokens", tokens_json(result.tokens)),
             ("workflow", Value::str(&result.workflow)),
         ];
@@ -1007,11 +986,6 @@ impl RunCommand<'_> {
             // The profile a run was held to and the tool scope it ran with.
             ("profile", profile.0.map(Value::str)),
             ("tool_scope", profile.1.as_ref().map(tools_json)),
-            // What the run drew on the plan it ran against, which the quota check of a later `--tier` run sums.
-            ("allowance_usd", routing.allowance_usd.map(Value::Num)),
-            ("litellm_cost_usd", routing.litellm_cost_usd.map(Value::Num)),
-            // How the tier of a `--tier` run was chosen: asked for, chosen, why, and the signals read.
-            ("tier_decision", self.decision.clone()),
             // The effort asked for and the option the client was given, which the provider may not have honoured.
             ("effort", result.effort.as_ref().map(Requested::to_json)),
         ];
@@ -1023,16 +997,6 @@ impl RunCommand<'_> {
         }
         json::object(members)
     }
-}
-
-/// Whether a tool scope lists a tool of any kind, or says `any`.
-fn carries_tools(scope: &ToolScope) -> bool {
-    [&scope.mcp, &scope.plugins, &scope.skills].into_iter().any(|list| !matches!(list, ToolList::Only(items) if items.is_empty()))
-}
-
-/// The LiteLLM tier a run's profile is, when it is one.
-fn tier_of<'a>(config: &'a GatewayConfig, profile: Option<&str>) -> Option<&'a str> {
-    config.profiles.get(profile?)?.tier.as_deref()
 }
 
 /// The input a reserved run is launched with: its own, held to the estimate it reserved and to the time its
@@ -1087,7 +1051,7 @@ fn require_provider(input: &RunInput, client: &ClientConfig) -> Result<(), Gatew
     if let Some(forbidden) = forbidden {
         return Err(GatewayError::new(
             "provider-not-allowed",
-            format!("{forbidden} is not allowed on {}: a free model runs only as free/<model> on {FREE_CLIENT}", input.client),
+            format!("{forbidden} is not allowed on {}: a free model runs only as free/<model> on litellm-free", input.client),
         ));
     }
     let Some(provider) = &input.provider else {

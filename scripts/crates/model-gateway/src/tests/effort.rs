@@ -41,14 +41,12 @@ fn the_declared_claude_models_know_all_five_levels_and_the_source_names_the_vers
 }
 
 #[test]
-fn pi_vibe_and_opencode_levels_are_unknown_because_nothing_verified_says_a_model_behind_the_proxy_takes_them() {
-    assert!(unknown_reason(levels_of("pi-vibe", "glm-5.3")).contains("`off` only, which sends no reasoning option and does not switch reasoning off"));
-    assert!(unknown_reason(levels_of("pi-free", "free/x")).contains("drop_params can drop the option silently"));
+fn vibe_and_opencode_levels_are_unknown_because_nothing_verified_says_a_model_behind_the_proxy_takes_them() {
     assert!(unknown_reason(levels_of("vibe", "glm-5-3")).contains("`off` is not shown to switch reasoning off"));
     assert!(unknown_reason(levels_of("opencode", "litellm-vibe/glm-5.3")).contains("variant"));
     assert!(unknown_reason(levels_of("mystery", "m")).contains("mystery"));
     // No level is listed anywhere: not `off`, and not a model's own list.
-    for (client, model) in [("pi-vibe", "m"), ("vibe", "m"), ("opencode", "a/b")] {
+    for (client, model) in [("vibe", "m"), ("opencode", "a/b")] {
         assert!(matches!(levels_of(client, model), Knowledge::Unknown { .. }), "{client}");
     }
 }
@@ -125,12 +123,12 @@ fn require_passes_a_run_that_asks_for_no_effort_and_refuses_one_with_the_effort_
 #[test]
 fn the_option_passed_is_claudes_and_every_other_client_gets_none() {
     assert_eq!(option_args("claude", "xhigh"), strings(&["--effort", "xhigh"]));
-    for client in ["agy", "vibe", "pi", "pi-vibe", "opencode", "hermes", "codex", "mystery"] {
+    for client in ["agy", "vibe", "opencode", "hermes", "codex", "mystery"] {
         assert!(option_args(client, "high").is_empty(), "{client}");
     }
     assert_eq!(option_text("claude", "max"), "--effort max");
     assert_eq!(Requested::of("claude", "low").to_json(), parse(r#"{"option_passed":"--effort low","requested":"low"}"#).expect("JSON"));
-    for client in ["claude", "vibe", "codex", "hermes", "opencode", "pi-vibe", "pi-free"] {
+    for client in ["claude", "vibe", "codex", "hermes", "opencode"] {
         assert!(in_image(client), "{client}");
     }
     assert!(!in_image("agy"));
@@ -171,7 +169,7 @@ fn claude_is_given_each_of_the_five_levels_on_each_of_the_three_models_and_nothi
 #[test]
 fn every_other_launcher_is_the_same_with_or_without_an_effort_because_no_other_clients_levels_are_known() {
     let sandbox = LaunchExtras { sandbox: Some(SandboxProfile::ReadOnly), ..LaunchExtras::default() };
-    for (client, model) in [(RunClient::Vibe, "glm-5-3"), (RunClient::Pi, "glm-5.3"), (RunClient::Agy, "gemini-3.8-flash-high"), (RunClient::Opencode, "litellm-vibe/glm-5.3"), (RunClient::Hermes, "m"), (RunClient::Codex, "gpt-5.5")] {
+    for (client, model) in [(RunClient::Vibe, "glm-5-3"), (RunClient::Agy, "gemini-3.8-flash-high"), (RunClient::Opencode, "litellm-vibe/glm-5.3"), (RunClient::Hermes, "m"), (RunClient::Codex, "gpt-5.5")] {
         for mode in [None, Some(RunMode::ReadOnly), Some(RunMode::Write)] {
             for extras in [None, Some(&sandbox)] {
                 assert_eq!(args_of(client, &request(model, mode, Some("high")), extras), args_of(client, &request(model, mode, None), extras), "{}", client.as_str());

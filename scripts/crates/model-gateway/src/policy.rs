@@ -127,7 +127,7 @@ fn permission(config: &GatewayConfig, subject: &PolicySubject, scope: &DataScope
             // OpenCode's own free models run on the Zen service, whose terms let it keep or train on prompts, so
             // they are public-only like any other free model, whatever the rest of the OpenCode client reaches.
             let zen_free = subject.client == "opencode" && crate::run::is_zen_free(&subject.model);
-            let public_only = zen_free || config.clients.get(&subject.client).is_some_and(|client| client.public_only);
+            let public_only = zen_free || crate::run::is_public_only_route(&subject.client, &subject.model) || config.clients.get(&subject.client).is_some_and(|client| client.public_only);
             let allows_family = entry.as_ref().is_some_and(|entry| entry.families.contains(&subject.family));
             base(false, may_send, allows_family && !public_only)
         }

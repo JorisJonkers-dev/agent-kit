@@ -193,13 +193,6 @@ pub fn effective_tools(profile: &DelegationProfile, narrow: Option<&Narrowing>) 
     ToolScope { mcp: pick("mcp"), plugins: pick("plugins"), skills: pick("skills") }
 }
 
-/// Whether a skill or plugin entry is one plain name, which is the folder or file it names in Pi's home and
-/// never a path that reaches out of it.
-pub fn plain_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars.next().is_some_and(|first| first.is_ascii_alphanumeric()) && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-}
-
 /// The clients that run confined in a per-run home that holds no MCP server, skill or plugin (#903), and whose
 /// escape probe in the harness matrix passes live: a deny-all scope holds for them, since the home has none to
 /// load and the confinement reads nothing of the owner's beyond the client's own sign-in. Antigravity is not
@@ -207,58 +200,28 @@ pub fn plain_name(name: &str) -> bool {
 /// (their probe cells cannot run on this machine's profiles).
 pub const CONFINED_CLIENTS: [&str; 3] = ["claude", "hermes", "opencode"];
 
-/// The limit the chosen client cannot enforce, as a reason, or `None` when it can hold the scope. Pi enforces: its
-/// per-run home is built from the scope, so it holds a list of skills and plugins (extensions) by name, and holds
-/// mcp at none. It cannot hold `any` (its home is built only from named items) or an MCP server (the confined
-/// launch reaches only the route's proxy port and starts no other program, so a server could never connect). A
-/// client in [`CONFINED_CLIENTS`] holds a scope that grants nothing, since its home has nothing to grant. Every
-/// other client is unable to hold a restricted scope.
-pub fn unenforceable(profile: &str, client: &str, is_pi: bool, tools: &ToolScope) -> Option<String> {
-    if !is_pi {
-        let restricted: Vec<&str> = TOOL_KINDS.into_iter().filter(|kind| *tools.of(kind) != ToolList::Any).collect();
-        if restricted.is_empty() {
+/// The limit the chosen client cannot enforce, as a reason, or `None` when it can hold the scope. No client enforces
+/// a list: a client in [`CONFINED_CLIENTS`] holds a scope that grants nothing, since its home has nothing to grant,
+/// and every other client is unable to hold a restricted scope.
+pub fn unenforceable(profile: &str, client: &str, tools: &ToolScope) -> Option<String> {
+    let restricted: Vec<&str> = TOOL_KINDS.into_iter().filter(|kind| *tools.of(kind) != ToolList::Any).collect();
+    if restricted.is_empty() {
+        return None;
+    }
+    if CONFINED_CLIENTS.contains(&client) {
+        let granted: Vec<&str> = TOOL_KINDS.into_iter().filter(|kind| matches!(tools.of(kind), ToolList::Only(items) if !items.is_empty())).collect();
+        if granted.is_empty() {
             return None;
         }
-        if CONFINED_CLIENTS.contains(&client) {
-            let granted: Vec<&str> = TOOL_KINDS.into_iter().filter(|kind| matches!(tools.of(kind), ToolList::Only(items) if !items.is_empty())).collect();
-            if granted.is_empty() {
-                return None;
-            }
-            return Some(format!(
-                "profile {profile} grants {}, and {client} cannot enforce a list: its per-run home holds no MCP server, skill or plugin, so only a scope that grants none holds; only Pi enforces a list",
-                granted.join(", ")
-            ));
-        }
         return Some(format!(
-            "profile {profile} restricts {} (a scope is deny-all unless the profile lists it), and {client} cannot enforce a tool scope: only Pi does",
-            restricted.join(", ")
+            "profile {profile} grants {}, and {client} cannot enforce a list: its per-run home holds no MCP server, skill or plugin, so only a scope that grants none holds",
+            granted.join(", ")
         ));
     }
-    let open: Vec<&str> = TOOL_KINDS.into_iter().filter(|kind| *tools.of(kind) == ToolList::Any).collect();
-    if !open.is_empty() {
-        return Some(format!(
-            "profile {profile} leaves {} open with any, and {client} builds its per-run home only from named items: list the {} it needs, or leave them out for deny-all",
-            open.join(", "),
-            open.join(", ")
-        ));
-    }
-    let named = |list: &ToolList| -> Vec<String> { if let ToolList::Only(items) = list { items.clone() } else { Vec::new() } };
-    let servers = named(&tools.mcp);
-    if !servers.is_empty() {
-        return Some(format!(
-            "profile {profile} grants mcp {}, and {client} cannot enforce it: Pi has a built-in MCP client, but a confined launch reaches only the route's proxy port and starts no other program, so a listed server could never connect; mcp stays deny-all on Pi",
-            servers.join(", ")
-        ));
-    }
-    for kind in ["skills", "plugins"] {
-        if let Some(bad) = named(tools.of(kind)).iter().find(|item| !plain_name(item)) {
-            return Some(format!(
-                "profile {profile} lists {kind} entry {bad}, which is not a plain name: a {} is named by the folder or file it is in Pi's home, never a path",
-                if kind == "skills" { "skill" } else { "plugin" }
-            ));
-        }
-    }
-    None
+    Some(format!(
+        "profile {profile} restricts {} (a scope is deny-all unless the profile lists it), and {client} cannot enforce a tool scope",
+        restricted.join(", ")
+    ))
 }
 
 /// The tool scope a run holds, or `None` when it names no profile (or one the defaults do not state).
@@ -357,18 +320,16 @@ pub fn hold_to_profile(
     client: &str,
     model: &str,
     provider: Option<&str>,
-    is_pi: bool,
 ) -> Result<(), GatewayError> {
     let resolution = profile_models(config, decision, name, narrow)?;
     if let Some(error) = resolution.error {
         return Err(refused(error));
     }
-    // A Hermes run on a route's provider runs the model the profile allows on that route's Pi client, and so does
-    // an OpenCode run on its `litellm-<route>/<model>` provider.
-    let hermes_as = if client == crate::run::HERMES { provider.and_then(|provider| crate::run::hermes_route(config, provider)) } else { None };
-    let (allowed_as, allowed_model) = match crate::run::opencode_pi_model(config, client, model) {
-        Some((pi_client, pi_model)) => (pi_client, pi_model),
-        None => (hermes_as.unwrap_or_else(|| client.to_string()), model),
+    // A Hermes run on a LiteLLM route's provider runs the model the profile allows on that route's OpenCode provider.
+    let hermes_as = if client == crate::run::HERMES { provider.and_then(|provider| crate::run::hermes_model_of(provider, model)) } else { None };
+    let (allowed_as, allowed_model) = match &hermes_as {
+        Some(opencode_model) => ("opencode", opencode_model.as_str()),
+        None => (client, model),
     };
     if !resolution.models.iter().any(|allowed| allowed.client == allowed_as && allowed.model == allowed_model) {
         let allowed: Vec<String> = resolution.models.iter().map(ProfileModel::key).collect();
@@ -378,10 +339,10 @@ pub fn hold_to_profile(
         )));
     }
     let profile = require_profile(config, name)?;
-    if !is_pi && profile.unenforced_clients.as_ref().is_some_and(|clients| clients.iter().any(|named| named == client)) {
+    if profile.unenforced_clients.as_ref().is_some_and(|clients| clients.iter().any(|named| named == client)) {
         return Ok(());
     }
-    match unenforceable(name, client, is_pi, &effective_tools(profile, narrow)) {
+    match unenforceable(name, client, &effective_tools(profile, narrow)) {
         Some(reason) => Err(refused(reason)),
         None => Ok(()),
     }
@@ -407,7 +368,6 @@ pub fn list_profiles(config: &GatewayConfig, permitted: &[ProfileModel], policy_
                 members.extend(profile.ladder.as_deref().map(|ladder| ("ladder", strings(ladder))));
                 members.extend(profile.distinct_families.map(|count| ("distinct_families", Value::Num(count))));
                 members.extend(profile.exclude_writer_family.map(|flag| ("exclude_writer_family", Value::Bool(flag))));
-                members.extend(profile.tier.as_deref().map(|tier| ("tier", Value::str(tier))));
                 members.extend(profile.max_spend_usd.map(|cap| ("max_spend_usd", Value::Num(cap))));
                 members.extend(profile.unenforced_clients.as_deref().map(|clients| ("unenforced_clients", strings(clients))));
                 members.extend(resolution.error.as_deref().map(|error| ("error", Value::str(error))));

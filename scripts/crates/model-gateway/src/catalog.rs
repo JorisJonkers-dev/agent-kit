@@ -12,7 +12,6 @@ use crate::litellm_catalogue::{deployment_probe, family_from, group_probe, names
 use crate::models::model_part;
 use crate::model_facts;
 use crate::ports::{ProcessCommand, Runtime};
-use crate::run::is_pi_client;
 use std::collections::BTreeSet;
 
 /// The LiteLLM routes the estate mints keys for, with each key's monthly cap (`registry/generated/litellm/routes.json`).
@@ -249,8 +248,8 @@ struct Seen {
 
 /// Whether a client's model is one of the names a row goes by.
 fn belongs(config: &crate::config::GatewayConfig, seen: &Seen, names: &BTreeSet<String>) -> bool {
-    if is_pi_client(&seen.client) {
-        return names.contains(&seen.model);
+    if crate::run::opencode_litellm_group(&seen.client, &seen.model).is_some_and(|group| names.contains(group)) {
+        return true;
     }
     names_of(config, &seen.client, &seen.model).iter().any(|name| names.contains(name)) || names.contains(model_part(&seen.model))
 }
@@ -305,12 +304,12 @@ fn place(gathered: &Gathered, names: &BTreeSet<String>) -> Placed {
     placed
 }
 
-/// The cost of a row: the class of the first client that runs it (a Pi client's, which is subsidised, when none
+/// The cost of a row: the class of the first client that runs it (`opencode`'s, which is subsidised, when none
 /// does), and the prices `models` gives it.
 fn cost_of(gathered: &Gathered, placed: &Placed, name: &str, free: bool) -> Value {
     let (client, model, class) = match placed.listed.first() {
         Some((client, model, class, _, _, _)) => (client.clone(), model.clone(), class.clone()),
-        None => ("pi-vibe".to_string(), name.to_string(), if free { "free" } else { "subsidised" }.to_string()),
+        None => ("opencode".to_string(), name.to_string(), if free { "free" } else { "subsidised" }.to_string()),
     };
     let [(_, cost), _] = model_facts::facts(&gathered.config, gathered.reading.catalogue.as_ref(), &client, &model, &class, free);
     cost
@@ -381,8 +380,10 @@ fn group_row(gathered: &Gathered, catalogue: &LiteLlmCatalogue, name: &str, grou
 fn loose_rows(gathered: &Gathered, covered: &BTreeSet<String>) -> Vec<Row> {
     let mut ids: BTreeSet<String> = BTreeSet::new();
     let unmatched = |client: &str, model: &str| !belongs(&gathered.config, &Seen { client: client.to_string(), model: model.to_string() }, covered);
-    ids.extend(gathered.permitted.models.iter().filter(|permitted| unmatched(&permitted.listed.client, &permitted.listed.model)).map(|permitted| permitted.listed.model.clone()));
-    ids.extend(gathered.permitted.skipped.iter().filter(|skipped| unmatched(&skipped.client, &skipped.model)).map(|skipped| skipped.model.clone()));
+    // A model of OpenCode's LiteLLM provider is the row of the group it names.
+    let id_of = |client: &str, model: &str| crate::run::opencode_litellm_group(client, model).unwrap_or(model).to_string();
+    ids.extend(gathered.permitted.models.iter().filter(|permitted| unmatched(&permitted.listed.client, &permitted.listed.model)).map(|permitted| id_of(&permitted.listed.client, &permitted.listed.model)));
+    ids.extend(gathered.permitted.skipped.iter().filter(|skipped| unmatched(&skipped.client, &skipped.model)).map(|skipped| id_of(&skipped.client, &skipped.model)));
     ids.iter()
         .map(|id| {
             let placed = place(gathered, &BTreeSet::from([id.clone()]));
@@ -436,7 +437,7 @@ fn loose_rows(gathered: &Gathered, covered: &BTreeSet<String>) -> Vec<Row> {
 /// Whether a row passes the filter: a route matches a deployment's route or a client's.
 fn passes(row: &Row, filter: &Filter) -> bool {
     let route = filter.route.as_deref().is_none_or(|route| {
-        row.deployments.iter().any(|deployment| deployment.route == route) || row.clients.iter().any(|client| client == route || client.strip_prefix("pi-") == Some(route))
+        row.deployments.iter().any(|deployment| deployment.route == route) || row.clients.iter().any(|client| client == route)
     });
     let status = filter.status.as_deref().is_none_or(|status| row.status == status || row.deployments.iter().any(|deployment| deployment.status == status));
     let modality = filter.modality.as_deref().is_none_or(|modality| row.modality == modality);

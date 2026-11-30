@@ -201,9 +201,6 @@ pub struct Settings {
     pub metered_personal_caps: MeteredPersonalCaps,
     /// The output tokens a run of each tier is allowed, in `Tier::ALL` order (trivial, routine, hard, frontier).
     pub output_allowance_tokens: [f64; 4],
-    /// What `run --tier` reads before it chooses a tier, and how many runs a tier takes at once. Every field has a
-    /// default, so the shipped defaults and a machine file need not state it.
-    pub quota: crate::quota::QuotaSettings,
     /// How long a run's client may be silent before it is called stalled; every field has a default.
     pub stall: crate::stall::StallSettings,
     /// How long a run waits for a free model the proxy says is back in seconds, and how often it retries.
@@ -261,14 +258,10 @@ pub struct DelegationProfile {
     pub tools: ToolScope,
     /// The most a run may spend, in USD; held from #788, validated now.
     pub max_spend_usd: Option<f64>,
-    /// Non-Pi clients the profile may run on although the gateway cannot enforce its tool scope there: the
+    /// Clients the profile may run on although the gateway cannot enforce its tool scope there: the
     /// profile's own statement that the launch restrictions the gateway applies (read-only flags or agent, no MCP, a
     /// per-run home for OpenCode and Hermes) are accepted for the scope. It is not a statement of OS confinement.
     pub unenforced_clients: Option<Vec<String>>,
-    /// The LiteLLM tier the profile is, which is also the model name the proxy is sent; `run --tier` names it.
-    pub tier: Option<String>,
-    /// What a LiteLLM key must hold to call the tier, which a refusal names when this machine has no such key.
-    pub key_models: Option<Vec<String>>,
     /// The network reach a run of the profile has in a Docker Sandbox; none is the narrowest, the route alone.
     pub network: Option<crate::network::Reach>,
     /// The sbx service secrets the profile names: a sandbox starts while one of them is stored.

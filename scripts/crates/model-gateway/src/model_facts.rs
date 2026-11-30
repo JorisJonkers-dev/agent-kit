@@ -5,7 +5,7 @@ use crate::config::GatewayConfig;
 use crate::json::{object, Value};
 use crate::litellm_catalogue::{CatalogueDeployment, LiteLlmCatalogue};
 use crate::models::open_code_provider;
-use crate::run::is_pi_client;
+use crate::run::opencode_litellm_group;
 
 /// The word for a price the catalogue and the defaults do not give.
 const UNKNOWN: &str = "unknown";
@@ -14,7 +14,7 @@ const UNKNOWN: &str = "unknown";
 /// so the run may spend. The client's own class (`subsidised`) still decides the caps and the plan limit.
 const FREE_THEN_PAID: &str = "free, then paid";
 
-/// The deployments that serve a Pi model, in fallback order (lowest `order` first, the catalogue's order among equals).
+/// The deployments that serve a LiteLLM group, in fallback order (lowest `order` first, the catalogue's order among equals).
 fn deployments<'a>(catalogue: Option<&'a LiteLlmCatalogue>, model: &str) -> Vec<&'a CatalogueDeployment> {
     let mut found: Vec<&CatalogueDeployment> = catalogue.and_then(|catalogue| catalogue.groups.get(model)).map(|group| group.deployments.iter().collect()).unwrap_or_default();
     found.sort_by_key(|deployment| deployment.order);
@@ -22,7 +22,7 @@ fn deployments<'a>(catalogue: Option<&'a LiteLlmCatalogue>, model: &str) -> Vec<
 }
 
 /// The input and output price per million tokens: zero for a free model, else the defaults' price for the model or,
-/// for a Pi model, for the model one of its deployments serves (a Pi group is named differently from the client
+/// for a LiteLLM group, for the model one of its deployments serves (a group is named differently from the client
 /// model behind it); `None` when nobody states one.
 fn prices(config: &GatewayConfig, deployments: &[&CatalogueDeployment], client: &str, model: &str, free: bool) -> Option<(f64, f64)> {
     if free {
@@ -43,21 +43,21 @@ fn price(value: Option<f64>) -> Value {
 
 /// One listed model's `cost` and `providers` members.
 pub fn facts(config: &GatewayConfig, catalogue: Option<&LiteLlmCatalogue>, client: &str, model: &str, cost_class: &str, free: bool) -> [(&'static str, Value); 2] {
-    let pi = is_pi_client(client);
-    let served = if pi { deployments(catalogue, model) } else { Vec::new() };
+    let group = opencode_litellm_group(client, model);
+    let served = group.map_or_else(Vec::new, |group| deployments(catalogue, group));
     let known = prices(config, &served, client, model, free);
-    let class = if pi && model.starts_with("auto/") { FREE_THEN_PAID } else { cost_class };
+    let class = if group.is_some_and(|group| group.starts_with("auto/")) { FREE_THEN_PAID } else { cost_class };
     let cost = object(vec![
         ("class", Value::str(class)),
         ("input_per_mtok", price(known.map(|(input, _)| input))),
         ("output_per_mtok", price(known.map(|(_, output)| output))),
     ]);
-    let route = if pi {
-        client.strip_prefix("pi-").unwrap_or(client).to_string()
+    let route = if group.is_some() {
+        open_code_provider(model).and_then(|provider| provider.strip_prefix("litellm-").map(str::to_string)).unwrap_or_else(|| client.to_string())
     } else {
         config.clients.get(client).and_then(|config| config.litellm_route.clone()).unwrap_or_else(|| client.to_string())
     };
-    let providers: Vec<Value> = if pi {
+    let providers: Vec<Value> = if group.is_some() {
         served
             .iter()
             .map(|deployment| {

@@ -1,4 +1,4 @@
-//! What every client but Pi is granted (#903): the grants its recipe names, which are the sbx plan's input
+//! What every client is granted (#903): the grants its recipe names, which are the sbx plan's input
 //! (ADR-0019). A sandboxed client can read its working directory (or write it, for a writing run), write its run
 //! directory and its own home, and run its own install; nothing else of the machine. This module is the shape of
 //! those grants; what each client's recipe holds is in `client_run`, which prepares the homes the grants name,

@@ -1,7 +1,7 @@
 //! The Claude Code, Codex and Hermes launches of the sbx backend: what each is allowed to reach, the one credential
 //! each passes by name, and what a refusal says.
 
-use super::sandbox::{answer, gateway_code, healthy, pi_request, sbx_env, Disk, Fixed, Notes, Sbx};
+use super::sandbox::{answer, gateway_code, healthy, launch_request, sbx_env, Disk, Fixed, Notes, Sbx};
 use crate::client_run::ClientRun;
 use crate::ports::{Files, ProcessCommand};
 use crate::run::{RunClient, RunMode};
@@ -44,7 +44,7 @@ fn a_claude_launch_passes_its_one_token_by_name_reaches_only_the_anthropic_api_a
     let sbx = Sbx::new(with_login);
     let env = claude_env();
     let notes = Notes::default();
-    let outcome = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch_watched(&pi_request(RunClient::Claude, Some(RunMode::ReadOnly)), None, &notes).expect("a run");
+    let outcome = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch_watched(&launch_request(RunClient::Claude, Some(RunMode::ReadOnly)), &notes).expect("a run");
     assert_eq!(outcome.result.stdout, "ok\n");
     assert!(outcome.warnings.is_empty(), "{:?}", outcome.warnings);
     let calls = sbx.calls();
@@ -72,7 +72,7 @@ fn a_claude_launch_with_no_token_to_hand_in_is_refused_for_its_keychain_and_make
     let disk = Disk::default();
     let sbx = Sbx::new(|args| if args.first() == Some(&"find-generic-password") { answer("", "not found", 44) } else { healthy(args) });
     let env = claude_env();
-    let (code, message) = gateway_code(ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&pi_request(RunClient::Claude, Some(RunMode::ReadOnly))).expect_err("refused"));
+    let (code, message) = gateway_code(ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&launch_request(RunClient::Claude, Some(RunMode::ReadOnly))).expect_err("refused"));
     assert_eq!(code, "sandbox-unsupported");
     assert!(message.starts_with("claude: the sbx plan holds no way to give keychain:"), "{message}");
     assert!(!sbx.calls().iter().any(|call| call.starts_with("sbx create")), "{:?}", sbx.calls());
@@ -90,7 +90,7 @@ fn no_keychain(args: &[&str]) -> Result<crate::ports::ProcessResult, String> {
 /// A launch on a machine with no keychain item, `env` and the files `disk` holds; its env file, or the refusal.
 fn linux_launch(disk: &Disk, env: &std::collections::HashMap<String, String>, extras_env: &[(&str, &str)]) -> Result<String, (String, String)> {
     let sbx = Sbx::new(no_keychain);
-    let mut request = pi_request(RunClient::Claude, Some(RunMode::ReadOnly));
+    let mut request = launch_request(RunClient::Claude, Some(RunMode::ReadOnly));
     if !extras_env.is_empty() {
         request.extras.env = Some(extras_env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
     }
@@ -178,7 +178,7 @@ fn an_expired_keychain_login_is_refused_too() {
     let disk = Disk::default();
     let sbx = Sbx::new(|args| if args.first() == Some(&"find-generic-password") { answer(&login(super::sandbox::SBX_NOW), "", 0) } else { healthy(args) });
     let env = claude_env();
-    let (code, message) = gateway_code(ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&pi_request(RunClient::Claude, Some(RunMode::ReadOnly))).expect_err("refused"));
+    let (code, message) = gateway_code(ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&launch_request(RunClient::Claude, Some(RunMode::ReadOnly))).expect_err("refused"));
     assert_eq!(code, "credential-expired");
     assert!(message.contains("the keychain item"), "{message}");
 }
@@ -223,7 +223,7 @@ fn a_codex_launch_writes_its_own_copy_of_the_login_reaches_openai_and_hands_the_
     });
     let env = sbx_env();
     let notes = Notes::default();
-    let outcome = ClientRun { process: &sbx, files: &*disk, clock: &Fixed, env: &env }.launch_watched(&pi_request(RunClient::Codex, Some(RunMode::ReadOnly)), None, &notes).expect("a run");
+    let outcome = ClientRun { process: &sbx, files: &*disk, clock: &Fixed, env: &env }.launch_watched(&launch_request(RunClient::Codex, Some(RunMode::ReadOnly)), &notes).expect("a run");
     assert!(outcome.warnings.is_empty(), "{:?}", outcome.warnings);
     let calls = sbx.calls();
     let create = call_with(&calls, "sbx create ");
@@ -255,7 +255,7 @@ fn a_codex_launch_without_a_login_is_refused_before_any_sandbox() {
     let disk = Disk::default();
     let sbx = Sbx::new(healthy);
     let env = sbx_env();
-    let (code, message) = gateway_code(ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&pi_request(RunClient::Codex, Some(RunMode::ReadOnly))).expect_err("refused"));
+    let (code, message) = gateway_code(ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&launch_request(RunClient::Codex, Some(RunMode::ReadOnly))).expect_err("refused"));
     assert_eq!(code, "unconfined");
     assert!(message.contains("sign in with codex login"), "{message}");
     assert!(!sbx.calls().iter().any(|call| call.starts_with("sbx create")));
@@ -269,10 +269,10 @@ fn a_hermes_launch_on_a_litellm_route_passes_the_key_by_name_and_reaches_the_pro
     disk.files.lock().expect("files").insert("/home/me/.hermes/config.yaml".to_string(), HERMES_CONFIG.to_string());
     let sbx = Sbx::new(|args| if args.first() == Some(&"get") { answer("proxy-secret\n", "", 0) } else { healthy(args) });
     let env = sbx_env();
-    let mut request = pi_request(RunClient::Hermes, Some(RunMode::ReadOnly));
+    let mut request = launch_request(RunClient::Hermes, Some(RunMode::ReadOnly));
     request.binary = "hermes".to_string();
     let notes = Notes::default();
-    let outcome = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch_watched(&request, None, &notes).expect("a run");
+    let outcome = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch_watched(&request, &notes).expect("a run");
     assert!(outcome.warnings.is_empty(), "{:?}", outcome.warnings);
     let calls = sbx.calls();
     let create = call_with(&calls, "sbx create ");
@@ -296,7 +296,7 @@ fn a_hermes_launch_on_a_provider_of_the_owners_home_is_refused_because_no_route_
     let disk = Disk::default();
     let sbx = Sbx::new(healthy);
     let env = sbx_env();
-    let mut request = pi_request(RunClient::Hermes, Some(RunMode::ReadOnly));
+    let mut request = launch_request(RunClient::Hermes, Some(RunMode::ReadOnly));
     request.launch.provider = Some("openrouter".to_string());
     let (code, message) = gateway_code(ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&request).expect_err("refused"));
     assert_eq!(code, "sandbox-unsupported");
@@ -309,7 +309,7 @@ fn antigravity_is_refused_before_sbx_is_asked_and_says_why() {
     let disk = Disk::default();
     let sbx = Sbx::new(healthy);
     let env = sbx_env();
-    let (code, message) = gateway_code(ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&pi_request(RunClient::Agy, Some(RunMode::ReadOnly))).expect_err("refused"));
+    let (code, message) = gateway_code(ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&launch_request(RunClient::Agy, Some(RunMode::ReadOnly))).expect_err("refused"));
     assert_eq!(code, "sandbox-unsupported");
     assert!(message.starts_with("agy: no sandbox can run this client, and every gateway worker runs in one: its sign-in is the macOS login keychain"), "{message}");
     assert!(sbx.calls().is_empty());
@@ -319,7 +319,7 @@ fn antigravity_is_refused_before_sbx_is_asked_and_says_why() {
 fn the_fixed_hosts_belong_to_claude_and_codex_alone_and_the_hermes_route_is_read_from_its_yaml() {
     assert_eq!(sbx_clients::fixed_hosts(RunClient::Claude), Some(vec!["api.anthropic.com:443".to_string()]));
     assert_eq!(sbx_clients::fixed_hosts(RunClient::Codex).map(|hosts| hosts.len()), Some(3));
-    for client in [RunClient::Pi, RunClient::Opencode, RunClient::Vibe, RunClient::Hermes, RunClient::Agy] {
+    for client in [RunClient::Opencode, RunClient::Vibe, RunClient::Hermes, RunClient::Agy] {
         assert_eq!(sbx_clients::fixed_hosts(client), None);
     }
     assert_eq!(sbx_launch::program_of(RunClient::Claude), Some("claude"));
@@ -371,5 +371,5 @@ fn hermes_gets_the_model_block_its_image_reads_unless_it_has_one_or_the_launch_n
     assert_eq!(sbx_clients::with_model(RunClient::Hermes, "a: 1", &args), "a: 1\nmodel:\n  provider: p1\n  default: m1\n");
     assert_eq!(sbx_clients::with_model(RunClient::Hermes, "model:\n  provider: x\n", &args), "model:\n  provider: x\n");
     assert_eq!(sbx_clients::with_model(RunClient::Hermes, "a: 1\n", &args[..2]), "a: 1\n");
-    assert_eq!(sbx_clients::with_model(RunClient::Pi, "a: 1\n", &args), "a: 1\n");
+    assert_eq!(sbx_clients::with_model(RunClient::Opencode, "a: 1\n", &args), "a: 1\n");
 }
