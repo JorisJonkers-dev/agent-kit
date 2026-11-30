@@ -2421,9 +2421,10 @@ mcp_servers:
     cloud: false
     trust: local
     requires_binary: code-nav
-    # Built from the kit's own cargo workspace (a std-only crate), so the
-    # install runs from the checkout rather than from a package registry.
-    install: 'cargo install --locked --path "${KIT_ROOT}/scripts/crates/code-nav" --root "${HOME}/.local"'
+    # The release's prebuilt binary when the kit matches a release, else a build
+    # of the kit's own cargo workspace (a std-only crate), never a package
+    # registry (scripts/install-workspace-tools.sh, scripts/prebuilt-tools.sh).
+    install: 'bash "${KIT_ROOT}/scripts/install-workspace-tools.sh" code-nav'
     note: >-
       A read level server: it writes nothing and opens no socket, so every
       agent id can use it. The roots here are personal only; work roots

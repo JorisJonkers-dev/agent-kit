@@ -1,0 +1,39 @@
+# The Rust tools every release tarball carries and setup installs.
+#
+#   binary                  package (crate)         where
+#
+# `where` names the install directory (scripts/prebuilt-tools.sh, pb_dest_dir):
+#   bin           ~/.local/bin
+#   critique      ~/.local/share/agent-kit/critique
+#   model-gateway ~/.local/share/agent-kit/model-gateway
+#   build-tracker ~/.local/bin, and a pin file keeps the node runner
+#   workstation   ~/.local/share/agent-kit/bin
+#
+# One list for the release build (scripts/release-binaries.sh), the install
+# step (scripts/prebuilt-tools.sh) and the tests, so setup's list and the
+# tarball's cannot drift. It is a build input: changing it makes a checkout
+# differ from every earlier release.
+agent-launcher          agent-launcher          bin
+gold-band-gate          gold-band-gate          bin
+gold-band-run-start     gold-band-run-start     bin
+gold-band-findings      gold-band-findings      bin
+gold-band-proof         gold-band-proof         bin
+research-layout         research-layout         bin
+ticket-publish          ticket-publish          bin
+workflow-lint           workflow-lint           bin
+coverage-gate           coverage-gate           bin
+ci-wait                 ci-wait                 bin
+litellm-gate            litellm-gate            bin
+projects-layout-guard   projects-layout-guard   bin
+estate                  estate                  bin
+pr-composer             pr-composer             bin
+agent-kit-merge         agent-kit-merge         bin
+gold-band-registry      gold-band-registry      workstation
+code-nav                code-nav                bin
+critique                critique                critique
+model-gateway           model-gateway           model-gateway
+build-tracker           build-tracker           build-tracker
+agent-kit-keys          agent-kit-keys          workstation
+litellm-harness         litellm-harness         workstation
+measure-litellm-budget  litellm-budget          workstation
+workstation-kube        workstation-kube        workstation

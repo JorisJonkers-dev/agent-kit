@@ -58,3 +58,4 @@ mod triage_domain;
 mod units;
 mod verdicts;
 mod vibe_client;
+mod vibe_journal;

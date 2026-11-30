@@ -206,6 +206,14 @@
         'if': '${{ !cancelled() }}'
         'run': 'scripts/test-bootstrap.sh'
 
+      - 'name': 'Test the prebuilt tools step'
+        'if': '${{ !cancelled() }}'
+        'run': 'scripts/test-prebuilt-tools.sh'
+
+      - 'name': 'Test the prebuilt tools step, failures and safety'
+        'if': '${{ !cancelled() }}'
+        'run': 'scripts/test-prebuilt-safety.sh'
+
       - 'name': 'Lint the generated container setup script'
         'if': '${{ !cancelled() }}'
         'run': 'shellcheck installer/setup-container.sh'

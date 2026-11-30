@@ -240,17 +240,17 @@ fn the_last_assistant_message_wins() {
     run.stdout = r#"[{"type":"message","role":"assistant","content":[{"text":"first"}]},
         {"type":"effect","state":{"status":"ok"}},
         {"type":"message","role":"assistant","content":[{"text":"second"}]},
-        {"type":"message","role":"user","content":[{"text":"third"}]}]"#
+        {"type":"message","role":"user","content":[{"text":"third"}]},
+        {"type":"message","role":"assistant","content":[{"text":"fourth"}]}]"#
         .to_string();
     run.exported = Some(json(ISOLATED));
-    assert_eq!(vibe_message(&run), VibeMessage::Ok { text: "second".to_string(), cost_usd: Some(0.5) });
+    assert_eq!(vibe_message(&run), VibeMessage::Ok { text: "fourth".to_string(), cost_usd: Some(0.5) });
 }
 
 #[test]
 fn stdout_that_is_not_a_journal_is_unparseable() {
     for stdout in [
         "not json",
-        r#"{"type":"message","role":"assistant","content":[{"text":"a"}]}"#,
         r#"[{"type":"message","role":"assistant"}]"#,
         r#"[{"type":"message","role":"assistant","content":"plain"}]"#,
         r#"[{"type":"message","role":"user","content":[{"text":"a"}]}]"#,
@@ -659,6 +659,14 @@ fn question() -> ModelQuestion {
 /// The question's run, or the error it failed with.
 fn asked(runtime: &Runtime, question: &ModelQuestion, config: &VibeCriticClient) -> Result<ModelAnswerReport, CritiqueError> {
     vibe_ask(runtime, question, config)
+}
+
+/// A file system holding a prompt and the export a run wrote.
+pub fn asked_files_for(prompt: &str, exported: &str) -> FakeFiles {
+    let files = FakeFiles::default();
+    files.put("/packet/prompt.md", prompt);
+    files.put("/packet/export/export.json", exported);
+    files
 }
 
 /// A file system holding the question's prompt and the export a run wrote.
