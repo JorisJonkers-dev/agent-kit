@@ -16,6 +16,7 @@ const VIBE_HARNESS_CLIENTS: [&str; 3] = ["vibe-deepseek-flash", "vibe-glm-flash"
 
 fn addressed(model: &str) -> bool {
     ["free/", "paid/", "auto/", "tier-"].iter().any(|prefix| model.starts_with(prefix))
+        || ["free", "paid", "auto"].iter().any(|pricing| model.starts_with(&format!("litellm-{pricing}/{pricing}/")))
 }
 
 fn shown(found: BTreeSet<String>) -> Vec<String> {
@@ -31,7 +32,7 @@ fn no_profile_or_tier_names_a_provider_specific_model() {
         let Some(Value::Arr(models)) = profile.as_object().and_then(|object| object.get("models")) else { panic!("a profile lists its models") };
         for key in models.iter().filter_map(Value::as_str) {
             let (client, model) = key.split_once(':').expect("a client:model key");
-            if !NATIVE_CLIENTS.contains(&client) && (!addressed(model) || ["pi-vibe", "pi-vibe-study", "pi-opencode-go"].contains(&client)) {
+            if !NATIVE_CLIENTS.contains(&client) && !addressed(model) {
                 found.insert(key.to_string());
             }
         }
@@ -47,21 +48,9 @@ fn no_critique_route_names_a_provider_specific_model() {
     for (name, client) in clients.entries() {
         let object = client.as_object().expect("a client");
         let kind = object.get("kind").and_then(Value::as_str).unwrap_or_default();
-        let provider = object.get("provider").and_then(Value::as_str);
-        let model = object.get("model").and_then(Value::as_str).unwrap_or_default();
-        let provider_route = match kind {
-            "pi" => !addressed(model),
-            "vibe" => true,
-            _ => false,
-        };
+        let provider_route = kind == "vibe";
         if provider_route && !VIBE_HARNESS_CLIENTS.contains(&name) {
             found.insert(name.to_string());
-        }
-        // A Pi route on the free chain is reached through the free provider only.
-        for pricing in ["free", "paid", "auto"] {
-            if kind == "pi" && model.starts_with(&format!("{pricing}/")) {
-                assert_eq!(provider, Some(format!("litellm-{pricing}").as_str()), "{name}");
-            }
         }
     }
     assert_eq!(shown(found), Vec::<String>::new(), "a critique route names a provider-specific model: name it through free/, paid/ or auto/");

@@ -244,15 +244,11 @@ pub fn group_probe(catalogue: &LiteLlmCatalogue, group: &CatalogueGroup) -> Opti
     Some((deployment.route.clone(), CatalogueProbe { free, modality, canonical, ..(*probe).clone() }))
 }
 
-/// Where the catalogue places a client model: the route and probe that judge it. A Pi client's model is a canonical
-/// group, judged by its deployments; another client's is judged on its own `litellm_route`. `None` when the client
+/// Where the catalogue places a client model: the route and probe that judge it. An OpenCode model on a LiteLLM provider
+/// is a canonical group, judged by its deployments; another client's is judged on its own `litellm_route`. `None` when the client
 /// has no route to judge by or the catalogue does not know the model.
 fn judged(config: &GatewayConfig, catalogue: &LiteLlmCatalogue, client: &str, model: &str) -> Option<(String, CatalogueProbe)> {
-    if crate::run::is_pi_client(client) {
-        return group_probe(catalogue, catalogue.groups.get(model)?);
-    }
     if let Some(group) = crate::run::opencode_litellm_group(client, model) {
-        // OpenCode on a LiteLLM provider names the same canonical group a Pi route does.
         return group_probe(catalogue, catalogue.groups.get(group)?);
     }
     let route = config.clients.get(client)?.litellm_route.clone()?;
@@ -428,7 +424,7 @@ pub fn read_catalogue(runtime: &Runtime) -> CatalogueReading {
 
 /// Refuses a run on a client model the catalogue says cannot be used on its route, with the provider's reason.
 pub fn require_usable(runtime: &Runtime, config: &GatewayConfig, client: &str, model: &str) -> Result<(), GatewayError> {
-    if config.clients.get(client).and_then(|client| client.litellm_route.as_ref()).is_none() && !crate::run::is_pi_client(client) {
+    if config.clients.get(client).and_then(|client| client.litellm_route.as_ref()).is_none() && crate::run::opencode_litellm_group(client, model).is_none() {
         return Ok(());
     }
     let reading = read_catalogue(runtime);
@@ -439,28 +435,18 @@ pub fn require_usable(runtime: &Runtime, config: &GatewayConfig, client: &str, m
 }
 
 /// The family of a client model no `defaults.json` entry covers and whose id names none, from the catalogue; the
-/// refusal says why when the catalogue cannot place it. A Pi client names a model by its canonical group, so an
-/// upstream id such as `beam-free` is answered with the group that serves it.
+/// refusal says why when the catalogue cannot place it.
 pub fn place_unlisted(runtime: &Runtime, config: &GatewayConfig, client: &str, model: &str) -> Result<String, GatewayError> {
     let reading = read_catalogue(runtime);
     let placed = reading.catalogue.as_ref().and_then(|catalogue| place_from_catalogue(config, catalogue, client, model));
     match placed {
         Some(Ok(placement)) => Ok(placement.family),
         Some(Err(reason)) => Err(GatewayError::new("unknown-model", format!("{client}:{model} is not a model the gateway can place: {reason}"))),
-        None => {
-            let group = reading.catalogue.as_ref().filter(|_| crate::run::is_pi_client(client)).and_then(|catalogue| group_serving(catalogue, model));
-            let hint = group.map_or(String::new(), |group| format!("; Pi names it {group}, the group that serves it"));
-            Err(GatewayError::new(
-                "unknown-model",
-                format!("{client}:{model} is not a model the gateway can place: add it to the catalogue in defaults.json or the machine override{hint}"),
-            ))
-        }
+        None => Err(GatewayError::new(
+            "unknown-model",
+            format!("{client}:{model} is not a model the gateway can place: add it to the catalogue in defaults.json or the machine override"),
+        )),
     }
-}
-
-/// The canonical group one of whose deployments serves the upstream id.
-fn group_serving<'a>(catalogue: &'a LiteLlmCatalogue, upstream: &str) -> Option<&'a str> {
-    catalogue.groups.iter().find(|(_, group)| group.deployments.iter().any(|deployment| deployment.upstream == upstream)).map(|(name, _)| name.as_str())
 }
 
 /// Whether the catalogue marks a client model free, or `None` when it has no word on it.
@@ -469,12 +455,8 @@ fn free_flag(config: &GatewayConfig, catalogue: &LiteLlmCatalogue, client: &str,
 }
 
 /// The one definition of free: the catalogue's free flag, true for a group only when every deployment, fallbacks
-/// included, is a model its provider marks free. Setup writes that flag into Pi's `models.json` as a price of zero
-/// in every field, so where the catalogue cannot be read or has no word on the model, that zero price stands in; a
-/// catalogue that calls the model billed always wins over a price in the file.
-pub fn is_free(runtime: &Runtime, config: &GatewayConfig, catalogue: Option<&LiteLlmCatalogue>, client: &str, model: &str) -> bool {
-    match catalogue.and_then(|catalogue| free_flag(config, catalogue, client, model)) {
-        Some(free) => free,
-        None => crate::sources::pi_model_is_free(runtime, client, model),
-    }
+/// included, is a model its provider marks free. Where the catalogue cannot be read or has no word on the
+/// model, it is not free.
+pub fn is_free(config: &GatewayConfig, catalogue: Option<&LiteLlmCatalogue>, client: &str, model: &str) -> bool {
+    catalogue.and_then(|catalogue| free_flag(config, catalogue, client, model)).unwrap_or(false)
 }

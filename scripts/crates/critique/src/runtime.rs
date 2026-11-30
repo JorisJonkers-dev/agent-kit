@@ -24,7 +24,7 @@ pub struct Runtime {
     pub gateway: model_gateway::ports::Runtime,
     /// What a command reads when it is given neither `--input` nor `--json`.
     pub stdin: Box<dyn Fn() -> String + Send + Sync>,
-    /// How the runner starts its own search server for a Vibe or Pi critic; without it every critic reads alone.
+    /// How the runner starts its own search server for a Vibe critic; without it every critic reads alone.
     pub search: Option<SearchCommand>,
 }
 

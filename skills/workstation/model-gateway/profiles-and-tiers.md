@@ -3,8 +3,8 @@
 A delegation profile is one named bundle that owns the models a delegation may
 use and the tool scope it runs with. The shipped profiles are `cheap-research`,
 `cross-critic` (two model families other than the writer's), `public-gemini`
-(the Gemini free tier as `pi-free:free/gemini-3.5-flash-lite` and
-`free/gemini-3.6-flash`, for public material only, never a paid fallback) and
+(the Gemini free tier as `opencode:litellm-free/free/gemini-3.5-flash-lite` and
+`opencode:litellm-free/free/gemini-3.6-flash`, for public material only, never a paid fallback) and
 `implement-cheap` (a cheap writer with a ladder to a stronger model), and the
 delegation roles below. They live
 in `registry/delegation-profiles.yaml` and are rendered into the `profiles`
@@ -33,7 +33,7 @@ optional `narrow` object that may only take something away:
 
 The data policy always wins: it is intersected with the profile. A profile left
 with no allowed model for the repository is `profile-refused`, never a silent
-fallback to another model. `public-gemini` runs on `pi-free`, which is
+fallback to another model. `public-gemini` runs on `litellm-free`, which is
 sent only a repository GitHub says is public; a nedap repository reaches no
 model, a public one every model, and a private one only the families its entry
 names. A delegation that fails stays inside its profile:
@@ -50,51 +50,41 @@ each, never a fix), `refute` (checks one claim from another family) and
 `triage` (sorts into labelled buckets). Each has a model set, a deny-all tool
 scope (no MCP server, skill or plugin), a per-run `max_spend_usd` and the data
 policy of any profile: a repository GitHub does not say is public never
-reaches the public-only client `pi-free`, which the roles list (as
-`free/<model>`) only for public-data work. A free model is run only when the catalogue marks it
+reaches the public-only route `litellm-free`, which the roles list (as
+`opencode:litellm-free/free/<model>`) only for public-data work. A free model is run only when the catalogue marks it
 free (`free-only-refused` otherwise).
 
-A role runs on Pi by default, and any harness can be chosen per run:
+A role's model is an OpenCode model on the proxy's provider of its pricing, and any harness can be chosen per run:
 
 ```sh
-model-gateway run --profile red-team --harness pi --json '{"workflow": "w", "mode": "read-only", "prompt": "...", "narrow": {"writer_family": "anthropic"}}'
-model-gateway run --profile research --harness pi-paid --json '{...}'
+model-gateway run --profile red-team --harness opencode --json '{"workflow": "w", "mode": "read-only", "prompt": "...", "narrow": {"writer_family": "anthropic"}}'
+model-gateway run --profile research --harness hermes --json '{...}'
 ```
 
 `--profile ROLE` and `--harness H` (or `profile` and `harness` in the input;
 the flags win) replace `client` and `model`: the gateway resolves the profile's
 models for the repository exactly as `models` lists them, keeps those on the
-harness and runs the cheapest. `pi` is every Pi route, `pi-<route>` one route
-(`pi-paid` is the proxy's `paid/<model>` chain through Pi), and `claude`, `codex`, `agy` and
-`vibe` name themselves. When the profile leaves no model on the harness the run
+harness and runs the cheapest. `claude`, `codex`, `agy`, `vibe`, `opencode` and `hermes` name themselves. When the profile leaves no model on the harness the run
 is `profile-refused` and the message lists what it does leave. `hermes` has no
 model in any profile (its model is its own configuration, not the catalogue's),
 so it is refused until one is configured. `harness` needs `profile`, and cannot
 be given with `client` or `model`.
 
-`opencode` runs every role too. It takes the first of the profile's models that
-OpenCode can run: a `litellm-opencode-go/<id>` model, or a Pi route's model
-on OpenCode's own LiteLLM provider of that route
-(`pi-paid:paid/glm-5.3` runs as `opencode:litellm-paid/paid/glm-5.3`), for the routes that
-take any data. The route's key is read from the secret store into OpenCode's
-environment for the run, as for Hermes. Pi stays the default. A free model
-(`pi-free`) is never run on OpenCode: the public-only routes stay on Pi.
+`opencode` runs every role: it takes the first of the profile's models that OpenCode can run, an
+`opencode:litellm-<pricing>/<pricing>/<id>` model (the proxy's `paid/` or `free/` address on OpenCode's own LiteLLM provider
+of that pricing). `hermes` runs the first of them on the same provider, named with `--provider litellm-<pricing>`, for the
+routes that take any data. The route's key is read from the secret store into the client's environment for the run.
 
 ### Tiers
 
-A LiteLLM tier (`tier-free`, `tier-vibe`, `tier-go-cheap`, `tier-strong-open`,
-`tier-review`) is a model name the proxy serves, with an ordered chain and a cost
-ceiling that litellm owns (`catalog/routing.json`, snapshotted in
-`registry/litellm-tiers.json`). `model-gateway run --tier tier-free --json '{...}'`
-(or `"tier"` in the input) runs the tier's profile on Pi, sends the tier's name as
-the model and lets LiteLLM walk the chain. An unknown tier is `unknown-tier`, never a
-default, and `--tier` is not combined with `--profile`, `--harness`, `client` or
-`model`. `tier-strong-open` is an escalation tier with no workstation key, so a run
-on it is refused with `tier-key-missing`, naming the key it needs, until a key is provisioned. Every run's ledger line records the
-tier, the harness, the serving model, the fallback count and `routing_capture`
-(`recorded`, `no-request`, `no-litellm-headers`, `hidden` or `not-litellm`): a run on Pi that carries no tools of its own is routed
-through a recording proxy so LiteLLM's response headers are read; a client that
-hides them records `null`.
+A tier (`tier-free`, `tier-vibe`, `tier-go-cheap`, `tier-strong-open`, `tier-review`) is a chain the gateway walks: an
+ordered list of steps (a harness, a route and a model each), stated in `defaults.json` under `tiers`
+(`docs/model-gateway/routes.md`). `model-gateway run --tier tier-free --json '{...}'` (or `"tier"` in the input) runs the
+tier as the model: the gateway tries each step in order, never changes the model within a step, and reports which step
+served and why each other one did not (`chain` in the result and in the run events). An unknown tier is a refused model,
+and `--tier` is not combined with `--profile`, `--harness`, `client` or `model`. Every run's ledger line records the
+harness; what LiteLLM's response headers say of the serving model is `null` and `routing_capture` is `hidden` or
+`not-litellm`, since the gateway stands in front of no client.
 
 `model-gateway matrix` proves every role on every harness: it runs each cell once
 on a trivial fixture and prints status (`pass`, `blocked` or `fail`), exit,
@@ -117,20 +107,20 @@ A harness whose read-only mode is known to leak is listed in the baseline as
 `escape/<harness>` with status `fail` and the reason, so the open gap is stated
 and a fixed one shows as stale.
 
-Only Pi enforces a tool scope by name. A role runs on another harness if the
+No client enforces a tool scope by name. A role runs on a harness if the
 client is one whose per-run home holds no MCP server, skill or plugin and whose
 escape probe passes (`claude`, `hermes`, `opencode`: they hold a
 deny-all scope, and refuse a list), or if the profile names the client in
 `unenforced_clients`: the profile author's explicit acceptance of the
 restrictions the gateway puts on that client's launch (Antigravity's `--mode
 plan`, Codex's own settings, no MCP server for any of them) for a scope the
-gateway cannot verify as it does Pi's home. `agy` and `codex` are the clients
+gateway cannot verify. `agy` and `codex` are the clients
 the seed profiles still name: Antigravity reads the owner's `~/.gemini/config`,
 where its skills are, and Codex's probe cell cannot run on a machine with no
 repository that allows `openai`. A client the profile does not name and that is
 not one of those stays refused with the reason.
 
-**Every client runs in a Docker Sandbox, as Pi does (#903, ADR-0019).** The launch's grants (the
+**Every client runs in a Docker Sandbox (#903, ADR-0019).** The launch's grants (the
 recipe below, once `agent-launcher confine` flags, ADR-0016) are the sandbox plan's input: mounts, variables
 by name and network reach. The client reads its working
 directory (or writes it, and a writing run's git directories, for `mode:
@@ -143,7 +133,7 @@ the narrow exception each recipe names: the keychain for Antigravity and Codex o
 and `~/.gemini/config` for Antigravity; the owner's OpenCode data directory for
 OpenCode's own providers; a copy of the owner's `~/.hermes/.env` for a Hermes provider
 that is not a LiteLLM route; `~/.agents/skills` (read) for Vibe. Never all of `~`.
-Network: port 443 (or the proxy's) for Pi, Hermes, Claude Code, Codex and Vibe;
+Network: port 443 (or the proxy's) for Hermes, Claude Code, Codex and Vibe;
 443 plus loopback at any port for OpenCode and Antigravity, which serve themselves on a loopback
 port chosen at run time (Landlock cannot hold that, so they are `launch-failed` on Linux), never an
 unrestricted network, and no host allowlist for any of them (the launcher
@@ -152,7 +142,7 @@ launcher's on macOS: a confined Codex runs `-s danger-full-access` and the
 launcher is its sandbox (the decision is recorded in ADR-0016); Antigravity's
 `--sandbox` is left out for the same reason.
 
-Every non-Pi launch is closed against MCP by default: Claude Code runs with
+Every launch is closed against MCP by default: Claude Code runs with
 `--strict-mcp-config` and no `--mcp-config`, Codex with `--ignore-user-config`
 (the owner's `config.toml`, where its MCP servers live, is not read), Antigravity
 with `mcp(*)` denied in its settings, Vibe with `VIBE_ENABLE_MCP=false`, Hermes in
@@ -216,18 +206,11 @@ A run is also refused with `profile-refused` when:
 
 - the run's client model is not one the profile leaves for this repository;
 - `narrow` widens the profile (a model, a tool or a spend it does not give);
-- the profile's tool scope names a limit the chosen client cannot enforce. Pi
-  enforces a list of skills and plugins by name: its per-run home holds a copy
-  of exactly those and Pi loads only them (`--no-skills --no-extensions
-  --no-mcp` plus `--skill` and `-e` for each). Pi refuses an `mcp` entry (a
-  confined launch reaches only the proxy port, so a server could not connect),
-  `any`, a name that is not a plain name, and a skill or plugin that is not in
-  Pi's home. A confined client with a home that holds none (`claude`,
-  `hermes`, `opencode`) holds a scope that grants nothing and
-  refuses a list. Every other client is treated as unable unless the profile
-  lists it in `unenforced_clients`, so a profile that restricts tools (every seed
-  profile does, since deny-all is the default) is refused for `vibe` and the rest
-  with the restricted kinds named.
+- the profile's tool scope names a limit the chosen client cannot enforce. No client enforces a list of skills,
+  plugins or MCP servers by name. A confined client with a home that holds none (`claude`, `hermes`, `opencode`) holds a
+  scope that grants nothing and refuses a list. Every other client is treated as unable unless the profile lists it in
+  `unenforced_clients`, so a profile that restricts tools (every seed profile does, since deny-all is the default) is
+  refused for `vibe` and the rest with the restricted kinds named.
   The ledger line of a profile run records its `profile` and `tool_scope`.
 
 An unknown name is `unknown-profile`. `narrow` without `profile` is

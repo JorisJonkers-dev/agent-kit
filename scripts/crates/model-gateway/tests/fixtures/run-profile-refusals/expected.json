@@ -2,41 +2,47 @@
   "steps": [
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"unknown-profile\",\"message\":\"no delegation profile nowhere: the defaults state cheap-research, critique, cross-critic, implement, implement-cheap, public-gemini, red-team, refute, research, tier-free, tier-go-cheap, tier-review, tier-strong-open, tier-vibe, triage\"}\n",
-      "stderr": "model-gateway run: no delegation profile nowhere: the defaults state cheap-research, critique, cross-critic, implement, implement-cheap, public-gemini, red-team, refute, research, tier-free, tier-go-cheap, tier-review, tier-strong-open, tier-vibe, triage\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"unknown-profile\",\"message\":\"no delegation profile nowhere: the defaults state cheap-research, critique, cross-critic, implement, implement-cheap, public-gemini, red-team, refute, research, triage\"}\n",
+      "stderr": "model-gateway run: no delegation profile nowhere: the defaults state cheap-research, critique, cross-critic, implement, implement-cheap, public-gemini, red-team, refute, research, triage\n",
       "files": {
         "home/": null,
-        "home/.pi/": null,
-        "home/.pi/agent/": null,
-        "home/.pi/agent/models.json": "{\"providers\":{\"litellm-vibe\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"ministral-8b\"},{\"id\":\"mistral-small\"},{\"id\":\"glm-5.3\"},{\"id\":\"mistral-large-4\"}]},\"litellm-opencode-go\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"qwen3.8-flash\"}]}}}",
         "work/": null,
-        "tmp/": null
+        "tmp/": null,
+        "home/.config/": null,
+        "home/.config/opencode/": null,
+        "home/.config/opencode/opencode.json": "{\"provider\":{\"litellm-vibe\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-vibe\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_VIBE_KEY}\"},\"models\":{\"ministral-8b\":{},\"mistral-small\":{},\"glm-5.3\":{},\"mistral-large-4\":{}}},\"litellm-opencode-go\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-opencode-go\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_OPENCODE_GO_KEY}\"},\"models\":{\"qwen3.8-flash\":{}}}}}",
+        "home/canned/": null,
+        "home/canned/opencode.out": "{\"type\":\"step_start\"}\n{\"type\":\"text\",\"part\":{\"text\":\"Looked it up.\\nSUMMARY: opencode is fine\"}}\n{\"type\":\"step_finish\",\"part\":{\"cost\":0.002,\"tokens\":{\"input\":70,\"output\":40,\"reasoning\":0,\"cache\":{\"read\":30,\"write\":0}}}}\n"
       }
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"profile-refused\",\"message\":\"pi-vibe:glm-5.3 is not allowed by profile cheap-research here: the profile and the data policy leave pi-paid:paid/ministral-8b, pi-paid:paid/mistral-small, pi-paid:paid/glm-5.3-flash, pi-paid:paid/qwen3.8-flash\"}\n",
-      "stderr": "model-gateway run: pi-vibe:glm-5.3 is not allowed by profile cheap-research here: the profile and the data policy leave pi-paid:paid/ministral-8b, pi-paid:paid/mistral-small, pi-paid:paid/glm-5.3-flash, pi-paid:paid/qwen3.8-flash\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"profile-refused\",\"message\":\"opencode:litellm-vibe/glm-5.3 is not allowed by profile cheap-research here: the profile and the data policy leave opencode:litellm-paid/paid/ministral-8b, opencode:litellm-paid/paid/mistral-small, opencode:litellm-paid/paid/glm-5.3-flash, opencode:litellm-paid/paid/qwen3.8-flash\"}\n",
+      "stderr": "model-gateway run: opencode:litellm-vibe/glm-5.3 is not allowed by profile cheap-research here: the profile and the data policy leave opencode:litellm-paid/paid/ministral-8b, opencode:litellm-paid/paid/mistral-small, opencode:litellm-paid/paid/glm-5.3-flash, opencode:litellm-paid/paid/qwen3.8-flash\n",
       "files": {
         "home/": null,
-        "home/.pi/": null,
-        "home/.pi/agent/": null,
-        "home/.pi/agent/models.json": "{\"providers\":{\"litellm-vibe\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"ministral-8b\"},{\"id\":\"mistral-small\"},{\"id\":\"glm-5.3\"},{\"id\":\"mistral-large-4\"}]},\"litellm-opencode-go\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"qwen3.8-flash\"}]}}}",
         "work/": null,
-        "tmp/": null
+        "tmp/": null,
+        "home/.config/": null,
+        "home/.config/opencode/": null,
+        "home/.config/opencode/opencode.json": "{\"provider\":{\"litellm-vibe\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-vibe\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_VIBE_KEY}\"},\"models\":{\"ministral-8b\":{},\"mistral-small\":{},\"glm-5.3\":{},\"mistral-large-4\":{}}},\"litellm-opencode-go\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-opencode-go\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_OPENCODE_GO_KEY}\"},\"models\":{\"qwen3.8-flash\":{}}}}}",
+        "home/canned/": null,
+        "home/canned/opencode.out": "{\"type\":\"step_start\"}\n{\"type\":\"text\",\"part\":{\"text\":\"Looked it up.\\nSUMMARY: opencode is fine\"}}\n{\"type\":\"step_finish\",\"part\":{\"cost\":0.002,\"tokens\":{\"input\":70,\"output\":40,\"reasoning\":0,\"cache\":{\"read\":30,\"write\":0}}}}\n"
       }
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"profile-refused\",\"message\":\"narrow.models names pi-vibe:glm-5.3, which profile cheap-research does not allow: a request may narrow a profile, never widen it\"}\n",
-      "stderr": "model-gateway run: narrow.models names pi-vibe:glm-5.3, which profile cheap-research does not allow: a request may narrow a profile, never widen it\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"profile-refused\",\"message\":\"narrow.models names opencode:litellm-vibe/glm-5.3, which profile cheap-research does not allow: a request may narrow a profile, never widen it\"}\n",
+      "stderr": "model-gateway run: narrow.models names opencode:litellm-vibe/glm-5.3, which profile cheap-research does not allow: a request may narrow a profile, never widen it\n",
       "files": {
         "home/": null,
-        "home/.pi/": null,
-        "home/.pi/agent/": null,
-        "home/.pi/agent/models.json": "{\"providers\":{\"litellm-vibe\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"ministral-8b\"},{\"id\":\"mistral-small\"},{\"id\":\"glm-5.3\"},{\"id\":\"mistral-large-4\"}]},\"litellm-opencode-go\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"qwen3.8-flash\"}]}}}",
         "work/": null,
-        "tmp/": null
+        "tmp/": null,
+        "home/.config/": null,
+        "home/.config/opencode/": null,
+        "home/.config/opencode/opencode.json": "{\"provider\":{\"litellm-vibe\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-vibe\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_VIBE_KEY}\"},\"models\":{\"ministral-8b\":{},\"mistral-small\":{},\"glm-5.3\":{},\"mistral-large-4\":{}}},\"litellm-opencode-go\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-opencode-go\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_OPENCODE_GO_KEY}\"},\"models\":{\"qwen3.8-flash\":{}}}}}",
+        "home/canned/": null,
+        "home/canned/opencode.out": "{\"type\":\"step_start\"}\n{\"type\":\"text\",\"part\":{\"text\":\"Looked it up.\\nSUMMARY: opencode is fine\"}}\n{\"type\":\"step_finish\",\"part\":{\"cost\":0.002,\"tokens\":{\"input\":70,\"output\":40,\"reasoning\":0,\"cache\":{\"read\":30,\"write\":0}}}}\n"
       }
     },
     {
@@ -45,11 +51,13 @@
       "stderr": "model-gateway run: narrow.mcp names github, which profile cheap-research does not grant (its mcp scope is deny-all): a request may narrow a profile, never widen it\n",
       "files": {
         "home/": null,
-        "home/.pi/": null,
-        "home/.pi/agent/": null,
-        "home/.pi/agent/models.json": "{\"providers\":{\"litellm-vibe\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"ministral-8b\"},{\"id\":\"mistral-small\"},{\"id\":\"glm-5.3\"},{\"id\":\"mistral-large-4\"}]},\"litellm-opencode-go\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"qwen3.8-flash\"}]}}}",
         "work/": null,
-        "tmp/": null
+        "tmp/": null,
+        "home/.config/": null,
+        "home/.config/opencode/": null,
+        "home/.config/opencode/opencode.json": "{\"provider\":{\"litellm-vibe\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-vibe\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_VIBE_KEY}\"},\"models\":{\"ministral-8b\":{},\"mistral-small\":{},\"glm-5.3\":{},\"mistral-large-4\":{}}},\"litellm-opencode-go\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-opencode-go\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_OPENCODE_GO_KEY}\"},\"models\":{\"qwen3.8-flash\":{}}}}}",
+        "home/canned/": null,
+        "home/canned/opencode.out": "{\"type\":\"step_start\"}\n{\"type\":\"text\",\"part\":{\"text\":\"Looked it up.\\nSUMMARY: opencode is fine\"}}\n{\"type\":\"step_finish\",\"part\":{\"cost\":0.002,\"tokens\":{\"input\":70,\"output\":40,\"reasoning\":0,\"cache\":{\"read\":30,\"write\":0}}}}\n"
       }
     },
     {
@@ -58,11 +66,13 @@
       "stderr": "model-gateway run: narrow.max_spend_usd 5 is above profile cheap-research's cap of 1.5: a request may narrow a profile, never widen it\n",
       "files": {
         "home/": null,
-        "home/.pi/": null,
-        "home/.pi/agent/": null,
-        "home/.pi/agent/models.json": "{\"providers\":{\"litellm-vibe\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"ministral-8b\"},{\"id\":\"mistral-small\"},{\"id\":\"glm-5.3\"},{\"id\":\"mistral-large-4\"}]},\"litellm-opencode-go\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"qwen3.8-flash\"}]}}}",
         "work/": null,
-        "tmp/": null
+        "tmp/": null,
+        "home/.config/": null,
+        "home/.config/opencode/": null,
+        "home/.config/opencode/opencode.json": "{\"provider\":{\"litellm-vibe\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-vibe\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_VIBE_KEY}\"},\"models\":{\"ministral-8b\":{},\"mistral-small\":{},\"glm-5.3\":{},\"mistral-large-4\":{}}},\"litellm-opencode-go\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-opencode-go\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_OPENCODE_GO_KEY}\"},\"models\":{\"qwen3.8-flash\":{}}}}}",
+        "home/canned/": null,
+        "home/canned/opencode.out": "{\"type\":\"step_start\"}\n{\"type\":\"text\",\"part\":{\"text\":\"Looked it up.\\nSUMMARY: opencode is fine\"}}\n{\"type\":\"step_finish\",\"part\":{\"cost\":0.002,\"tokens\":{\"input\":70,\"output\":40,\"reasoning\":0,\"cache\":{\"read\":30,\"write\":0}}}}\n"
       }
     },
     {
@@ -71,24 +81,28 @@
       "stderr": "model-gateway run: profile cross-critic leaves out the writer's family, so the request must name it as narrow.writer_family\n",
       "files": {
         "home/": null,
-        "home/.pi/": null,
-        "home/.pi/agent/": null,
-        "home/.pi/agent/models.json": "{\"providers\":{\"litellm-vibe\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"ministral-8b\"},{\"id\":\"mistral-small\"},{\"id\":\"glm-5.3\"},{\"id\":\"mistral-large-4\"}]},\"litellm-opencode-go\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"qwen3.8-flash\"}]}}}",
         "work/": null,
-        "tmp/": null
+        "tmp/": null,
+        "home/.config/": null,
+        "home/.config/opencode/": null,
+        "home/.config/opencode/opencode.json": "{\"provider\":{\"litellm-vibe\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-vibe\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_VIBE_KEY}\"},\"models\":{\"ministral-8b\":{},\"mistral-small\":{},\"glm-5.3\":{},\"mistral-large-4\":{}}},\"litellm-opencode-go\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-opencode-go\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_OPENCODE_GO_KEY}\"},\"models\":{\"qwen3.8-flash\":{}}}}}",
+        "home/canned/": null,
+        "home/canned/opencode.out": "{\"type\":\"step_start\"}\n{\"type\":\"text\",\"part\":{\"text\":\"Looked it up.\\nSUMMARY: opencode is fine\"}}\n{\"type\":\"step_finish\",\"part\":{\"cost\":0.002,\"tokens\":{\"input\":70,\"output\":40,\"reasoning\":0,\"cache\":{\"read\":30,\"write\":0}}}}\n"
       }
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"profile-refused\",\"message\":\"narrow.models names pi-vibe:glm-5.3, which profile cross-critic does not allow: a request may narrow a profile, never widen it\"}\n",
-      "stderr": "model-gateway run: narrow.models names pi-vibe:glm-5.3, which profile cross-critic does not allow: a request may narrow a profile, never widen it\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"profile-refused\",\"message\":\"narrow.models names opencode:litellm-vibe/glm-5.3, which profile cross-critic does not allow: a request may narrow a profile, never widen it\"}\n",
+      "stderr": "model-gateway run: narrow.models names opencode:litellm-vibe/glm-5.3, which profile cross-critic does not allow: a request may narrow a profile, never widen it\n",
       "files": {
         "home/": null,
-        "home/.pi/": null,
-        "home/.pi/agent/": null,
-        "home/.pi/agent/models.json": "{\"providers\":{\"litellm-vibe\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"ministral-8b\"},{\"id\":\"mistral-small\"},{\"id\":\"glm-5.3\"},{\"id\":\"mistral-large-4\"}]},\"litellm-opencode-go\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"qwen3.8-flash\"}]}}}",
         "work/": null,
-        "tmp/": null
+        "tmp/": null,
+        "home/.config/": null,
+        "home/.config/opencode/": null,
+        "home/.config/opencode/opencode.json": "{\"provider\":{\"litellm-vibe\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-vibe\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_VIBE_KEY}\"},\"models\":{\"ministral-8b\":{},\"mistral-small\":{},\"glm-5.3\":{},\"mistral-large-4\":{}}},\"litellm-opencode-go\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-opencode-go\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_OPENCODE_GO_KEY}\"},\"models\":{\"qwen3.8-flash\":{}}}}}",
+        "home/canned/": null,
+        "home/canned/opencode.out": "{\"type\":\"step_start\"}\n{\"type\":\"text\",\"part\":{\"text\":\"Looked it up.\\nSUMMARY: opencode is fine\"}}\n{\"type\":\"step_finish\",\"part\":{\"cost\":0.002,\"tokens\":{\"input\":70,\"output\":40,\"reasoning\":0,\"cache\":{\"read\":30,\"write\":0}}}}\n"
       }
     },
     {
@@ -100,43 +114,46 @@
         "home/.config/": null,
         "home/.config/agent-kit/": null,
         "home/.config/agent-kit/critique-allowlist.json": "{\"version\":1,\"repositories\":{\"github.com/jorisjonkers-dev/demo\":{\"families\":[\"zhipu\"],\"code\":true,\"history\":false}}}",
-        "home/.pi/": null,
-        "home/.pi/agent/": null,
-        "home/.pi/agent/models.json": "{\"providers\":{\"litellm-vibe\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"ministral-8b\"},{\"id\":\"mistral-small\"},{\"id\":\"glm-5.3\"},{\"id\":\"mistral-large-4\"}]},\"litellm-opencode-go\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"qwen3.8-flash\"}]}}}",
         "work/": null,
-        "tmp/": null
+        "tmp/": null,
+        "home/.config/opencode/": null,
+        "home/.config/opencode/opencode.json": "{\"provider\":{\"litellm-vibe\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-vibe\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_VIBE_KEY}\"},\"models\":{\"ministral-8b\":{},\"mistral-small\":{},\"glm-5.3\":{},\"mistral-large-4\":{}}},\"litellm-opencode-go\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-opencode-go\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_OPENCODE_GO_KEY}\"},\"models\":{\"qwen3.8-flash\":{}}}}}",
+        "home/canned/": null,
+        "home/canned/opencode.out": "{\"type\":\"step_start\"}\n{\"type\":\"text\",\"part\":{\"text\":\"Looked it up.\\nSUMMARY: opencode is fine\"}}\n{\"type\":\"step_finish\",\"part\":{\"cost\":0.002,\"tokens\":{\"input\":70,\"output\":40,\"reasoning\":0,\"cache\":{\"read\":30,\"write\":0}}}}\n"
       }
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"profile-refused\",\"message\":\"narrow.models names pi-opencode-go:qwen3.8-flash, which profile cheap-research does not allow: a request may narrow a profile, never widen it\"}\n",
-      "stderr": "model-gateway run: narrow.models names pi-opencode-go:qwen3.8-flash, which profile cheap-research does not allow: a request may narrow a profile, never widen it\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"profile-refused\",\"message\":\"narrow.models names opencode:litellm-opencode-go/qwen3.8-flash, which profile cheap-research does not allow: a request may narrow a profile, never widen it\"}\n",
+      "stderr": "model-gateway run: narrow.models names opencode:litellm-opencode-go/qwen3.8-flash, which profile cheap-research does not allow: a request may narrow a profile, never widen it\n",
       "files": {
         "home/": null,
         "home/.config/": null,
         "home/.config/agent-kit/": null,
         "home/.config/agent-kit/critique-allowlist.json": "{\"version\":1,\"repositories\":{\"github.com/jorisjonkers-dev/demo\":{\"families\":[\"zhipu\"],\"code\":true,\"history\":false}}}",
-        "home/.pi/": null,
-        "home/.pi/agent/": null,
-        "home/.pi/agent/models.json": "{\"providers\":{\"litellm-vibe\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"ministral-8b\"},{\"id\":\"mistral-small\"},{\"id\":\"glm-5.3\"},{\"id\":\"mistral-large-4\"}]},\"litellm-opencode-go\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"qwen3.8-flash\"}]}}}",
         "work/": null,
-        "tmp/": null
+        "tmp/": null,
+        "home/.config/opencode/": null,
+        "home/.config/opencode/opencode.json": "{\"provider\":{\"litellm-vibe\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-vibe\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_VIBE_KEY}\"},\"models\":{\"ministral-8b\":{},\"mistral-small\":{},\"glm-5.3\":{},\"mistral-large-4\":{}}},\"litellm-opencode-go\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-opencode-go\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_OPENCODE_GO_KEY}\"},\"models\":{\"qwen3.8-flash\":{}}}}}",
+        "home/canned/": null,
+        "home/canned/opencode.out": "{\"type\":\"step_start\"}\n{\"type\":\"text\",\"part\":{\"text\":\"Looked it up.\\nSUMMARY: opencode is fine\"}}\n{\"type\":\"step_finish\",\"part\":{\"cost\":0.002,\"tokens\":{\"input\":70,\"output\":40,\"reasoning\":0,\"cache\":{\"read\":30,\"write\":0}}}}\n"
       }
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"free-only-refused\",\"message\":\"pi-free:free/gemini-3.6-flash is not priced at zero: this client runs free models only, so a billed one is never run\"}\n",
-      "stderr": "model-gateway run: pi-free:free/gemini-3.6-flash is not priced at zero: this client runs free models only, so a billed one is never run\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"free-only-refused\",\"message\":\"opencode:litellm-free/free/gemini-3.6-flash is not priced at zero: this client runs free models only, so a billed one is never run\"}\n",
+      "stderr": "model-gateway run: opencode:litellm-free/free/gemini-3.6-flash is not priced at zero: this client runs free models only, so a billed one is never run\n",
       "files": {
         "home/": null,
         "home/.config/": null,
         "home/.config/agent-kit/": null,
         "home/.config/agent-kit/critique-allowlist.json": "{\"version\":1,\"repositories\":{\"github.com/jorisjonkers-dev/demo\":{\"families\":[\"google\"],\"code\":true,\"history\":false}}}",
-        "home/.pi/": null,
-        "home/.pi/agent/": null,
-        "home/.pi/agent/models.json": "{\"providers\":{\"litellm-vibe\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"ministral-8b\"},{\"id\":\"mistral-small\"},{\"id\":\"glm-5.3\"},{\"id\":\"mistral-large-4\"}]},\"litellm-opencode-go\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"qwen3.8-flash\"}]}}}",
         "work/": null,
-        "tmp/": null
+        "tmp/": null,
+        "home/.config/opencode/": null,
+        "home/.config/opencode/opencode.json": "{\"provider\":{\"litellm-vibe\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-vibe\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_VIBE_KEY}\"},\"models\":{\"ministral-8b\":{},\"mistral-small\":{},\"glm-5.3\":{},\"mistral-large-4\":{}}},\"litellm-opencode-go\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-opencode-go\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_OPENCODE_GO_KEY}\"},\"models\":{\"qwen3.8-flash\":{}}}}}",
+        "home/canned/": null,
+        "home/canned/opencode.out": "{\"type\":\"step_start\"}\n{\"type\":\"text\",\"part\":{\"text\":\"Looked it up.\\nSUMMARY: opencode is fine\"}}\n{\"type\":\"step_finish\",\"part\":{\"cost\":0.002,\"tokens\":{\"input\":70,\"output\":40,\"reasoning\":0,\"cache\":{\"read\":30,\"write\":0}}}}\n"
       }
     }
   ]

@@ -283,18 +283,14 @@ packages and versions, and `binary:` as usual -- that is the binary whose
 absolute path setup prints at the end of the step:
 
 ```yaml
-- name: pi
-  binary: pi-acp
+- name: example-cli
+  binary: example
   surfaces: [workstation]
-  throwaway_only: true
   pinned_npm:
     packages:
       - datasource: npm
-        package: "@earendil-works/pi-coding-agent"
-        version: "1.6.0"
-      - datasource: npm
-        package: "pi-acp"
-        version: "0.0.34"
+        package: "example-cli"
+        version: "1.2.3"
 ```
 
 - Presence is each pin, the way an `install_pinned` MCP server checks its own:
@@ -319,13 +315,36 @@ absolute path setup prints at the end of the step:
   (npm tags are bare versions, so no `extractVersion` rule is needed).
 - After the install, setup resolves the entry's `binary` to its absolute
   installed path (`npm prefix -g` + `/bin/<binary>`) and prints it. Without
-  npm on PATH the step is skipped and says so. The Gold Band agent `pi`
-  (`gold_band.agents`) sets `command_from_binary: true`, which makes converge
+  npm on PATH the step is skipped and says so. A Gold Band agent
+  (`gold_band.agents`) that sets `command_from_binary: true` has converge
   write the adapter command as the absolute path of the installed `binary`;
-  nothing is fetched at launch, and a machine without it skips and reports Pi.
-- `throwaway_only: true` records that the CLI may run only inside throwaway
-  repositories. Pi is why the field exists (it runs with no permission
-  prompts), and the renderer refuses a Pi entry without it.
+  nothing is fetched at launch, and a machine without it skips and reports it.
+  No entry uses `pinned_npm:` now: Pi was its only user and is retired (below).
+
+## A retired command line
+
+A `retired_clis:` entry is a retired record (CONTEXT.md) for a command line the
+estate no longer installs. Setup removes what it names, on every run, and nothing
+else:
+
+```yaml
+retired_clis:
+  - name: pi
+    npm_packages: ["@earendil-works/pi-coding-agent", "pi-acp"]
+    provider_files:
+      - models_json: "${PI_CODING_AGENT_DIR:-${HOME}/.pi/agent}/models.json"
+        state: "${HOME}/.config/agent-kit/pi-providers.json"
+```
+
+- Each `npm_packages` entry is uninstalled with `npm uninstall -g` when
+  `npm ls -g` lists it. A package the registry does not name is never touched.
+- Each `provider_files` entry names a models file and the state file setup kept
+  beside it. Setup deletes from the models file the providers the state file
+  recorded, then the state file. A provider the owner added, every other field,
+  and a models file with no state file all stay.
+- The agent's Gold Band entry is retired the usual way, by
+  `gold_band.retired_agents`, which removes it even when the keep file names it.
+- `--check` reports what would go and changes nothing.
 
 ## A first-party skill whose directory is not written yet
 

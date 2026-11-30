@@ -38,7 +38,6 @@ _spec.loader.exec_module(litellm_catalogue)
 
 
 sys.path.insert(0, str(KIT_ROOT / "scripts"))
-import delegation_profiles  # noqa: E402
 
 GROUPS = set(json.loads(CATALOGUE.read_text())["groups"])
 
@@ -60,21 +59,20 @@ def unresolved(models: list[dict], routes: dict[str, set[str]]) -> list[str]:
             ok = bool(candidates & routes["vibe"])
         elif client == "opencode":
             route, _, bare = model.partition("/")
-            # OpenCode's own free models are served by OpenCode itself, never through LiteLLM.
-            ok = (route == "opencode-go" and bare in routes["opencode-go"]) or (
-                route == "opencode" and bare.endswith("-free")
-            )
-        elif model.startswith("tier-"):
-            # A tier is a model name the proxy serves, stated by litellm's tier policy.
-            ok = model in delegation_profiles.tier_groups()
-        elif client == "pi" or client.startswith("pi-"):
-            # Pi's models are canonical groups, which the catalogue lists by name; pi-free's are free/<model>.
-            route = model.partition("/")[0]
-            ok = model in GROUPS or (route in AWAITING_SYNC and route not in providers)
-            ok = ok and (client != "pi-free" or route == "free")
-            if client == "pi-paid":
-                # paid/<model> is the proxy's chain over the canonical group <model> of the paid routes.
-                ok = route == "paid" and model.partition("/")[2] in GROUPS
+            if route in ("litellm-free", "litellm-paid"):
+                # The proxy's canonical groups, which the catalogue lists by name: `free/<model>` and `paid/<model>`.
+                pricing, _, name = bare.partition("/")
+                ok = pricing == route.removeprefix("litellm-") and (
+                    bare in GROUPS or (pricing in AWAITING_SYNC and pricing not in providers)
+                )
+                if pricing == "paid":
+                    # paid/<model> is the proxy's chain over the canonical group <model> of the paid routes.
+                    ok = name in GROUPS
+            else:
+                # OpenCode's own free models are served by OpenCode itself, never through LiteLLM.
+                ok = (route == "opencode-go" and bare in routes["opencode-go"]) or (
+                    route == "opencode" and bare.endswith("-free")
+                )
         else:
             assert client in NOT_VIA_LITELLM, f"{client} has no LiteLLM route check"
             continue
@@ -118,7 +116,11 @@ def test_no_opencode_default_is_a_model_vibe_serves() -> None:
     """As long as Vibe serves a model, OpenCode Go is not used for it."""
     models = json.loads(DEFAULTS.read_text())["models"]
     vibe = {_norm(m) for m in _routes()["vibe"]}
-    clash = [m["model"] for m in models if m["client"] == "opencode" and _norm(m["model"]) in vibe]
+    clash = [
+        m["model"]
+        for m in models
+        if m["client"] == "opencode" and m["model"].startswith("opencode-go/") and _norm(m["model"]) in vibe
+    ]
     assert clash == []
 
 
@@ -140,19 +142,22 @@ def test_no_critique_gateway_entry_sends_a_vibe_served_model_to_opencode() -> No
 
 def test_a_default_on_a_route_the_snapshot_lists_must_resolve_and_one_awaiting_sync_may_not() -> None:
     models = [
-        {"client": "pi-free", "model": "free/gpt-oss-120b"},
-        {"client": "pi-free", "model": "free/no-such-model"},
-        {"client": "pi", "model": "cloudflare/no-such-model"},
+        {"client": "opencode", "model": "litellm-free/free/gpt-oss-120b"},
+        {"client": "opencode", "model": "litellm-free/free/no-such-model"},
+        {"client": "opencode", "model": "litellm-paid/paid/no-such-model"},
     ]
-    assert unresolved(models, _routes()) == ["pi-free:free/no-such-model", "pi:cloudflare/no-such-model"]
+    assert unresolved(models, _routes()) == [
+        "opencode:litellm-free/free/no-such-model",
+        "opencode:litellm-paid/paid/no-such-model",
+    ]
 
 
 def test_a_free_model_is_named_only_as_free_model() -> None:
-    """Every free default is pi-free's `free/<model>`: no provider path, no free suffix, no other client."""
+    """Every proxy free default is OpenCode's `litellm-free/free/<model>`: no provider path, no free suffix."""
     models = json.loads(DEFAULTS.read_text())["models"]
     clients = json.loads(DEFAULTS.read_text())["clients"]
-    free = [m for m in models if m["client"] == "pi-free"]
-    assert free and all(m["model"].startswith("free/") or m["model"] == "tier-free" for m in free)
+    free = [m for m in models if m["model"].startswith("litellm-free/")]
+    assert free and all(m["client"] == "opencode" and m["model"].startswith("litellm-free/free/") for m in free)
     # OpenCode's own `-free` models (`opencode/<id>-free`, client `opencode`) are the one other free path.
     zen = [
         m
@@ -160,12 +165,11 @@ def test_a_free_model_is_named_only_as_free_model() -> None:
         if m["client"] == "opencode" and m["model"].startswith("opencode/") and m["model"].endswith("-free")
     ]
     others = [m for m in models if m not in zen]
-    assert not [m for m in others if m["model"].endswith(("-free", ":free")) and not m["model"].startswith("tier-")]
+    assert not [m for m in others if m["model"].endswith(("-free", ":free"))]
     old = ("openrouter/", "public/", "google-free/", "opencode-go-free/", "opencode/")
     assert not [m for m in others if m["model"].startswith(old)]
-    assert not [m for m in models if m["model"].startswith("free/") and m["client"] != "pi-free"]
-    assert {"pi-public", "pi-openrouter", "opencode-free"}.isdisjoint(clients)
-    assert clients["pi-free"]["data_scope"] == "public"
+    assert not [m for m in models if m["model"].startswith("free/")]
+    assert {"opencode-free"}.isdisjoint(clients) and not [name for name in clients if name.startswith("pi")]
 
 
 def test_the_awaiting_routes_are_not_in_the_snapshot_yet() -> None:

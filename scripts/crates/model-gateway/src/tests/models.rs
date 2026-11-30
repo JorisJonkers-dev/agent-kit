@@ -48,7 +48,6 @@ fn settings() -> Settings {
         max_batch_delegations: 50.0,
         availability_window_minutes: 60.0,
         metered_personal_caps: MeteredPersonalCaps { per_workflow_usd: 2.0, per_day_usd: 5.0 },
-        quota: crate::quota::QuotaSettings::default(),
         stall: crate::stall::StallSettings::default(),
         retry_wait: crate::retry_wait::RetryWaitSettings::default(),
         output_allowance_tokens: [500.0, 2000.0, 6000.0, 16000.0],
@@ -966,7 +965,7 @@ fn list_models_names_an_opencode_client_whose_every_model_its_allowlist_drops_as
     assert_eq!(listing.models, vec![]);
     let reasons: Vec<&str> = listing.missing.iter().filter(|entry| entry.client == "opencode").map(|entry| entry.reason.as_str()).collect();
     assert_eq!(reasons.len(), 1);
-    assert!(reasons[0].starts_with("OpenCode listed 2 models and none is on an allowed provider (opencode-go, litellm-opencode-go, litellm-paid, litellm-vibe, litellm-vibe-study, litellm-local)"), "{}", reasons[0]);
+    assert!(reasons[0].starts_with("OpenCode listed 2 models and none is on an allowed provider (opencode-go, litellm-opencode-go, litellm-paid, litellm-free, litellm-vibe, litellm-vibe-study, litellm-local)"), "{}", reasons[0]);
 }
 
 

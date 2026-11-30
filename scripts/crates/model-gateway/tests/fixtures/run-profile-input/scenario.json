@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-vibe\",\"mode\":\"read-only\",\"model\":\"ministral-8b\",\"prompt\":\"p\",\"profile\":\"\"}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/ministral-8b\",\"prompt\":\"p\",\"profile\":\"\"}"
       ],
       "path": [
         "bin"
@@ -22,7 +22,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-vibe\",\"mode\":\"read-only\",\"model\":\"ministral-8b\",\"prompt\":\"p\",\"profile\":5}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/ministral-8b\",\"prompt\":\"p\",\"profile\":5}"
       ],
       "path": [
         "bin"
@@ -40,7 +40,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-vibe\",\"mode\":\"read-only\",\"model\":\"ministral-8b\",\"prompt\":\"p\",\"narrow\":{\"models\":[\"x\"]}}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/ministral-8b\",\"prompt\":\"p\",\"narrow\":{\"models\":[\"x\"]}}"
       ],
       "path": [
         "bin"
@@ -58,7 +58,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-vibe\",\"mode\":\"read-only\",\"model\":\"ministral-8b\",\"prompt\":\"p\",\"profile\":\"cheap-research\",\"narrow\":\"x\"}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/ministral-8b\",\"prompt\":\"p\",\"profile\":\"cheap-research\",\"narrow\":\"x\"}"
       ],
       "path": [
         "bin"
@@ -76,7 +76,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-vibe\",\"mode\":\"read-only\",\"model\":\"ministral-8b\",\"prompt\":\"p\",\"profile\":\"cheap-research\",\"narrow\":{\"surprise\":1}}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/ministral-8b\",\"prompt\":\"p\",\"profile\":\"cheap-research\",\"narrow\":{\"surprise\":1}}"
       ],
       "path": [
         "bin"
@@ -94,7 +94,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-vibe\",\"mode\":\"read-only\",\"model\":\"ministral-8b\",\"prompt\":\"p\",\"profile\":\"cheap-research\",\"narrow\":{\"models\":[]}}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/ministral-8b\",\"prompt\":\"p\",\"profile\":\"cheap-research\",\"narrow\":{\"models\":[]}}"
       ],
       "path": [
         "bin"
@@ -112,7 +112,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-vibe\",\"mode\":\"read-only\",\"model\":\"ministral-8b\",\"prompt\":\"p\",\"profile\":\"cheap-research\",\"narrow\":{\"models\":[1]}}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/ministral-8b\",\"prompt\":\"p\",\"profile\":\"cheap-research\",\"narrow\":{\"models\":[1]}}"
       ],
       "path": [
         "bin"
@@ -130,7 +130,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-vibe\",\"mode\":\"read-only\",\"model\":\"ministral-8b\",\"prompt\":\"p\",\"profile\":\"cheap-research\",\"narrow\":{\"mcp\":\"x\"}}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/ministral-8b\",\"prompt\":\"p\",\"profile\":\"cheap-research\",\"narrow\":{\"mcp\":\"x\"}}"
       ],
       "path": [
         "bin"
@@ -148,7 +148,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-vibe\",\"mode\":\"read-only\",\"model\":\"ministral-8b\",\"prompt\":\"p\",\"profile\":\"cheap-research\",\"narrow\":{\"skills\":[\"\"]}}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/ministral-8b\",\"prompt\":\"p\",\"profile\":\"cheap-research\",\"narrow\":{\"skills\":[\"\"]}}"
       ],
       "path": [
         "bin"
@@ -166,7 +166,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-vibe\",\"mode\":\"read-only\",\"model\":\"ministral-8b\",\"prompt\":\"p\",\"profile\":\"cheap-research\",\"narrow\":{\"max_spend_usd\":0}}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/ministral-8b\",\"prompt\":\"p\",\"profile\":\"cheap-research\",\"narrow\":{\"max_spend_usd\":0}}"
       ],
       "path": [
         "bin"
@@ -184,7 +184,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-vibe\",\"mode\":\"read-only\",\"model\":\"ministral-8b\",\"prompt\":\"p\",\"profile\":\"cheap-research\",\"narrow\":{\"max_spend_usd\":\"1\"}}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/ministral-8b\",\"prompt\":\"p\",\"profile\":\"cheap-research\",\"narrow\":{\"max_spend_usd\":\"1\"}}"
       ],
       "path": [
         "bin"
@@ -202,7 +202,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-vibe\",\"mode\":\"read-only\",\"model\":\"ministral-8b\",\"prompt\":\"p\",\"profile\":\"cheap-research\",\"narrow\":{\"writer_family\":\"\"}}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/ministral-8b\",\"prompt\":\"p\",\"profile\":\"cheap-research\",\"narrow\":{\"writer_family\":\"\"}}"
       ],
       "path": [
         "bin"

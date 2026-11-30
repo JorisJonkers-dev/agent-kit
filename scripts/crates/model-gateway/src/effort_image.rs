@@ -25,7 +25,7 @@
 //! (sbx failed, timed out, answered nothing the gateway can read, or printed a help that is empty, cut off or not a
 //! help) refuses this request and saves nothing, so the next request tries again.
 
-use crate::effort::{flag_of, image_key, in_image, REFUSED};
+use crate::effort::{flag_of, in_image, REFUSED};
 use crate::error::GatewayError;
 use crate::json::{self, Value};
 use crate::ports::{Files, Process, ProcessResult, Runtime};
@@ -284,7 +284,7 @@ pub fn digest_of(reference: &str) -> Option<&str> {
 /// The digest the client's current image record pins, read from the records and never asked of the registry.
 fn recorded_digest(runtime: &Runtime, client: &str) -> Option<String> {
     let records = read_records(runtime.files.as_ref(), &records_path(&runtime.env).ok()?).ok()?;
-    records.get(image_key(client)).map(|record| record.digest.clone())
+    records.get(client).map(|record| record.digest.clone())
 }
 
 /// What `models` and `catalog` say of the image a client runs in: read from saved results alone.
@@ -341,7 +341,7 @@ pub fn listing(runtime: &Runtime, client: &str, model: &str) -> Listing {
     let Some(digest) = recorded_digest(runtime, client) else {
         return Listing::NotChecked("no image of its client is recorded yet (model-gateway sandbox refresh), so none is checked".to_string());
     };
-    match read_check(runtime.files.as_ref(), &runtime.env, image_key(client), &digest) {
+    match read_check(runtime.files.as_ref(), &runtime.env, client, &digest) {
         None => Listing::NotChecked(NOT_CHECKED.to_string()),
         Some(check) => match evaluate(&check, client, model, None) {
             Ok(()) => Listing::Passed(check),
@@ -356,7 +356,7 @@ pub fn saved_refusal(runtime: &Runtime, client: &str, model: &str, effort: &str)
     if !in_image(client) {
         return None;
     }
-    let why = match recorded_digest(runtime, client).and_then(|digest| read_check(runtime.files.as_ref(), &runtime.env, image_key(client), &digest)) {
+    let why = match recorded_digest(runtime, client).and_then(|digest| read_check(runtime.files.as_ref(), &runtime.env, client, &digest)) {
         None => NOT_CHECKED.to_string(),
         Some(check) => evaluate(&check, client, model, Some(effort)).err()?,
     };
@@ -457,7 +457,7 @@ pub fn run_check(process: &dyn Process, files: &dyn Files, env: &HashMap<String,
 /// only when a saved check already passes for the digest the records pin; otherwise it is refused and says so.
 fn dry_run(runtime: &Runtime, client: &str, model: &str, effort: &str) -> Result<(), GatewayError> {
     let digest = recorded_digest(runtime, client).ok_or_else(|| refused(client, model, effort, "a dry run makes no check and no image is recorded yet, so none is checked"))?;
-    let Some(check) = read_check(runtime.files.as_ref(), &runtime.env, image_key(client), &digest) else {
+    let Some(check) = read_check(runtime.files.as_ref(), &runtime.env, client, &digest) else {
         return Err(refused(client, model, effort, &format!("a dry run makes no check, and the recorded image ({digest}) has no saved passing one")));
     };
     evaluate(&check, client, model, Some(effort)).map_err(|why| refused(client, model, effort, &why))
@@ -475,7 +475,7 @@ pub fn ensure_checked(runtime: &Runtime, client: &str, model: &str, effort: &str
     if SandboxBackend::select(&runtime.env)? == SandboxBackend::SbxDryRun {
         return dry_run(runtime, client, model, effort);
     }
-    let key = image_key(client);
+    let key = client;
     sweep_orphans(runtime.process.as_ref(), runtime.files.as_ref(), &runtime.env);
     let (reference, _warnings) = ensure(runtime.process.as_ref(), runtime.files.as_ref(), runtime.clock.as_ref(), &runtime.env, key)?;
     let digest = digest_of(&reference).ok_or_else(|| refused(client, model, effort, &format!("the image {reference} is not pinned by digest")))?;
@@ -510,7 +510,7 @@ pub fn sweep_orphans(process: &dyn Process, files: &dyn Files, env: &HashMap<Str
 /// At the launch: the image about to be run (`reference`, which a refresh may have moved since the check) must be the
 /// one a saved check passed for this effort. A digest that was never checked is refused, never launched.
 pub fn require_launch_digest(files: &dyn Files, env: &HashMap<String, String>, client: &str, model: &str, effort: &str, reference: &str) -> Result<(), GatewayError> {
-    let key = image_key(client);
+    let key = client;
     let digest = digest_of(reference).ok_or_else(|| refused(client, model, effort, &format!("the image {reference} is not pinned by digest")))?;
     let Some(check) = read_check(files, env, key, digest) else {
         return Err(refused(client, model, effort, &format!("the image about to run ({digest}) is not the one that was checked, or its check is gone; the next request that asks for an effort checks it")));

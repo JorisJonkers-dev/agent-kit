@@ -132,8 +132,8 @@
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"provider-not-allowed\",\"message\":\"anthropic/claude-sonnet-4.6: the provider anthropic is not allowed (clients.opencode.providers: opencode-go, litellm-opencode-go, litellm-paid, litellm-vibe, litellm-vibe-study, litellm-local), and OpenCode’s pay-per-token models are never reached\"}\n",
-      "stderr": "model-gateway run: anthropic/claude-sonnet-4.6: the provider anthropic is not allowed (clients.opencode.providers: opencode-go, litellm-opencode-go, litellm-paid, litellm-vibe, litellm-vibe-study, litellm-local), and OpenCode’s pay-per-token models are never reached\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"provider-not-allowed\",\"message\":\"anthropic/claude-sonnet-4.6: the provider anthropic is not allowed (clients.opencode.providers: opencode-go, litellm-opencode-go, litellm-paid, litellm-free, litellm-vibe, litellm-vibe-study, litellm-local), and OpenCode’s pay-per-token models are never reached\"}\n",
+      "stderr": "model-gateway run: anthropic/claude-sonnet-4.6: the provider anthropic is not allowed (clients.opencode.providers: opencode-go, litellm-opencode-go, litellm-paid, litellm-free, litellm-vibe, litellm-vibe-study, litellm-local), and OpenCode’s pay-per-token models are never reached\n",
       "files": {
         "home/": null,
         "home/.config/": null,
@@ -188,8 +188,8 @@
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"provider-not-allowed\",\"message\":\"openrouter is not allowed on hermes: a free model runs only as free/<model> on pi-free\"}\n",
-      "stderr": "model-gateway run: openrouter is not allowed on hermes: a free model runs only as free/<model> on pi-free\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"provider-not-allowed\",\"message\":\"openrouter is not allowed on hermes: a free model runs only as free/<model> on litellm-free\"}\n",
+      "stderr": "model-gateway run: openrouter is not allowed on hermes: a free model runs only as free/<model> on litellm-free\n",
       "files": {
         "home/": null,
         "home/.config/": null,
@@ -202,8 +202,8 @@
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"provider-not-allowed\",\"message\":\"openrouter is not allowed on hermes: a free model runs only as free/<model> on pi-free\"}\n",
-      "stderr": "model-gateway run: openrouter is not allowed on hermes: a free model runs only as free/<model> on pi-free\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"provider-not-allowed\",\"message\":\"openrouter is not allowed on hermes: a free model runs only as free/<model> on litellm-free\"}\n",
+      "stderr": "model-gateway run: openrouter is not allowed on hermes: a free model runs only as free/<model> on litellm-free\n",
       "files": {
         "home/": null,
         "home/.config/": null,
@@ -302,8 +302,8 @@
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"unknown-model\",\"message\":\"the gateway knows no client pi-nowhere\"}\n",
-      "stderr": "model-gateway run: the gateway knows no client pi-nowhere\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"provider-not-allowed\",\"message\":\"litellm-nowhere/glm-5.3: the provider litellm-nowhere is not allowed (clients.opencode.providers: opencode-go, litellm-opencode-go, litellm-paid, litellm-free, litellm-vibe, litellm-vibe-study, litellm-local), and OpenCode’s pay-per-token models are never reached\"}\n",
+      "stderr": "model-gateway run: litellm-nowhere/glm-5.3: the provider litellm-nowhere is not allowed (clients.opencode.providers: opencode-go, litellm-opencode-go, litellm-paid, litellm-free, litellm-vibe, litellm-vibe-study, litellm-local), and OpenCode’s pay-per-token models are never reached\n",
       "files": {
         "state/": null,
         "state/agent-kit/": null,
@@ -320,8 +320,8 @@
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"free-only-refused\",\"message\":\"pi-free:free/gemini-3.6-flash is not priced at zero: this client runs free models only, so a billed one is never run\"}\n",
-      "stderr": "model-gateway run: pi-free:free/gemini-3.6-flash is not priced at zero: this client runs free models only, so a billed one is never run\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"free-only-refused\",\"message\":\"opencode:litellm-free/free/gemini-3.6-flash is not priced at zero: this client runs free models only, so a billed one is never run\"}\n",
+      "stderr": "model-gateway run: opencode:litellm-free/free/gemini-3.6-flash is not priced at zero: this client runs free models only, so a billed one is never run\n",
       "files": {
         "state/": null,
         "state/agent-kit/": null,
@@ -338,8 +338,8 @@
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"provider-not-allowed\",\"message\":\"pi-vibe may not run on litellm-vibe: this machine allows no provider\"}\n",
-      "stderr": "model-gateway run: pi-vibe may not run on litellm-vibe: this machine allows no provider\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"provider-not-allowed\",\"message\":\"opencode may not run on litellm-vibe: this machine allows no provider\"}\n",
+      "stderr": "model-gateway run: opencode may not run on litellm-vibe: this machine allows no provider\n",
       "files": {
         "state/": null,
         "state/agent-kit/": null,
@@ -356,8 +356,8 @@
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"model-not-usable\",\"message\":\"pi-vibe:mistral-large-4 cannot run: blocked by the provider on LiteLLM route vibe: Not on your plan.\"}\n",
-      "stderr": "model-gateway run: pi-vibe:mistral-large-4 cannot run: blocked by the provider on LiteLLM route vibe: Not on your plan.\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"model-not-usable\",\"message\":\"opencode:litellm-vibe/mistral-large-4 cannot run: blocked by the provider on LiteLLM route vibe: Not on your plan.\"}\n",
+      "stderr": "model-gateway run: opencode:litellm-vibe/mistral-large-4 cannot run: blocked by the provider on LiteLLM route vibe: Not on your plan.\n",
       "files": {
         "state/": null,
         "state/agent-kit/": null,

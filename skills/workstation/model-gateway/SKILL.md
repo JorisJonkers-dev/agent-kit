@@ -53,7 +53,7 @@ this list.
 
 | Question | File |
 | --- | --- |
-| Which client models exist, their tiers, addresses, Pi, the live LiteLLM catalogue | [models.md](models.md) |
+| Which client models exist, their tiers, addresses, the live LiteLLM catalogue | [models.md](models.md) |
 | What `catalog` and `usage` report | [catalog-and-usage.md](catalog-and-usage.md) |
 | The `run` command: input, waiting for a free model, tiers, refusals | [run.md](run.md) |
 | Sandboxes (`sbx`), launch per client, run results, process groups | [sandbox.md](sandbox.md) |

@@ -15,7 +15,7 @@ use crate::triage::read_triage_rules;
 use model_gateway::json::Value;
 
 /// The client kinds routing may name, in the order its reader accepts them.
-pub const CLIENT_KINDS: [&str; 6] = ["vibe", "agy", "codex", "claude", "pi", "opencode"];
+pub const CLIENT_KINDS: [&str; 5] = ["vibe", "agy", "codex", "claude", "opencode"];
 
 /// The gateway client model a critic client is pinned to: the client the gateway
 /// runs the critic on, and the alias the gateway lists that model by.
@@ -57,28 +57,6 @@ pub struct CodexCriticClient {
     pub gateway: Option<GatewayModel>,
 }
 
-/// Pi over one LiteLLM route: the route's Pi provider, `litellm-<route>`, which setup writes into
-/// `~/.pi/agent/models.json`, and a model that route reaches. Pi reads the route's key itself at request time, and is
-/// launched directly, not through the gateway, so it names no gateway model.
-#[derive(Clone, Debug, PartialEq)]
-pub struct PiCriticClient {
-    /// The Pi command; `pi` when routing names none.
-    pub binary: String,
-    /// The LiteLLM route's Pi provider, `litellm-<route>`.
-    pub provider: String,
-    pub model: String,
-    pub family: String,
-    /// The route's data scope, as `routes.json` has it: `public` for a route whose key is for public work only,
-    /// `any` for the rest. A `public` client never reviews a private repository.
-    pub data_scope: String,
-    /// Whether the client's model is free on its route: no charge for a launch, so a free-only roster may name it.
-    /// Only a client on a `public` route is free, since a free route's models are for public material alone.
-    pub free: bool,
-    /// The LiteLLM tier whose key the client calls a step of: its launches go through the recording proxy, so the
-    /// model that served each one is known. `None` for a client on a plain route.
-    pub tier: Option<String>,
-}
-
 /// OpenCode on one model, named as OpenCode launches it: `<provider>/<id>` on an account route (`litellm-opencode-go/glm-5.3-flash`),
 /// on the free proxy (`litellm-free/free/gemma-4-31b-it`) or on OpenCode's own free models (`opencode/beam-free`). It is
 /// launched through the gateway's client run, read-only, with the packet's read and search tools alone.
@@ -95,18 +73,17 @@ pub struct OpenCodeCriticClient {
     pub free: bool,
 }
 
-/// The data scopes a Pi client's route can have.
+/// The data scopes an OpenCode client's route can have.
 pub const DATA_SCOPES: [&str; 2] = ["any", "public"];
 
 /// Why a public-scope client is not routed to a repository GitHub does not say is public.
 pub const DATA_SCOPE_REASON: &str = "its LiteLLM route is public-only and GitHub does not say this repository is public";
 
 /// Whether a client may not see a repository because of its route's data scope: a client on a `public` route is
-/// routed to a repository only when its allowlist entry says the repository is public. Only a Pi or an OpenCode client
+/// routed to a repository only when its allowlist entry says the repository is public. Only an OpenCode client
 /// names a route.
 pub fn data_scope_bar(client: &CriticClient, public_repository: bool) -> bool {
     let public = match client {
-        CriticClient::Pi(pi) => pi.data_scope == "public",
         CriticClient::OpenCode(opencode) => opencode.data_scope == "public",
         _ => false,
     };
@@ -129,7 +106,6 @@ pub enum CriticClient {
     Agy(AgyCriticClient),
     Codex(CodexCriticClient),
     Claude(ClaudeCriticClient),
-    Pi(PiCriticClient),
     OpenCode(OpenCodeCriticClient),
 }
 
@@ -141,7 +117,6 @@ impl CriticClient {
             CriticClient::Agy(_) => "agy",
             CriticClient::Codex(_) => "codex",
             CriticClient::Claude(_) => "claude",
-            CriticClient::Pi(_) => "pi",
             CriticClient::OpenCode(_) => "opencode",
         }
     }
@@ -153,7 +128,6 @@ impl CriticClient {
             CriticClient::Agy(client) => &client.family,
             CriticClient::Codex(client) => &client.family,
             CriticClient::Claude(client) => &client.family,
-            CriticClient::Pi(client) => &client.family,
             CriticClient::OpenCode(client) => &client.family,
         }
     }
@@ -165,7 +139,7 @@ impl CriticClient {
             CriticClient::Agy(client) => client.gateway.as_ref(),
             CriticClient::Codex(client) => client.gateway.as_ref(),
             CriticClient::Claude(client) => client.gateway.as_ref(),
-            CriticClient::Pi(_) | CriticClient::OpenCode(_) => None,
+            CriticClient::OpenCode(_) => None,
         }
     }
 
@@ -176,7 +150,6 @@ impl CriticClient {
             CriticClient::Agy(client) => &client.model,
             CriticClient::Codex(client) => &client.model,
             CriticClient::Claude(client) => &client.model,
-            CriticClient::Pi(client) => &client.model,
             CriticClient::OpenCode(client) => &client.model,
         }
     }
@@ -273,7 +246,7 @@ pub struct StageRouting {
     /// The stage's work-only roster, which a `nedap` repository uses instead of base and deep.
     pub work: Vec<RosterSlot>,
     /// The stage's free-only roster, which a run that names `"roster": "free"` uses instead of base and deep: only free
-    /// Pi clients, and only for a repository recorded as public.
+    /// OpenCode clients, and only for a repository recorded as public.
     pub free: Vec<RosterSlot>,
     /// The critics added at either depth when the artifact holds a decision record; only the decisions stage reads it.
     pub adr: Vec<RosterSlot>,
@@ -387,9 +360,9 @@ fn only_work_clients(slots: &[RosterSlot], clients: &[(String, CriticClient)], p
     }
 }
 
-/// Whether the client routing defines under `name` is a free Pi or OpenCode client.
+/// Whether the client routing defines under `name` is a free OpenCode client.
 fn is_free(clients: &[(String, CriticClient)], name: &str) -> bool {
-    matches!(client_named(clients, name), Some(CriticClient::Pi(pi)) if pi.free) || matches!(client_named(clients, name), Some(CriticClient::OpenCode(opencode)) if opencode.free)
+    matches!(client_named(clients, name), Some(CriticClient::OpenCode(opencode)) if opencode.free)
 }
 
 fn only_free_clients(slots: &[RosterSlot], clients: &[(String, CriticClient)], place: &str) -> Result<Vec<RosterSlot>, ShapeError> {
@@ -428,26 +401,8 @@ fn read_stats_thresholds(fields: &Fields<'_>) -> Result<StatsThresholds, ShapeEr
     })
 }
 
-/// The Pi provider of the one LiteLLM route that reaches free models, and the prefix every free model name carries.
-pub const FREE_PROVIDER: &str = "litellm-free";
+/// The prefix every free model name carries on the free proxy.
 pub const FREE_MODEL_PREFIX: &str = "free/";
-
-/// A Pi client's `free` mark: false when it names none, and never true on a route that is not public-only. A free
-/// client names a `free/<model>` (on the free route, or a free step of a tier's route), and every client on the free
-/// route is free, so a free model is never reached by any other name.
-fn read_free(fields: &Fields<'_>, data_scope: &str, provider: &str, model: &str) -> Result<bool, ShapeError> {
-    let free = fields.has("free") && fields.boolean("free")?;
-    if free && data_scope != "public" {
-        return Err(ShapeError("free must be false unless data_scope is public: a free-only roster is for public material alone".to_string()));
-    }
-    let named_free = model.starts_with(FREE_MODEL_PREFIX);
-    if (free || provider == FREE_PROVIDER) && !(free && named_free) {
-        return Err(ShapeError(format!(
-            "a free model is reached only as {FREE_MODEL_PREFIX}<model> (on {FREE_PROVIDER}, or as a tier's step), marked free: true, and {FREE_PROVIDER} serves nothing else"
-        )));
-    }
-    Ok(free)
-}
 
 /// The providers an OpenCode critic's model may name: the Go account's route, the general Mistral API keys' route, the
 /// free proxy and OpenCode's own free models. A Vibe plan account (`litellm-vibe`, `litellm-vibe-study`) is used only by
@@ -493,15 +448,6 @@ pub fn read_critic_client(fields: &Fields<'_>) -> Result<CriticClient, ShapeErro
         let (data_scope, free) = read_opencode_model(fields, &model, &family)?;
         return Ok(CriticClient::OpenCode(OpenCodeCriticClient { binary, model, family, data_scope, free }));
     }
-    if kind == "pi" {
-        let binary = if fields.has("binary") { fields.string("binary")? } else { "pi".to_string() };
-        let data_scope = fields.one_of("data_scope", &DATA_SCOPES)?;
-        let family = fields.one_of("family", &MODEL_FAMILIES)?;
-        let model = fields.string("model")?;
-        let provider = fields.matching("provider", is_litellm_provider, "a LiteLLM route's Pi provider, litellm-<route>")?;
-        let free = read_free(fields, &data_scope, &provider, &model)?;
-        return Ok(CriticClient::Pi(PiCriticClient { binary, data_scope, family, free, model, provider, tier: fields.optional_string("tier")? }));
-    }
     let gateway = if fields.has("gateway") { Some(read_gateway_model(&fields.object("gateway")?, &kind)?) } else { None };
     match kind.as_str() {
         "codex" => Ok(CriticClient::Codex(CodexCriticClient {
@@ -539,12 +485,6 @@ fn read_gateway_model(fields: &Fields<'_>, kind: &str) -> Result<GatewayModel, S
         client: fields.matching("client", |value| value == kind, &format!("{kind}, the kind of the critic client"))?,
         model: fields.string("model")?,
     })
-}
-
-/// Whether a Pi provider is a LiteLLM route's: `litellm-` and the route, in lower-case letters, digits and dashes.
-pub fn is_litellm_provider(provider: &str) -> bool {
-    let route = provider.strip_prefix("litellm-").unwrap_or("");
-    !route.is_empty() && !route.starts_with('-') && route.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
 /// Whether a model is a Gemini one: agy's Claude and GPT-OSS models are never critics.

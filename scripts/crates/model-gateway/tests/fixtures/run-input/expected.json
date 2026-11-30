@@ -142,8 +142,8 @@
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"not-supported-yet\",\"message\":\"only vibe, agy, claude, opencode, hermes, codex can run a delegation, not \\\"pi-\\\"\"}\n",
-      "stderr": "model-gateway run: only vibe, agy, claude, opencode, hermes, codex can run a delegation, not \"pi-\"\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"not-supported-yet\",\"message\":\"only vibe, agy, claude, opencode, hermes, codex can run a delegation, not \\\"nope-\\\"\"}\n",
+      "stderr": "model-gateway run: only vibe, agy, claude, opencode, hermes, codex can run a delegation, not \"nope-\"\n",
       "files": {
         "home/": null,
         "work/": null,
@@ -152,8 +152,8 @@
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"not-supported-yet\",\"message\":\"only vibe, agy, claude, opencode, hermes, codex can run a delegation, not \\\"pi-Vibe\\\"\"}\n",
-      "stderr": "model-gateway run: only vibe, agy, claude, opencode, hermes, codex can run a delegation, not \"pi-Vibe\"\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"provider-not-allowed\",\"message\":\"litellm-Vibe/mistral-small-latest: the provider litellm-Vibe is not allowed (clients.opencode.providers: opencode-go, litellm-opencode-go, litellm-paid, litellm-free, litellm-vibe, litellm-vibe-study, litellm-local), and OpenCode’s pay-per-token models are never reached\"}\n",
+      "stderr": "model-gateway run: litellm-Vibe/mistral-small-latest: the provider litellm-Vibe is not allowed (clients.opencode.providers: opencode-go, litellm-opencode-go, litellm-paid, litellm-free, litellm-vibe, litellm-vibe-study, litellm-local), and OpenCode’s pay-per-token models are never reached\n",
       "files": {
         "home/": null,
         "work/": null,
@@ -162,8 +162,8 @@
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"not-supported-yet\",\"message\":\"only vibe, agy, claude, opencode, hermes, codex can run a delegation, not \\\"pi\\\"\"}\n",
-      "stderr": "model-gateway run: only vibe, agy, claude, opencode, hermes, codex can run a delegation, not \"pi\"\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"not-supported-yet\",\"message\":\"only vibe, agy, claude, opencode, hermes, codex can run a delegation, not \\\"nope\\\"\"}\n",
+      "stderr": "model-gateway run: only vibe, agy, claude, opencode, hermes, codex can run a delegation, not \"nope\"\n",
       "files": {
         "home/": null,
         "work/": null,

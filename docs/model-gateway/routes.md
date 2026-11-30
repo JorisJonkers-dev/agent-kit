@@ -2,8 +2,7 @@
 
 Status: **accepted** (2026-11-30). It describes the target layout after Pi is retired and the
 model gateway, not the caller, picks the harness. Implemented in the gateway: the data model, the planner (`plan`,
-`models --json`) and the chain runner with its report and events (`run` by address). The profiles and tiers as chains, the
-Pi deletion and the LiteLLM keys are not yet; the `paid/` change in LiteLLM is JorisJonkers-dev/litellm#269. The owner's decisions are listed at the end.
+`models --json`) and the chain runner with its report and events (`run` by address). Pi is deleted from the gateway, critique and setup (ADR-0021). The LiteLLM keys are not yet; the `paid/` change in LiteLLM is JorisJonkers-dev/litellm#269. The owner's decisions are listed at the end.
 
 ## 1. The rules this layout follows
 
@@ -50,7 +49,7 @@ model    := family alias (deepseek-flash, glm-flash, mistral-large, ...) | exact
 
 - `opencode:paid/<m>` and `vibe:paid/<m>` are **filters**, not launcher choices. The chain is walked
   in the same order, but only that client's steps take part. They exist for tests and overrides.
-- `pi:...`, `pi-*` clients and `--harness pi` no longer exist and are refused as unknown harnesses.
+- Pi is deleted: a `pi` harness prefix, a Pi client and `--harness pi` no longer exist and are refused as unknown harnesses.
 - `claude` and `hermes` are not chain members. They are used only when the caller names
   them explicitly with `client` and `model`, as today (section 7). `agy` is a chain step only for
   `gemini-*` models and cannot be pinned with a harness prefix.

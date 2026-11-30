@@ -4,7 +4,7 @@
 
 use super::effort_image::{machine, FakeSbx};
 use super::machine::Machine;
-use super::sandbox::{answer, gateway_code, healthy, pi_request, sbx_env, Disk, Fixed, Sbx};
+use super::sandbox::{answer, gateway_code, healthy, launch_request, sbx_env, Disk, Fixed, Sbx};
 use crate::batch_command::BatchCommand;
 use crate::client_run::ClientRun;
 use crate::effort_image::record_path;
@@ -16,7 +16,7 @@ use crate::run_status::status;
 
 fn run(machine: &Machine, input: &str) -> Result<Value, GatewayError> {
     let _held = super::scenarios::EXEC_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    RunCommand { runtime: &machine.runtime, decision: None }.run(&parse(input).expect("JSON"))
+    RunCommand { runtime: &machine.runtime }.run(&parse(input).expect("JSON"))
 }
 
 fn claude_run(extra: &str) -> String {
@@ -174,7 +174,7 @@ fn every_check_that_needs_no_program_comes_first_so_an_effort_never_relaxes_the_
 
 fn batch(machine: &Machine, input: &str) -> Result<Value, GatewayError> {
     let _held = super::scenarios::EXEC_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let runs = RunCommand { runtime: &machine.runtime, decision: None };
+    let runs = RunCommand { runtime: &machine.runtime };
     BatchCommand { runtime: &machine.runtime, runs: &runs, progress: &|_| {} }.run(&parse(input).expect("JSON"))
 }
 
@@ -248,12 +248,10 @@ fn the_usage_text_describes_the_effort_field_and_how_to_list_the_levels() {
 // ---------------------------------------------------------------------------------------------------------------
 // The launch: the digest that runs is the digest that was checked
 
-const PI_DIGEST: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const IMAGE_DIGEST: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-fn pi_disk() -> Disk {
-    let disk = Disk::default();
-    disk.files.lock().expect("files").insert("/home/me/.pi/agent/models.json".to_string(), r#"{"providers":{"litellm-vibe":{"api":"openai-completions","apiKey":"literal-key","baseUrl":"http://localhost:4000/v1","models":[{"id":"glm-5.3"}]}}}"#.to_string());
-    disk
+fn owner_disk() -> Disk {
+    Disk::default()
 }
 
 /// A saved check of `client` at `digest`, as the gateway writes one.
@@ -264,9 +262,9 @@ fn saved(disk: &Disk, client: &str, digest: &str, found: bool) {
     disk.files.lock().expect("files").insert(path, body);
 }
 
-/// A Claude launch that asks for `effort`, on the image the Docker Hub listing resolves to (`PI_DIGEST`'s digest).
+/// A Claude launch that asks for `effort`, on the image the Docker Hub listing resolves to (`IMAGE_DIGEST`'s digest).
 fn with_effort() -> crate::client_run::ClientRunRequest {
-    let mut request = pi_request(RunClient::Claude, Some(RunMode::ReadOnly));
+    let mut request = launch_request(RunClient::Claude, Some(RunMode::ReadOnly));
     request.binary = "claude".to_string();
     request.launch.model = "claude-sonnet-5-5".to_string();
     request.launch.provider = None;
@@ -280,8 +278,8 @@ fn an_effort_goes_only_to_the_image_digest_that_was_checked_and_nothing_is_made_
     let mut env = sbx_env();
     env.insert("CLAUDE_CODE_OAUTH_TOKEN".to_string(), "synthetic-token-for-the-test".to_string());
     // The image a refresh picked is the checked one: the client is given the option.
-    let disk = pi_disk();
-    saved(&disk, "claude", PI_DIGEST, true);
+    let disk = owner_disk();
+    saved(&disk, "claude", IMAGE_DIGEST, true);
     let sbx = Sbx::new(healthy);
     let launched = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&with_effort());
     let calls = sbx.calls();
@@ -289,8 +287,8 @@ fn an_effort_goes_only_to_the_image_digest_that_was_checked_and_nothing_is_made_
     assert!(exec.contains(" claude ") && exec.contains(" --effort low"), "{exec}");
 
     // A digest nobody checked, a check that found no option, and no check at all are refused before sbx makes anything.
-    for (digest, found) in [("sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210", true), (PI_DIGEST, false)] {
-        let disk = pi_disk();
+    for (digest, found) in [("sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210", true), (IMAGE_DIGEST, false)] {
+        let disk = owner_disk();
         saved(&disk, "claude", digest, found);
         let sbx = Sbx::new(healthy);
         let (code, message) = gateway_code(ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&with_effort()).expect_err("refused"));
@@ -298,7 +296,7 @@ fn an_effort_goes_only_to_the_image_digest_that_was_checked_and_nothing_is_made_
         assert!(message.contains("effort low is refused for claude:claude-sonnet-5-5"), "{message}");
         assert!(sbx.calls().iter().all(|call| !call.starts_with("sbx create ") && !call.starts_with("sbx exec ")), "{:?}", sbx.calls());
     }
-    let disk = pi_disk();
+    let disk = owner_disk();
     let sbx = Sbx::new(healthy);
     let (code, message) = gateway_code(ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&with_effort()).expect_err("refused"));
     assert_eq!(code, "effort-refused");
@@ -306,9 +304,11 @@ fn an_effort_goes_only_to_the_image_digest_that_was_checked_and_nothing_is_made_
     assert!(sbx.calls().iter().all(|call| !call.starts_with("sbx create ")));
 
     // A launch that asks for no effort reads no check at all.
-    let disk = pi_disk();
+    let disk = owner_disk();
     let sbx = Sbx::new(healthy);
-    ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&pi_request(RunClient::Pi, Some(RunMode::ReadOnly))).expect("a run");
+    let mut request = with_effort();
+    request.launch.effort = None;
+    ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&request).expect("a run");
     let _ = answer("", "", 0);
 }
 

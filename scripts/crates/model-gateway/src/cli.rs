@@ -10,7 +10,7 @@ use crate::ports::Runtime;
 pub const USAGE: &str = r#"usage: model-gateway models [--json '{"repo": "/path/to/repo"}' | --input FILE] [--free]
        model-gateway catalog [--repo PATH] [--route ROUTE] [--status STATUS] [--modality MODALITY] [--free] [--json]
        model-gateway usage --json '{"days": 7, "workflow": "spec-293"}'
-       model-gateway matrix [--json '{"live": true, "roles": ["red-team"], "harnesses": ["pi"], "repo": "/path"}']
+       model-gateway matrix [--json '{"live": true, "roles": ["red-team"], "harnesses": ["opencode"], "repo": "/path"}']
        model-gateway run --json '{"workflow": "spec-293", "client": "vibe",
                                  "model": "glm-5-3", "mode": "read-only",
                                  "prompt": "read this", "repo": "/path/to/repo"}'
@@ -18,7 +18,7 @@ pub const USAGE: &str = r#"usage: model-gateway models [--json '{"repo": "/path/
                                  "model": "claude-sonnet-5-5", "mode": "write",
                                  "prompt": "add the flag", "repo": "/path/to/repo",
                                  "base": "main", "check": "npm test"}'
-       model-gateway run --profile red-team --harness pi --json '{"workflow": "spec-293",
+       model-gateway run --profile red-team --harness opencode --json '{"workflow": "spec-293",
                                  "mode": "read-only", "prompt": "...",
                                  "narrow": {"writer_family": "anthropic"}}'
        model-gateway run --tier tier-free --json '{"workflow": "spec-293", "mode": "read-only",
@@ -132,22 +132,14 @@ and is refused the same way when that model does not accept it.
 Instead of "client" and "model", a run may name a delegation role: --profile
 ROLE (or "profile") and --harness H (or "harness"), where the role is a
 delegation profile (research, implement, critique, red-team, refute, triage, or
-any other `models` lists) and the harness is pi (the default route of a role),
-claude, codex, agy, vibe, hermes or a Pi route such as pi-paid. The
+any other `models` lists) and the harness is
+claude, codex, agy, vibe, opencode or hermes. The
 gateway picks the cheapest model the role leaves on that harness for the
 repository, and refuses with the reason when it leaves none.
-A run may instead name a LiteLLM tier: --tier T (or "tier") where T is tier-free, tier-vibe,
-tier-go-cheap, tier-strong-open or tier-review, the tiers the defaults state (rendered from the
-tier policy in the litellm repository, registry/litellm-tiers.json). The tier is a model name the
-proxy serves, so the run goes through the Pi route whose key holds the tier and sends the tier's
-name as the model; LiteLLM walks the tier's chain. A tier the defaults do not state is refused
-with "unknown-tier", never defaulted, and a tier is not combined with a profile, harness, client
-or model.
-A tier is chosen by what is left of its quota (docs/model-gateway/quota-tiers.md): at 80% of a
-window of the plan it draws on (Go's 5 hours, week or 30-day cycle, or an account's monthly cap), the
-run drops to the next cheaper tier on the ladder tier-free, tier-vibe, tier-go-cheap,
-tier-strong-open, never to a dearer one. The ledger line's "tier_decision" says what was asked for,
-what was chosen, why, and the signals read. A tier takes only "settings.quota.parallel" runs at once.
+A run may instead name a tier: --tier T (or "tier") where T is one of the tiers the defaults state
+(tier-free, tier-vibe, tier-go-cheap, tier-strong-open or tier-review). A tier is a chain the gateway
+walks, so it stands where "model" stands (`"model": "tier-review"` is the same run) and is not combined
+with a profile, harness, client or model.
 The workflow's life, the data policy and the client model's read-only proof are
 checked before anything is launched; a model without a passing proof (every one
 but a proven Vibe or Antigravity model) works in a throwaway worktree of the

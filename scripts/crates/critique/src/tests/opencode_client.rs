@@ -245,7 +245,7 @@ fn a_critic_is_launched_read_only_on_the_model_and_its_report_carries_the_stream
     assert_eq!((report.exit_code, report.charged_usd, report.export_path.as_str()), (0, 0.002, "/c/result.json"), "{:?}", process.seen());
     assert!(matches!(report.outcome, CriticOutcome::Ok { cost_usd: Some(_), .. }), "{:?}", report.outcome);
     assert_eq!(report.tokens, Some(CriticTokens { cached: 40.0, input: 140.0, output: 15.0 }));
-    assert_eq!((report.vibe_cost_usd, report.search_failure, report.routing), (None, None, None));
+    assert_eq!((report.vibe_cost_usd, report.search_failure), (None, None));
     assert_eq!(report.tool_calls.iter().map(|call| (call.tool.as_str(), call.status.as_str())).collect::<Vec<_>>(), [("read", "completed")]);
     let saved = parse(&files.read_text("/c/result.json").unwrap()).unwrap();
     assert_eq!(saved.as_object().unwrap().get("cost_usd"), Some(&model_gateway::json::Value::Num(0.002)));
@@ -340,4 +340,16 @@ fn the_critic_clients_dispatch_an_opencode_critic_to_its_own_client() {
     let roster = roster_critic();
     let report = review_with(&runtime, &launch(&roster, CriticToolset::OpenCode)).unwrap_or_else(|error| panic!("{}", error.message));
     assert_eq!(failure(report.outcome).0, "no-findings-block");
+}
+
+#[test]
+fn a_path_reaches_outside_the_packet_by_how_it_resolves_lexically() {
+    use crate::packet_paths::outside_packet;
+    let root = "/runs/c1/packet";
+    for inside in ["tree/../tree/a.ts", "./a/./b", "@tree/a.ts", "/runs/c1/packet", "/runs/c1/packet/tree/b.ts"] {
+        assert!(!outside_packet(inside, root), "{inside}");
+    }
+    for outside in ["..", "a/../../b", "@/etc/passwd", "~", "/runs/c1/packet/../secret", "/runs/c1/packetx", "/runs", "/../runs/c1/packet/a"] {
+        assert!(outside_packet(outside, root), "{outside}");
+    }
 }

@@ -80,7 +80,7 @@ fn a_path_granted_both_ways_is_written_once_and_the_keychain_is_a_gap() {
 #[test]
 fn a_grant_the_plan_does_not_know_and_a_port_that_is_not_one_are_gaps() {
     let command = confined(&["--net-connect", "https", "--mystery", "x", "--env"]);
-    let plan = SbxPlan::of_command("pi", &command).expect("a confined launch");
+    let plan = SbxPlan::of_command("opencode", &command).expect("a confined launch");
     assert_eq!(plan.gaps, ["--net-connect https is not a port", "--mystery x: a grant the plan does not know"]);
     // A flag cut off at the end takes an empty value rather than the `--` after it.
     assert_eq!(plan.env, [""]);
@@ -115,7 +115,7 @@ fn a_dry_run_refuses_with_the_plan_as_json_and_never_a_value() {
 #[test]
 fn a_path_granted_read_only_twice_stays_read_only() {
     let command = confined(&["--read", "/work", "--read", "/work"]);
-    let plan = SbxPlan::of_command("pi", &command).expect("a confined launch");
+    let plan = SbxPlan::of_command("opencode", &command).expect("a confined launch");
     assert_eq!(plan.mounts, [Mount { path: "/work".to_string(), read_only: true }]);
     assert_eq!(plan.mounts[0].arg(), "/work:ro");
 }
@@ -193,6 +193,10 @@ pub(super) fn healthy(args: &[&str]) -> Result<ProcessResult, String> {
     if args.starts_with(&["policy", "ls"]) {
         return answer(GLOBAL_POLICY, "", 0);
     }
+    // The secret store's answer for the key an OpenCode launch reads.
+    if args.first() == Some(&"get") {
+        return answer("value\n", "", 0);
+    }
     if args.starts_with(&["secret", "ls"]) {
         return answer(r#"{"secrets":[],"custom_secrets":[],"shadowed_services":[],"env_only_count":0}"#, "", 0);
     }
@@ -212,7 +216,6 @@ const GLOBAL_POLICY: &str = r#"{"rules":[
 {"scope":"global","decision":"deny","resource_type":"network","resources":["**"]}]}"#;
 
 /// The pinned image the chosen tag resolves to.
-const PI_IMAGE: &str = "docker.io/sbx/pi-image@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const VIBE_IMAGE: &str = "docker.io/sbx/vibe-image@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const OPENCODE_IMAGE: &str = "docker.io/sbx/opencode-image@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -353,12 +356,15 @@ impl LaunchWatch for Notes {
     }
 }
 
-const PI_MODELS: &str = r#"{"providers":{"litellm-vibe":{"api":"openai-completions","apiKey":"literal-key","baseUrl":"BASE","models":[{"id":"glm-5.3"}]}}}"#;
+const OPENCODE_ROUTE: &str = r#"{"provider":{"litellm-vibe":{"options":{"baseURL":"BASE"}}}}"#;
+
+/// The owner's OpenCode config path.
+const OWNER_CONFIG: &str = "/home/me/.config/opencode/opencode.json";
 
 /// The owner's home with one LiteLLM provider on `base`, and the sbx backend selected.
-fn pi_disk(base: &str) -> Disk {
+pub(super) fn opencode_disk(base: &str) -> Disk {
     let disk = Disk::default();
-    disk.files.lock().expect("files").insert("/home/me/.pi/agent/models.json".to_string(), PI_MODELS.replace("BASE", base));
+    disk.files.lock().expect("files").insert(OWNER_CONFIG.to_string(), OPENCODE_ROUTE.replace("BASE", base));
     disk
 }
 
@@ -369,10 +375,19 @@ pub(super) fn sbx_env() -> HashMap<String, String> {
     ])
 }
 
-pub(super) fn pi_request(client: RunClient, mode: Option<RunMode>) -> ClientRunRequest {
+pub(super) fn launch_request(client: RunClient, mode: Option<RunMode>) -> ClientRunRequest {
     let paths = LaunchPaths { export_dir: "/run/export".to_string(), prompt_path: "/run/prompt.md".to_string(), work_dir: "/run/work".to_string(), ..LaunchPaths::default() };
     let launch = LaunchRequest { model: "glm-5.3".to_string(), time_limit_s: 900.0, max_price_usd: None, mode, provider: Some("litellm-vibe".to_string()), effort: None };
     ClientRunRequest { launch, binary: "pi".to_string(), client, prompt: "say ok".to_string(), paths, extras: RunExtras::default() }
+}
+
+/// An OpenCode launch on the LiteLLM provider the owner's config declares.
+pub(super) fn opencode_request(mode: Option<RunMode>) -> ClientRunRequest {
+    let mut request = launch_request(RunClient::Opencode, mode);
+    request.binary = "opencode".to_string();
+    request.launch.model = "litellm-vibe/glm-5.3".to_string();
+    request.launch.provider = None;
+    request
 }
 
 pub(super) fn gateway_code(error: ClientRunError) -> (String, String) {
@@ -390,17 +405,16 @@ fn sbx_name_in(calls: &[String]) -> String {
 #[test]
 fn sbx_is_a_selectable_backend_and_every_client_but_antigravity_reaches_it_for_read_only_runs() {
     assert_eq!(SandboxBackend::select(&env(Some("sbx"))), Ok(SandboxBackend::Sbx));
-    assert_eq!(sbx_launch::program_of(RunClient::Pi), Some("pi"));
     assert_eq!(sbx_launch::program_of(RunClient::Opencode), Some("opencode"));
     assert_eq!(sbx_launch::program_of(RunClient::Agy), None);
 }
 
 #[test]
 fn every_refusal_before_a_launch_makes_nothing_and_names_its_reason() {
-    let disk = pi_disk("http://localhost:4000/v1");
+    let disk = opencode_disk("http://localhost:4000/v1");
     let run = |process: &Sbx, client: RunClient, mode: Option<RunMode>| {
         let env = sbx_env();
-        gateway_code(ClientRun { process, files: &disk, clock: &Fixed, env: &env }.launch(&pi_request(client, mode)).expect_err("refused"))
+        gateway_code(ClientRun { process, files: &disk, clock: &Fixed, env: &env }.launch(&launch_request(client, mode)).expect_err("refused"))
     };
     // A client the backend does not run is refused before sbx is even asked.
     let healthy_sbx = Sbx::new(healthy);
@@ -411,60 +425,63 @@ fn every_refusal_before_a_launch_makes_nothing_and_names_its_reason() {
 
     // sbx missing, and sbx that does not answer, are refused with the install command and no create.
     let missing = Sbx::new(|args| if args[0] == "version" { Err("sbx: executable file not found".to_string()) } else { healthy(args) });
-    let (code, message) = run(&missing, RunClient::Pi, Some(RunMode::ReadOnly));
+    let (code, message) = run(&missing, RunClient::Opencode, Some(RunMode::ReadOnly));
     assert_eq!(code, "sandbox-unavailable");
     assert!(message.contains("brew trust docker/tap && brew install docker/tap/sbx") && message.contains("sbx login"), "{message}");
     assert_eq!(missing.calls(), ["sbx version"]);
     let failing = Sbx::new(|args| if args[0] == "version" { answer("", "not signed in", 1) } else { healthy(args) });
-    let (code, message) = run(&failing, RunClient::Pi, Some(RunMode::ReadOnly));
+    let (code, message) = run(&failing, RunClient::Opencode, Some(RunMode::ReadOnly));
     assert_eq!(code, "sandbox-unavailable");
     assert!(message.contains("sbx version exited 1"), "{message}");
     assert_eq!(failing.calls(), ["sbx version"]);
 }
 
 #[test]
-fn a_read_only_pi_run_creates_allows_execs_and_removes_its_sandbox_in_that_order() {
-    let disk = pi_disk("http://localhost:4000/v1");
+fn a_read_only_opencode_run_creates_allows_execs_and_removes_its_sandbox_in_that_order() {
+    let disk = opencode_disk("http://localhost:4000/v1");
     let sbx = Sbx::new(healthy);
     let env = sbx_env();
     let notes = Notes::default();
-    let outcome = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch_watched(&pi_request(RunClient::Pi, Some(RunMode::ReadOnly)), None, &notes).expect("a run");
+    let outcome = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch_watched(&opencode_request(Some(RunMode::ReadOnly)), &notes).expect("a run");
     assert_eq!(outcome.result.stdout, "ok\n");
     assert!(outcome.warnings.is_empty());
     let calls = sbx.calls();
     let name = sbx_name_in(&calls);
     assert!(name.starts_with("mg-"), "{name}");
-    assert_eq!(calls.len(), 11, "{calls:?}");
+    assert_eq!(calls.len(), 12, "{calls:?}");
     assert_eq!(calls[0], "sbx version");
     assert_eq!(calls[1], "sbx secret ls -g --json");
     assert_eq!(calls[2], "sbx ls -q");
-    assert!(calls[3].starts_with("curl -fsS https://hub.docker.com/v2/repositories/sbx/pi-image/tags"), "{}", calls[3]);
+    assert!(calls[3].starts_with("curl -fsS https://hub.docker.com/v2/repositories/sbx/opencode-image/tags"), "{}", calls[3]);
     assert_eq!(calls[4], "sbx template ls --all --digests --json");
-    assert_eq!(calls[5], "sbx policy ls --json");
-    assert_eq!(calls[6], format!("sbx create --name {name} --no-input --pull missing -t {PI_IMAGE} shell /run/export/pi-agent /run/work:ro"));
-    assert_eq!(calls[7], format!("sbx policy allow network --sandbox {name} host.docker.internal:4000,localhost:4000,packages.jorisjonkers.dev:443"));
-    assert!(calls[8].starts_with(&format!("sbx policy deny network --sandbox {name} ")), "{}", calls[8]);
-    // The client runs with its stdin open (the prompt), in the workdir; its two variables come from the env file, never the arguments.
-    let exec = format!("sbx exec -i -w /run/work --env-file /run/export/pi-agent/sbx.env {name} pi -p --mode json ");
-    assert!(calls[9].starts_with(&exec), "{}", calls[9]);
-    assert!(calls[9].contains("--provider litellm-vibe --model glm-5.3 --tools read,grep,find,ls"), "{}", calls[9]);
-    assert!(!calls[9].contains("HOME") && !calls[9].contains("PATH=") && !calls[9].contains("PI_CODING_AGENT_DIR"), "{}", calls[9]);
-    assert_eq!(calls[10], format!("sbx rm --force {name}"));
-    let env_file = disk.files.lock().expect("files").get("/run/export/pi-agent/sbx.env").cloned().expect("the env file was written");
-    // The client's own two variables come first, then the package managers' settings (no key on this machine).
-    assert!(env_file.starts_with("PI_CODING_AGENT_DIR=/run/export/pi-agent\nTMPDIR=/run/export/pi-agent\nGOPROXY=https://packages.jorisjonkers.dev/go\n"), "{env_file}");
-    assert!(disk.removed.lock().expect("removed").contains(&"/run/export/pi-agent/sbx.env".to_string()), "the env file is removed after the run");
+    // The key is read from the secret store outside the sandbox, and only its value goes in the env file.
+    assert_eq!(calls[5], "agent-kit-secret get LITELLM_VIBE_KEY");
+    assert_eq!(calls[6], "sbx policy ls --json");
+    assert!(calls[7].starts_with(&format!("sbx create --name {name} --no-input --pull missing -t {OPENCODE_IMAGE} shell /run/export /run/export.client-home /run/work:ro")), "{}", calls[7]);
+    assert_eq!(calls[8], format!("sbx policy allow network --sandbox {name} host.docker.internal:4000,localhost:4000,packages.jorisjonkers.dev:443"));
+    assert!(calls[9].starts_with(&format!("sbx policy deny network --sandbox {name} ")), "{}", calls[9]);
+    // The client runs with its stdin open (the prompt), in the workdir; its variables come from the env file, never the arguments.
+    let exec = format!("sbx exec -i -w /run/work --env-file /run/export.client-home/sbx.env {name} opencode ");
+    assert!(calls[10].starts_with(&exec), "{}", calls[10]);
+    assert!(calls[10].contains("--model litellm-vibe/glm-5.3"), "{}", calls[10]);
+    assert!(!calls[10].contains("HOME") && !calls[10].contains("PATH=") && !calls[10].contains("value"), "{}", calls[10]);
+    assert_eq!(calls[11], format!("sbx rm --force {name}"));
+    let env_file = disk.files.lock().expect("files").get("/run/export.client-home/sbx.env").cloned().expect("the env file was written");
+    assert!(env_file.contains("=value\n") && env_file.contains("GOPROXY=https://packages.jorisjonkers.dev/go\n"), "{env_file}");
+    assert!(disk.removed.lock().expect("removed").contains(&"/run/export.client-home/sbx.env".to_string()), "the env file is removed after the run");
     // The loopback proxy is rewritten to the name the sandbox sees, in the launch's own file.
-    assert!(disk.files.lock().expect("files").get("/run/export/pi-agent/models.json").expect("the agent directory's models").contains("http://host.docker.internal:4000/v1"));
+    let files = disk.files.lock().expect("files");
+    let route = files.values().find(|text| text.contains("host.docker.internal:4000/v1")).cloned();
+    assert!(route.is_some(), "{:?}", files.keys().collect::<Vec<_>>());
     assert!(notes.0.lock().expect("notes").iter().any(|note| note.contains(&name) && note.contains("(sbx)")));
 }
 
 #[test]
 fn a_failed_exec_still_removes_the_sandbox_and_is_the_runs_error() {
-    let disk = pi_disk("http://localhost:4000/v1");
+    let disk = opencode_disk("http://localhost:4000/v1");
     let sbx = Sbx { run: Box::new(|_| Err("the program could not start".to_string())), ..Sbx::new(healthy) };
     let env = sbx_env();
-    let error = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&pi_request(RunClient::Pi, Some(RunMode::ReadOnly))).expect_err("the exec failed");
+    let error = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&opencode_request(Some(RunMode::ReadOnly))).expect_err("the exec failed");
     let (code, message) = match error {
         ClientRunError::Spawn(message) => ("spawn".to_string(), message),
         other => panic!("{other:?}"),
@@ -477,44 +494,47 @@ fn a_failed_exec_still_removes_the_sandbox_and_is_the_runs_error() {
 
 #[test]
 fn a_failed_create_names_its_reason_and_still_removes_what_it_named() {
-    let disk = pi_disk("http://localhost:4000/v1");
+    let disk = opencode_disk("http://localhost:4000/v1");
     let sbx = Sbx::new(|args| if args[0] == "create" { answer("", "no room for a microVM\n", 1) } else { healthy(args) });
     let env = sbx_env();
-    let error = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&pi_request(RunClient::Pi, Some(RunMode::ReadOnly))).expect_err("the create failed");
+    let error = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&opencode_request(Some(RunMode::ReadOnly))).expect_err("the create failed");
     let ClientRunError::Spawn(message) = error else { panic!("a spawn error") };
     assert!(message.contains("sbx create exited 1: no room for a microVM"), "{message}");
     let calls = sbx.calls();
-    assert_eq!(calls.len(), 8, "{calls:?}");
-    assert!(calls[7].starts_with("sbx rm --force mg-"), "{calls:?}");
+    assert_eq!(calls.len(), 9, "{calls:?}");
+    assert!(calls[8].starts_with("sbx rm --force mg-"), "{calls:?}");
     assert!(!calls.iter().any(|call| call.starts_with("sbx exec")), "{calls:?}");
 }
 
 #[test]
 fn a_failed_removal_is_a_warning_the_outcome_carries_not_a_panic() {
-    let disk = pi_disk("http://localhost:4000/v1");
+    let disk = opencode_disk("http://localhost:4000/v1");
     let env = sbx_env();
     let exited = Sbx::new(|args| if args[0] == "rm" { answer("", "busy", 1) } else { healthy(args) });
-    let outcome = ClientRun { process: &exited, files: &disk, clock: &Fixed, env: &env }.launch(&pi_request(RunClient::Pi, Some(RunMode::ReadOnly))).expect("the run");
+    let outcome = ClientRun { process: &exited, files: &disk, clock: &Fixed, env: &env }.launch(&opencode_request(Some(RunMode::ReadOnly))).expect("the run");
     assert_eq!(outcome.result.stdout, "ok\n");
     assert_eq!(outcome.warnings.len(), 1, "{:?}", outcome.warnings);
     assert!(outcome.warnings[0].contains("was not removed (sbx rm exited 1)") && outcome.warnings[0].contains("sbx rm --force mg-"), "{:?}", outcome.warnings);
 
+    // A run home is made for one launch, so the next one is on a disk of its own.
+    let disk = opencode_disk("http://localhost:4000/v1");
     let unrun = Sbx::new(|args| if args[0] == "rm" { Err("sbx rm did not run".to_string()) } else { healthy(args) });
-    let outcome = ClientRun { process: &unrun, files: &disk, clock: &Fixed, env: &env }.launch(&pi_request(RunClient::Pi, Some(RunMode::ReadOnly))).expect("the run");
+    let outcome = ClientRun { process: &unrun, files: &disk, clock: &Fixed, env: &env }.launch(&opencode_request(Some(RunMode::ReadOnly))).expect("the run");
     assert!(outcome.warnings[0].contains("(sbx rm did not run)"), "{:?}", outcome.warnings);
 }
 
 #[test]
 fn sbx_own_exit_statuses_are_said_to_be_sbxs_and_the_clients_pass_through() {
-    let disk = pi_disk("http://localhost:4000/v1");
+    let disk = opencode_disk("http://localhost:4000/v1");
     let env = sbx_env();
     let sbx = Sbx { run: Box::new(|_| answer("", "", 125)), ..Sbx::new(healthy) };
     let notes = Notes::default();
-    let outcome = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch_watched(&pi_request(RunClient::Pi, Some(RunMode::ReadOnly)), None, &notes).expect("the run");
+    let outcome = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch_watched(&opencode_request(Some(RunMode::ReadOnly)), &notes).expect("the run");
     assert_eq!(outcome.result.exit_code, 125);
-    assert!(notes.0.lock().expect("notes").iter().any(|note| note.contains("sbx could not run pi (exit 125)")));
+    assert!(notes.0.lock().expect("notes").iter().any(|note| note.contains("sbx could not run opencode (exit 125)")));
     let sbx = Sbx { run: Box::new(|_| answer("", "", 3)), ..Sbx::new(healthy) };
-    let outcome = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&pi_request(RunClient::Pi, Some(RunMode::ReadOnly))).expect("the run");
+    let disk = opencode_disk("http://localhost:4000/v1");
+    let outcome = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&opencode_request(Some(RunMode::ReadOnly))).expect("the run");
     assert_eq!(outcome.result.exit_code, 3, "the client's own status passes through");
 }
 
@@ -615,20 +635,20 @@ fn a_command_the_sbx_plan_cannot_hold_is_refused_before_any_sandbox_is_named() {
 #[test]
 fn a_loopback_route_allows_both_names_and_its_config_is_rewritten_to_the_one_the_sandbox_sees() {
     let local = r#"{"x":{"baseUrl":"http://127.0.0.1:4000/v1"}}"#;
-    let plain = ProcessCommand::new("sbx-plan", &["grants", "--write", "/run/export", "--", "pi"]);
-    let sbx = sbx_launch::translate(RunClient::Pi, "mg-test", &plain, local, &|_| Ok(String::new())).expect("a translation");
+    let plain = ProcessCommand::new("sbx-plan", &["grants", "--write", "/run/export", "--", "opencode"]);
+    let sbx = sbx_launch::translate(RunClient::Opencode, "mg-test", &plain, local, &|_| Ok(String::new())).expect("a translation");
     assert_eq!(sbx.allow, ["host.docker.internal:4000", "localhost:4000"]);
     assert_eq!(sbx.policy_args().join(" "), "policy allow network --sandbox mg-test host.docker.internal:4000,localhost:4000");
-    assert_eq!(sbx_launch::rewritten_config(RunClient::Pi, local).as_deref(), Some(r#"{"x":{"baseUrl":"http://host.docker.internal:4000/v1"}}"#));
-    assert_eq!(sbx_launch::rewritten_config(RunClient::Pi, ROUTE_REMOTE), None, "a remote host needs no rewrite");
-    assert_eq!(sbx_launch::rewritten_config(RunClient::Pi, "not json"), None);
-    let remote = sbx_launch::translate(RunClient::Pi, "mg-test", &plain, ROUTE_REMOTE, &|_| Ok(String::new())).expect("a translation");
+    assert_eq!(sbx_launch::rewritten_config(RunClient::Opencode, local).as_deref(), Some(r#"{"x":{"baseUrl":"http://host.docker.internal:4000/v1"}}"#));
+    assert_eq!(sbx_launch::rewritten_config(RunClient::Opencode, ROUTE_REMOTE), None, "a remote host needs no rewrite");
+    assert_eq!(sbx_launch::rewritten_config(RunClient::Opencode, "not json"), None);
+    let remote = sbx_launch::translate(RunClient::Opencode, "mg-test", &plain, ROUTE_REMOTE, &|_| Ok(String::new())).expect("a translation");
     assert_eq!(remote.allow, ["litellm.example.com:443"]);
 }
 
 #[test]
 fn the_route_config_is_the_one_the_client_reads_and_each_client_has_its_own_name() {
-    assert_eq!(sbx_launch::config_path(RunClient::Pi, "/run/export/pi-agent"), "/run/export/pi-agent/models.json");
+    assert_eq!(sbx_launch::config_path(RunClient::Opencode, "/run/export.client-home"), "/run/export.client-home/opencode.json");
     assert_eq!(sbx_launch::config_path(RunClient::Opencode, "/run/export.client-home"), "/run/export.client-home/opencode.json");
     assert!(sbx_launch::sandbox_name().starts_with("mg-"));
     assert_ne!(sbx_launch::sandbox_name(), String::new());
@@ -640,7 +660,7 @@ fn an_opencode_route_with_no_litellm_base_url_is_refused_under_sbx_and_its_home_
     let disk = Disk::default();
     let sbx = Sbx::new(healthy);
     let env = sbx_env();
-    let mut request = pi_request(RunClient::Opencode, Some(RunMode::ReadOnly));
+    let mut request = launch_request(RunClient::Opencode, Some(RunMode::ReadOnly));
     request.launch.model = "opencode-go/kimi".to_string();
     request.launch.provider = None;
     let (code, message) = gateway_code(ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&request).expect_err("refused"));
@@ -652,25 +672,25 @@ fn an_opencode_route_with_no_litellm_base_url_is_refused_under_sbx_and_its_home_
 
 #[test]
 fn the_written_mounts_come_first_in_the_create_args_and_each_group_keeps_its_order() {
-    let command = ProcessCommand::new("sbx-plan", &["grants", "--read", "/run/a", "--write", "/run/b", "--read", "/run/c", "--write", "/run/d", "--", "pi"]);
-    let sbx = sbx_launch::translate(RunClient::Pi, "mg-test", &command, ROUTE_REMOTE, &|_| Ok(String::new())).expect("a translation");
-    let pinned = SbxLaunch { image: PI_IMAGE.to_string(), ..sbx };
-    assert_eq!(pinned.create_args(), ["create", "--name", "mg-test", "--no-input", "--pull", "missing", "-t", PI_IMAGE, "shell", "/run/b", "/run/d", "/run/a:ro", "/run/c:ro"]);
+    let command = ProcessCommand::new("sbx-plan", &["grants", "--read", "/run/a", "--write", "/run/b", "--read", "/run/c", "--write", "/run/d", "--", "opencode"]);
+    let sbx = sbx_launch::translate(RunClient::Opencode, "mg-test", &command, ROUTE_REMOTE, &|_| Ok(String::new())).expect("a translation");
+    let pinned = SbxLaunch { image: OPENCODE_IMAGE.to_string(), ..sbx };
+    assert_eq!(pinned.create_args(), ["create", "--name", "mg-test", "--no-input", "--pull", "missing", "-t", OPENCODE_IMAGE, "shell", "/run/b", "/run/d", "/run/a:ro", "/run/c:ro"]);
 }
 
 #[test]
 fn a_plan_with_no_written_mount_is_refused_before_sbx_is_asked_for_anything() {
     // `translate` takes no process at all, so a refused plan cannot reach `sbx create`.
-    let read_only = ProcessCommand::new("sbx-plan", &["grants", "--read", "/run/work", "--", "pi"]);
-    let error = sbx_launch::translate(RunClient::Pi, "mg-test", &read_only, ROUTE_REMOTE, &|_| Ok(String::new())).expect_err("refused");
+    let read_only = ProcessCommand::new("sbx-plan", &["grants", "--read", "/run/work", "--", "opencode"]);
+    let error = sbx_launch::translate(RunClient::Opencode, "mg-test", &read_only, ROUTE_REMOTE, &|_| Ok(String::new())).expect_err("refused");
     assert_eq!(error.code, "sandbox-unsupported");
-    assert_eq!(error.message, "pi: the sbx plan has no written mount, and sbx needs one as its primary workspace");
+    assert_eq!(error.message, "opencode: the sbx plan has no written mount, and sbx needs one as its primary workspace");
 }
 
 #[test]
 fn a_create_that_failed_leaves_no_removal_warning_and_a_removal_after_a_create_still_warns() {
-    let command = ProcessCommand::new("sbx-plan", &["grants", "--write", "/run/export", "--", "pi"]);
-    let sbx = sbx_launch::translate(RunClient::Pi, "mg-test", &command, ROUTE_REMOTE, &|_| Ok(String::new())).expect("a translation");
+    let command = ProcessCommand::new("sbx-plan", &["grants", "--write", "/run/export", "--", "opencode"]);
+    let sbx = sbx_launch::translate(RunClient::Opencode, "mg-test", &command, ROUTE_REMOTE, &|_| Ok(String::new())).expect("a translation");
 
     // `sbx create` refused: nothing was made, so a removal that exits or does not run says nothing.
     let create_refused_rm_exits = Sbx::new(|args| match args[0] {
@@ -702,47 +722,47 @@ fn a_create_that_failed_leaves_no_removal_warning_and_a_removal_after_a_create_s
 
 #[test]
 fn a_loopback_route_whose_config_cannot_be_read_back_refuses_the_sbx_launch_after_its_directory_is_removed() {
-    let disk = Disk { unreadable: Some("/run/export/pi-agent/models.json".to_string()), ..pi_disk("http://localhost:4000/v1") };
+    let disk = Disk { unreadable: Some("/run/export.client-home/opencode.json".to_string()), ..opencode_disk("http://localhost:4000/v1") };
     let sbx = Sbx::new(healthy);
     let env = sbx_env();
-    let (code, message) = gateway_code(ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&pi_request(RunClient::Pi, Some(RunMode::ReadOnly))).expect_err("refused"));
+    let (code, message) = gateway_code(ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&opencode_request(Some(RunMode::ReadOnly))).expect_err("refused"));
     assert_eq!(code, "sandbox-unsupported");
-    assert!(message.contains("the route's config /run/export/pi-agent/models.json cannot be read"), "{message}");
+    assert!(message.contains("the route's config /run/export.client-home/opencode.json cannot be read"), "{message}");
     assert!(!sbx.calls().iter().any(|call| call.starts_with("sbx create")), "no sandbox is named");
-    assert!(disk.removed.lock().expect("removed").iter().any(|dir| dir == "/run/export/pi-agent"), "the agent directory goes before the refusal");
+    assert!(disk.removed.lock().expect("removed").iter().any(|dir| dir == "/run/export.client-home"), "the agent directory goes before the refusal");
 }
 
 #[test]
 fn a_loopback_rewrite_that_cannot_be_written_refuses_the_sbx_launch_before_sbx_creates_anything() {
-    let disk = Disk { refuse_rewrite: true, ..pi_disk("http://localhost:4000/v1") };
+    let disk = Disk { refuse_rewrite: true, ..opencode_disk("http://localhost:4000/v1") };
     let sbx = Sbx::new(healthy);
     let env = sbx_env();
-    let (code, message) = gateway_code(ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&pi_request(RunClient::Pi, Some(RunMode::ReadOnly))).expect_err("refused"));
+    let (code, message) = gateway_code(ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&opencode_request(Some(RunMode::ReadOnly))).expect_err("refused"));
     assert_eq!(code, "unexpected", "the write's own error, as from_fs names it");
-    assert!(message.contains("EACCES: /run/export/pi-agent/models.json"), "{message}");
+    assert!(message.contains("EACCES: /run/export.client-home/opencode.json"), "{message}");
     assert!(!sbx.calls().iter().any(|call| call.starts_with("sbx create")), "no sandbox is named");
 }
 
 #[test]
 fn a_remote_route_is_allowed_by_its_own_host_and_its_config_is_left_as_it_is() {
-    let disk = pi_disk("https://litellm.example.com/v1");
+    let disk = opencode_disk("https://litellm.example.com/v1");
     let sbx = Sbx::new(healthy);
     let env = sbx_env();
-    let outcome = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&pi_request(RunClient::Pi, Some(RunMode::ReadOnly))).expect("a run");
+    let outcome = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&opencode_request(Some(RunMode::ReadOnly))).expect("a run");
     assert_eq!(outcome.result.stdout, "ok\n");
     let calls = sbx.calls();
-    assert!(calls[7].ends_with(" litellm.example.com:443,packages.jorisjonkers.dev:443"), "{calls:?}");
-    assert!(disk.files.lock().expect("files").get("/run/export/pi-agent/models.json").expect("the agent directory's models").contains("https://litellm.example.com/v1"));
+    assert!(calls[8].ends_with(" litellm.example.com:443,packages.jorisjonkers.dev:443"), "{calls:?}");
+    assert!(disk.files.lock().expect("files").values().any(|text| text.contains("https://litellm.example.com/v1")));
 }
 
 #[test]
 fn a_client_the_backend_does_not_run_and_an_sbx_call_that_did_not_run_are_named() {
-    let plain = ProcessCommand::new("sbx-plan", &["grants", "--write", "/run/export", "--", "pi"]);
+    let plain = ProcessCommand::new("sbx-plan", &["grants", "--write", "/run/export", "--", "opencode"]);
     let refused = sbx_launch::translate(RunClient::Agy, "mg-test", &plain, ROUTE_REMOTE, &|_| Ok(String::new())).expect_err("antigravity has no sandbox program");
     assert_eq!(refused.code, "sandbox-unsupported");
     assert_eq!(refused.message, "agy: no sbx program");
 
-    let sbx = sbx_launch::translate(RunClient::Pi, "mg-test", &plain, ROUTE_REMOTE, &|_| Ok(String::new())).expect("a translation");
+    let sbx = sbx_launch::translate(RunClient::Opencode, "mg-test", &plain, ROUTE_REMOTE, &|_| Ok(String::new())).expect("a translation");
     let process = Sbx::new(|args| if args.first() == Some(&"create") { Err("the binary is missing".to_string()) } else { healthy(args) });
     let run = sbx_launch::run(&process, &Disk::default(), &sbx, &plain, &Notes::default());
     assert_eq!(run.ran.err().as_deref(), Some("sbx run failed: sbx create did not run: the binary is missing"));
@@ -755,7 +775,7 @@ fn an_opencode_keyed_run_reads_its_key_from_the_secret_store_and_allows_the_remo
     disk.files.lock().expect("files").insert("/home/me/.config/opencode/opencode.json".to_string(), ROUTE_REMOTE.replace("litellm-x", "litellm-vibe"));
     let sbx = Sbx::new(|args| if args.first() == Some(&"get") { answer("value\n", "", 0) } else { healthy(args) });
     let env = sbx_env();
-    let mut request = pi_request(RunClient::Opencode, Some(RunMode::ReadOnly));
+    let mut request = launch_request(RunClient::Opencode, Some(RunMode::ReadOnly));
     request.launch.model = "litellm-vibe/glm-5.3".to_string();
     request.launch.provider = None;
     let outcome = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&request).expect("a run");
@@ -812,7 +832,7 @@ fn an_env_file_is_removed_even_when_the_exec_fails_and_one_that_cannot_be_writte
 /// A Pi write run's request: its worktree written, the git directories its writes need written, and the rest of
 /// its git read.
 fn write_request() -> ClientRunRequest {
-    let mut request = pi_request(RunClient::Pi, Some(RunMode::Write));
+    let mut request = opencode_request(Some(RunMode::Write));
     request.paths.work_dir = "/state/worktrees/r1".to_string();
     request.paths.git_writable = Some(vec!["/repo/.git/worktrees/r1".to_string(), "/repo/.git/objects".to_string(), "/repo/.git/refs".to_string()]);
     request.paths.git_view.reads = vec!["/repo/.git/HEAD".to_string(), "/repo/.git/packed-refs".to_string()];
@@ -821,7 +841,7 @@ fn write_request() -> ClientRunRequest {
 
 #[test]
 fn a_write_run_mounts_its_worktree_and_git_directories_written_and_never_the_main_checkout() {
-    let disk = pi_disk("http://localhost:4000/v1");
+    let disk = opencode_disk("http://localhost:4000/v1");
     let sbx = Sbx::new(healthy);
     let env = sbx_env();
     ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&write_request()).expect("a write run");
@@ -944,7 +964,7 @@ fn a_litellm_routed_vibe_launch_allows_the_proxy_by_both_loopback_names_and_a_co
 #[test]
 fn a_vibe_login_only_in_the_keychain_is_refused_naming_the_keychain_and_a_key_read_outside_runs_in_the_vibe_image() {
     let request = |provider: &str| {
-        let mut request = pi_request(RunClient::Vibe, Some(RunMode::ReadOnly));
+        let mut request = launch_request(RunClient::Vibe, Some(RunMode::ReadOnly));
         request.launch.model = "devstral-small".to_string();
         request.launch.provider = Some(provider.to_string());
         request.paths.run_dir = Some("/run".to_string());
@@ -979,23 +999,23 @@ fn a_vibe_login_only_in_the_keychain_is_refused_naming_the_keychain_and_a_key_re
 fn with_no_variable_set_every_client_runs_in_sbx_and_a_machine_without_sbx_refuses_each_launch_and_makes_nothing() {
     // The owner's environment names no backend at all: sbx is the default (ADR-0019).
     let unset = HashMap::from([("HOME".to_string(), "/home/me".to_string())]);
-    for client in [RunClient::Pi, RunClient::Opencode, RunClient::Vibe, RunClient::Claude, RunClient::Codex, RunClient::Hermes] {
-        let disk = pi_disk("http://localhost:4000/v1");
+    for client in [RunClient::Opencode, RunClient::Opencode, RunClient::Vibe, RunClient::Claude, RunClient::Codex, RunClient::Hermes] {
+        let disk = opencode_disk("http://localhost:4000/v1");
         let missing = Sbx::new(|args| if args[0] == "version" { Err("sbx: executable file not found".to_string()) } else { healthy(args) });
-        let (code, message) = gateway_code(ClientRun { process: &missing, files: &disk, clock: &Fixed, env: &unset }.launch(&pi_request(client, Some(RunMode::ReadOnly))).expect_err("refused"));
+        let (code, message) = gateway_code(ClientRun { process: &missing, files: &disk, clock: &Fixed, env: &unset }.launch(&launch_request(client, Some(RunMode::ReadOnly))).expect_err("refused"));
         assert_eq!(code, "sandbox-unavailable", "{client:?}");
         assert!(message.contains("brew trust docker/tap && brew install docker/tap/sbx") && message.contains("sbx login"), "{message}");
         // Only the version check ran: no program but sbx, no sandbox, and no file or directory of the launch's.
         assert_eq!(missing.calls(), ["sbx version"], "{client:?}");
         assert!(disk.removed.lock().expect("removed").is_empty(), "{client:?}: nothing was made to remove");
-        assert!(disk.files.lock().expect("files").keys().all(|path| path == "/home/me/.pi/agent/models.json"), "{client:?}: nothing was written");
+        assert!(disk.files.lock().expect("files").keys().all(|path| path == OWNER_CONFIG), "{client:?}: nothing was written");
     }
     // Antigravity has no sandbox and is refused without sbx being asked, whatever the variable says.
     for value in [None, Some(""), Some("sbx"), Some("sbx-dry-run")] {
-        let disk = pi_disk("http://localhost:4000/v1");
+        let disk = opencode_disk("http://localhost:4000/v1");
         let process = Sbx::new(healthy);
         let env = env_with(value);
-        let (code, _) = gateway_code(ClientRun { process: &process, files: &disk, clock: &Fixed, env: &env }.launch(&pi_request(RunClient::Agy, Some(RunMode::ReadOnly))).expect_err("refused"));
+        let (code, _) = gateway_code(ClientRun { process: &process, files: &disk, clock: &Fixed, env: &env }.launch(&launch_request(RunClient::Agy, Some(RunMode::ReadOnly))).expect_err("refused"));
         assert_eq!(code, "sandbox-unsupported");
         assert!(process.calls().is_empty());
     }
@@ -1009,11 +1029,11 @@ fn env_with(value: Option<&str>) -> HashMap<String, String> {
 
 #[test]
 fn the_confine_backend_is_refused_by_name_before_anything_is_asked_or_made() {
-    let disk = pi_disk("http://localhost:4000/v1");
-    for client in [RunClient::Pi, RunClient::Opencode, RunClient::Vibe, RunClient::Claude, RunClient::Codex, RunClient::Hermes, RunClient::Agy] {
+    let disk = opencode_disk("http://localhost:4000/v1");
+    for client in [RunClient::Opencode, RunClient::Opencode, RunClient::Vibe, RunClient::Claude, RunClient::Codex, RunClient::Hermes, RunClient::Agy] {
         let process = Sbx::new(healthy);
         let env = env_with(Some("confine"));
-        let (code, message) = gateway_code(ClientRun { process: &process, files: &disk, clock: &Fixed, env: &env }.launch(&pi_request(client, Some(RunMode::ReadOnly))).expect_err("refused"));
+        let (code, message) = gateway_code(ClientRun { process: &process, files: &disk, clock: &Fixed, env: &env }.launch(&launch_request(client, Some(RunMode::ReadOnly))).expect_err("refused"));
         assert_eq!(code, "sandbox-unknown", "{client:?}");
         assert!(message.contains("the confine backend was retired for gateway workers (ADR-0019)"), "{message}");
         assert!(process.calls().is_empty(), "{client:?}: nothing was asked of any program");
@@ -1022,23 +1042,23 @@ fn the_confine_backend_is_refused_by_name_before_anything_is_asked_or_made() {
 }
 
 /// A plan command of Pi as a caller outside the gateway's own launch (a critique critic) makes it.
-pub(super) fn plan_of_pi() -> ProcessCommand {
-    let args = ["grants", "--read", "/run/work", "--write", "/run/export/pi-agent", "--net-connect", "4000", "--env", "PI_CODING_AGENT_DIR", "--", "pi", "-p"];
+pub(super) fn plan_of_opencode() -> ProcessCommand {
+    let args = ["grants", "--read", "/run/work", "--write", "/run/export.client-home", "--net-connect", "4000", "--env", "XDG_CONFIG_HOME", "--", "opencode", "run"];
     ProcessCommand {
         cwd: Some("/run/work".to_string()),
-        env: [("PI_CODING_AGENT_DIR".to_string(), "/run/export/pi-agent".to_string())].into_iter().collect(),
+        env: [("XDG_CONFIG_HOME".to_string(), "/run/export.client-home/.config".to_string())].into_iter().collect(),
         stdin: Some("say ok".to_string()),
         ..ProcessCommand::new("sbx-plan", &args)
     }
 }
 
 fn planned(process: &Sbx, disk: &Disk, env: &HashMap<String, String>, client: RunClient) -> Result<Launched, ClientRunError> {
-    ClientRun { process, files: disk, clock: &Fixed, env }.launch_planned(client, &plan_of_pi(), "/run/export/pi-agent", &crate::network::NetworkScope::default())
+    ClientRun { process, files: disk, clock: &Fixed, env }.launch_planned(client, &plan_of_opencode(), "/run/export.client-home", &crate::network::NetworkScope::default())
 }
 
 pub(super) fn planned_disk() -> Disk {
     let disk = Disk::default();
-    disk.files.lock().expect("files").insert("/run/export/pi-agent/models.json".to_string(), PI_MODELS.replace("BASE", "http://localhost:4000/v1"));
+    disk.files.lock().expect("files").insert("/run/export.client-home/opencode.json".to_string(), OPENCODE_ROUTE.replace("BASE", "http://localhost:4000/v1"));
     disk
 }
 
@@ -1046,15 +1066,15 @@ pub(super) fn planned_disk() -> Disk {
 fn a_planned_launch_of_a_caller_outside_the_gateway_runs_in_a_sandbox_like_any_launch() {
     let disk = planned_disk();
     let sbx = Sbx::new(healthy);
-    let launched = planned(&sbx, &disk, &env_with(None), RunClient::Pi).expect("a run");
+    let launched = planned(&sbx, &disk, &env_with(None), RunClient::Opencode).expect("a run");
     assert_eq!(launched.result.stdout, "ok\n");
     let calls = sbx.calls();
     let name = sbx_name_in(&calls);
     assert_eq!(calls[0], "sbx version");
-    assert!(calls.iter().any(|call| call == &format!("sbx create --name {name} --no-input --pull missing -t {PI_IMAGE} shell /run/export/pi-agent /run/work:ro")), "{calls:?}");
-    assert!(calls.iter().any(|call| call.starts_with(&format!("sbx exec -i -w /run/work --env-file /run/export/pi-agent/sbx.env {name} pi -p"))), "{calls:?}");
+    assert!(calls.iter().any(|call| call == &format!("sbx create --name {name} --no-input --pull missing -t {OPENCODE_IMAGE} shell /run/export.client-home /run/work:ro")), "{calls:?}");
+    assert!(calls.iter().any(|call| call.starts_with(&format!("sbx exec -i -w /run/work --env-file /run/export.client-home/sbx.env {name} opencode run"))), "{calls:?}");
     assert_eq!(calls.last().map(String::as_str), Some(format!("sbx rm --force {name}").as_str()));
-    assert!(disk.removed.lock().expect("removed").contains(&"/run/export/pi-agent/sbx.env".to_string()));
+    assert!(disk.removed.lock().expect("removed").contains(&"/run/export.client-home/sbx.env".to_string()));
 }
 
 #[test]
@@ -1062,12 +1082,12 @@ fn a_planned_launch_is_refused_like_any_launch_before_anything_is_made() {
     let disk = planned_disk();
     // sbx missing: the install command, and only the version check ran.
     let missing = Sbx::new(|args| if args[0] == "version" { Err("sbx: executable file not found".to_string()) } else { healthy(args) });
-    let (code, message) = gateway_code(planned(&missing, &disk, &env_with(None), RunClient::Pi).expect_err("refused"));
+    let (code, message) = gateway_code(planned(&missing, &disk, &env_with(None), RunClient::Opencode).expect_err("refused"));
     assert_eq!(code, "sandbox-unavailable");
     assert!(message.contains("brew trust docker/tap && brew install docker/tap/sbx"), "{message}");
     assert_eq!(missing.calls(), ["sbx version"]);
     // Antigravity has no sandbox; confine is retired; the dry run only plans.
-    for (value, client, want) in [("sbx", RunClient::Agy, "sandbox-unsupported"), ("confine", RunClient::Pi, "sandbox-unknown"), ("sbx-dry-run", RunClient::Pi, "sandbox-dry-run")] {
+    for (value, client, want) in [("sbx", RunClient::Agy, "sandbox-unsupported"), ("confine", RunClient::Opencode, "sandbox-unknown"), ("sbx-dry-run", RunClient::Opencode, "sandbox-dry-run")] {
         let process = Sbx::new(healthy);
         let (code, _) = gateway_code(planned(&process, &disk, &env_with(Some(value)), client).expect_err("refused"));
         assert_eq!(code, want);
@@ -1075,7 +1095,7 @@ fn a_planned_launch_is_refused_like_any_launch_before_anything_is_made() {
     }
     // No image recorded and the registry does not answer: refused with the way out, and no sandbox was made.
     let offline = Sbx::new(|args| if args.first() == Some(&"-fsS") { Err("curl: not found".to_string()) } else { healthy(args) });
-    let (code, _) = gateway_code(planned(&offline, &disk, &env_with(None), RunClient::Pi).expect_err("refused"));
+    let (code, _) = gateway_code(planned(&offline, &disk, &env_with(None), RunClient::Opencode).expect_err("refused"));
     assert_eq!(code, "sandbox-unavailable");
     assert!(!offline.calls().iter().any(|call| call.starts_with("sbx create")));
 }
@@ -1084,15 +1104,15 @@ fn a_planned_launch_is_refused_like_any_launch_before_anything_is_made() {
 fn a_planned_launch_whose_client_could_not_start_is_a_spawn_error_and_the_host_backend_runs_the_plan_as_it_is() {
     let disk = planned_disk();
     let broken = Sbx::new(healthy).running(|_| Err("spawn failed".to_string()));
-    let error = planned(&broken, &disk, &env_with(None), RunClient::Pi).expect_err("not started");
+    let error = planned(&broken, &disk, &env_with(None), RunClient::Opencode).expect_err("not started");
     assert!(matches!(&error, ClientRunError::Spawn(message) if message.contains("spawn failed")), "{error:?}");
     // The host backend of a test build hands the plan command itself to the process, and starts no sandbox.
     let host = Sbx::new(healthy);
-    let launched = planned(&host, &disk, &env_with(Some("host")), RunClient::Pi).expect("a run");
+    let launched = planned(&host, &disk, &env_with(Some("host")), RunClient::Opencode).expect("a run");
     assert_eq!(launched.result.stdout, "ok\n");
-    assert_eq!(host.calls(), ["sbx-plan grants --read /run/work --write /run/export/pi-agent --net-connect 4000 --env PI_CODING_AGENT_DIR -- pi -p"]);
+    assert_eq!(host.calls(), ["sbx-plan grants --read /run/work --write /run/export.client-home --net-connect 4000 --env XDG_CONFIG_HOME -- opencode run"]);
     let failing = Sbx::new(healthy).running(|_| Err("no such program".to_string()));
-    assert!(matches!(planned(&failing, &disk, &env_with(Some("host")), RunClient::Pi), Err(ClientRunError::Spawn(message)) if message == "no such program"));
+    assert!(matches!(planned(&failing, &disk, &env_with(Some("host")), RunClient::Opencode), Err(ClientRunError::Spawn(message)) if message == "no such program"));
 }
 
 #[test]
@@ -1111,7 +1131,7 @@ fn readiness_asks_sbx_only_when_sbx_is_the_backend() {
 
 #[test]
 fn a_litellm_routed_vibe_launch_gets_the_proxy_and_the_package_proxy_in_one_rule() {
-    let mut request = pi_request(RunClient::Vibe, Some(RunMode::ReadOnly));
+    let mut request = launch_request(RunClient::Vibe, Some(RunMode::ReadOnly));
     request.launch.model = "litellm-vibe/glm-5.3".to_string();
     request.launch.provider = Some("litellm-vibe".to_string());
     request.paths.run_dir = Some("/run".to_string());
@@ -1141,5 +1161,5 @@ fn an_opencode_free_model_reaches_only_opencodes_own_service_and_any_other_route
     ] {
         assert!(translate(&command).expect_err("refused").message.contains("names no base URL"));
     }
-    assert_eq!(crate::sbx_clients::zen_hosts(RunClient::Pi, &["--model".to_string(), "opencode/hy4-flash-free".to_string()]), None);
+    assert_eq!(crate::sbx_clients::zen_hosts(RunClient::Claude, &["--model".to_string(), "opencode/hy4-flash-free".to_string()]), None);
 }

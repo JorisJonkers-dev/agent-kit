@@ -16,7 +16,7 @@ use crate::json::{self, Value};
 use crate::models::family_of_model_id;
 use crate::policy::{decide_policy, resolve_scope, DataScope, PolicySubject};
 use crate::ports::Runtime;
-use crate::run::{is_pi_client, opencode_litellm_group, RunInput};
+use crate::run::{opencode_litellm_group, RunInput};
 use crate::timestamps::to_iso;
 
 /// What the fallback tells the caller: which run it replaced, what replaced it, why, and when the free copies
@@ -154,12 +154,11 @@ pub fn available_after(text: &str, now_ms: i64) -> (Option<i64>, Option<String>)
     (seconds, seconds.map(|seconds| to_iso(now_ms + seconds * 1000)))
 }
 
-/// The canonical model a free LiteLLM address names: Pi's `free/<model>`, or the same group through OpenCode's
-/// own LiteLLM provider. `None` for any other model, a LiteLLM tier included, since a tier is a chain the proxy
+/// The canonical model a free LiteLLM address names: the group `free/<model>` through OpenCode's
+/// LiteLLM provider. `None` for any other model, a LiteLLM tier included, since a tier is a chain the proxy
 /// walks and names no one model.
 pub fn free_group<'a>(client: &str, model: &'a str) -> Option<&'a str> {
-    let group = if is_pi_client(client) { Some(model) } else { opencode_litellm_group(client, model) };
-    group.and_then(|group| group.strip_prefix("free/")).filter(|canonical| !canonical.is_empty())
+    opencode_litellm_group(client, model).and_then(|group| group.strip_prefix("free/")).filter(|canonical| !canonical.is_empty())
 }
 
 /// Whether the data policy lets `target` (a public free model) carry what the run carries in this scope: a public
@@ -200,7 +199,7 @@ pub fn plan(runtime: &Runtime, input: &RunInput, from_run_id: &str, refusal: &st
         from_run_id: from_run_id.to_string(),
         available_again_in_s,
         available_at: available_at.clone(),
-        recommendation: format!("{} has no free copy until {when}; name opencode:{target} (public data) or tier-free for the next calls", input.model),
+        recommendation: format!("free/{canonical} has no free copy until {when}; name opencode:{target} (public data) or tier-free for the next calls"),
     };
     let fallen = RunInput { client: "opencode".to_string(), model: target, provider: None, tail: Vec::new(), ..input.clone() };
     Ok(Some((fallen, report)))

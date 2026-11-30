@@ -2,7 +2,7 @@
 //! launch and removed when it ends, that holds only what the run needs. The client is pointed at it through
 //! `HOME`, the XDG variables and its own variables, so the owner's home never reaches the delegate: no MCP
 //! server, skill, `AGENTS.md`, memory or session history the profile did not grant, and no path of the owner's
-//! in its context. Pi has its own (`pi_launch`); this is the same design for every other client, as far as the
+//! in its context. This is the same design for every client, as far as the
 //! client's sign-in allows:
 //!
 //! - OpenCode and Hermes (on a LiteLLM route) hold the provider and a key the launch's wrapper reads from the
@@ -387,7 +387,7 @@ pub fn prepare_hermes(files: &dyn Files, env: &HashMap<String, String>, provider
     // A provider's key is named by `key_env` and read by the launch's wrapper; a literal one is not copied.
     let block = block.lines().filter(|line| !literal_secret(line)).collect::<Vec<_>>().join("\n");
     // The port of the provider's `base_url`; a block that names none, or none the launcher can read, is held to 443.
-    let ports = vec![block.lines().find_map(|line| line.trim().strip_prefix("base_url:")).and_then(|url| crate::pi_launch::url_port(url.trim())).unwrap_or(443)];
+    let ports = vec![block.lines().find_map(|line| line.trim().strip_prefix("base_url:")).and_then(|url| crate::text::url_port(url.trim())).unwrap_or(443)];
     let config = format!("providers:\n{block}\nmcp_servers: {{}}\n");
     files.write_private(&join(&[dir, ".hermes", "config.yaml"]), &config).map_err(failed)?;
     made_tmp(files, dir, "hermes")?;

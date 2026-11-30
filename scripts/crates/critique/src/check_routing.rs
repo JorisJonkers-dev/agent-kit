@@ -1,12 +1,11 @@
-//! `check-routing`: fails when a delegation profile or a critique roster names a model the LiteLLM catalogue snapshot
+//! `check-routing`: fails when a critique roster names a model the LiteLLM catalogue snapshot
 //! calls blocked or failed. The snapshot (`registry/litellm-catalogue.json`) is what the last probe found, so a model
-//! it marks `blocked`, `error` or `not-chat` is one a delegation or a critic would be refused or fail on, and the
-//! routing or profile that names it has to change before the next run finds out. A model the snapshot does not know
+//! it marks `blocked`, `error` or `not-chat` is one a critic would be refused or fail on, and the
+//! routing that names it has to change before the next run finds out. A model the snapshot does not know
 //! passes: the catalogue has no word on it.
 //!
-//! What is read: the shipped `defaults.json` profiles (`<client>:<model>` keys of the `pi-<route>` clients) and the
-//! shipped `routing.json` Pi and OpenCode clients that a stage slot or a fallback names. Pi names a model by its
-//! canonical group, and an OpenCode client names it as OpenCode launches it, from which the same group follows
+//! What is read: the shipped `routing.json` OpenCode clients that a stage slot or a fallback names. An OpenCode client
+//! names a model as OpenCode launches it, from which the canonical group follows
 //! (`litellm-free/free/x` is the group `free/x`, an account route's `litellm-opencode-go/x` is `paid/x`); the catalogue
 //! judges a group by its deployments (a group with one usable deployment is usable). OpenCode's own free models are not
 //! LiteLLM groups, so the catalogue has no word on them. A client routing marks
@@ -20,28 +19,10 @@ use model_gateway::json::{self, Object, Value};
 use model_gateway::litellm_catalogue::{group_probe, not_usable_reason, parse_catalogue, LiteLlmCatalogue};
 use crate::runtime::Runtime;
 
-/// Why the catalogue refuses a canonical group on a Pi route, or `None` when the group is usable or unknown.
+/// Why the catalogue refuses a canonical group, or `None` when the group is usable or unknown.
 fn group_problem(catalogue: &LiteLlmCatalogue, model: &str) -> Option<String> {
     let (route, probe) = group_probe(catalogue, catalogue.groups.get(model)?)?;
     (probe.status != "usable" && probe.status != "unknown").then(|| not_usable_reason(&route, &probe))
-}
-
-/// Every `client:model` a profile of `defaults.json` allows that the catalogue refuses, as `profile NAME: ...`.
-pub fn profile_problems(catalogue: &LiteLlmCatalogue, defaults: &Value) -> Vec<String> {
-    let profiles = defaults.as_object().and_then(|object| object.get("profiles")).and_then(Value::as_object);
-    let mut problems = Vec::new();
-    for (name, profile) in profiles.map(Object::entries).unwrap_or_default() {
-        let models = match profile.as_object().and_then(|object| object.get("models")) {
-            Some(Value::Arr(models)) => models.as_slice(),
-            _ => &[],
-        };
-        for key in models.iter().filter_map(Value::as_str) {
-            let (client, model) = key.split_once(':').unwrap_or((key, key));
-            let refusal = group_problem(catalogue, model).filter(|_| model_gateway::run::is_pi_client(client));
-            problems.extend(refusal.map(|reason| format!("profile {name}: {key} cannot run: {reason}")));
-        }
-    }
-    problems
 }
 
 /// The canonical group an OpenCode critic's model is served from by the proxy, or none for a model of OpenCode's own.
@@ -54,7 +35,7 @@ fn opencode_group(model: &str) -> Option<String> {
     }
 }
 
-/// Every Pi or OpenCode client a stage slot or a fallback of the routing names whose model the catalogue refuses, as
+/// Every OpenCode client a stage slot or a fallback of the routing names whose model the catalogue refuses, as
 /// `routing client NAME: ...`. A client no roster names is not checked: it is never launched.
 pub fn routing_problems(catalogue: &LiteLlmCatalogue, routing: &Routing) -> Vec<String> {
     let mut named: Vec<&str> = Vec::new();
@@ -69,11 +50,8 @@ pub fn routing_problems(catalogue: &LiteLlmCatalogue, routing: &Routing) -> Vec<
     }
     let mut problems = Vec::new();
     for (name, client) in &routing.clients {
-        let (model, provider, free, group) = match client {
-            CriticClient::Pi(pi) => (&pi.model, pi.provider.as_str(), pi.free, Some(pi.model.clone())),
-            CriticClient::OpenCode(opencode) => (&opencode.model, "opencode", opencode.free, opencode_group(&opencode.model)),
-            _ => continue,
-        };
+        let CriticClient::OpenCode(opencode) = client else { continue };
+        let (model, provider, free, group) = (&opencode.model, "opencode", opencode.free, opencode_group(&opencode.model));
         if !named.contains(&name.as_str()) {
             continue;
         }
@@ -104,7 +82,7 @@ pub fn run(raw: &Value, runtime: &Runtime) -> Result<Value, CritiqueError> {
     let text = runtime.files.read_text(&path).map_err(CritiqueError::from_fs)?;
     let invalid = |message: String| CritiqueError::new("invalid-input", format!("check-routing input: {path}: {message}"));
     let catalogue = parse_catalogue(&json::parse(&text).map_err(&invalid)?).map_err(&invalid)?;
-    check(&catalogue, model_gateway::SHIPPED_DEFAULTS, model_gateway::SHIPPED_ROUTING)
+    check(&catalogue, model_gateway::SHIPPED_ROUTING)
 }
 
 /// One shipped file read as JSON; text that is not JSON names the file.
@@ -115,12 +93,10 @@ fn shipped(name: &str, text: &str) -> Result<Value, CritiqueError> {
     }
 }
 
-/// The check of `defaults` and `routing` (the text of the two shipped files) against a catalogue.
-pub fn check(catalogue: &LiteLlmCatalogue, defaults: &str, routing: &str) -> Result<Value, CritiqueError> {
-    let defaults = shipped("defaults.json", defaults)?;
+/// The check of `routing` (the text of the shipped file) against a catalogue.
+pub fn check(catalogue: &LiteLlmCatalogue, routing: &str) -> Result<Value, CritiqueError> {
     let routing = parse_routing(&shipped("routing.json", routing)?).map_err(|error| error.into_error("invalid-routing", "routing.json"))?;
-    let mut problems = profile_problems(catalogue, &defaults);
-    problems.extend(routing_problems(catalogue, &routing));
+    let problems = routing_problems(catalogue, &routing);
     let mut result = Object::new();
     result.set("problems", Value::Arr(problems.iter().map(|problem| Value::str(problem)).collect()));
     result.set("status", Value::str(if problems.is_empty() { "passed" } else { "failed" }));

@@ -375,7 +375,6 @@ fn every_client_denies_mcp_unless_the_profile_attaches_servers() {
         let _ = run(&owner(), &programs, &request(client, model, provider, RunMode::ReadOnly));
         programs.first()
     };
-    // Pi runs with `--no-mcp` (the pi tests), and a profile's scope refuses an `mcp` entry for it.
     assert!(launch(RunClient::Claude, "m", None).args.contains(&"--strict-mcp-config".to_string()));
     assert!(launch(RunClient::Codex, "m", None).args.contains(&"--ignore-user-config".to_string()));
     assert!(launch(RunClient::Agy, "m", None).args.iter().any(|arg| arg.contains(r#""deny":["mcp(*)"]"#)));

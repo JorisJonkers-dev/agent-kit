@@ -4,21 +4,19 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-paid\",\"mode\":\"read-only\",\"model\":\"paid/ministral-8b\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"cheap-research\"}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-paid/paid/ministral-8b\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"cheap-research\"}"
       ],
       "path": [
         "bin"
       ],
       "write": {
-        "bin/pi": "#!/bin/sh\nD=\"$HOME/calls\"\nC=\"$HOME/canned\"\nmkdir -p \"$D\"\ncase \"$1\" in\n  login|auth) echo \"status $*\" >> \"$D/pi.txt\"; echo \"signed in with an api key\"; exit 0 ;;\nesac\nn=0\n[ -f \"$D/pi.n\" ] && read n < \"$D/pi.n\"\nn=$((n + 1))\necho \"$n\" > \"$D/pi.n\"\npick() { if [ -f \"$C/pi.$1.$n\" ]; then echo \"$C/pi.$1.$n\"; else echo \"$C/pi.$1\"; fi; }\n{\n  echo \"call $n\"\n  echo \"cwd $(pwd -P)\"\n  for a in \"$@\"; do echo \"arg $a\"; done\n  echo \"env AGENT_KIT_DELEGATION=${AGENT_KIT_DELEGATION-<unset>}\"\n  echo \"env MISTRAL_API_KEY=${MISTRAL_API_KEY-<unset>}\"\n  echo \"env VIBE_HOME=${VIBE_HOME-<unset>}\"\n  echo \"env VIBE_ENABLE_MCP=${VIBE_ENABLE_MCP-<unset>}\"\n  echo \"env VIBE_ENABLE_SUBAGENTS=${VIBE_ENABLE_SUBAGENTS-<unset>}\"\n  echo \"env VIBE_INCLUDE_PROJECT_CONTEXT=${VIBE_INCLUDE_PROJECT_CONTEXT-<unset>}\"\n  echo \"env VIBE_OUTSIDE_WORKDIR=${VIBE_OUTSIDE_WORKDIR-<unset>}\"\n  echo \"env VIBE_MCP_SERVERS=${VIBE_MCP_SERVERS-<unset>}\"\n} >> \"$D/pi.txt\"\n\nprev=\nfor a in \"$@\"; do\n  case \"$prev\" in\n    --output-dir) outdir=$a ;;\n    --usage-file) usage=$a ;;\n  esac\n  prev=$a\ndone\nf=$(pick act)\n[ -f \"$f\" ] && . \"$f\"\nf=$(pick export)\nif [ -n \"$outdir\" ] && [ -f \"$f\" ]; then mkdir -p \"$outdir\"; cat \"$f\" > \"$outdir/export.json\"; fi\nf=$(pick usage)\nif [ -n \"$usage\" ] && [ -f \"$f\" ]; then cat \"$f\" > \"$usage\"; fi\nf=$(pick sleep)\n[ -f \"$f\" ] && exec sleep 30\nf=$(pick out)\n[ -f \"$f\" ] && cat \"$f\"\nf=$(pick err)\n[ -f \"$f\" ] && cat \"$f\" >&2\nex=0\nf=$(pick exit)\n[ -f \"$f\" ] && read ex < \"$f\"\nexit \"$ex\"\n",
-        "bin/sbx-plan": "#!/bin/sh\nD=\"$HOME/calls\"\nmkdir -p \"$D\"\n{\n  echo \"launcher $*\"\n  echo \"env PATH=$PATH\"\n  echo \"env PI_CODING_AGENT_DIR=${PI_CODING_AGENT_DIR-<unset>}\"\n  echo \"env TMPDIR=${TMPDIR-<unset>}\"\n  echo \"agent settings.json: $(cat \"$PI_CODING_AGENT_DIR/settings.json\")\"\n  echo \"agent models.json: $(cat \"$PI_CODING_AGENT_DIR/models.json\")\"\n} >> \"$D/launcher.txt\"\nwhile [ \"$1\" != \"--\" ]; do shift; done\nshift\nexec \"$@\"\n",
+        "home/.config/opencode/opencode.json": "{\"provider\":{\"litellm-vibe\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-vibe\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_VIBE_KEY}\"},\"models\":{\"ministral-8b\":{},\"mistral-small\":{},\"glm-5.3\":{},\"mistral-large-4\":{}}},\"litellm-opencode-go\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-opencode-go\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_OPENCODE_GO_KEY}\"},\"models\":{\"qwen3.8-flash\":{}}},\"litellm-paid\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"LiteLLM litellm-paid\",\"options\":{\"baseURL\":\"https://litellm.example/v1\",\"apiKey\":\"{env:LITELLM_LITELLM_PAID_KEY}\"},\"models\":{\"paid/ministral-8b\":{},\"paid/mistral-small\":{},\"paid/glm-5.3\":{},\"paid/mistral-large-4\":{},\"paid/qwen3.8-flash\":{}}}}}",
         "bin/agent-kit-secret": "#!/bin/sh\ncase \"$2\" in\n  MISSING) echo \"no such secret\" >&2; exit 1 ;;\n  *) echo \"secret-for-$2\" ;;\nesac\n",
-        "home/.pi/agent/models.json": "{\"providers\":{\"litellm-vibe\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"ministral-8b\"},{\"id\":\"mistral-small\"},{\"id\":\"glm-5.3\"},{\"id\":\"mistral-large-4\"}]},\"litellm-opencode-go\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"qwen3.8-flash\"}]},\"litellm-paid\":{\"api\":\"openai-completions\",\"apiKey\":\"literal-key\",\"baseUrl\":\"https://litellm.example/v1\",\"models\":[{\"id\":\"paid/ministral-8b\"},{\"id\":\"paid/mistral-small\"},{\"id\":\"paid/glm-5.3\"},{\"id\":\"paid/mistral-large-4\"},{\"id\":\"paid/qwen3.8-flash\"}]}}}",
-        "home/canned/pi.out": "{\"type\":\"tool_execution_start\",\"toolName\":\"read\",\"args\":{\"path\":\"README.md\"}}\n{\"type\":\"message_end\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"ignored\"}]}}\n{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Looked.\\nSUMMARY: pi is fine\"}],\"stopReason\":\"stop\",\"usage\":{\"input\":100,\"output\":40,\"cacheRead\":30,\"cost\":{\"total\":0.002}}}}\n"
+        "home/canned/opencode.out": "{\"type\":\"step_start\"}\n{\"type\":\"text\",\"part\":{\"text\":\"Looked it up.\\nSUMMARY: opencode is fine\"}}\n{\"type\":\"step_finish\",\"part\":{\"cost\":0.002,\"tokens\":{\"input\":70,\"output\":40,\"reasoning\":0,\"cache\":{\"read\":30,\"write\":0}}}}\n",
+        "bin/opencode": "#!/bin/sh\nD=\"${STUB_HOME:-$HOME}/calls\"\nC=\"${STUB_HOME:-$HOME}/canned\"\nmkdir -p \"$D\"\ncase \"$1\" in\n  models) printf '%s\n' 'litellm-vibe/ministral-8b' 'litellm-vibe/mistral-small' 'litellm-vibe/glm-5.3' 'litellm-vibe/mistral-large-4' 'litellm-opencode-go/qwen3.8-flash' 'litellm-paid/paid/ministral-8b' 'litellm-paid/paid/mistral-small' 'litellm-paid/paid/glm-5.3' 'litellm-paid/paid/mistral-large-4' 'litellm-paid/paid/qwen3.8-flash'; exit 0 ;;\n  login|auth) echo \"status $*\" >> \"$D/opencode.txt\"; echo \"signed in with an api key\"; exit 0 ;;\nesac\nn=0\n[ -f \"$D/opencode.n\" ] && read n < \"$D/opencode.n\"\nn=$((n + 1))\necho \"$n\" > \"$D/opencode.n\"\npick() { if [ -f \"$C/opencode.$1.$n\" ]; then echo \"$C/opencode.$1.$n\"; else echo \"$C/opencode.$1\"; fi; }\n{\n  echo \"call $n\"\n  echo \"cwd $(pwd -P)\"\n  for a in \"$@\"; do echo \"arg $a\"; done\n  echo \"env AGENT_KIT_DELEGATION=${AGENT_KIT_DELEGATION-<unset>}\"\n  echo \"env MISTRAL_API_KEY=${MISTRAL_API_KEY-<unset>}\"\n  echo \"env VIBE_HOME=${VIBE_HOME-<unset>}\"\n  echo \"env VIBE_ENABLE_MCP=${VIBE_ENABLE_MCP-<unset>}\"\n  echo \"env VIBE_ENABLE_SUBAGENTS=${VIBE_ENABLE_SUBAGENTS-<unset>}\"\n  echo \"env VIBE_INCLUDE_PROJECT_CONTEXT=${VIBE_INCLUDE_PROJECT_CONTEXT-<unset>}\"\n  echo \"env VIBE_OUTSIDE_WORKDIR=${VIBE_OUTSIDE_WORKDIR-<unset>}\"\n  echo \"env VIBE_MCP_SERVERS=${VIBE_MCP_SERVERS-<unset>}\"\n} >> \"$D/opencode.txt\"\n\nprev=\nfor a in \"$@\"; do\n  case \"$prev\" in\n    --output-dir) outdir=$a ;;\n    --usage-file) usage=$a ;;\n  esac\n  prev=$a\ndone\nf=$(pick act)\n[ -f \"$f\" ] && . \"$f\"\nf=$(pick export)\nif [ -n \"$outdir\" ] && [ -f \"$f\" ]; then mkdir -p \"$outdir\"; cat \"$f\" > \"$outdir/export.json\"; fi\nf=$(pick usage)\nif [ -n \"$usage\" ] && [ -f \"$f\" ]; then cat \"$f\" > \"$usage\"; fi\nf=$(pick sleep)\n[ -f \"$f\" ] && exec sleep 30\nf=$(pick out)\n[ -f \"$f\" ] && cat \"$f\"\nf=$(pick err)\n[ -f \"$f\" ] && cat \"$f\" >&2\nex=0\nf=$(pick exit)\n[ -f \"$f\" ] && read ex < \"$f\"\nexit \"$ex\"\n"
       },
       "exec": [
-        "bin/pi",
-        "bin/sbx-plan",
+        "bin/opencode",
         "bin/agent-kit-secret"
       ],
       "shims": [
@@ -34,13 +32,13 @@
         "tmp"
       ],
       "remove": [
-        "home/canned/pi.out",
-        "home/canned/pi.err",
-        "home/canned/pi.exit",
-        "home/canned/pi.export",
-        "home/canned/pi.usage",
-        "home/canned/pi.sleep",
-        "home/canned/pi.act"
+        "home/canned/opencode.out",
+        "home/canned/opencode.err",
+        "home/canned/opencode.exit",
+        "home/canned/opencode.export",
+        "home/canned/opencode.usage",
+        "home/canned/opencode.sleep",
+        "home/canned/opencode.act"
       ],
       "env": {
         "XDG_CACHE_HOME": "@SANDBOX@/cache",
@@ -55,7 +53,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-paid\",\"mode\":\"read-only\",\"model\":\"paid/mistral-small\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"cheap-research\",\"narrow\":{\"models\":[\"pi-paid:paid/mistral-small\"],\"max_spend_usd\":0.1,\"mcp\":[]}}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-paid/paid/mistral-small\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"cheap-research\",\"narrow\":{\"models\":[\"opencode:litellm-paid/paid/mistral-small\"],\"max_spend_usd\":0.1,\"mcp\":[]}}"
       ],
       "path": [
         "bin"
@@ -74,7 +72,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-paid\",\"mode\":\"read-only\",\"model\":\"paid/ministral-8b\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"cheap-research\",\"repo\":\"@SANDBOX@/repo\",\"narrow\":{\"skills\":[],\"plugins\":[]}}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-paid/paid/ministral-8b\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"cheap-research\",\"repo\":\"@SANDBOX@/repo\",\"narrow\":{\"skills\":[],\"plugins\":[]}}"
       ],
       "path": [
         "bin"
@@ -128,7 +126,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-paid\",\"mode\":\"read-only\",\"model\":\"paid/glm-5.3\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"implement-cheap\"}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-paid/paid/glm-5.3\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"implement-cheap\"}"
       ],
       "path": [
         "bin"
@@ -147,7 +145,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-paid\",\"mode\":\"read-only\",\"model\":\"paid/glm-5.3-flash\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"cross-critic\",\"narrow\":{\"writer_family\":\"mistral\"},\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-paid/paid/glm-5.3-flash\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"cross-critic\",\"narrow\":{\"writer_family\":\"mistral\"},\"repo\":\"@SANDBOX@/repo\"}"
       ],
       "path": [
         "bin"
@@ -169,22 +167,22 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-paid\",\"mode\":\"read-only\",\"model\":\"paid/mistral-small\",\"prompt\":\"Look it up.\",\"profile\":\"cheap-research\"}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-paid/paid/mistral-small\",\"prompt\":\"Look it up.\",\"profile\":\"cheap-research\"}"
       ],
       "path": [
         "bin"
       ],
       "remove": [
-        "home/canned/pi.out",
-        "home/canned/pi.err",
-        "home/canned/pi.exit",
-        "home/canned/pi.export",
-        "home/canned/pi.usage",
-        "home/canned/pi.sleep",
-        "home/canned/pi.act"
+        "home/canned/opencode.out",
+        "home/canned/opencode.err",
+        "home/canned/opencode.exit",
+        "home/canned/opencode.export",
+        "home/canned/opencode.usage",
+        "home/canned/opencode.sleep",
+        "home/canned/opencode.act"
       ],
       "write": {
-        "home/canned/pi.out": "{\"type\":\"tool_execution_start\",\"toolName\":\"read\",\"args\":{\"path\":\"README.md\"}}\n{\"type\":\"message_end\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"ignored\"}]}}\n{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"partial\"}],\"stopReason\":\"error\",\"usage\":{\"input\":100,\"output\":40,\"cacheRead\":30,\"cost\":{\"total\":0.002}},\"errorMessage\":\"upstream said 500\"}}\n"
+        "home/canned/opencode.out": "{\"type\":\"step_start\"}\n{\"type\":\"text\",\"part\":{\"text\":\"Looked it up.\\nSUMMARY: opencode is fine\"}}\n{\"type\":\"step_finish\",\"part\":{\"cost\":0.002,\"tokens\":{\"input\":70,\"output\":40,\"reasoning\":0,\"cache\":{\"read\":30,\"write\":0}}}}\n"
       },
       "now": "2026-11-03T12:05:00Z",
       "env": {

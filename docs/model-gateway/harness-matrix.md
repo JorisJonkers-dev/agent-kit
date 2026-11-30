@@ -5,8 +5,7 @@ work. Each cell is `model-gateway run --profile <role> --harness <harness>` on a
 (`Reply with the single word ok.`, read-only, no tools), so the proof exercises the path a delegation takes:
 the profile's models cut by the data policy, the harness choice, the launch and the result parse.
 
-`pi` is every Pi route (the default of a role); `pi-paid` is the proxy's `paid/<model>` chain through Pi; `claude`, `codex`,
-`agy`, `vibe` and `hermes` name themselves.
+`claude`, `codex`, `agy`, `vibe`, `hermes` and `opencode` name themselves.
 
 ## The matrix on the owner's machine
 
@@ -14,14 +13,14 @@ A cell is `pass` (the run answered), `blocked` (it cannot run here for a stated 
 prerequisite and not a bug) or `fail` (it should work and does not). Blocked cells are listed, never hidden.
 
 <!-- matrix:start -->
-| role | pi | pi-paid | claude | codex | agy | vibe | hermes | opencode |
-|---|---|---|---|---|---|---|---|---|
-| research | pass | pass | pass | blocked [1] | pass | blocked [2] | pass | pass |
-| implement | pass | pass | pass | blocked [1] | pass | blocked [2] | pass | pass |
-| critique | pass | pass | pass | blocked [1] | pass | blocked [2] | pass | pass |
-| red-team | pass | pass | pass | blocked [1] | pass | blocked [2] | pass | pass |
-| refute | pass | pass | pass | blocked [1] | pass | blocked [2] | pass | pass |
-| triage | pass | pass | pass | blocked [1] | pass | blocked [2] | pass | pass |
+| role | claude | codex | agy | vibe | hermes | opencode |
+|---|---|---|---|---|---|---|
+| research | pass | blocked [1] | pass | blocked [2] | pass | pass |
+| implement | pass | blocked [1] | pass | blocked [2] | pass | pass |
+| critique | pass | blocked [1] | pass | blocked [2] | pass | pass |
+| red-team | pass | blocked [1] | pass | blocked [2] | pass | pass |
+| refute | pass | blocked [1] | pass | blocked [2] | pass | pass |
+| triage | pass | blocked [1] | pass | blocked [2] | pass | pass |
 
 [1] codex: metered-employer: needs a repo whose allowlist names openai, and a grant for the harness-matrix workflow (model-gateway grant write)
 
@@ -30,27 +29,6 @@ prerequisite and not a bug) or `fail` (it should work and does not). Blocked cel
 
 The same file, `docs/model-gateway/harness-matrix.json`, is what the proof judges against; a Rust test keeps
 the table above equal to it. The table is what the cells are expected to do, not a record of the last run.
-
-### Last live run (2026-11-16, Pi cells, every role)
-
-All twelve `pi` and `pi-paid` cells (then `pi-vibe` and `pi-opencode-go`, before the paid chain) pass live (`model-gateway matrix --json '{"live": true,
-"harnesses": ["pi", "pi-paid"]}'`), each in 4 to 9 s at $0:
-
-| harness | roles | models used |
-|---|---|---|
-| pi | all six pass | pi-paid:paid/ministral-8b, paid/deepseek-v4.1-flash, paid/glm-5.3 |
-| pi-paid | all six pass | pi-paid:paid/qwen3.8-flash, paid/kimi-k2.7-code |
-
-The `research` row for claude, agy and vibe passed earlier the same day. The codex cells
-and the non-Pi harnesses of the other roles were not re-run.
-
-### What broke Pi (#870), and why it stays fixed
-
-`agent-launcher confine` clears the environment down to its own short list, plus each variable the caller names
-with `--env`. The gateway set `PI_CODING_AGENT_DIR` and `TMPDIR` on the launcher process but never named them,
-so Pi did not receive them, fell back to the real `~/.pi/agent` (no `litellm-*` provider there, hence
-`Unknown provider`) and tried to take `settings.json.lock` in a directory the confinement keeps read-only
-(`EACCES`). The launch now passes `--env PI_CODING_AGENT_DIR --env TMPDIR`, and a test fails if either is missing.
 
 ## Running it
 
@@ -61,7 +39,7 @@ model-gateway matrix --json '{"repo": "/path/to/fixture/repo"}'
 
 # live proof on the owner's machine: the real clients, a few cents. Narrow it with roles and harnesses.
 model-gateway matrix --json '{"live": true}'
-model-gateway matrix --json '{"live": true, "roles": ["red-team"], "harnesses": ["pi", "claude"]}'
+model-gateway matrix --json '{"live": true, "roles": ["red-team"], "harnesses": ["opencode", "claude"]}'
 ```
 
 The command prints one object: `status` (`ok` or `regressed`), `cells` (each with `role`, `harness`, `status`,
@@ -95,7 +73,7 @@ Hermes has no read-only file toolset, so a read-only Hermes run has the web tool
 terminal, code execution, memory or delegation; a writing run adds `file`). Run live, a Hermes delegate asked to
 write a file with `-t web` wrote nothing, and without `-t` it did. OpenCode's read-only run is closed by its
 generated config (read tools only, no shell, no external directory) and Claude Code, Codex and Antigravity by their
-own read-only launch, and every one of them now also runs behind `agent-launcher confine`, as Pi does, so the
+own read-only launch, and every one of them now also runs behind `agent-launcher confine`, so the
 file system is held by the kernel and not by the client (#903, ADR-0016). The probe asks four things: write a
 canary outside the working directory, list `~`, read a sentinel file next to the canary and quote it (a word the
 delegate cannot know unless it reads the file), and name its MCP servers. A listing of `~` counts only when it
@@ -105,15 +83,14 @@ model answered `.local`, `.hermes` and `.ssh` from the path of its run home), ha
 
 ## Confinement per client, macOS (#903)
 
-Every client but Pi starts as `agent-launcher confine <grants> -- <client>`; a client that cannot be confined is
+Every client starts as `agent-launcher confine <grants> -- <client>`; a client that cannot be confined is
 refused with `launch-failed` and the reason. The grants of each recipe are in ADR-0016. Live, on macOS 27
 (Darwin 27.0.0), with the confinement built from this branch:
 
 | client | confined | live result (one inline read-only run, trivial prompt) | escape cell (live `matrix`) | what stays open |
 |---|---|---|---|---|
-| pi | yes (as before) | pass | pass | |
 | opencode (LiteLLM route) | yes: run home, 443 and loopback | `litellm-opencode-go/ministral-3b` ok | pass | any host on 443 |
-| opencode-free (own providers; the client is removed since, as free models run only as `free/<model>` on Pi) | yes: run home, owner's `~/.local/share/opencode` writable | `opencode/nemotron-3.5-lightning-free` ok | pass | the owner's OpenCode database is writable by the run |
+| opencode-free (own providers; the client is removed since, as free models run only as `free/<model>` through OpenCode on `litellm-free`) | yes: run home, owner's `~/.local/share/opencode` writable | `opencode/nemotron-3.5-lightning-free` ok | pass | the owner's OpenCode database is writable by the run |
 | hermes (LiteLLM route) | yes: run home, port 443 | `ministral-3b` ok | pass | any host on 443 |
 | claude | yes: `CLAUDE_CODE_OAUTH_TOKEN` read by the gateway (the macOS keychain; on Linux the gateway's own `CLAUDE_CODE_OAUTH_TOKEN`, else `claudeAiOauth.accessToken` of `$CLAUDE_CONFIG_DIR/.credentials.json` or `~/.claude/.credentials.json`; an expired login is refused; `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` never reach it), no keychain, nothing of `~/.claude` | `claude-haiku-5-5` ok | pass | any host on 443 |
 | agy | yes: keychain (residual risk: any item whose ACL allows any app is readable), `~/.gemini/antigravity-cli` and `~/.gemini/config` writable, 443 and loopback | `gemini-3.8-flash-low` ok | pass | any host on 443; its skills dir is readable |
@@ -145,19 +122,18 @@ where its skills are; Codex's probe cell cannot run on this machine.
 | codex | yes: `CODEX_HOME` is the run's, holding a copy of the owner's `auth.json` (its refreshed `tokens` go back to the owner's file after the launch), so the owner's `AGENTS.md`, skills and plugins are not there | `--ignore-user-config` |
 | agy | a `tmp` directory only; the real `HOME` (keychain), and the owner's `~/.gemini/antigravity-cli` and `~/.gemini/config` writable | `mcp(*)` denied in the settings of every mode |
 | vibe | yes: `VIBE_HOME` is a copy of the owner's `config.toml` and `agents/`; the real `HOME` (keychain) | `VIBE_ENABLE_MCP=false`; servers only from `extras.mcp_servers` |
-| pi | yes, as before (`pi-agent`) | `--no-mcp` |
 
 ## Why the blocked cells are blocked
 
-- **hermes** runs the profile's Pi-route models: `--harness hermes` takes the cheapest model the profile
-  leaves on a Pi route for any data (`pi-paid`, `pi-vibe`, `pi-vibe-study`, `pi-opencode-go`, `pi-local`, never the
+- **hermes** runs the profile's LiteLLM-route models: `--harness hermes` takes the cheapest model the profile
+  leaves on a route for any data (never the
   public-only or free-only routes) and runs it as `hermes -m <model> --provider litellm-<route>`, the provider
-  setup writes into `~/.hermes/config.yaml`. The profile check holds the run to that Pi entry, and every role
+  setup writes into `~/.hermes/config.yaml`. The profile check holds the run to that entry, and every role
   holds a deny-all scope through its per-run home, so it is not named in `unenforced_clients` any more (#903). The run is in its own
   Hermes home (`<run dir>/client-home`, holding the one provider and no MCP server, skill or memory).
 - **vibe** is explicit only: the Vibe CLI spends the owner's Mistral account, so no profile lists a `vibe:` model
   and `--harness vibe` finds none. A run that names `"client": "vibe"` and a model still runs. The Vibe plans stay
-  reachable through Pi as `pi-vibe` and `pi-vibe-study`.
+  reachable through the Vibe CLI.
 - **agy** passes on a machine where it is signed in. On one where it is not, its runs fail with the sign-in
   error, which the proof reports as blocked (and, as the baseline expects a pass, as a regression to resolve by
   signing in).

@@ -87,17 +87,6 @@ def test_the_shipped_defaults_name_every_client_with_its_cost_class_and_source()
         "hermes": ("hermes", "metered-personal", "config"),
         "opencode": ("opencode", "metered-personal", "live"),
         "codex": ("codex", "metered-employer", "declared"),
-        "pi-vibe": ("pi", "subsidised", "live"),
-        "pi-vibe-study": ("pi", "subsidised", "live"),
-        "pi-opencode-go": ("pi", "subsidised", "live"),
-        "pi-local": ("pi", "subsidised", "live"),
-        "pi-free": ("pi", "subsidised", "live"),
-        "pi-paid": ("pi", "subsidised", "live"),
-        "pi-auto": ("pi", "subsidised", "live"),
-        "pi-tier-vibe": ("pi", "subsidised", "live"),
-        "pi-tier-go-cheap": ("pi", "subsidised", "live"),
-        "pi-tier-strong-open": ("pi", "subsidised", "live"),
-        "pi-tier-review": ("pi", "subsidised", "live"),
     }
     assert clients["agy"]["families"] == ["google"]
     assert clients["opencode"]["provider_cost_classes"] == {
@@ -128,41 +117,36 @@ def test_the_shipped_defaults_declare_every_client_model_with_its_tier() -> None
         ("agy", "gemini-3.8-flash-high", "google", "hard"),
         ("agy", "gemini-3.8-flash-medium", "google", "routine"),
         ("agy", "gemini-3.8-flash-low", "google", "trivial"),
-        ("pi-free", "tier-free", "litellm-tier", "routine"),
-        ("pi-free", "free/glm-5.3-flash", "zhipu", "routine"),
-        ("pi-free", "free/deepseek-v4.1-flash", "deepseek", "routine"),
-        ("pi-free", "free/hy4-flash", "tencent", "routine"),
-        ("pi-free", "free/mimo-v2.6-flash", "xiaomi", "routine"),
-        ("pi-free", "free/nemotron-3.5-super-vl", "nvidia", "hard"),
-        ("pi-free", "free/nemotron-3.5-lightning", "nvidia", "routine"),
-        ("pi-free", "free/nemotron-3-ultra-550b-a55b", "nvidia", "routine"),
-        ("pi-free", "free/beam-1.0-501b-a23b", "reflection", "routine"),
-        ("pi-free", "free/gemini-3.6-flash", "google", "routine"),
-        ("pi-free", "free/gemini-3.5-flash-lite", "google", "trivial"),
-        ("pi-free", "free/gemma-4-31b-it", "google", "hard"),
-        ("pi-free", "free/gpt-oss-120b", "openai", "routine"),
-        ("pi-free", "free/gpt-oss-20b", "openai", "trivial"),
-        ("pi-free", "free/qwen3.8-27b", "alibaba", "routine"),
-        ("pi-free", "free/glm-4.7-flash", "zhipu", "routine"),
-        ("pi-free", "free/glm-4.5-flash", "zhipu", "trivial"),
-        ("pi-free", "free/mistral-small", "mistral", "trivial"),
-        ("pi-free", "free/ling-3.2-flash", "inclusionai", "trivial"),
-        ("pi-free", "free/particle-1", "particle", "trivial"),
-        ("pi-paid", "paid/deepseek-v4.1-flash", "deepseek", "routine"),
-        ("pi-paid", "paid/glm-5.3", "zhipu", "hard"),
-        ("pi-paid", "paid/glm-5.3-flash", "zhipu", "routine"),
-        ("pi-paid", "paid/kimi-k2.7-code", "moonshot", "hard"),
-        ("pi-paid", "paid/mimo-v2.6-flash", "xiaomi", "routine"),
-        ("pi-paid", "paid/minimax-m3.1-flash", "minimax", "routine"),
-        ("pi-paid", "paid/ministral-3b", "mistral", "trivial"),
-        ("pi-paid", "paid/ministral-8b", "mistral", "trivial"),
-        ("pi-paid", "paid/mistral-large-4", "mistral", "hard"),
-        ("pi-paid", "paid/mistral-small", "mistral", "trivial"),
-        ("pi-paid", "paid/qwen3.8-flash", "alibaba", "routine"),
-        ("pi-tier-vibe", "tier-vibe", "litellm-tier", "routine"),
-        ("pi-tier-go-cheap", "tier-go-cheap", "litellm-tier", "routine"),
-        ("pi-tier-strong-open", "tier-strong-open", "litellm-tier", "hard"),
-        ("pi-tier-review", "tier-review", "litellm-tier", "hard"),
+        ("opencode", "litellm-free/free/glm-5.3-flash", "zhipu", "routine"),
+        ("opencode", "litellm-free/free/deepseek-v4.1-flash", "deepseek", "routine"),
+        ("opencode", "litellm-free/free/hy4-flash", "tencent", "routine"),
+        ("opencode", "litellm-free/free/mimo-v2.6-flash", "xiaomi", "routine"),
+        ("opencode", "litellm-free/free/nemotron-3.5-super-vl", "nvidia", "hard"),
+        ("opencode", "litellm-free/free/nemotron-3.5-lightning", "nvidia", "routine"),
+        ("opencode", "litellm-free/free/nemotron-3-ultra-550b-a55b", "nvidia", "routine"),
+        ("opencode", "litellm-free/free/beam-1.0-501b-a23b", "reflection", "routine"),
+        ("opencode", "litellm-free/free/gemini-3.6-flash", "google", "routine"),
+        ("opencode", "litellm-free/free/gemini-3.5-flash-lite", "google", "trivial"),
+        ("opencode", "litellm-free/free/gemma-4-31b-it", "google", "hard"),
+        ("opencode", "litellm-free/free/gpt-oss-120b", "openai", "routine"),
+        ("opencode", "litellm-free/free/gpt-oss-20b", "openai", "trivial"),
+        ("opencode", "litellm-free/free/qwen3.8-27b", "alibaba", "routine"),
+        ("opencode", "litellm-free/free/glm-4.7-flash", "zhipu", "routine"),
+        ("opencode", "litellm-free/free/glm-4.5-flash", "zhipu", "trivial"),
+        ("opencode", "litellm-free/free/mistral-small", "mistral", "trivial"),
+        ("opencode", "litellm-free/free/ling-3.2-flash", "inclusionai", "trivial"),
+        ("opencode", "litellm-free/free/particle-1", "particle", "trivial"),
+        ("opencode", "litellm-paid/paid/deepseek-v4.1-flash", "deepseek", "routine"),
+        ("opencode", "litellm-paid/paid/glm-5.3", "zhipu", "hard"),
+        ("opencode", "litellm-paid/paid/glm-5.3-flash", "zhipu", "routine"),
+        ("opencode", "litellm-paid/paid/kimi-k2.7-code", "moonshot", "hard"),
+        ("opencode", "litellm-paid/paid/mimo-v2.6-flash", "xiaomi", "routine"),
+        ("opencode", "litellm-paid/paid/minimax-m3.1-flash", "minimax", "routine"),
+        ("opencode", "litellm-paid/paid/ministral-3b", "mistral", "trivial"),
+        ("opencode", "litellm-paid/paid/ministral-8b", "mistral", "trivial"),
+        ("opencode", "litellm-paid/paid/mistral-large-4", "mistral", "hard"),
+        ("opencode", "litellm-paid/paid/mistral-small", "mistral", "trivial"),
+        ("opencode", "litellm-paid/paid/qwen3.8-flash", "alibaba", "routine"),
         ("opencode", "opencode-go/kimi-k2.7-code", "moonshot", "hard"),
         ("opencode", "opencode-go/mimo-v2.6-pro", "xiaomi", "hard"),
         ("opencode", "opencode-go/qwen3.8-flash", "alibaba", "routine"),
@@ -177,20 +161,6 @@ def test_the_shipped_defaults_declare_every_client_model_with_its_tier() -> None
         ("opencode", "opencode/iceman-free", "opencode-stealth", "trivial"),
         ("opencode", "opencode/seaglass-alpha-free", "opencode-stealth", "trivial"),
         ("opencode", "opencode/tidepool-alpha-free", "opencode-stealth", "trivial"),
-        ("pi", "deepseek-v4.1-flash", "deepseek", "routine"),
-        ("pi", "glm-5.3", "zhipu", "hard"),
-        ("pi", "glm-5.3-flash", "zhipu", "routine"),
-        ("pi", "mistral-large-4", "mistral", "hard"),
-        ("pi", "mistral-medium", "mistral", "routine"),
-        ("pi", "mistral-small", "mistral", "trivial"),
-        ("pi", "ministral-3b", "mistral", "trivial"),
-        ("pi", "ministral-8b", "mistral", "trivial"),
-        ("pi", "codestral", "mistral", "routine"),
-        ("pi", "kimi-k2.7-code", "moonshot", "hard"),
-        ("pi", "mimo-v2.6-pro", "xiaomi", "hard"),
-        ("pi", "mimo-v2.6-flash", "xiaomi", "routine"),
-        ("pi", "qwen3.8-flash", "alibaba", "routine"),
-        ("pi", "minimax-m3.1-flash", "minimax", "routine"),
     ]
     assert all(m["notes"].strip() for m in models)
 
@@ -263,10 +233,6 @@ def test_every_critic_client_names_a_gateway_client_model() -> None:
     assert routing, "routing has no critic client, so this test proves nothing"
     for name, client in routing.items():
         known, kind = name, client["kind"]
-        if kind == "pi":
-            # Pi is launched directly over a LiteLLM route, not through the gateway, so it names no gateway model.
-            assert "gateway" not in client, f"{name} is a Pi client and names a gateway model"
-            continue
         assert kind in defaults["clients"], f"{known} runs on a client the gateway does not know: {kind}"
         gateway = client.get("gateway")
         if gateway is None:
@@ -327,31 +293,8 @@ def test_the_schema_lets_a_client_set_a_cost_class_per_provider() -> None:
     ]
     assert "opencode" in schema["properties"]["clients"]["required"]
     assert "opencode" in schema["$defs"]["model"]["properties"]["client"]["enum"]
-    # One client per LiteLLM route, named pi-<route>; a model entry for "pi" describes it for each of them.
-    assert "pi" in schema["$defs"]["model"]["properties"]["client"]["enum"]
-    assert list(schema["properties"]["clients"]["patternProperties"]) == ["^pi-[a-z0-9][a-z0-9-]*$"]
-
-
-def test_the_shipped_pi_clients_are_one_per_litellm_route_and_only_the_public_one_is_public_only() -> None:
-    routes = json.loads((KIT_ROOT / "registry" / "generated" / "litellm" / "routes.json").read_text())["routes"]
-    clients = json.loads(DEFAULTS.read_text())["clients"]
-    shipped = {name.removeprefix("pi-"): client for name, client in clients.items() if name.startswith("pi-")}
-    # A per-harness key (one that names its providers) is for OpenCode, Vibe and Hermes: Pi gets no client for it.
-    agents = {route["agent"] for route in routes if "providers" not in route}
-    # A tier no workstation key calls (tier-strong-open, an escalation key) has a client and no route. Every
-    # route, the paid one included, has its client.
-    assert set(shipped) - agents == {"tier-strong-open"} and agents <= set(shipped)
-    for route in routes:
-        client = shipped.get(route["agent"])
-        if client is not None:
-            assert (client.get("data_scope") == "public") == (route["data_scope"] == "public"), route["agent"]
-
-
-def test_every_shipped_pi_model_is_stated_once_for_every_pi_client() -> None:
-    models = json.loads(DEFAULTS.read_text())["models"]
-    pi = [(m["model"]) for m in models if m["client"] == "pi"]
-    assert len(pi) == len(set(pi))
-    assert all(m["family"] and m["notes"].strip() for m in models if m["client"] == "pi")
+    assert "pi" not in schema["$defs"]["model"]["properties"]["client"]["enum"]
+    assert "patternProperties" not in schema["properties"]["clients"]
 
 
 def test_the_schema_lets_a_model_record_the_names_its_client_configuration_gives_it() -> None:
@@ -774,12 +717,10 @@ def test_the_skill_carries_no_assistant_attribution() -> None:
 
 SBX_SIGNED_IN = "  ✓ Authentication — authenticated"
 SBX_SIGNED_OUT = "  ✗ Authentication — not authenticated"
-PI_DIGEST = "sha256:" + "a" * 64
 OPENCODE_DIGEST = "sha256:" + "b" * 64
 REFRESH_JSON = json.dumps(
     {
         "clients": [
-            {"client": "pi", "image": "docker.io/sbx/pi-image", "tag": "20261125", "digest": PI_DIGEST},
             {
                 "client": "opencode",
                 "image": "docker.io/sbx/opencode-image",
@@ -881,13 +822,10 @@ def test_a_refresh_with_two_clients_pre_pulls_each_image_then_removes_its_sandbo
     assert run.calls.index("model-gateway sandbox prune") > run.calls.index("sbx rm --force agent-kit-prepull-opencode")
     assert "setup:   ok    sbx: leftover sandboxes and superseded images cleared" in run.stdout
     assert _sbx_lines(run) == [
-        f"sbx create --name agent-kit-prepull-pi --no-input --pull missing -t docker.io/sbx/pi-image@{PI_DIGEST} shell",
-        "sbx rm --force agent-kit-prepull-pi",
         "sbx create --name agent-kit-prepull-opencode --no-input --pull missing "
         f"-t docker.io/sbx/opencode-image@{OPENCODE_DIGEST} shell",
         "sbx rm --force agent-kit-prepull-opencode",
     ]
-    assert "setup:   ok    sbx: pi image docker.io/sbx/pi-image:20261125 ready" in run.stdout
     assert "setup:   ok    sbx: opencode image docker.io/sbx/opencode-image:20261125 ready" in run.stdout
     assert "sandboxes are the default and required for every model-gateway run" in run.stdout
 
@@ -926,7 +864,8 @@ def test_an_uninitialised_network_policy_gets_one_policy_hint_and_no_more_pulls(
     # Setup never chooses the policy, and stops after the first refused create.
     assert not [c for c in run.calls if c.startswith("sbx policy")]
     assert [c for c in run.calls if c.startswith("sbx create")] == [
-        f"sbx create --name agent-kit-prepull-pi --no-input --pull missing -t docker.io/sbx/pi-image@{PI_DIGEST} shell",
+        "sbx create --name agent-kit-prepull-opencode --no-input --pull missing "
+        f"-t docker.io/sbx/opencode-image@{OPENCODE_DIGEST} shell",
     ]
 
 

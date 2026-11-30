@@ -84,3 +84,18 @@ pub fn js_slice(text: &str, start: f64, end: Option<f64>) -> String {
     }
     String::from_utf16_lossy(&units[from as usize..to as usize])
 }
+
+/// The port of an `http` or `https` URL: the one after the host, else the scheme's own.
+pub fn url_port(url: &str) -> Option<u16> {
+    let (rest, default) = match (url.strip_prefix("https://"), url.strip_prefix("http://")) {
+        (Some(rest), _) => (rest, 443),
+        (None, Some(rest)) => (rest, 80),
+        (None, None) => return None,
+    };
+    let authority = rest.split('/').next().unwrap_or("");
+    let Some((_, port)) = authority.rsplit_once(':') else {
+        return Some(default);
+    };
+    let digits = !port.is_empty() && port.len() <= 5 && port.bytes().all(|byte| byte.is_ascii_digit());
+    port.parse::<u16>().ok().filter(|port| digits && *port > 0)
+}

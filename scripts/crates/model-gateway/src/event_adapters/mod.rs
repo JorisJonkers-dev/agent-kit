@@ -2,7 +2,7 @@
 //! (ADR-0017, ADR-0020): `message`, `plan`, `tool.started`, `tool.finished` and `usage`.
 //!
 //! An adapter reads the harness's stdout one line at a time. A harness with a native JSON stream (Claude, Codex,
-//! OpenCode, pi, Vibe, Antigravity) has a [`Mapper`] that reads one JSON object and says which events it is; a
+//! OpenCode, Vibe, Antigravity) has a [`Mapper`] that reads one JSON object and says which events it is; a
 //! line it does not know, or that is not JSON, becomes a `diagnostic` and never fails the run. Hermes has no
 //! native stream, so its adapter drives the harness over ACP (`acp`), which writes to its stdin as well.
 //!
@@ -14,7 +14,6 @@ mod agy;
 mod claude;
 mod codex;
 mod opencode;
-mod pi;
 mod vibe;
 
 pub use acp::{transcript, Transcript};
@@ -72,7 +71,6 @@ pub fn for_client(client: &str) -> Option<Box<dyn Adapter>> {
         "vibe" => Box::new(Lines(vibe::Vibe)),
         "agy" => Box::new(Lines(agy::Agy::default())),
         "hermes" => Box::new(acp::Acp::default()),
-        other if other == "pi" || other.starts_with("pi-") => Box::new(Lines(pi::Pi)),
         _ => return None,
     })
 }

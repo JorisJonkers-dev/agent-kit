@@ -1,7 +1,6 @@
 //! `tier-review`: the spec critique on the tiers, from one command. It prepares a run on the tier-review roster (three
 //! families from the chain of the `tier-review` alias, none of the writer's), fans it out, checks that the reviewers that
-//! reviewed still span three families, and writes the synthesis the coordinator rules from: the reviewers with the routing
-//! of each, then the findings by severity with who raised them. The coordinator, not the runner, rules on the findings and
+//! reviewed still span three families, and writes the synthesis the coordinator rules from: the reviewers, then the findings by severity with who raised them. The coordinator, not the runner, rules on the findings and
 //! writes the final synthesis (`record` takes its verdicts), so nothing here decides what the spec says.
 
 use crate::error::{CritiqueError, ShapeError};
@@ -97,7 +96,7 @@ pub(crate) fn families_that_reviewed(critics: &[Value]) -> Vec<String> {
 /// One reviewer as the result names it: who it was, how it ended and the routing record of its launch.
 fn reviewer(critic: &Object) -> Value {
     let mut object = Object::new();
-    for key in ["critic_id", "family", "model", "status", "failure", "retry_of", "routing"] {
+    for key in ["critic_id", "family", "model", "status", "failure", "retry_of"] {
         if let Some(value) = critic.get(key) {
             object.set(key, value.clone());
         }
@@ -114,17 +113,15 @@ fn synthesis(artifact: &str, run_id: &str, critics: &[Value], findings: &[Value]
         String::new(),
         "## Reviewers".to_string(),
         String::new(),
-        "| Critic | Family | Asked for | Served | Fallbacks | Capture | Status |".to_string(),
-        "|---|---|---|---|---|---|---|".to_string(),
+        "| Critic | Family | Model | Status |".to_string(),
+        "|---|---|---|---|".to_string(),
     ];
     for critic in critics.iter().filter_map(Value::as_object) {
-        let routing = critic.get("routing").and_then(Value::as_object);
-        let routed = |key: &str| routing.and_then(|routing| routing.get(key)).map_or("-".to_string(), shown);
         let status = match critic.get("failure").and_then(Value::as_str) {
             Some(failure) => format!("{} ({failure})", text(critic.get("status"))),
             None => text(critic.get("status")),
         };
-        lines.push(format!("| {} | {} | {} | {} | {} | {} | {status} |", text(critic.get("critic_id")), text(critic.get("family")), text(critic.get("model")), routed("served_model"), routed("attempted_fallbacks"), routed("routing_capture")));
+        lines.push(format!("| {} | {} | {} | {status} |", text(critic.get("critic_id")), text(critic.get("family")), text(critic.get("model"))));
     }
     lines.push(String::new());
     lines.push(format!("## Findings ({})", findings.len()));
@@ -138,14 +135,6 @@ fn synthesis(artifact: &str, run_id: &str, critics: &[Value], findings: &[Value]
     lines.push(String::new());
     lines.push("Every line above is a reviewer's claim, from a model that never saw the conversation. Rule on each finding from the packet alone, as /review-spec steps 3 to 7 describe, and write the synthesis from your verdicts.".to_string());
     format!("{}\n", lines.join("\n"))
-}
-
-/// A value as a table cell shows it.
-fn shown(value: &Value) -> String {
-    match value {
-        Value::Str(text) => text.clone(),
-        other => json::compact(other),
-    }
 }
 
 pub(crate) fn finding_lines(finding: &Object, critics: &[Value]) -> Vec<String> {

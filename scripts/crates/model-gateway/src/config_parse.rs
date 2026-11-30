@@ -48,7 +48,6 @@ pub fn parse_defaults(raw: &Value) -> Result<GatewayConfig, GatewayError> {
     for (index, value) in models_raw.iter().enumerate() {
         models.push(parse_model_entry(value, index, None)?);
     }
-    let models = expand_client_groups(models, &clients);
     let Some(settings_raw) = object.get("settings").and_then(Value::as_object) else {
         return Err(invalid("settings must be an object"));
     };
@@ -58,33 +57,6 @@ pub fn parse_defaults(raw: &Value) -> Result<GatewayConfig, GatewayError> {
     let profiles = parse_profiles(object.get("profiles"), &known)?;
     let chains = crate::chain_config::parse_chains(object, &clients)?;
     Ok(GatewayConfig { version: CONFIG_VERSION, clients, models, settings, disabled, profiles, chains })
-}
-
-/// The prefix of the Pi clients that are a LiteLLM tier's route.
-const TIER_CLIENTS: &str = "pi-tier-";
-
-/// A defaults entry whose `client` is no client of its own but the prefix of
-/// several (`pi` for `pi-vibe`, `pi-opencode-go`, ...) describes one model for
-/// each of them, so the catalogue states a model once however many routes
-/// serve it. An entry that names a client, or a prefix that matches none, is
-/// kept as it is. A tier client (`pi-tier-*`) is none of those members: its route's key holds the
-/// tier's name and the groups its chain needs, not the canonical ones, so it serves only the models
-/// that name it.
-fn expand_client_groups(models: Vec<ModelEntry>, clients: &BTreeMap<String, ClientConfig>) -> Vec<ModelEntry> {
-    models
-        .into_iter()
-        .flat_map(|entry| {
-            if clients.contains_key(&entry.client) {
-                return vec![entry];
-            }
-            let prefix = format!("{}-", entry.client);
-            let members: Vec<&String> = clients.keys().filter(|id| id.starts_with(&prefix) && !id.starts_with(TIER_CLIENTS)).collect();
-            if members.is_empty() {
-                return vec![entry];
-            }
-            members.into_iter().map(|id| ModelEntry { client: id.clone(), ..entry.clone() }).collect()
-        })
-        .collect()
 }
 
 /// This machine's override merged over the defaults: a client field replaces
@@ -365,7 +337,6 @@ fn merge_settings(base: &Settings, raw: Option<&Value>) -> Result<Settings, Gate
     let output_allowance_tokens = merge_allowances(&base.output_allowance_tokens, object.get("output_allowance_tokens"))?;
     let plan_warning_ratio = ratio_field(object, "plan_warning_ratio", base.plan_warning_ratio)?;
     let summary_max_chars = number_field(object, "summary_max_chars", base.summary_max_chars, "settings.")?;
-    let quota = crate::quota::merge(&base.quota, object.get("quota"))?;
     let stall = crate::stall::merge(&base.stall, object.get("stall"))?;
     let retry_wait = crate::retry_wait::merge(&base.retry_wait, object.get("retry_wait"))?;
     Ok(Settings {
@@ -376,7 +347,6 @@ fn merge_settings(base: &Settings, raw: Option<&Value>) -> Result<Settings, Gate
         availability_window_minutes,
         metered_personal_caps,
         output_allowance_tokens,
-        quota,
         stall,
         retry_wait,
     })
@@ -400,7 +370,6 @@ fn parse_settings(raw: &Object) -> Result<Settings, GatewayError> {
     }
     let plan_warning_ratio = require_ratio(raw.get("plan_warning_ratio"), "settings.plan_warning_ratio")?;
     let summary_max_chars = require_number(raw.get("summary_max_chars"), "settings.summary_max_chars")?;
-    let quota = crate::quota::merge(&crate::quota::QuotaSettings::default(), raw.get("quota"))?;
     let stall = crate::stall::merge(&crate::stall::StallSettings::default(), raw.get("stall"))?;
     let retry_wait = crate::retry_wait::merge(&crate::retry_wait::RetryWaitSettings::default(), raw.get("retry_wait"))?;
     Ok(Settings {
@@ -411,7 +380,6 @@ fn parse_settings(raw: &Object) -> Result<Settings, GatewayError> {
         availability_window_minutes,
         metered_personal_caps: MeteredPersonalCaps { per_workflow_usd, per_day_usd },
         output_allowance_tokens,
-        quota,
         stall,
         retry_wait,
     })
@@ -570,15 +538,13 @@ pub(crate) fn invalid(message: impl Into<String>) -> GatewayError {
 }
 
 /// The fields a profile has; one it does not is refused, not quietly ignored.
-const PROFILE_FIELDS: [&str; 13] = [
+const PROFILE_FIELDS: [&str; 11] = [
     "description",
     "models",
     "pin",
     "ladder",
     "distinct_families",
     "exclude_writer_family",
-    "tier",
-    "key_models",
     "tools",
     "max_spend_usd",
     "unenforced_clients",
@@ -658,29 +624,19 @@ fn parse_profile(name: &str, raw: &Object, known: &BTreeSet<String>) -> Result<D
         Some(Value::Num(cap)) if cap.is_finite() && *cap > 0.0 => Some(*cap),
         Some(_) => return Err(invalid(format!("{where_}.max_spend_usd must be a number above 0"))),
     };
-    let tier = match raw.get("tier") {
-        None => None,
-        Some(Value::Str(tier)) if tier == name => Some(tier.clone()),
-        Some(_) => return Err(invalid(format!("{where_}.tier must be the profile's own name: a tier profile is named for the tier"))),
-    };
-    let key_models = match raw.get("key_models") {
-        None => None,
-        value => Some(profile_strings(value, &format!("{where_}.key_models"), false)?),
-    };
     let tools = parse_tools(raw.get("tools"), &format!("{where_}.tools"))?;
     let unenforced_clients = match raw.get("unenforced_clients") {
         None => None,
         value => {
             let clients = profile_strings(value, &format!("{where_}.unenforced_clients"), false)?;
             for client in &clients {
-                // Hermes and OpenCode run a Pi route's models, so a profile with a Pi model may name either.
-                let runs_pi_routes = client == crate::run::HERMES || client == "opencode";
+                // Hermes runs an OpenCode model of a LiteLLM route on that route's provider, so a profile with one may name it.
                 let named = models.iter().any(|key| {
-                    key.split_once(':').is_some_and(|(owner, _)| owner == client || (runs_pi_routes && crate::run::is_pi_client(owner)))
+                    key.split_once(':').is_some_and(|(owner, model)| owner == client || (client == crate::run::HERMES && owner == "opencode" && model.starts_with("litellm-")))
                 });
-                if crate::run::is_pi_client(client) || !named {
+                if !named {
                     return Err(invalid(format!(
-                        "{where_}.unenforced_clients names {client}, which must be a client other than Pi that one of the profile's models runs on (hermes and opencode: a profile with a Pi model)"
+                        "{where_}.unenforced_clients names {client}, which must be a client that one of the profile's models runs on (hermes: a profile with an opencode model on a LiteLLM route)"
                     )));
                 }
             }
@@ -696,7 +652,7 @@ fn parse_profile(name: &str, raw: &Object, known: &BTreeSet<String>) -> Result<D
         None => None,
         value => Some(profile_strings(value, &format!("{where_}.sbx_secrets"), false)?),
     };
-    Ok(DelegationProfile { name: name.to_string(), description, models, pin, ladder, distinct_families, exclude_writer_family, tools, max_spend_usd, unenforced_clients, tier, key_models, network, sbx_secrets })
+    Ok(DelegationProfile { name: name.to_string(), description, models, pin, ladder, distinct_families, exclude_writer_family, tools, max_spend_usd, unenforced_clients, network, sbx_secrets })
 }
 
 /// The tool scope: every kind is deny-all unless the profile lists it (or says `any`).

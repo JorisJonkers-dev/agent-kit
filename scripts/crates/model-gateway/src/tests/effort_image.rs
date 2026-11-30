@@ -165,7 +165,7 @@ fn words(items: &[&str]) -> Vec<String> {
 fn a_version_is_the_first_dotted_number_of_the_first_line_and_unreadable_when_there_is_none() {
     assert_eq!(parse_version("2.1.332 (Claude Code)\n").as_deref(), Some("2.1.332"));
     assert_eq!(parse_version("\n\nvibe 3.1.4\nmore 9.9.9").as_deref(), Some("3.1.4"));
-    assert_eq!(parse_version("pi v1.6.0.").as_deref(), Some("1.6.0"));
+    assert_eq!(parse_version("tool v1.6.0.").as_deref(), Some("1.6.0"));
     for none in ["", "   \n", "no number here", "build 7", "version 3"] {
         assert_eq!(parse_version(none), None, "{none:?}");
     }

@@ -30,8 +30,7 @@ same for every client. Each line has `v` (the schema version, `1`), `seq`
 
 `message`, `plan`, `tool.*` and `usage` come from the client's stdout, one
 adapter per client (ADR-0020): Claude Code (`--output-format stream-json
---verbose`), Codex (`exec --json`), OpenCode (`run --format json`), pi (`--mode
-json`), Vibe (`--output streaming`) and Antigravity (`--output-format
+--verbose`), Codex (`exec --json`), OpenCode (`run --format json`), Vibe (`--output streaming`) and Antigravity (`--output-format
 stream-json`) each stream native JSON, and Hermes is driven over ACP (`hermes
 acp`), since it has no streaming JSON of its own. A line an adapter does not
 know, or that is not JSON, becomes a `diagnostic` with `source` `adapter` and
@@ -135,19 +134,9 @@ line. Dollars come from the client's own report when it prices the run — Vibe'
 `export.json`, or Hermes' `usage.json` — else from the tokens times the
 catalogue's `prices` for the model.
 
-The line also carries the run's routing: `tier` (the LiteLLM tier its profile
-is, else `null`), `litellm_model_id` (the deployment that served it, from
-`x-litellm-model-id`), `served_model` (the model the response body names),
-`attempted_fallbacks` (from `x-litellm-attempted-fallbacks`), `fallback_fired`
-(`attempted_fallbacks >= 1`) and `routing_capture`, which says how much the
-gateway saw: `recorded`, `no-litellm-headers`, `no-request`, `hidden` or
-`not-litellm`. A field the gateway could not see is `null`, never a guess. A
-run on Pi that carries no tools of its own goes through a recording proxy, so
-its routing is `recorded`; every other run is `hidden` or `not-litellm`. A
-recorded run's `result.json` carries the same as a `routing` object (and a
-`routing` event), with `api_base` from `x-litellm-model-api-base` when the proxy
-sends it, so `status` can name the serving route and whether a fallback fired. A `--tier` run also carries
-`tier_decision` (`requested`, `chosen`, `reason`, `signals`), and a run on a
-LiteLLM route carries `allowance_usd` and `litellm_cost_usd` when its responses
-reported them.
+The line also carries the run's routing: `tier` (null), `litellm_model_id` (the deployment that served it), `served_model`
+(the model the response body names), `attempted_fallbacks`, `fallback_fired` and `routing_capture`, which says how much
+the gateway saw: `hidden` (the client talks to LiteLLM itself and hides its headers) or `not-litellm` (the client never
+calls it). The gateway stands in front of no client, so every field it could not see is `null`, never a guess. A run
+that fell back to another client model carries a `routing` object (and a `routing` event) with `gateway_fallback: true`.
 

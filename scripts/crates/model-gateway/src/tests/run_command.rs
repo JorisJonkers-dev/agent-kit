@@ -97,7 +97,7 @@ fn with_tmp(mut machine: Machine) -> Machine {
 
 fn run(machine: &Machine, input: &str) -> Result<Value, GatewayError> {
     let _held = super::scenarios::EXEC_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    RunCommand { runtime: &machine.runtime, decision: None }.run(&parse(input).expect("JSON"))
+    RunCommand { runtime: &machine.runtime }.run(&parse(input).expect("JSON"))
 }
 
 fn repo_run(extra: &str) -> String {
@@ -400,7 +400,7 @@ fn a_client_a_run_cannot_launch_is_a_launch_failure() {
     let input = crate::run::read_run_input(&parse(r#"{"workflow":"w","client":"claude","mode":"read-only","model":"m","prompt":"p"}"#).expect("JSON")).expect("input");
     let input = crate::run::RunInput { client: "foo".into(), ..input };
     let paths = crate::launchers::LaunchPaths::default();
-    let ((result, ending), _output, failure, _warnings, routing) = RunCommand { runtime: &machine.runtime, decision: None }.launch("foo", &input, &paths, "p", (None, false, Default::default()), &crate::ports::Unwatched);
+    let ((result, ending), _output, failure, _warnings, routing) = RunCommand { runtime: &machine.runtime }.launch("foo", &input, &paths, "p", Default::default(), &crate::ports::Unwatched);
     assert_eq!(ending, crate::ports::Ending::default());
     assert_eq!((failure.as_deref(), result.exit_code), (Some("launch-failed"), 1));
     assert_eq!(result.stderr, "foo is not a client a run can launch");
@@ -426,7 +426,7 @@ fn codex_input(time_limit_s: u32) -> crate::run::RunInput {
 #[test]
 fn a_dependent_that_starts_later_needs_its_grant_to_still_stand_and_is_held_to_what_is_left() {
     let machine = machine();
-    let command = RunCommand { runtime: &machine.runtime, decision: None };
+    let command = RunCommand { runtime: &machine.runtime };
 
     // Every grant lapsed, or there never was one.
     assert_eq!(command.within_grant(&codex_input(900)).expect_err("no grant").code, "no-grant");
@@ -446,127 +446,76 @@ fn a_dependent_that_starts_later_needs_its_grant_to_still_stand_and_is_held_to_w
     assert_eq!(command.within_grant(&codex_input(900)).expect("held").time_limit_s, 120.0);
 }
 
-/// The shipped defaults, with the `cheap-research` profile listing one skill.
-fn defaults_with_a_skill() -> String {
-    let shipped = crate::SHIPPED_DEFAULTS;
-    let profile = shipped.find("\"cheap-research\"").expect("the seed profile");
-    let skills = profile + shipped[profile..].find("\"skills\": []").expect("its skills");
-    format!("{}\"skills\": [\"lint\"]{}", &shipped[..skills], &shipped[skills + "\"skills\": []".len()..])
-}
-
-const PI_STREAM: &str = r#"{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"Looked.\nSUMMARY: fine"}],"stopReason":"stop","usage":{"input":100,"output":40,"cacheRead":30,"cost":{"total":0.002}}}}"#;
-
-/// A machine with Pi installed behind a launcher, its home holding the route's provider and a `lint` and an `other` skill.
-fn pi_machine() -> Machine {
-    let mut machine = Machine::new(&defaults_with_a_skill());
-    machine.process.install("pi");
-    machine.process.answer("pi", answer(PI_STREAM));
-    let home = format!("{}/home/.pi/agent", machine.sandbox.text());
-    std::fs::create_dir_all(format!("{home}/skills/lint")).expect("lint");
-    std::fs::create_dir_all(format!("{home}/skills/other")).expect("other");
-    std::fs::write(format!("{home}/skills/lint/SKILL.md"), "lint").expect("lint skill");
-    std::fs::write(format!("{home}/skills/other/SKILL.md"), "other").expect("other skill");
-    std::fs::write(
-        format!("{home}/models.json"),
-        r#"{"providers":{"litellm-paid":{"api":"openai-completions","apiKey":"literal","baseUrl":"https://litellm.example/v1","models":[{"id":"paid/ministral-8b"}]}}}"#,
-    )
-    .expect("models");
+/// A machine with OpenCode installed and listing the proxy's paid and free models, on the shipped defaults, which state the
+/// `cheap-research` profile.
+fn opencode_machine() -> Machine {
+    let mut machine = Machine::new(crate::SHIPPED_DEFAULTS);
+    machine.process.install("opencode");
+    machine.process.answer("opencode", answer("litellm-paid/paid/ministral-8b\nlitellm-free/free/mistral-small\n"));
+    std::fs::create_dir_all(format!("{}/tmp", machine.sandbox.text())).expect("tmp");
+    machine.runtime.env.insert("TMPDIR".to_string(), format!("{}/tmp", machine.sandbox.text()));
     machine.runtime.env.insert("AGENT_KIT_SANDBOX".to_string(), "host".to_string());
     machine.allow_everything("github.com/acme/x");
     machine
 }
 
-fn pi_run(extra: &str) -> String {
-    format!(r#"{{"workflow":"w","client":"pi-paid","mode":"read-only","model":"paid/ministral-8b","prompt":"p","escalate":false,"profile":"cheap-research"{extra}}}"#)
+fn paid_run(extra: &str) -> String {
+    format!(r#"{{"workflow":"w","client":"opencode","mode":"read-only","model":"litellm-paid/paid/ministral-8b","prompt":"p","escalate":false,"profile":"cheap-research"{extra}}}"#)
+}
+
+fn ledger_of(machine: &Machine) -> String {
+    std::fs::read_to_string(format!("{}/state/agent-kit/model-gateway/ledger.jsonl", machine.sandbox.text())).expect("ledger")
 }
 
 #[test]
-fn a_pi_run_under_a_profile_that_lists_a_skill_runs_and_writes_the_scope_on_its_ledger_line() {
-    let machine = pi_machine();
-
-    let result = run(&machine, &pi_run("")).expect("the run");
-
-    assert_eq!(text(&result, "status"), "ok");
-    let ledger = std::fs::read_to_string(format!("{}/state/agent-kit/model-gateway/ledger.jsonl", machine.sandbox.text())).expect("ledger");
-    assert!(ledger.contains(r#""profile":"cheap-research","tool_scope":{"mcp":[],"plugins":[],"skills":["lint"]}"#), "{ledger}");
-    // A request that narrows the skill away runs with the empty scope, and the line says so.
-    let narrowed = run(&machine, &pi_run(r#","narrow":{"skills":[]}"#)).expect("the narrowed run");
-    assert_eq!(text(&narrowed, "status"), "ok");
-    let ledger = std::fs::read_to_string(format!("{}/state/agent-kit/model-gateway/ledger.jsonl", machine.sandbox.text())).expect("ledger");
-    assert!(ledger.contains(r#""tool_scope":{"mcp":[],"plugins":[],"skills":[]}"#));
-}
-
-#[test]
-fn a_pi_run_whose_profile_lists_a_skill_the_home_lacks_is_refused_before_anything_runs() {
-    let machine = pi_machine();
-    std::fs::remove_dir_all(format!("{}/home/.pi/agent/skills/lint", machine.sandbox.text())).expect("remove the skill");
-
-    let error = run(&machine, &pi_run("")).expect_err("a skill the home lacks");
-
-    assert_eq!(error.code, "profile-refused");
-    assert!(error.message.starts_with("profile cheap-research cannot run on pi-paid: skill lint is not in Pi's home: looked for "), "{}", error.message);
-    assert!(!std::path::Path::new(&format!("{}/state/agent-kit/model-gateway/ledger.jsonl", machine.sandbox.text())).exists());
-}
-
-fn pi_free_machine(cost: &str) -> Machine {
-    let machine = pi_machine();
-    std::fs::write(
-        format!("{}/home/.pi/agent/models.json", machine.sandbox.text()),
-        format!(r#"{{"providers":{{"litellm-paid":{{"api":"openai-completions","apiKey":"literal","baseUrl":"https://litellm.example/v1","models":[{{"id":"paid/ministral-8b"{cost}}}]}}}}}}"#),
-    )
-    .expect("models");
-    machine
+fn a_run_under_a_profile_writes_the_profile_and_its_tool_scope_on_its_ledger_line() {
+    let machine = opencode_machine();
+    run(&machine, &paid_run("")).expect("the run");
+    assert!(ledger_of(&machine).contains(r#""profile":"cheap-research","tool_scope":{"mcp":[],"plugins":[],"skills":[]}"#), "{}", ledger_of(&machine));
 }
 
 #[test]
 fn a_free_only_run_on_a_model_that_is_not_free_is_refused_before_anything_runs() {
-    for cost in ["", r#","cost":{"input":0,"output":0.2}"#] {
-        let machine = pi_free_machine(cost);
-
-        let error = run(&machine, &pi_run(r#","free_only":true"#)).expect_err("a model that is not free");
-
-        assert_eq!(error.code, "free-only-refused");
-        assert!(error.message.starts_with("pi-paid:paid/ministral-8b is not free"), "{}", error.message);
-        assert!(!std::path::Path::new(&format!("{}/state/agent-kit/model-gateway/ledger.jsonl", machine.sandbox.text())).exists());
-    }
+    let machine = opencode_machine();
+    with_litellm_catalogue(&machine, false);
+    let error = run(&machine, &free_run(r#","free_only":true"#)).expect_err("a model that is not free");
+    assert_eq!(error.code, "free-only-refused");
+    assert!(error.message.starts_with("opencode:litellm-free/free/mistral-small"), "{}", error.message);
+    assert!(!std::path::Path::new(&format!("{}/state/agent-kit/model-gateway/ledger.jsonl", machine.sandbox.text())).exists());
+    // The same refusal where no catalogue says anything of the model: it is not free until something says it is.
+    let unread = opencode_machine();
+    assert_eq!(run(&unread, &free_run("")).expect_err("not free").code, "free-only-refused");
 }
 
-#[test]
-fn a_free_only_run_on_a_free_model_runs_and_a_run_that_does_not_ask_is_unchanged() {
-    let free = pi_free_machine(r#","cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}"#);
-    assert_eq!(text(&run(&free, &pi_run(r#","free_only":true"#)).expect("the free run"), "status"), "ok");
-    let paid = pi_free_machine(r#","cost":{"input":1,"output":0}"#);
-    assert_eq!(text(&run(&paid, &pi_run("")).expect("the run that did not ask"), "status"), "ok");
-    let error = run(&paid, &pi_run(r#","free_only":"yes""#)).expect_err("not a flag");
-    assert_eq!(error.code, "invalid-input");
+fn free_run(extra: &str) -> String {
+    format!(r#"{{"workflow":"w","client":"opencode","mode":"read-only","model":"litellm-free/free/mistral-small","prompt":"p","escalate":false{extra}}}"#)
 }
 
-fn with_vibe_catalogue(machine: &Machine, free: bool) {
+fn with_litellm_catalogue(machine: &Machine, free: bool) {
     let dir = format!("{}/home/.cache/agent-kit", machine.sandbox.text());
     std::fs::create_dir_all(&dir).expect("cache");
     std::fs::write(
         format!("{dir}/litellm-catalogue.json"),
         format!(
-            r#"{{"updated_at":"2026-11-03T11:17:01Z","providers":{{"vibe":{{"models":[{{"id":"vibe/ministral-8b","metadata":{{"status":"usable","free":{free},"modality":"chat"}}}}]}}}},"groups":{{"paid/ministral-8b":{{"modality":"chat","deployments":[{{"route":"vibe","upstream_id":"ministral-8b","order":1}}]}}}}}}"#
+            r#"{{"updated_at":"2026-11-03T11:17:01Z","providers":{{"vibe":{{"models":[{{"id":"vibe/mistral-small","metadata":{{"status":"usable","free":{free},"modality":"chat"}}}}]}}}},"groups":{{"free/mistral-small":{{"modality":"chat","deployments":[{{"route":"vibe","upstream_id":"mistral-small","order":1}}]}},"paid/ministral-8b":{{"modality":"chat","deployments":[{{"route":"vibe","upstream_id":"mistral-small","order":1}}]}}}}}}"#
         ),
     )
     .expect("catalogue");
 }
 
 #[test]
-fn a_free_only_run_follows_the_catalogues_free_flag_not_the_price_in_the_pi_file() {
-    // Free by the catalogue with no price in models.json: accepted.
-    let flagged = pi_free_machine("");
-    with_vibe_catalogue(&flagged, true);
-    assert_eq!(text(&run(&flagged, &pi_run(r#","free_only":true"#)).expect("the flagged run"), "status"), "ok");
-    // Billed by the catalogue though models.json prices it at zero: refused.
-    let billed = pi_free_machine(r#","cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}"#);
-    with_vibe_catalogue(&billed, false);
-    let error = run(&billed, &pi_run(r#","free_only":true"#)).expect_err("a billed model");
-    assert_eq!(error.code, "free-only-refused");
+fn a_free_only_run_follows_the_catalogues_free_flag_and_a_run_that_does_not_ask_is_unchanged() {
+    // Free by the catalogue: it is not refused for being billed.
+    let flagged = opencode_machine();
+    with_litellm_catalogue(&flagged, true);
+    let refused = run(&flagged, &free_run(r#","free_only":true"#));
+    assert!(refused.as_ref().err().is_none_or(|error| error.code != "free-only-refused"), "{refused:?}");
+    // A run that does not ask for free-only is not held to it by the flag, and the flag must be a flag.
+    let billed = opencode_machine();
+    with_litellm_catalogue(&billed, false);
+    assert!(run(&billed, &paid_run("")).as_ref().err().is_none_or(|error| error.code != "free-only-refused"));
+    assert_eq!(run(&billed, &paid_run(r#","free_only":"yes""#)).expect_err("not a flag").code, "invalid-input");
 }
-
-const ZERO: &str = r#","cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}"#;
 
 #[test]
 fn openrouter_stays_refused_on_every_client() {
@@ -576,22 +525,18 @@ fn openrouter_stays_refused_on_every_client() {
     };
     let hermes = run(&machine, &other("hermes", "m", r#","provider":"openrouter""#)).expect_err("hermes on openrouter");
     assert_eq!(hermes.code, "provider-not-allowed");
-    assert!(hermes.message.starts_with("openrouter is not allowed on hermes: a free model runs only as free/<model> on pi-free"), "{}", hermes.message);
+    assert!(hermes.message.starts_with("openrouter is not allowed on hermes: a free model runs only as free/<model> on litellm-free"), "{}", hermes.message);
     let named = run(&machine, &other("claude", "openrouter/free", "")).expect_err("a model named openrouter/");
     assert_eq!(named.code, "provider-not-allowed");
 }
 
 #[test]
-fn the_free_client_runs_free_models_only() {
-    let machine = pi_machine();
-    std::fs::write(
-        format!("{}/home/.pi/agent/models.json", machine.sandbox.text()),
-        format!(r#"{{"providers":{{"litellm-free":{{"api":"openai-completions","apiKey":"literal","baseUrl":"https://litellm.example/v1","models":[{{"id":"ministral-8b"{ZERO}}},{{"id":"mistral-small"}}]}}}}}}"#),
-    )
-    .expect("models");
-    let free = |model: &str| format!(r#"{{"workflow":"w","client":"pi-free","mode":"read-only","model":"{model}","prompt":"p","escalate":false}}"#);
-    assert_eq!(text(&run(&machine, &free("ministral-8b")).expect("free"), "status"), "ok");
-    assert_eq!(run(&machine, &free("mistral-small")).expect_err("billed").code, "free-only-refused");
+fn the_free_route_runs_free_models_only() {
+    let machine = opencode_machine();
+    with_litellm_catalogue(&machine, false);
+    assert_eq!(run(&machine, &free_run("")).expect_err("billed").code, "free-only-refused");
+    with_litellm_catalogue(&machine, true);
+    assert!(run(&machine, &free_run("")).as_ref().err().is_none_or(|error| error.code != "free-only-refused"));
 }
 
 fn events_of(machine: &Machine, result: &Value) -> String {
@@ -629,7 +574,7 @@ fn a_batch_plan_checks_a_direct_go_model_as_the_litellm_one() {
     machine.write_override(r#"{"clients": {"opencode": {"provider_cost_classes": {"litellm-opencode-go": "subsidised"}}}}"#);
     machine.process.answer("opencode", answer("litellm-opencode-go/glm-5.3-flash\n"));
     let input = crate::run::read_run_input(&parse(r#"{"workflow":"w","client":"opencode","mode":"read-only","model":"opencode-go/glm-5.3-flash","prompt":"p"}"#).expect("JSON")).expect("input");
-    let checked = RunCommand { runtime: &machine.runtime, decision: None }.check(&input).expect("checked");
+    let checked = RunCommand { runtime: &machine.runtime }.check(&input).expect("checked");
     assert_eq!(checked.family, "zhipu");
 }
 
@@ -637,7 +582,7 @@ fn a_batch_plan_checks_a_direct_go_model_as_the_litellm_one() {
 fn the_free_fallback_an_attempt_is_handed_is_in_its_events_and_its_result() {
     let machine = with_tmp(machine());
     let fallback = crate::free_fallback::FallbackReport {
-        from: "pi-free free/x".into(),
+        from: "opencode litellm-free/free/x".into(),
         to: "claude claude-sonnet-5-5".into(),
         reason: "limiter refusal, back in 90s".into(),
         from_run_id: "r0".into(),
@@ -649,10 +594,10 @@ fn the_free_fallback_an_attempt_is_handed_is_in_its_events_and_its_result() {
     let options = super::super::run_command::RunOptions { link: None, start_check: None, reservation: None, tag: None, fallback: Some(fallback), retry: None, chain: None, family: None };
     let result = {
         let _held = super::scenarios::EXEC_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        RunCommand { runtime: &machine.runtime, decision: None }.run_once(&input, &options).expect("a run")
+        RunCommand { runtime: &machine.runtime }.run_once(&input, &options).expect("a run")
     };
     let json = result.to_json();
-    assert!(text(&json, "summary").starts_with("fell back from pi-free free/x to claude claude-sonnet-5-5: "));
+    assert!(text(&json, "summary").starts_with("fell back from opencode litellm-free/free/x to claude claude-sonnet-5-5: "));
     let object = json.as_object().expect("an object");
     assert_eq!(object.get("available_again_in_s"), Some(&Value::Num(90.0)));
     assert_eq!(object.get("recommendation").and_then(Value::as_str), Some("name tier-free"));
@@ -672,7 +617,7 @@ fn a_retry_an_attempt_is_handed_is_in_its_events_and_its_result() {
     let options = super::super::run_command::RunOptions { link: None, start_check: None, reservation: None, tag: None, fallback: None, retry: Some(report), chain: None, family: None };
     let result = {
         let _held = super::scenarios::EXEC_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        RunCommand { runtime: &machine.runtime, decision: None }.run_once(&input, &options).expect("a run")
+        RunCommand { runtime: &machine.runtime }.run_once(&input, &options).expect("a run")
     };
     let json = result.to_json();
     let retry = json.as_object().and_then(|object| object.get("retry")).and_then(Value::as_object).expect("the retry object");
@@ -685,13 +630,8 @@ fn a_retry_an_attempt_is_handed_is_in_its_events_and_its_result() {
 }
 
 #[test]
-fn a_result_that_was_watched_says_which_route_served_it() {
-    let mut result = RunResult { routing: crate::routing::Routing::of(&[crate::routing::Seen { model_id: Some("d2".into()), attempted_fallbacks: Some(1), ..Default::default() }]), ..a_result() };
-    let json = result.to_json();
-    let routing = json.as_object().and_then(|object| object.get("routing")).and_then(Value::as_object).expect("the routing object");
-    assert_eq!(routing.get("litellm_model_id").and_then(Value::as_str), Some("d2"));
-    assert_eq!(routing.get("fallback_fired"), Some(&Value::Bool(true)));
-    result.routing = crate::routing::Routing::unseen("claude");
+fn a_result_whose_route_the_gateway_never_saw_has_no_routing_member() {
+    let result = RunResult { routing: crate::routing::Routing::unseen("claude"), ..a_result() };
     assert!(result.to_json().as_object().is_some_and(|object| object.get("routing").is_none()));
 }
 
@@ -700,7 +640,7 @@ pub(super) fn a_result() -> RunResult {
         ok: true,
         run_id: "r".into(),
         workflow: "w".into(),
-        client: "pi-free".into(),
+        client: "opencode".into(),
         model: "free/m".into(),
         family: "x".into(),
         mode: RunMode::ReadOnly,
@@ -722,8 +662,33 @@ pub(super) fn a_result() -> RunResult {
         fallback: None,
         retry: None,
         rewrite: None,
-        routing: crate::routing::Routing::unseen("pi-free"),
+        routing: crate::routing::Routing::unseen("opencode"),
         effort: None,
         chain: None,
     }
+}
+
+fn run_command_line(machine: &Machine, json: &str) -> crate::cli::CliResult {
+    let argv: Vec<String> = ["run", "--json", json].iter().map(|word| (*word).to_string()).collect();
+    crate::cli::run_cli(&argv, &machine.runtime)
+}
+
+#[test]
+fn a_tier_stands_where_the_model_stands_and_names_nothing_else() {
+    let machine = machine();
+    let base = r#""workflow":"w","mode":"read-only","prompt":"p""#;
+    for (extra, why) in [
+        (r#","tier":5"#, "tier must be a non-empty string"),
+        (r#","tier":"""#, "tier must be a non-empty string"),
+        (r#","tier":"tier-review","model":"x""#, "name tier alone"),
+        (r#","tier":"tier-review","profile":"research""#, "name tier alone"),
+    ] {
+        let result = run_command_line(&machine, &format!("{{{base}{extra}}}"));
+        assert_ne!(result.exit_code, 0, "{extra}");
+        assert!(format!("{}{}", result.stdout, result.stderr).contains(why), "{extra}: {}{}", result.stdout, result.stderr);
+    }
+    // A tier the defaults do not state is a model the gateway cannot place, as any other name would be.
+    let named = run_command_line(&machine, &format!(r#"{{{base},"tier":"tier-nowhere"}}"#));
+    assert_ne!(named.exit_code, 0);
+    assert!(!format!("{}{}", named.stdout, named.stderr).contains("name tier alone"), "{}{}", named.stdout, named.stderr);
 }

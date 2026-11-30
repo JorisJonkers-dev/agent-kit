@@ -27,7 +27,7 @@ use crate::policy::{decide_policy, resolve_scope, PolicySubject};
 use crate::profiles::profile_models;
 use crate::ports::Runtime;
 use crate::retry_wait::{RetryReport, Waiter};
-use crate::run::{RunInput, FREE_ONLY_CLIENTS};
+use crate::run::RunInput;
 use crate::text::{dirname, join, js_slice, js_trim};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -365,11 +365,10 @@ impl<'a> EscalatedRun<'a> {
         };
         let mut pool = bind_family(input, &requested, everyone);
         // A free-only request moves among free client models on its own; only an explicit `"escalate": true` lets
-        // it reach one that bills. Free is what the cost data says (the class, the catalogue's flag, Pi's zero
-        // price), never a list of names, and a model nothing says is free is not.
+        // it reach one that bills. Free is what the cost data says (the class,         // price), never a list of names, and a model nothing says is free is not.
         let catalogue = read_catalogue(self.runtime).catalogue;
         let free_only = input.escalate != Some(true)
-            && (FREE_ONLY_CLIENTS.contains(&input.client.as_str()) || self.is_free_model(&config, catalogue.as_ref(), &requested));
+            && (crate::run::is_free_only(&input.client, &input.model) || self.is_free_model(&config, catalogue.as_ref(), &requested));
         if free_only {
             pool.retain(|candidate| self.is_free_model(&config, catalogue.as_ref(), candidate));
             for candidate in pool.iter_mut().chain(std::iter::once(&mut requested)) {
@@ -379,9 +378,9 @@ impl<'a> EscalatedRun<'a> {
         Ok(Plan { pool, requested, free_only, summary_max: config.settings.summary_max_chars })
     }
 
-    /// Whether a client model costs nothing: its cost class says so, or the catalogue (else Pi's price) does.
+    /// Whether a client model costs nothing: its cost class says so, or the catalogue does.
     fn is_free_model(&self, config: &GatewayConfig, catalogue: Option<&LiteLlmCatalogue>, candidate: &Candidate) -> bool {
-        candidate.cost_class == CostClass::Free || is_free(self.runtime, config, catalogue, &candidate.client, &candidate.model)
+        candidate.cost_class == CostClass::Free || is_free(config, catalogue, &candidate.client, &candidate.model)
     }
 
     /// Why a client cannot start, or `None` when it can: what `usage` reports as its availability.

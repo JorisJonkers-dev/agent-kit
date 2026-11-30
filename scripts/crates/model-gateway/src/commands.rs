@@ -72,20 +72,35 @@ pub fn run(command: Command, _name: &str, input: &Object, runtime: &Runtime) -> 
         Command::GrantReserve => crate::reserve::reserve(input, runtime),
         Command::WorktreesClean => crate::worktrees::clean(input, runtime),
         Command::Run => {
-            let tiered = crate::tier::choose(input, runtime)?;
-            // The run holds one of its tier's slots until it ends, so a tier takes only so many runs at once.
-            let _slot = tiered.slot.as_ref().map(|plan| crate::tier_slots::acquire(runtime, plan)).transpose()?;
-            let chosen = crate::harness::choose(&tiered.input, runtime)?;
-            crate::run_command::RunCommand { runtime, decision: tiered.decision }.run(&Value::Obj(chosen))
+            let chosen = crate::harness::choose(&tier_as_model(input)?, runtime)?;
+            crate::run_command::RunCommand { runtime }.run(&Value::Obj(chosen))
         }
         Command::Batch => {
-            let runs = crate::run_command::RunCommand { runtime, decision: None };
+            let runs = crate::run_command::RunCommand { runtime };
             crate::batch_command::BatchCommand { runtime, runs: &runs, progress: &|line| eprintln!("{line}") }.run(&Value::Obj(input.clone()))
         }
         Command::WorkflowStart => workflow_start(input, runtime),
         Command::WorkflowEnd => workflow_end(input, runtime),
         Command::WorkflowList => workflow_list(runtime),
     }
+}
+
+/// A tier is a chain the gateway walks, named as the model: `tier` stands where `model` stands, and names nothing else.
+fn tier_as_model(input: &Object) -> Result<Object, GatewayError> {
+    let Some(raw) = input.get("tier") else {
+        return Ok(input.clone());
+    };
+    let tier = match raw {
+        Value::Str(text) if !text.is_empty() => text.clone(),
+        _ => return Err(GatewayError::invalid_input("tier must be a non-empty string")),
+    };
+    if ["profile", "harness", "client", "model"].iter().any(|name| input.get(name).is_some()) {
+        return Err(GatewayError::invalid_input("tier names the chain to walk: name tier alone, not with profile, harness, client or model"));
+    }
+    let mut object = input.clone();
+    object.remove("tier");
+    object.set("model", Value::Str(tier));
+    Ok(object)
 }
 
 /// Starts a workflow, or reports the one that is already running.
@@ -168,10 +183,10 @@ pub fn gather(input: &Object, runtime: &Runtime, free_only: bool, read_catalogue
         .collect();
     let now = runtime.clock.now_ms();
     let unavailable = standing_refusals(runtime, now);
-    let judges = config.clients.iter().any(|(id, client)| installed.contains(id) && (client.litellm_route.is_some() || crate::run::is_pi_client(id)));
+    let judges = config.clients.iter().any(|(id, client)| installed.contains(id) && client.litellm_route.is_some());
     let reading = if judges || read_catalogue { crate::litellm_catalogue::read_catalogue(runtime) } else { Default::default() };
     let judged = crate::litellm_catalogue::judge_listing(&config, models::list_models(&config, &installed, &listings, &unavailable), reading.catalogue.as_ref());
-    let mut listing = sources::hold_to_free(sources::mark_free(runtime, &config, reading.catalogue.as_ref(), judged));
+    let mut listing = sources::hold_to_free(sources::mark_free(&config, reading.catalogue.as_ref(), judged));
     if free_only {
         listing.models.retain(|model| model.free);
     }

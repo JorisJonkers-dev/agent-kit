@@ -495,7 +495,7 @@ fn shipped_permits(scope: &DataScope, client: &str, model: &str, family: &str) -
 
 #[test]
 fn the_proxys_addresses_follow_the_repository_policy_public_free_and_auto_private_paid_nedap_nothing() {
-    let addresses = [("pi-free", "free/glm-4.7-flash", "zhipu"), ("pi-auto", "auto/glm-5.3-flash", "zhipu"), ("pi-paid", "paid/glm-5.3-flash", "zhipu")];
+    let addresses = [("opencode", "litellm-free/free/glm-4.7-flash", "zhipu"), ("opencode", "litellm-auto/auto/glm-5.3-flash", "zhipu"), ("opencode", "litellm-paid/paid/glm-5.3-flash", "zhipu")];
     let public = DataScope::Public { key: "github.com/acme/widgets".to_string() };
     let private = DataScope::Repository { key: "github.com/acme/widgets".to_string(), entry: Some(entry(&["zhipu"], true, true)) };
     let nedap = DataScope::Nedap;
@@ -503,6 +503,6 @@ fn the_proxys_addresses_follow_the_repository_policy_public_free_and_auto_privat
         assert!(shipped_permits(&public, client, model, family), "{client}:{model} in a public repository");
         assert!(!shipped_permits(&nedap, client, model, family), "{client}:{model} in a nedap repository");
         // A private repository reaches the paid chain alone: the free and auto chains can send a prompt to a provider that trains on it.
-        assert_eq!(shipped_permits(&private, client, model, family), client == "pi-paid", "{client}:{model} in a private repository");
+        assert_eq!(shipped_permits(&private, client, model, family), model.starts_with("litellm-paid/"), "{client}:{model} in a private repository");
     }
 }

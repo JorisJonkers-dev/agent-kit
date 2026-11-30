@@ -436,11 +436,10 @@ fn the_check_fails_with_the_error_when_the_catalogue_cannot_be_read() {
 const FREE_DEFAULTS: &str = r#"{
   "version": 1,
   "clients": {
-    "pi-free": {"binary": "pi", "cost_class": "subsidised", "model_source": "declared", "data_scope": "public"},
     "opencode": {"binary": "opencode", "cost_class": "subsidised", "model_source": "declared"}
   },
   "models": [
-    {"client": "pi-free", "family": "deepseek", "model": "free/deepseek-v4.1-flash", "notes": "n", "tier": "routine"}
+    {"client": "opencode", "family": "deepseek", "model": "litellm-free/free/deepseek-v4.1-flash", "notes": "n", "tier": "routine"}
   ],
   "settings": {
     "availability_window_minutes": 60,
@@ -462,7 +461,7 @@ fn free_machine() -> Machine {
 }
 
 fn free_input(extra: &str) -> RunInput {
-    let text = format!(r#"{{"client":"pi-free","mode":"read-only","model":"free/deepseek-v4.1-flash","prompt":"p","workflow":"w"{extra}}}"#);
+    let text = format!(r#"{{"client":"opencode","mode":"read-only","model":"litellm-free/free/deepseek-v4.1-flash","prompt":"p","workflow":"w"{extra}}}"#);
     read_run_input(&parse(&text).expect("JSON")).expect("a run input")
 }
 
@@ -471,11 +470,11 @@ fn a_free_model_with_no_free_copy_is_answered_once_by_opencodes_own_free_copy_of
     let machine = free_machine();
     let (result, seen) = drive(&machine, &free_input(""), vec![Step::Refused(NO_FREE_COPY), Step::Pass]);
     let escalated = ran(result);
-    assert_eq!(models(&seen), ["free/deepseek-v4.1-flash", "opencode/deepseek-v4.1-flash-free"]);
+    assert_eq!(models(&seen), ["litellm-free/free/deepseek-v4.1-flash", "opencode/deepseek-v4.1-flash-free"]);
     assert_eq!(seen[1].input.client, "opencode");
     assert!(seen[0].fallback.is_none());
     let fallback = seen[1].fallback.as_ref().expect("the fallback is handed to the attempt");
-    assert_eq!(fallback.from, "pi-free free/deepseek-v4.1-flash");
+    assert_eq!(fallback.from, "opencode litellm-free/free/deepseek-v4.1-flash");
     assert_eq!(fallback.to, "opencode opencode/deepseek-v4.1-flash-free");
     assert_eq!(fallback.reason, NO_FREE_COPY);
     assert_eq!(fallback.from_run_id, "run-1");
@@ -488,7 +487,7 @@ fn the_fallback_does_not_depend_on_escalate_and_is_tried_only_once() {
     let machine = free_machine();
     let (result, seen) = drive(&machine, &free_input(r#","escalate":false"#), vec![Step::Refused(NO_FREE_COPY), Step::Refused(NO_FREE_COPY)]);
     let escalated = ran(result);
-    assert_eq!(models(&seen), ["free/deepseek-v4.1-flash", "opencode/deepseek-v4.1-flash-free"]);
+    assert_eq!(models(&seen), ["litellm-free/free/deepseek-v4.1-flash", "opencode/deepseek-v4.1-flash-free"]);
     assert_eq!(statuses(&escalated), [(false, Some("rate-limited"))]);
 }
 
@@ -506,7 +505,7 @@ fn a_fallback_that_cannot_run_leaves_the_refused_run_as_the_answer() {
 fn a_run_that_failed_any_other_way_falls_back_to_nothing() {
     let machine = free_machine();
     let (_, seen) = drive(&machine, &free_input(r#","escalate":false"#), vec![Step::Fail("exit-1")]);
-    assert_eq!(models(&seen), ["free/deepseek-v4.1-flash"]);
+    assert_eq!(models(&seen), ["litellm-free/free/deepseek-v4.1-flash"]);
 }
 
 #[test]
@@ -514,7 +513,7 @@ fn a_run_that_named_its_client_or_turned_the_fallback_off_never_falls_back() {
     let machine = free_machine();
     for extra in [r#","escalate":false,"client_pinned":true"#, r#","escalate":false,"free_fallback":false"#] {
         let (_, seen) = drive(&machine, &free_input(extra), vec![Step::Refused(NO_FREE_COPY)]);
-        assert_eq!(models(&seen), ["free/deepseek-v4.1-flash"]);
+        assert_eq!(models(&seen), ["litellm-free/free/deepseek-v4.1-flash"]);
     }
 }
 
@@ -544,7 +543,7 @@ fn a_short_wait_the_proxy_names_is_waited_out_and_the_same_model_runs_again() {
     let (machine, slept) = sleeping(free_machine());
     let (result, seen) = drive(&machine, &free_input(""), vec![Step::Refused(refused_for(5)), Step::Pass]);
     let escalated = ran(result);
-    assert_eq!(models(&seen), ["free/deepseek-v4.1-flash", "free/deepseek-v4.1-flash"]);
+    assert_eq!(models(&seen), ["litellm-free/free/deepseek-v4.1-flash", "litellm-free/free/deepseek-v4.1-flash"]);
     assert!(seen[0].retry.is_none() && seen[1].fallback.is_none());
     let retry = seen[1].retry.as_ref().expect("the retry is handed to the attempt");
     assert_eq!((retry.retry, retry.of_run_id.as_str(), retry.back_in_s, retry.waited_s, retry.total_waited_s), (1, "run-1", 5, 6.0, 6.0));
@@ -558,7 +557,7 @@ fn the_retries_are_bounded_and_the_free_fallback_takes_over_when_they_run_out() 
     let steps = vec![Step::Refused(refused_for(5)), Step::Refused(refused_for(5)), Step::Refused(refused_for(5)), Step::Refused(refused_for(5)), Step::Pass];
     let (result, seen) = drive(&machine, &free_input(r#","escalate":false"#), steps);
     ran(result);
-    assert_eq!(models(&seen), ["free/deepseek-v4.1-flash", "free/deepseek-v4.1-flash", "free/deepseek-v4.1-flash", "free/deepseek-v4.1-flash", "opencode/deepseek-v4.1-flash-free"]);
+    assert_eq!(models(&seen), ["litellm-free/free/deepseek-v4.1-flash", "litellm-free/free/deepseek-v4.1-flash", "litellm-free/free/deepseek-v4.1-flash", "litellm-free/free/deepseek-v4.1-flash", "opencode/deepseek-v4.1-flash-free"]);
     assert_eq!(waits(&slept), [6000, 6000, 6000]);
     assert_eq!(seen[3].retry.as_ref().map(|retry| (retry.retry, retry.total_waited_s)), Some((3, 18.0)));
     assert!(seen[4].retry.is_none() && seen[4].fallback.is_some());
@@ -591,12 +590,12 @@ fn a_wait_that_does_not_fit_the_total_cap_is_not_taken_and_the_fallback_runs_at_
     // 41s fits the 60s cap once; the second 41s would make 82s.
     let (result, seen) = drive(&machine, &free_input(r#","escalate":false"#), vec![Step::Refused(refused_for(40)), Step::Refused(refused_for(40)), Step::Pass]);
     ran(result);
-    assert_eq!(models(&seen), ["free/deepseek-v4.1-flash", "free/deepseek-v4.1-flash", "opencode/deepseek-v4.1-flash-free"]);
+    assert_eq!(models(&seen), ["litellm-free/free/deepseek-v4.1-flash", "litellm-free/free/deepseek-v4.1-flash", "opencode/deepseek-v4.1-flash-free"]);
     assert_eq!(waits(&slept), [41_000]);
     // A first wait that is already too long is never slept at all.
     let (machine, slept) = sleeping(free_machine());
     let (_, seen) = drive(&machine, &free_input(r#","escalate":false"#), vec![Step::Refused(NO_FREE_COPY), Step::Pass]);
-    assert_eq!(models(&seen), ["free/deepseek-v4.1-flash", "opencode/deepseek-v4.1-flash-free"]);
+    assert_eq!(models(&seen), ["litellm-free/free/deepseek-v4.1-flash", "opencode/deepseek-v4.1-flash-free"]);
     assert!(waits(&slept).is_empty());
 }
 
@@ -615,7 +614,7 @@ fn other_refusals_and_other_failures_are_not_waited_for() {
 fn a_run_that_named_its_client_is_waited_for_too_since_the_same_model_runs_again() {
     let (machine, slept) = sleeping(free_machine());
     let (_, seen) = drive(&machine, &free_input(r#","escalate":false,"client_pinned":true"#), vec![Step::Refused(refused_for(5)), Step::Pass]);
-    assert_eq!(models(&seen), ["free/deepseek-v4.1-flash", "free/deepseek-v4.1-flash"]);
+    assert_eq!(models(&seen), ["litellm-free/free/deepseek-v4.1-flash", "litellm-free/free/deepseek-v4.1-flash"]);
     assert_eq!(waits(&slept), [6000]);
 }
 
@@ -624,7 +623,7 @@ fn a_retry_that_cannot_start_leaves_the_refusal_to_the_fallback() {
     let (machine, _) = sleeping(free_machine());
     let steps = vec![Step::Refused(refused_for(5)), Step::Error(AttemptError::Other("cannot".into())), Step::Pass];
     let (_, seen) = drive(&machine, &free_input(r#","escalate":false"#), steps);
-    assert_eq!(models(&seen), ["free/deepseek-v4.1-flash", "free/deepseek-v4.1-flash", "opencode/deepseek-v4.1-flash-free"]);
+    assert_eq!(models(&seen), ["litellm-free/free/deepseek-v4.1-flash", "litellm-free/free/deepseek-v4.1-flash", "opencode/deepseek-v4.1-flash-free"]);
 }
 
 #[test]
@@ -633,32 +632,28 @@ fn the_wait_is_the_machines_to_set_and_turned_off_with_zero_retries() {
     let (machine, slept) = sleeping(Machine::new(&off));
     machine.process.answer("opencode", Ok(ProcessResult { stdout: "opencode/deepseek-v4.1-flash-free\n".to_string(), stderr: String::new(), exit_code: 0, timed_out: false }));
     let (_, seen) = drive(&machine, &free_input(r#","escalate":false"#), vec![Step::Refused(refused_for(5)), Step::Pass]);
-    assert_eq!(models(&seen), ["free/deepseek-v4.1-flash", "opencode/deepseek-v4.1-flash-free"]);
+    assert_eq!(models(&seen), ["litellm-free/free/deepseek-v4.1-flash", "opencode/deepseek-v4.1-flash-free"]);
     assert!(waits(&slept).is_empty());
 }
 
 // A free-only request never reaches a client model that bills unless the input says `"escalate": true`.
 
-/// Pi clients are launched, never swapped to, so a request on one moves among the pool's other clients: `vibe-e` and
-/// `vibe-f` bill, `vibe-g` is free by the LiteLLM catalogue, `opencode/g-free` is one of OpenCode's own free models.
+/// A request on OpenCode's free LiteLLM route moves among the pool's other models: `vibe-e` and `vibe-f` bill, `vibe-g` is free by the LiteLLM catalogue, `opencode/g-free` is one of OpenCode's own free models.
 const GUARD_DEFAULTS: &str = r#"{
   "version": 1,
   "clients": {
-    "pi-free": {"binary": "pi", "cost_class": "subsidised", "model_source": "live"},
-    "pi-vibe": {"binary": "pi", "cost_class": "subsidised", "model_source": "live"},
     "vibe": {"binary": "vibe", "cost_class": "subsidised", "model_source": "declared", "litellm_route": "vibe"},
     "opencode": {"binary": "opencode", "cost_class": "metered-personal", "model_source": "declared"}
   },
   "models": [
-    {"client": "pi-free", "family": "f", "model": "free/a", "notes": "n", "tier": "hard"},
+    {"client": "opencode", "family": "f", "model": "litellm-free/free/a", "notes": "n", "tier": "hard"},
     {"client": "vibe", "family": "f", "model": "vibe-e", "notes": "n", "tier": "hard"},
     {"client": "vibe", "family": "f", "model": "vibe-g", "notes": "n", "tier": "hard"},
     {"client": "vibe", "family": "f", "model": "vibe-f", "notes": "n", "tier": "frontier"},
     {"client": "opencode", "family": "f", "model": "opencode/g-free", "notes": "n", "tier": "frontier"},
-    {"client": "pi-free", "family": "f", "model": "free/b", "notes": "n", "tier": "frontier"},
-    {"client": "pi-vibe", "family": "f", "model": "free/c", "notes": "n", "tier": "hard"}
+    {"client": "opencode", "family": "f", "model": "litellm-free/free/b", "notes": "n", "tier": "frontier"}
   ],
-  "profiles": {"mixed": {"description": "d", "models": ["pi-free:free/a", "vibe:vibe-e", "vibe:vibe-f", "opencode:opencode/g-free"]}},
+  "profiles": {"mixed": {"description": "d", "models": ["opencode:litellm-free/free/a", "vibe:vibe-e", "vibe:vibe-f", "opencode:opencode/g-free"]}},
   "settings": {
     "availability_window_minutes": 60, "max_batch_delegations": 50, "max_parallel_per_client": 3,
     "metered_personal_caps": {"per_day_usd": 5, "per_workflow_usd": 2},
@@ -667,18 +662,13 @@ const GUARD_DEFAULTS: &str = r#"{
   }
 }"#;
 
-/// Pi's own prices make `free/a`, `free/b` and `free/c` cost nothing; the catalogue marks `vibe-g` free and says
+/// The free LiteLLM route's models cost nothing by their provider's class; the catalogue marks `vibe-g` free and says
 /// nothing of `vibe-e` and `vibe-f`.
 fn guard_machine() -> Machine {
     let machine = Machine::new(GUARD_DEFAULTS);
-    let zero = r#""cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}"#;
-    machine.write_at(
-        &format!("{}/home/.pi/agent/models.json", machine.sandbox.text()),
-        &format!(r#"{{"providers":{{"litellm-free":{{"models":[{{"id":"free/a",{zero}}},{{"id":"free/b",{zero}}}]}},"litellm-vibe":{{"models":[{{"id":"free/c",{zero}}}]}}}}}}"#),
-    );
     machine.write_at(
         &format!("{}/home/.cache/agent-kit/litellm-catalogue.json", machine.sandbox.text()),
-        r#"{"updated_at":"2026-11-03T11:17:01Z","providers":{"vibe":{"models":[{"id":"vibe/vibe-g","metadata":{"status":"usable","free":true,"modality":"chat"}}]}},"groups":{}}"#,
+        r#"{"updated_at":"2026-11-03T11:17:01Z","providers":{"vibe":{"models":[{"id":"vibe/vibe-g","metadata":{"status":"usable","free":true,"modality":"chat"}}]}},"groups":{"free/a":{"modality":"chat","deployments":[{"route":"vibe","upstream_id":"vibe-g","order":1}]},"free/b":{"modality":"chat","deployments":[{"route":"vibe","upstream_id":"vibe-g","order":1}]}}}"#,
     );
     machine
 }
@@ -697,9 +687,9 @@ fn bills(attempt: &Seen) -> bool {
 }
 
 /// Every way a free-only request is made: a named free client, a `free/` address on a billed client's route, the
-/// other free Pi model, one of OpenCode's own free models, and a model the catalogue marks free on a client that
+/// other free model, one of OpenCode's own free models, and a model the catalogue marks free on a client that
 /// otherwise bills.
-const FREE_REQUESTS: [(&str, &str); 5] = [("pi-free", "free/a"), ("pi-vibe", "free/c"), ("pi-free", "free/b"), ("opencode", "opencode/g-free"), ("vibe", "vibe-g")];
+const FREE_REQUESTS: [(&str, &str); 4] = [("opencode", "litellm-free/free/a"), ("opencode", "litellm-free/free/b"), ("opencode", "opencode/g-free"), ("vibe", "vibe-g")];
 
 #[test]
 fn a_free_only_request_that_fails_or_cannot_start_never_reaches_a_client_that_bills() {
@@ -735,12 +725,12 @@ impl FakeRun {
 fn a_free_only_request_still_moves_from_one_free_model_to_another() {
     let machine = guard_machine();
     // A second failure climbs past the billed model to OpenCode's free one.
-    let (result, seen) = drive(&machine, &request_on("pi-free", "free/a", ""), vec![Step::Fail("exit-1"), Step::Fail("exit-1"), Step::Pass]);
-    assert_eq!(models(&seen), ["free/a", "free/a", "opencode/g-free"]);
+    let (result, seen) = drive(&machine, &request_on("opencode", "litellm-free/free/a", ""), vec![Step::Fail("exit-1"), Step::Fail("exit-1"), Step::Pass]);
+    assert_eq!(models(&seen), ["litellm-free/free/a", "litellm-free/free/a", "opencode/g-free"]);
     assert_eq!(ran(result).report.escalation, None);
     // A client that cannot start is swapped for the model the catalogue marks free, not for the billed one before it.
-    let (result, seen) = drive(&machine, &request_on("pi-free", "free/a", ""), vec![Step::Fail("rate-limited"), Step::Pass]);
-    assert_eq!(models(&seen), ["free/a", "vibe-g"]);
+    let (result, seen) = drive(&machine, &request_on("opencode", "litellm-free/free/a", ""), vec![Step::Fail("rate-limited"), Step::Pass]);
+    assert_eq!(models(&seen), ["litellm-free/free/a", "vibe-g"]);
     let escalated = ran(result);
     assert_eq!(escalated.run.model, "vibe-g");
     assert!(escalated.report.alternatives.is_empty());
@@ -749,38 +739,38 @@ fn a_free_only_request_still_moves_from_one_free_model_to_another() {
 #[test]
 fn only_an_explicit_escalate_true_lets_a_free_only_request_reach_a_client_that_bills() {
     let machine = guard_machine();
-    let (_, seen) = drive(&machine, &request_on("pi-free", "free/a", r#","escalate":true"#), vec![Step::Fail("exit-1"), Step::Fail("exit-1"), Step::Pass]);
-    assert_eq!(models(&seen), ["free/a", "free/a", "vibe-f"]);
-    let (_, seen) = drive(&machine, &request_on("pi-free", "free/a", r#","escalate":true"#), vec![Step::Fail("rate-limited"), Step::Pass]);
-    assert_eq!(models(&seen), ["free/a", "vibe-e"]);
+    let (_, seen) = drive(&machine, &request_on("opencode", "litellm-free/free/a", r#","escalate":true"#), vec![Step::Fail("exit-1"), Step::Fail("exit-1"), Step::Pass]);
+    assert_eq!(models(&seen), ["litellm-free/free/a", "litellm-free/free/a", "vibe-f"]);
+    let (_, seen) = drive(&machine, &request_on("opencode", "litellm-free/free/a", r#","escalate":true"#), vec![Step::Fail("rate-limited"), Step::Pass]);
+    assert_eq!(models(&seen), ["litellm-free/free/a", "litellm-free/free/b"]);
     // The default does not.
-    let (_, seen) = drive(&machine, &request_on("pi-free", "free/a", ""), vec![Step::Fail("exit-1"), Step::Fail("exit-1"), Step::Pass]);
+    let (_, seen) = drive(&machine, &request_on("opencode", "litellm-free/free/a", ""), vec![Step::Fail("exit-1"), Step::Fail("exit-1"), Step::Pass]);
     assert!(seen.iter().all(|attempt| !bills(attempt)));
 }
 
 #[test]
 fn a_profile_that_holds_billed_models_still_leaves_a_free_only_request_on_free_ones() {
     let machine = guard_machine();
-    let (_, seen) = drive(&machine, &request_on("pi-free", "free/a", r#","profile":"mixed""#), vec![Step::Fail("exit-1"), Step::Fail("exit-1"), Step::Pass]);
-    assert_eq!(models(&seen), ["free/a", "free/a", "opencode/g-free"]);
-    let (_, seen) = drive(&machine, &request_on("pi-free", "free/a", r#","profile":"mixed","escalate":true"#), vec![Step::Fail("exit-1"), Step::Fail("exit-1"), Step::Pass]);
-    assert_eq!(models(&seen), ["free/a", "free/a", "vibe-f"]);
+    let (_, seen) = drive(&machine, &request_on("opencode", "litellm-free/free/a", r#","profile":"mixed""#), vec![Step::Fail("exit-1"), Step::Fail("exit-1"), Step::Pass]);
+    assert_eq!(models(&seen), ["litellm-free/free/a", "litellm-free/free/a", "opencode/g-free"]);
+    let (_, seen) = drive(&machine, &request_on("opencode", "litellm-free/free/a", r#","profile":"mixed","escalate":true"#), vec![Step::Fail("exit-1"), Step::Fail("exit-1"), Step::Pass]);
+    assert_eq!(models(&seen), ["litellm-free/free/a", "litellm-free/free/a", "vibe-f"]);
 }
 
 #[test]
 fn a_failed_free_only_request_says_why_and_names_the_free_models_it_may_still_use() {
     let machine = guard_machine();
-    let (result, _) = drive(&machine, &request_on("pi-free", "free/b", ""), vec![Step::Fail("exit-1"), Step::Fail("exit-1")]);
+    let (result, _) = drive(&machine, &request_on("opencode", "litellm-free/free/b", ""), vec![Step::Fail("exit-1"), Step::Fail("exit-1")]);
     let escalated = ran(result);
     let alternatives: Vec<(&str, &str)> = escalated.report.alternatives.iter().map(|alternative| (alternative.client.as_str(), alternative.model.as_str())).collect();
-    assert_eq!(alternatives, [("vibe", "vibe-g"), ("opencode", "opencode/g-free")]);
+    assert_eq!(alternatives, [("opencode", "litellm-free/free/a"), ("vibe", "vibe-g"), ("opencode", "opencode/g-free")]);
     let reason = escalated.report.stopped_reason.expect("a reason");
     assert!(reason.contains("free-only") && reason.contains("(exit-1)") && reason.contains("\"escalate\": true"), "{reason}");
     assert_eq!(escalated.report.escalation, Some(EscalationEnd::Exhausted));
     // A request that is not free-only, or may escalate, says nothing of the kind.
     let (result, _) = drive(&machine, &input(r#","max_attempts":1"#), vec![Step::Fail("exit-1")]);
     assert!(ran(result).report.alternatives.is_empty());
-    let (result, _) = drive(&machine, &request_on("pi-free", "free/b", r#","escalate":true,"max_attempts":1"#), vec![Step::Fail("exit-1")]);
+    let (result, _) = drive(&machine, &request_on("opencode", "litellm-free/free/b", r#","escalate":true,"max_attempts":1"#), vec![Step::Fail("exit-1")]);
     let escalated = ran(result);
     assert!(escalated.report.alternatives.is_empty() && escalated.report.stopped_reason.is_none());
 }
@@ -788,21 +778,21 @@ fn a_failed_free_only_request_says_why_and_names_the_free_models_it_may_still_us
 // The escalation note: only a delegation that really moved opens its summary with it, naming the models.
 
 #[test]
-fn a_first_attempt_success_on_a_free_pi_client_has_no_escalation_note() {
+fn a_first_attempt_success_on_a_free_litellm_model_has_no_escalation_note() {
     let machine = guard_machine();
-    for model in ["free/a", "free/b"] {
-        let (result, seen) = drive(&machine, &request_on("pi-free", model, ""), vec![Step::Pass]);
+    for model in ["litellm-free/free/a", "litellm-free/free/b"] {
+        let (result, seen) = drive(&machine, &request_on("opencode", model, ""), vec![Step::Pass]);
         let escalated = ran(result);
         assert_eq!(seen.len(), 1);
         assert_eq!(escalated.run.model, model, "the summary is left alone");
         assert_eq!(escalated.report.attempts.len(), 1);
     }
     // A model the catalogue does not know, which had an empty family before, is no escalation either.
-    let (result, _) = drive(&machine, &request_on("pi-free", "openrouter/flint-v1.0", ""), vec![Step::Pass]);
+    let (result, _) = drive(&machine, &request_on("opencode", "openrouter/flint-v1.0", ""), vec![Step::Pass]);
     assert_eq!(ran(result).run.model, "openrouter/flint-v1.0");
     // Nor is a retry on the same model.
-    let (result, _) = drive(&machine, &request_on("pi-free", "free/a", ""), vec![Step::Fail("exit-1"), Step::Pass]);
-    assert_eq!(ran(result).run.model, "free/a");
+    let (result, _) = drive(&machine, &request_on("opencode", "litellm-free/free/a", ""), vec![Step::Fail("exit-1"), Step::Pass]);
+    assert_eq!(ran(result).run.model, "litellm-free/free/a");
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -883,13 +873,13 @@ fn the_free_fallback_is_passed_over_when_its_model_does_not_accept_the_effort_an
     // A delegation that may not escalate ends on the refused run and lists the fallback it passed over.
     let (result, seen) = drive(&machine, &free_input(r#","escalate":false,"effort":"off""#), vec![Step::Refused(NO_FREE_COPY), Step::Pass]);
     let escalated = ran(result);
-    assert_eq!(models(&seen), ["free/deepseek-v4.1-flash"]);
+    assert_eq!(models(&seen), ["litellm-free/free/deepseek-v4.1-flash"]);
     assert_eq!(statuses(&escalated), [(false, Some("rate-limited"))]);
     assert_eq!(escalated.report.skipped.len(), 1);
     said(&escalated.report.skipped[0]);
     // One that may escalate finds no other model to swap to, and the unavailable result names it with the rest.
     let (result, seen) = drive(&machine, &free_input(r#","effort":"off""#), vec![Step::Refused(NO_FREE_COPY), Step::Pass]);
-    assert_eq!(models(&seen), ["free/deepseek-v4.1-flash"]);
+    assert_eq!(models(&seen), ["litellm-free/free/deepseek-v4.1-flash"]);
     let result = unavailable(result);
     assert_eq!(result.reasons.len(), 2);
     said(&result.reasons[1]);

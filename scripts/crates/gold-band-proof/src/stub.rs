@@ -561,7 +561,7 @@ impl Stub {
     fn dynamic_answer(&self, prompt: &str, workers: &[String]) -> String {
         // Gold Band refuses a fan-out of fewer than two nodes, and an agent id
         // may be listed only once, so a strategy with one worker agent (Workflow
-        // A's Pi fetchers) fans out two workers of it.
+        // A's OpenCode fetchers) fans out two workers of it.
         let doubled = [workers, workers].concat();
         let workers: &[String] = if workers.len() == 1 {
             &doubled

@@ -7,7 +7,7 @@
 
 use crate::event_adapters::{for_client, transcript, AdapterEvent};
 use crate::json::{self, Value};
-use crate::outputs::{agy_output, claude_output, codex_output, hermes_output, open_code_output, pi_output};
+use crate::outputs::{agy_output, claude_output, codex_output, hermes_output, open_code_output};
 
 fn fixture(name: &str) -> String {
     std::fs::read_to_string(format!("{}/src/tests/event_fixtures/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap_or_else(|error| panic!("{name}: {error}"))
@@ -84,13 +84,6 @@ fn an_opencode_stream_is_its_text_tool_calls_and_steps() {
 }
 
 #[test]
-fn a_pi_stream_is_its_messages_and_tool_executions_not_its_deltas() {
-    let events = golden("pi-free", "pi");
-    assert_eq!(kinds(&events), ["usage", "tool.started", "tool.finished", "message", "usage"]);
-    close(usage_sum(&events), recorded(&pi_output(&fixture("pi.stdout"))));
-}
-
-#[test]
 fn a_vibe_stream_is_its_tool_effects_and_answer_and_has_no_usage_of_its_own() {
     let events = golden("vibe", "vibe");
     assert_eq!(kinds(&events), ["tool.started", "tool.finished", "message"]);
@@ -146,7 +139,7 @@ fn a_hermes_run_over_acp_is_driven_to_its_answer_and_read_into_events() {
 
 #[test]
 fn a_line_no_adapter_knows_is_a_diagnostic_and_never_a_failure() {
-    for client in ["claude", "codex", "opencode", "pi", "pi-free", "vibe", "agy", "hermes"] {
+    for client in ["claude", "codex", "opencode", "vibe", "agy", "hermes"] {
         let mut adapter = for_client(client).expect("an adapter");
         for line in ["not json at all", "[1,2]", "{\"type\":\"a-type-nobody-wrote\"}", "{\"no\":\"type\"}"] {
             let events = adapter.line(line);
@@ -230,22 +223,6 @@ fn opencode_tools_that_have_not_ended_and_errors_are_read() {
         events.extend(adapter.line(line));
     }
     assert_eq!(kinds(&events), ["tool.started", "tool.started", "tool.finished", "message", "diagnostic", "diagnostic", "diagnostic"]);
-}
-
-#[test]
-fn pi_messages_that_stopped_with_an_error_and_failed_tools_are_read() {
-    let mut adapter = for_client("pi").expect("an adapter");
-    let mut events = Vec::new();
-    for line in [
-        r#"{"type":"message_end","message":{"role":"user","content":[]}}"#,
-        r#"{"type":"message_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hmm"},{"type":"toolCall"}],"usage":{"input":10,"cacheRead":5,"output":3,"cost":{"total":0.5}},"stopReason":"error","errorMessage":"provider said no"}}"#,
-        r#"{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"aborted"}}"#,
-        r#"{"type":"tool_execution_end","toolCallId":"t1","toolName":"read","isError":true,"result":{"content":[{"type":"text","text":"missing"}]}}"#,
-    ] {
-        events.extend(adapter.line(line));
-    }
-    assert_eq!(kinds(&events), ["message", "usage", "diagnostic", "usage", "diagnostic", "tool.finished"]);
-    close(usage_sum(&events), (15.0, 3.0, 5.0, 0.5));
 }
 
 #[test]

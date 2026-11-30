@@ -335,8 +335,7 @@ litellm:
     # skills/workstation/model-gateway/defaults.json) serves, sent to the proxy under that step's
     # group, `opencode-go/<id>`. `harnesses` limits the harnesses that get the provider (the Vibe plan
     # accounts are for the Vibe CLI alone, so no other harness is written a provider for them). A
-    # provider named here takes over the name of an older route's provider in the harness configs;
-    # Pi's providers are not touched.
+    # provider named here takes over the name of an older route's provider in the harness configs.
     - agent: vibe-cli
       key_env: LITELLM_VIBE_CLI_KEY
       budget_eur: null
@@ -533,24 +532,6 @@ gold_band:
       systemPromptDelivery: none
       externalSessionSyncSupported: false
       externalSessionSyncEnabled: false
-    # Pi, through its pinned `pi-acp` adapter (clis: pi). Not the app's
-    # built-in `pi-acp` id, whose command the app re-injects as a fetching
-    # launch; this id's adapter command is the installed binary's ABSOLUTE
-    # path (`command_from_binary`, resolved when setup converges), so Gold Band
-    # never downloads Pi at launch. Pi has no permission prompts: the clis
-    # entry records it throwaway-repositories-only. Not on PATH: skipped.
-    - id: pi
-      binary: pi-acp
-      command_from_binary: true
-      adapter:
-        displayName: Pi
-        env: {}
-      icon: pi
-      primaryAgentDir: .pi
-      compatibleAgentDirs: [.agents]
-      systemPromptDelivery: none
-      externalSessionSyncSupported: false
-      externalSessionSyncEnabled: false
     # Google Antigravity over ACP (`agy acp`), declared per OS (`os:`): a host
     # with no section here is skipped and reported, never given another OS's
     # path. macOS: the CLI the `antigravity-cli` cask installs; its absolute
@@ -629,7 +610,8 @@ gold_band:
     token-economy:
       - token-economy
   # Agent ids setup removes even when the keep file names them.
-  retired_agents: []
+  # Pi is deleted (ADR-0021): setup removes its entry from the instance's settings.json, even when the keep file names it.
+  retired_agents: [pi]
   # The roles both instances hold, rendered from the critique skill's own role
   # and lens files (`roles_source`, relative to the kit) into the instance's
   # `context/profiles` directory, one Markdown file per role: the role file,
@@ -861,38 +843,6 @@ clis:
     update: "uv tool upgrade --exclude-newer \"7 days\" mistral-vibe"
     version_command: "vibe --version"
     requires: [uv]
-
-  - name: pi
-    binary: pi-acp
-    purpose: >-
-      Pi coding agent and its ACP adapter, installed pinned rather than
-      latest (issue #337): npm's install scripts are off, and a release
-      cutoff computed at setup time -- now minus 7 days, UTC -- makes npm
-      resolve every package, transitive ones included, as the registry stood
-      at that moment. Setup refuses a pin published inside that window, and
-      prints the installed binary's absolute path for the Gold Band
-      declaration.
-    surfaces: [workstation]
-    # Gold Band's personal instance is a workstation thing; a cloud host skips it.
-    cloud: false
-    # Pi has no permission prompts: it runs every tool call without asking,
-    # so it may only ever run inside a throwaway repository. This flag is the
-    # registry's record of that decision (Gold Band's settings.json has no
-    # field for it); the renderer refuses a Pi entry without it.
-    throwaway_only: true
-    # The pinned npm install. Setup generates the whole step from this block
-    # -- the release cutoff, the publish-time age check, --ignore-scripts --
-    # so this entry names no install command of its own.
-    pinned_npm:
-      packages:
-        # `datasource: npm` lines let Renovate's registry manager bump each
-        # pin (npm tags are bare versions, so no extractVersion rule).
-        - datasource: npm
-          package: "@earendil-works/pi-coding-agent"
-          version: "1.6.0"
-        - datasource: npm
-          package: "pi-acp"
-          version: "0.0.34"
 
   - name: antigravity-cli
     binary: agy
@@ -1220,6 +1170,19 @@ retired_plugins:
   # Deprecated upstream for Hindsight Coding Agents (coding_agents, below).
   - ref: hindsight-memory@hindsight
     marketplace: hindsight
+
+# Retired CLIs: a CLI the estate no longer installs. Setup uninstalls each global
+# npm package named here and removes the providers it once wrote into the CLI's
+# models file (the names its state file records, then the state file); anything
+# else in that file, and every undeclared package, stays. Pi is deleted (ADR-0021).
+retired_clis:
+  - name: pi
+    npm_packages:
+      - "@earendil-works/pi-coding-agent"
+      - "pi-acp"
+    provider_files:
+      - models_json: "${PI_CODING_AGENT_DIR:-${HOME}/.pi/agent}/models.json"
+        state: "${HOME}/.config/agent-kit/pi-providers.json"
 
 # Retired skills: first-party skills that were renamed or dropped. Setup
 # removes each one's installed directory from every agent home on every run
@@ -2238,7 +2201,7 @@ gold_band_instances:
     hosts: [mac]
     banks: [nedap]
   gold-band-personal:
-    agents: [claude, opencode, vibe, vibe-study, pi, agy, hermes]
+    agents: [claude, opencode, vibe, vibe-study, agy, hermes]
     repository_rule:
       remotes: not-nedap
       no_remote: allow

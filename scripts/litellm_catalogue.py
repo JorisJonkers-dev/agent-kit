@@ -19,7 +19,7 @@ snapshot in the same shape, the fallback when there is no live copy.
 ``load_catalogue`` never fails: a missing, unreadable or stale live copy is a
 warning, and the snapshot stands in. The model gateway (node and Rust) reads
 the same live copy itself; this module is the reader for setup's own writers
-(the Pi providers per route).
+(the LiteLLM harness table).
 
 Usage::
 

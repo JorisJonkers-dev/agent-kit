@@ -31,7 +31,7 @@ impl RunMode {
 /// The clients a delegation can be handed to: Vibe, Antigravity, Claude Code, OpenCode, Hermes and Codex.
 pub const RUN_CLIENTS: [&str; 6] = ["vibe", "agy", "claude", "opencode", "hermes", "codex"];
 
-/// The launcher a client id runs through: one of `RUN_CLIENTS`, or Pi, which every client named `pi-<route>` runs through.
+/// The launcher a client id runs through: one of `RUN_CLIENTS`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunClient {
     Vibe,
@@ -40,41 +40,20 @@ pub enum RunClient {
     Opencode,
     Hermes,
     Codex,
-    Pi,
 }
 
 impl RunClient {
-    /// The clients that have an id of their own; Pi's ids are one per LiteLLM route.
+    /// Every client a run can be handed to.
     pub const ALL: [RunClient; 6] = [RunClient::Vibe, RunClient::Agy, RunClient::Claude, RunClient::Opencode, RunClient::Hermes, RunClient::Codex];
 
     pub fn as_str(self) -> &'static str {
-        match self {
-            RunClient::Pi => "pi",
-            fixed => RUN_CLIENTS[fixed as usize],
-        }
+        RUN_CLIENTS[self as usize]
     }
 
-    /// The launcher a client id runs through: a client's own, and Pi for `pi-<route>`; `None` when no run can launch it.
+    /// The launcher a client id runs through; `None` when no run can launch it.
     pub fn parse(text: &str) -> Option<RunClient> {
-        if is_pi_client(text) {
-            return Some(RunClient::Pi);
-        }
         RunClient::ALL.into_iter().find(|client| client.as_str() == text)
     }
-}
-
-/// Whether an id is a Pi client: `pi-` and the LiteLLM route it runs on (`pi-vibe`, `pi-opencode-go`).
-pub fn is_pi_client(id: &str) -> bool {
-    let Some(route) = id.strip_prefix("pi-") else {
-        return false;
-    };
-    route.starts_with(|char: char| char.is_ascii_lowercase() || char.is_ascii_digit())
-        && route.chars().all(|char| char.is_ascii_lowercase() || char.is_ascii_digit() || char == '-')
-}
-
-/// The Pi provider of a Pi client: setup writes one per LiteLLM route into Pi's `models.json`, named `litellm-<route>`.
-pub fn pi_provider(client: &str) -> String {
-    format!("litellm-{}", client.strip_prefix("pi-").unwrap_or(client))
 }
 
 /// The clients that run on a provider the caller names, and whose provider this
@@ -83,26 +62,33 @@ pub fn pi_provider(client: &str) -> String {
 pub const PROVIDER_CLIENTS: [&str; 1] = ["hermes"];
 
 /// The providers no client runs on, whatever a machine file says: OpenRouter's free models are reached only through
-/// the LiteLLM proxy's `free/<model>` groups (the `free` client), so no configuration can open OpenRouter itself to
-/// Pi, Hermes, OpenCode or any other client.
+/// the LiteLLM proxy's `free/<model>` groups (the `free/` groups), so no configuration can open OpenRouter itself to
+/// Hermes, OpenCode or any other client.
 pub const FORBIDDEN_PROVIDERS: [&str; 1] = ["openrouter"];
 
-/// The one client free models run through: Pi on the `free` LiteLLM route, whose key reaches only the proxy's
-/// `free/<model>` groups (every free copy of one model, never a paid fallback). Public work only.
-pub const FREE_CLIENT: &str = "pi-free";
+/// The providers whose models are for public work only: the LiteLLM routes of the free and the auto addresses.
+pub const PUBLIC_ONLY_PROVIDERS: [&str; 2] = ["litellm-free", "litellm-auto"];
 
-/// The clients that run models priced at zero only: a model of one that is not free is never listed and never run.
-pub const FREE_ONLY_CLIENTS: [&str; 1] = [FREE_CLIENT];
+/// Whether an OpenCode model is on a route for public work only: a model of one of [`PUBLIC_ONLY_PROVIDERS`].
+pub fn is_public_only_route(client: &str, model: &str) -> bool {
+    client == "opencode" && open_code_provider(model).is_some_and(|provider| PUBLIC_ONLY_PROVIDERS.contains(&provider))
+}
 
-/// The client that runs a Pi route's models through its own LiteLLM provider of that route (`--provider litellm-<route>`).
+/// Whether a client model runs free models only, so that one that is not priced at zero is never listed and never run:
+/// an OpenCode model on the `free` LiteLLM route, whose key reaches only the proxy's `free/<model>` groups (every free
+/// copy of one model, never a paid fallback). Public work only.
+pub fn is_free_only(client: &str, model: &str) -> bool {
+    client == "opencode" && open_code_provider(model) == Some("litellm-free")
+}
+
+/// The client that runs a LiteLLM route's models through its own provider of that route (`--provider litellm-<route>`).
 pub const HERMES: &str = "hermes";
 
-/// The Pi client of the route a Hermes run reaches through `provider` (`litellm-<route>` is `pi-<route>`), when Hermes
-/// may run that route: a route for any data, never a public-only or free-only one, whose rules only Pi holds runs to.
-pub fn hermes_route(config: &crate::config::GatewayConfig, provider: &str) -> Option<String> {
-    let client = format!("pi-{}", provider.strip_prefix("litellm-")?);
-    let found = config.clients.get(&client)?;
-    (!found.public_only && !FREE_ONLY_CLIENTS.contains(&client.as_str())).then_some(client)
+/// The OpenCode model a Hermes run on `provider` stands for (`litellm-paid` and `paid/glm-5.3-flash` is
+/// `litellm-paid/paid/glm-5.3-flash`), when Hermes may run the route: a LiteLLM route for any data, never a public-only one.
+pub fn hermes_model_of(provider: &str, model: &str) -> Option<String> {
+    let route = provider.strip_prefix("litellm-").filter(|route| !route.is_empty())?;
+    (!PUBLIC_ONLY_PROVIDERS.contains(&provider)).then(|| format!("litellm-{route}/{model}"))
 }
 
 /// A run with no time limit of its own gets this many seconds.
@@ -151,7 +137,7 @@ pub struct RunInput {
     pub profile: Option<String>,
     /// What the request takes away from the profile; it never adds.
     pub narrow: Option<Narrowing>,
-    /// Refuse before anything runs unless the model is `free` (the catalogue marks it free, else its Pi entry prices every field at zero);
+    /// Refuse before anything runs unless the model is `free` (the catalogue marks it free);
     /// no retry, climb or fall-through moves the run to another model.
     pub free_only: Option<bool>,
     /// `false` keeps a run on a free LiteLLM model from falling through to OpenCode's own free copy of it when
@@ -623,7 +609,7 @@ pub fn run_failure_reason(launch: &LaunchExit, answer: Option<&str>, reported: O
 }
 
 /// The providers an OpenCode run may reach when the machine names none.
-pub const DEFAULT_OPENCODE_PROVIDERS: [&str; 6] = ["opencode-go", "litellm-opencode-go", "litellm-paid", "litellm-vibe", "litellm-vibe-study", "litellm-local"];
+pub const DEFAULT_OPENCODE_PROVIDERS: [&str; 7] = ["opencode-go", "litellm-opencode-go", "litellm-paid", "litellm-free", "litellm-vibe", "litellm-vibe-study", "litellm-local"];
 
 /// OpenCode's own pay-per-token providers (`opencode/<model>` is its Zen). The
 /// owner's rule is that a run never reaches one, so no allowlist can open it.
@@ -658,24 +644,6 @@ pub fn is_provider_allowed(provider: Option<&str>, allowed: Option<&[String]>) -
 pub fn opencode_litellm_group<'a>(client: &str, model: &'a str) -> Option<&'a str> {
     let (provider, group) = model.split_once('/')?;
     (client == "opencode" && provider.starts_with("litellm-") && !group.is_empty()).then_some(group)
-}
-
-/// The OpenCode model of a Pi route's model: OpenCode reaches each LiteLLM route through its own provider of the
-/// same name (`pi-vibe:glm-5.3` is `opencode:litellm-vibe/glm-5.3`), when that route is for any data, like Hermes.
-pub fn opencode_model_of(config: &crate::config::GatewayConfig, pi_client: &str, model: &str) -> Option<String> {
-    let provider = pi_provider(pi_client);
-    let allowed = config.clients.get("opencode")?.providers.as_deref();
-    (is_pi_client(pi_client) && hermes_route(config, &provider).is_some() && is_provider_allowed(Some(&provider), allowed))
-        .then(|| format!("{provider}/{model}"))
-}
-
-/// The Pi route's model an `opencode` run on a LiteLLM provider stands for (`litellm-vibe/glm-5.3` is
-/// `pi-vibe` and `glm-5.3`), when that route takes any data; `None` for anything else.
-pub fn opencode_pi_model<'a>(config: &crate::config::GatewayConfig, client: &str, model: &'a str) -> Option<(String, &'a str)> {
-    let group = opencode_litellm_group(client, model)?;
-    let provider = &model[..model.len() - group.len() - 1];
-    let pi_client = hermes_route(config, provider)?;
-    Some((pi_client, group))
 }
 
 /// Refuses an OpenCode model whose provider the machine's

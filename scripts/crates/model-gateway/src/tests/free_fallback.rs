@@ -70,12 +70,11 @@ fn a_refusal_that_names_no_time_names_none() {
 }
 
 #[test]
-fn a_free_model_is_named_by_its_group_on_pi_or_through_opencodes_litellm_provider() {
-    assert_eq!(free_group("pi-free", "free/deepseek-v4.1-flash"), Some("deepseek-v4.1-flash"));
-    assert_eq!(free_group("pi-vibe", "free/hy4-flash"), Some("hy4-flash"));
+fn a_free_model_is_named_by_its_group_through_opencodes_litellm_provider() {
     assert_eq!(free_group("opencode", "litellm-free/free/hy4-flash"), Some("hy4-flash"));
-    assert_eq!(free_group("pi-free", "tier-free"), None);
-    assert_eq!(free_group("pi-free", "free/"), None);
+    assert_eq!(free_group("opencode", "litellm-free/tier-free"), None);
+    assert_eq!(free_group("opencode", "litellm-free/free/"), None);
+    assert_eq!(free_group("opencode", "litellm-paid/paid/x"), None);
     assert_eq!(free_group("opencode", "opencode/hy4-flash-free"), None);
     assert_eq!(free_group("claude", "free/x"), None);
 }
@@ -83,7 +82,7 @@ fn a_free_model_is_named_by_its_group_on_pi_or_through_opencodes_litellm_provide
 #[test]
 fn the_policy_lets_a_public_free_model_carry_public_content_only() {
     let config = load_config(&Machine::new(DEFAULTS).runtime).expect("config");
-    let run = |extra: &str| input("pi-free", "free/x", extra);
+    let run = |extra: &str| input("opencode", "litellm-free/free/x", extra);
     let target = "opencode/x-free";
     let everything = AllowlistEntry { families: vec!["moonshot".to_string()], code: true, history: true };
     let private = DataScope::Repository { key: "github.com/acme/x".to_string(), entry: Some(everything) };
@@ -98,11 +97,11 @@ fn the_policy_lets_a_public_free_model_carry_public_content_only() {
 #[test]
 fn a_free_model_falls_back_to_the_free_copy_opencode_offers_of_the_same_model() {
     let machine = offering(&["opencode/deepseek-v4.1-flash-free", "opencode/hy4-flash-free"]);
-    let asked = input("pi-free", "free/deepseek-v4.1-flash", r#","provider":"x""#);
+    let asked = input("opencode", "litellm-free/free/deepseek-v4.1-flash", r#","provider":"x""#);
     let (fallen, report) = plan(&machine.runtime, &asked, "run-1", LIMITER).expect("a plan").expect("a fallback");
     assert_eq!((fallen.client.as_str(), fallen.model.as_str(), fallen.provider.as_deref()), ("opencode", "opencode/deepseek-v4.1-flash-free", None));
     assert_eq!(fallen.prompt, asked.prompt);
-    assert_eq!(report.from, "pi-free free/deepseek-v4.1-flash");
+    assert_eq!(report.from, "opencode litellm-free/free/deepseek-v4.1-flash");
     assert_eq!(report.to, "opencode opencode/deepseek-v4.1-flash-free");
     assert_eq!(report.reason, LIMITER);
     assert_eq!(report.available_again_in_s, Some(3600));
@@ -116,7 +115,7 @@ fn a_free_model_falls_back_to_the_free_copy_opencode_offers_of_the_same_model() 
 #[test]
 fn the_report_says_so_when_the_refusal_names_no_time() {
     let machine = offering(&["opencode/hy4-flash-free"]);
-    let (_, report) = plan(&machine.runtime, &input("pi-free", "free/hy4-flash", ""), "run-1", "rate-limited").expect("a plan").expect("a fallback");
+    let (_, report) = plan(&machine.runtime, &input("opencode", "litellm-free/free/hy4-flash", ""), "run-1", "rate-limited").expect("a plan").expect("a fallback");
     assert_eq!((report.available_again_in_s, report.available_at.clone()), (None, None));
     assert!(report.recommendation.contains("no free copy until an unknown time"));
     assert!(report.notice().contains("the refusal names no time the free copies are back"));
@@ -127,9 +126,9 @@ fn the_report_says_so_when_the_refusal_names_no_time() {
 #[test]
 fn the_notice_says_when_the_free_copies_are_back() {
     let machine = offering(&["opencode/hy4-flash-free"]);
-    let (_, report) = plan(&machine.runtime, &input("pi-free", "free/hy4-flash", ""), "run-1", LIMITER).expect("a plan").expect("a fallback");
+    let (_, report) = plan(&machine.runtime, &input("opencode", "litellm-free/free/hy4-flash", ""), "run-1", LIMITER).expect("a plan").expect("a fallback");
     let notice = report.notice();
-    assert!(notice.starts_with("fell back from pi-free free/hy4-flash to opencode opencode/hy4-flash-free: "));
+    assert!(notice.starts_with("fell back from opencode litellm-free/free/hy4-flash to opencode opencode/hy4-flash-free: "));
     assert!(notice.contains("free copies are back in 3600s (at "));
     assert!(notice.ends_with(&report.recommendation));
 }
@@ -137,34 +136,34 @@ fn the_notice_says_when_the_free_copies_are_back() {
 #[test]
 fn no_fallback_when_nothing_calls_for_one() {
     let machine = offering(&["opencode/hy4-flash-free"]);
-    let said = |extra: &str, model: &str| plan(&machine.runtime, &input("pi-free", model, extra), "run-1", LIMITER).expect("a plan");
+    let said = |extra: &str, model: &str| plan(&machine.runtime, &input("opencode", model, extra), "run-1", LIMITER).expect("a plan");
     // The caller turned it off, or named its client (ADR-0018: a pinned client is never swapped).
-    assert!(said(r#","free_fallback":false"#, "free/hy4-flash").is_none());
-    assert!(said(r#","client_pinned":true"#, "free/hy4-flash").is_none());
+    assert!(said(r#","free_fallback":false"#, "litellm-free/free/hy4-flash").is_none());
+    assert!(said(r#","client_pinned":true"#, "litellm-free/free/hy4-flash").is_none());
     // A tier names no one model; a paid or direct model has no free group.
-    assert!(said("", "tier-free").is_none());
+    assert!(said("", "litellm-free/tier-free").is_none());
     // OpenCode offers no free copy of this model.
-    assert!(said("", "free/deepseek-v4.1-flash").is_none());
+    assert!(said("", "litellm-free/free/deepseek-v4.1-flash").is_none());
 }
 
 #[test]
 fn no_fallback_when_opencode_cannot_be_listed_is_disabled_or_unknown() {
     let machine = Machine::new(DEFAULTS);
-    assert!(plan(&machine.runtime, &input("pi-free", "free/hy4-flash", ""), "run-1", LIMITER).expect("a plan").is_none());
+    assert!(plan(&machine.runtime, &input("opencode", "litellm-free/free/hy4-flash", ""), "run-1", LIMITER).expect("a plan").is_none());
     let machine = offering(&["opencode/hy4-flash-free"]);
     machine.write_override(r#"{"disabled": ["opencode:opencode/hy4-flash-free"]}"#);
-    assert!(plan(&machine.runtime, &input("pi-free", "free/hy4-flash", ""), "run-1", LIMITER).expect("a plan").is_none());
+    assert!(plan(&machine.runtime, &input("opencode", "litellm-free/free/hy4-flash", ""), "run-1", LIMITER).expect("a plan").is_none());
 }
 
 #[test]
 fn no_fallback_when_the_data_policy_keeps_the_content_from_a_public_free_model() {
     let machine = offering(&["opencode/hy4-flash-free"]);
-    let carrying = input("pi-free", "free/hy4-flash", r#","carries":{"code":true,"history":false}"#);
+    let carrying = input("opencode", "litellm-free/free/hy4-flash", r#","carries":{"code":true,"history":false}"#);
     assert!(plan(&machine.runtime, &carrying, "run-1", LIMITER).expect("a plan").is_none());
 }
 
 #[test]
 fn a_configuration_that_cannot_be_read_is_an_error() {
     let machine = Machine::new("this is not json");
-    assert_eq!(plan(&machine.runtime, &input("pi-free", "free/hy4-flash", ""), "run-1", LIMITER).expect_err("no configuration").code, "invalid-config");
+    assert_eq!(plan(&machine.runtime, &input("opencode", "litellm-free/free/hy4-flash", ""), "run-1", LIMITER).expect_err("no configuration").code, "invalid-config");
 }

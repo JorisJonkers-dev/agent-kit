@@ -30,8 +30,10 @@ fn scoped(reach: Reach) -> RunExtras {
 }
 
 fn run_with(sbx: &Sbx, env: &HashMap<String, String>, extras: RunExtras, disk: &Disk, notes: &Notes) -> Result<crate::client_run::ClientRunOutcome, ClientRunError> {
-    let request = ClientRunRequest { extras, ..pi_request(RunClient::Pi, Some(RunMode::ReadOnly)) };
-    ClientRun { process: sbx, files: disk, clock: &Fixed, env }.launch_watched(&request, None, notes)
+    // A run home is made for one launch and never reused, so what an earlier launch of the test left is gone.
+    disk.files.lock().expect("files").retain(|path, _| !path.starts_with("/run/export.client-home"));
+    let request = ClientRunRequest { extras, ..opencode_request(Some(RunMode::ReadOnly)) };
+    ClientRun { process: sbx, files: disk, clock: &Fixed, env }.launch_watched(&request, notes)
 }
 
 fn env_with_key(key: &str) -> HashMap<String, String> {
@@ -41,7 +43,7 @@ fn env_with_key(key: &str) -> HashMap<String, String> {
 }
 
 fn env_file(disk: &Disk) -> String {
-    disk.files.lock().expect("files").get("/run/export/pi-agent/sbx.env").cloned().expect("the env file was written")
+    disk.files.lock().expect("files").get("/run/export.client-home/sbx.env").cloned().expect("the env file was written")
 }
 
 #[test]
@@ -217,7 +219,7 @@ fn the_proxy_key_is_the_variable_then_the_stored_file_and_otherwise_none() {
 
 #[test]
 fn a_run_with_no_profile_gets_the_proxy_alone_and_records_what_it_denied_with_no_credential_where_there_is_no_key() {
-    let disk = pi_disk("http://localhost:4000/v1");
+    let disk = opencode_disk("http://localhost:4000/v1");
     let sbx = Sbx::new(healthy);
     let notes = Notes::default();
     run_with(&sbx, &sbx_env(), RunExtras::default(), &disk, &notes).expect("a run");
@@ -226,13 +228,13 @@ fn a_run_with_no_profile_gets_the_proxy_alone_and_records_what_it_denied_with_no
     assert_eq!(calls[0], "sbx version");
     assert_eq!(calls[1], "sbx secret ls -g --json");
     assert_eq!(calls[2], "sbx ls -q");
-    assert_eq!(calls[5], "sbx policy ls --json");
-    assert_eq!(calls[7], format!("sbx policy allow network --sandbox {name} host.docker.internal:4000,localhost:4000,packages.jorisjonkers.dev:443"));
-    assert_eq!(calls[8], format!("sbx policy deny network --sandbox {name} api.anthropic.com:443,registry.npmjs.org:443,**.github.com:443,pypi.org:443"));
+    assert_eq!(calls[6], "sbx policy ls --json");
+    assert_eq!(calls[8], format!("sbx policy allow network --sandbox {name} host.docker.internal:4000,localhost:4000,packages.jorisjonkers.dev:443"));
+    assert_eq!(calls[9], format!("sbx policy deny network --sandbox {name} api.anthropic.com:443,registry.npmjs.org:443,**.github.com:443,pypi.org:443"));
     assert!(!calls.iter().any(|call| call.starts_with("sbx secret set-custom")), "no key, no secret: {calls:?}");
     let file = env_file(&disk);
-    assert!(file.contains("GOPROXY=https://packages.jorisjonkers.dev/go\n") && file.contains("NPM_CONFIG_USERCONFIG=/run/export/pi-agent/packages.npmrc\n"), "{file}");
-    assert_eq!(disk.files.lock().expect("files").get("/run/export/pi-agent/packages.npmrc").map(String::as_str), Some("registry=https://packages.jorisjonkers.dev/npm/\n"));
+    assert!(file.contains("GOPROXY=https://packages.jorisjonkers.dev/go\n") && file.contains("NPM_CONFIG_USERCONFIG=/run/export.client-home/packages.npmrc\n"), "{file}");
+    assert_eq!(disk.files.lock().expect("files").get("/run/export.client-home/packages.npmrc").map(String::as_str), Some("registry=https://packages.jorisjonkers.dev/npm/\n"));
     let notes = notes.0.lock().expect("notes");
     let reach = notes.iter().find(|note| note.starts_with("network reach proxy-only")).expect("the reach is recorded");
     assert!(reach.contains("denied 4 global allows") && reach.contains("no key on this machine") && reach.contains("anonymously"), "{reach}");
@@ -240,7 +242,7 @@ fn a_run_with_no_profile_gets_the_proxy_alone_and_records_what_it_denied_with_no
 
 #[test]
 fn the_proxy_key_reaches_the_sandbox_only_as_an_sbx_custom_secret_scoped_to_the_proxy_host() {
-    let disk = pi_disk("http://localhost:4000/v1");
+    let disk = opencode_disk("http://localhost:4000/v1");
     let sbx = Sbx::new(healthy);
     let notes = Notes::default();
     run_with(&sbx, &env_with_key("the-real-key"), scoped(Reach::Packages), &disk, &notes).expect("a run");
@@ -258,20 +260,22 @@ fn the_proxy_key_reaches_the_sandbox_only_as_an_sbx_custom_secret_scoped_to_the_
     assert!(!file.contains("the-real-key") && file.contains(&format!("GOPROXY=https://packages:{placeholder}@packages.jorisjonkers.dev/go")), "{file}");
     let files = disk.files.lock().expect("files");
     assert!(files.values().all(|text| !text.contains("the-real-key")));
-    assert!(files.get("/run/export/pi-agent/packages.npmrc").expect("npmrc").contains(&format!("_authToken={placeholder}")));
+    assert!(files.get("/run/export.client-home/packages.npmrc").expect("npmrc").contains(&format!("_authToken={placeholder}")));
     let recorded = notes.0.lock().expect("notes").iter().find(|note| note.starts_with("network reach packages")).cloned().expect("the reach");
     assert!(recorded.contains("key injected by the host proxy") && !recorded.contains("the-real-key"), "{recorded}");
 }
 
 #[test]
 fn a_research_run_gets_the_open_web_and_a_critique_run_gets_the_proxy_alone() {
-    let disk = pi_disk("http://localhost:4000/v1");
+    let disk = opencode_disk("http://localhost:4000/v1");
     let research = Sbx::new(healthy);
     run_with(&research, &sbx_env(), scoped(Reach::OpenWeb), &disk, &Notes::default()).expect("a run");
     let calls = research.calls();
     assert!(calls.iter().any(|call| call.starts_with("sbx policy allow network") && call.contains(",**,") || call.ends_with(",**")), "{calls:?}");
     assert!(!calls.iter().any(|call| call.starts_with("sbx policy deny") || call == "sbx policy ls --json"), "the open web denies nothing and reads no global policy: {calls:?}");
 
+    // A run home is made for one launch, so the next one is on a disk of its own.
+    let disk = opencode_disk("http://localhost:4000/v1");
     let critique = Sbx::new(healthy);
     run_with(&critique, &sbx_env(), scoped(Reach::ProxyOnly), &disk, &Notes::default()).expect("a run");
     let calls = critique.calls();
@@ -281,7 +285,7 @@ fn a_research_run_gets_the_open_web_and_a_critique_run_gets_the_proxy_alone() {
 
 #[test]
 fn the_tasks_hosts_reach_the_sandbox_as_allow_rules_and_a_bad_one_is_refused_before_anything_is_made() {
-    let disk = pi_disk("http://localhost:4000/v1");
+    let disk = opencode_disk("http://localhost:4000/v1");
     let sbx = Sbx::new(healthy);
     let extras = RunExtras { network_allow: Some(strs(&["docs.example.org", "api.example.org:8443"])), ..scoped(Reach::Packages) };
     run_with(&sbx, &sbx_env(), extras, &disk, &Notes::default()).expect("a run");
@@ -289,6 +293,7 @@ fn the_tasks_hosts_reach_the_sandbox_as_allow_rules_and_a_bad_one_is_refused_bef
     let allow = calls.iter().find(|call| call.starts_with("sbx policy allow network")).expect("an allow");
     assert!(allow.ends_with(",docs.example.org:443,api.example.org:8443"), "{allow}");
 
+    let disk = opencode_disk("http://localhost:4000/v1");
     let refused = Sbx::new(healthy);
     let extras = RunExtras { network_allow: Some(strs(&["**"])), ..scoped(Reach::Packages) };
     let (code, message) = gateway_code(run_with(&refused, &sbx_env(), extras, &disk, &Notes::default()).expect_err("refused"));
@@ -299,14 +304,14 @@ fn the_tasks_hosts_reach_the_sandbox_as_allow_rules_and_a_bad_one_is_refused_bef
 
 #[test]
 fn network_allow_needs_the_sbx_backend_and_a_client_that_applies_it() {
-    let disk = pi_disk("http://localhost:4000/v1");
+    let disk = opencode_disk("http://localhost:4000/v1");
     let sbx = Sbx::new(healthy);
     let env = env_with(Some("host"));
     let extras = RunExtras { network_allow: Some(strs(&["docs.example.org"])), ..RunExtras::default() };
-    let request = ClientRunRequest { extras: extras.clone(), ..pi_request(RunClient::Pi, Some(RunMode::ReadOnly)) };
+    let request = ClientRunRequest { extras: extras.clone(), ..opencode_request(Some(RunMode::ReadOnly)) };
     let (code, message) = gateway_code(ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&request).expect_err("refused"));
     assert_eq!((code.as_str(), message.contains("needs the sbx backend")), ("extras-not-supported", true));
-    let request = ClientRunRequest { extras, ..pi_request(RunClient::Claude, Some(RunMode::ReadOnly)) };
+    let request = ClientRunRequest { extras, ..launch_request(RunClient::Claude, Some(RunMode::ReadOnly)) };
     let (code, message) = gateway_code(ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &sbx_env() }.launch(&request).expect_err("refused"));
     assert_eq!((code.as_str(), message.as_str()), ("extras-not-supported", "claude cannot apply the network_allow extra"));
 }
@@ -315,7 +320,7 @@ fn network_allow_needs_the_sbx_backend_and_a_client_that_applies_it() {
 fn a_stored_service_secret_stops_the_launch_before_anything_is_made_unless_the_profile_names_it() {
     let github = r#"{"secrets":[{"scope":"global","type":"service","name":"github","secret":"(stored)"}],"custom_secrets":[],"shadowed_services":[],"env_only_count":0}"#;
     let stored = |args: &[&str]| if args.starts_with(&["secret", "ls"]) { answer(github, "", 0) } else { healthy(args) };
-    let disk = pi_disk("http://localhost:4000/v1");
+    let disk = opencode_disk("http://localhost:4000/v1");
     let refused = Sbx::new(stored);
     let (code, message) = gateway_code(run_with(&refused, &sbx_env(), RunExtras::default(), &disk, &Notes::default()).expect_err("refused"));
     assert_eq!(code, "sandbox-unsafe");
@@ -336,7 +341,7 @@ fn a_stored_service_secret_stops_the_launch_before_anything_is_made_unless_the_p
 
 #[test]
 fn a_global_policy_that_cannot_be_read_or_narrowed_stops_a_narrow_run_and_removes_what_it_made() {
-    let disk = pi_disk("http://localhost:4000/v1");
+    let disk = opencode_disk("http://localhost:4000/v1");
     for answer_for_policy in [answer("", "no", 1), answer("not json", "", 0), answer(r#"{"rules":[{"scope":"global","decision":"allow","resource_type":"network","resources":["**"]}]}"#, "", 0)] {
         let sbx = Sbx::new(move |args| if args.starts_with(&["policy", "ls"]) { answer_for_policy.clone() } else { healthy(args) });
         let (code, _) = gateway_code(run_with(&sbx, &sbx_env(), scoped(Reach::ProxyOnly), &disk, &Notes::default()).expect_err("refused"));
@@ -349,7 +354,7 @@ fn a_global_policy_that_cannot_be_read_or_narrowed_stops_a_narrow_run_and_remove
 
 #[test]
 fn a_rule_or_secret_sbx_refuses_is_the_runs_error_and_the_sandbox_is_removed() {
-    let disk = pi_disk("http://localhost:4000/v1");
+    let disk = opencode_disk("http://localhost:4000/v1");
     for (step, env) in [("deny", sbx_env()), ("set-custom", env_with_key("k"))] {
         let sbx = Sbx { run: Box::new(move |args| if args.get(1) == Some(&"set-custom") { answer("", "refused", 1) } else { answer("ok\n", "", 0) }), ..Sbx::new(move |args| if args.get(1) == Some(&step) { answer("", "refused", 1) } else { healthy(args) }) };
         let error = run_with(&sbx, &env, scoped(Reach::ProxyOnly), &disk, &Notes::default()).expect_err("the step failed");
@@ -412,9 +417,9 @@ fn the_runs_npm_config_that_cannot_be_written_stops_the_launch() {
             self.0.remove(path)
         }
     }
-    let disk = Refusing(pi_disk("http://localhost:4000/v1"));
+    let disk = Refusing(opencode_disk("http://localhost:4000/v1"));
     let sbx = Sbx::new(healthy);
-    let request = ClientRunRequest { extras: scoped(Reach::ProxyOnly), ..pi_request(RunClient::Pi, Some(RunMode::ReadOnly)) };
+    let request = ClientRunRequest { extras: scoped(Reach::ProxyOnly), ..opencode_request(Some(RunMode::ReadOnly)) };
     let env = sbx_env();
     let (code, message) = gateway_code(ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&request).expect_err("refused"));
     assert_eq!(code, "sandbox-unsupported");
@@ -424,7 +429,7 @@ fn the_runs_npm_config_that_cannot_be_written_stops_the_launch() {
 
 #[test]
 fn the_credential_never_prints_its_key() {
-    let mut launch = sbx_launch::translate(RunClient::Pi, "mg-test", &ProcessCommand::new("sbx-plan", &["grants", "--write", "/run/export", "--", "pi"]), ROUTE_REMOTE, &|_| Ok(String::new())).expect("a translation");
+    let mut launch = sbx_launch::translate(RunClient::Opencode, "mg-test", &ProcessCommand::new("sbx-plan", &["grants", "--write", "/run/export", "--", "opencode"]), ROUTE_REMOTE, &|_| Ok(String::new())).expect("a translation");
     sbx_launch::apply_network(&mut launch, &Sbx::new(healthy), &Disk::default(), &env_with_key("the-real-key"), &NetworkScope::default(), &[], "/run/x.npmrc").expect("applied");
     assert!(!format!("{launch:?}").contains("the-real-key"));
     assert!(format!("{launch:?}").contains("<hidden>"));
@@ -459,7 +464,7 @@ fn a_planned_launch_gets_the_same_network_reach_as_any_launch_and_the_same_refus
     // The caller's own plan command (a critique critic) takes the one path: secret check, reach rules, package proxy.
     let disk = planned_disk();
     let sbx = Sbx::new(healthy);
-    let launched = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &sbx_env() }.launch_planned(RunClient::Pi, &plan_of_pi(), "/run/export/pi-agent", &NetworkScope::default()).expect("a run");
+    let launched = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &sbx_env() }.launch_planned(RunClient::Opencode, &plan_of_opencode(), "/run/export.client-home", &NetworkScope::default()).expect("a run");
     assert_eq!(launched.result.stdout, "ok\n");
     let calls = sbx.calls();
     let name = sbx_name_in(&calls);
@@ -467,11 +472,11 @@ fn a_planned_launch_gets_the_same_network_reach_as_any_launch_and_the_same_refus
     assert!(calls.contains(&"sbx policy ls --json".to_string()), "{calls:?}");
     assert!(calls.contains(&format!("sbx policy allow network --sandbox {name} host.docker.internal:4000,localhost:4000,packages.jorisjonkers.dev:443")), "{calls:?}");
     assert!(calls.iter().any(|call| call.starts_with(&format!("sbx policy deny network --sandbox {name} "))), "{calls:?}");
-    assert!(file_text(&disk, "/run/export/pi-agent/packages.npmrc").contains("packages.jorisjonkers.dev/npm"));
+    assert!(file_text(&disk, "/run/export.client-home/packages.npmrc").contains("packages.jorisjonkers.dev/npm"));
 
     let github = r#"{"secrets":[{"scope":"global","type":"service","name":"github","secret":"(stored)"}],"custom_secrets":[],"shadowed_services":[],"env_only_count":0}"#;
     let refused = Sbx::new(move |args| if args.starts_with(&["secret", "ls"]) { answer(github, "", 0) } else { healthy(args) });
-    let (code, _) = gateway_code(ClientRun { process: &refused, files: &disk, clock: &Fixed, env: &sbx_env() }.launch_planned(RunClient::Pi, &plan_of_pi(), "/run/export/pi-agent", &NetworkScope::default()).expect_err("refused"));
+    let (code, _) = gateway_code(ClientRun { process: &refused, files: &disk, clock: &Fixed, env: &sbx_env() }.launch_planned(RunClient::Opencode, &plan_of_opencode(), "/run/export.client-home", &NetworkScope::default()).expect_err("refused"));
     assert_eq!(code, "sandbox-unsafe");
     assert_eq!(refused.calls(), ["sbx version", "sbx secret ls -g --json"]);
 }
@@ -485,7 +490,7 @@ fn a_planned_launch_may_name_hosts_the_sandbox_also_reaches() {
     let disk = planned_disk();
     let sbx = Sbx::new(healthy);
     let allowed = vec!["host.docker.internal:4711".to_string(), "localhost:4711".to_string()];
-    ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &sbx_env() }.launch_planned_allowing(RunClient::Pi, &plan_of_pi(), "/run/export/pi-agent", &NetworkScope::default(), &allowed).expect("a run");
+    ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &sbx_env() }.launch_planned_allowing(RunClient::Opencode, &plan_of_opencode(), "/run/export.client-home", &NetworkScope::default(), &allowed).expect("a run");
     let calls = sbx.calls();
     let name = sbx_name_in(&calls);
     assert!(calls.contains(&format!("sbx policy allow network --sandbox {name} host.docker.internal:4000,localhost:4000,packages.jorisjonkers.dev:443,host.docker.internal:4711,localhost:4711")), "{calls:?}");

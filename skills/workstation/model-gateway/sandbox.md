@@ -48,27 +48,10 @@ opencode run --standalone --model <provider>/<model> --format json <prompt>
 hermes -z <wrapped prompt> --usage-file <run dir>/usage.json -m <model> --provider <provider> \
     -t web --ignore-rules                    # -t web,file for a writing run; HERMES_HOME in <run dir>/client-home;
                                              # --safe-mode off a LiteLLM route
-# Pi, in its own sandbox with <dir> mounted (read-only for a read-only run), its agent directory written
-# and the proxy reachable (grants: --read <dir> --write <run dir>/<client>/pi-agent --net-connect <proxy port>):
-  pi -p --mode json --no-session --offline --provider litellm-<route> --model <id> \
-    --tools read,grep,find,ls --no-extensions --no-skills --no-prompt-templates \
-    --no-themes --no-context-files --no-mcp --no-approve --system-prompt <read-only delegate>
-                                             # the prompt on stdin
 codex exec --json --skip-git-repo-check --ignore-user-config -m <model> \
     -c model_reasoning_effort="<low|medium|high>" \
     -s <read-only|workspace-write> -C <dir>   # the prompt on stdin
 ```
-
-A Pi run is the read tools alone (`read`, `grep`, `find`, `ls`) in a read-only
-run, and for a writing run `--write <dir>` (and each git directory the run may
-write) with `edit` and `write` besides and no shell; the gateway stages and
-checks afterwards as for any client. Its output is Pi's JSON event stream: the
-answer is the last assistant message's text, the tokens are the sum of what
-every assistant message counted (`input` plus `cacheRead`), and the dollars are
-what Pi priced them at from the model's entry in `models.json`, none for a
-model that names no price. Pi exits 0 after a provider error, so a stream that
-ends in an assistant message with `stopReason` `error` or `aborted`, or has no
-assistant message, is a failed run with the error's own text.
 
 **Docker Sandboxes (`sbx`) are required (ADR-0019, #961).** Every launch the gateway
 makes (`run`, `batch`, `matrix` and the critique fan-out) runs in one, with no fallback,
@@ -84,8 +67,8 @@ to: mounts (`PATH` or `PATH:ro`), the variables passed in by name (never their
 values), ports, and the gaps sbx does not hold the same way. `confine` is refused
 (`sandbox-unknown`, retired); any other value is refused the same way, before anything is made.
 
-`sbx` runs a Pi, OpenCode, Vibe, Claude Code, Codex or Hermes launch in its own Docker Sandbox, from
-Docker's prebuilt `docker.io/sbx/<client>-image` (`pi`, `opencode`, `vibe`, `claude`, `codex`, `hermes-agent`),
+`sbx` runs an OpenCode, Vibe, Claude Code, Codex or Hermes launch in its own Docker Sandbox, from
+Docker's prebuilt `docker.io/sbx/<client>-image` (`opencode`, `vibe`, `claude`, `codex`, `hermes-agent`),
 pinned by digest to the newest tag dated at least two days ago (a cooldown, so a
 fresh build never runs at once). Its variables reach the client through a 0600
 env file that is removed after the run. A launch refuses (`sandbox-unsupported`)

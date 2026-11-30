@@ -472,7 +472,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-nowhere\",\"model\":\"glm-5.3\",\"mode\":\"read-only\",\"prompt\":\"No such route.\"}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"model\":\"litellm-nowhere/glm-5.3\",\"mode\":\"read-only\",\"prompt\":\"No such route.\"}"
       ],
       "path": [
         "bin"
@@ -490,7 +490,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-free\",\"model\":\"free/gemini-3.6-flash\",\"mode\":\"read-only\",\"prompt\":\"Public route, private repository.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"model\":\"litellm-free/free/gemini-3.6-flash\",\"mode\":\"read-only\",\"prompt\":\"Public route, private repository.\",\"repo\":\"@SANDBOX@/repo\"}"
       ],
       "path": [
         "bin"
@@ -511,7 +511,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-vibe\",\"model\":\"glm-5.3\",\"provider\":\"litellm-vibe\",\"mode\":\"read-only\",\"prompt\":\"A provider of its own.\"}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"model\":\"litellm-vibe/glm-5.3\",\"provider\":\"litellm-vibe\",\"mode\":\"read-only\",\"prompt\":\"A provider of its own.\"}"
       ],
       "path": [
         "bin"
@@ -529,7 +529,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"pi-vibe\",\"model\":\"mistral-large-4\",\"mode\":\"read-only\",\"prompt\":\"Blocked group.\"}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"model\":\"litellm-vibe/mistral-large-4\",\"mode\":\"read-only\",\"prompt\":\"Blocked group.\"}"
       ],
       "path": [
         "bin"

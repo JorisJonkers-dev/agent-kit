@@ -1,21 +1,20 @@
-//! A pinned model address, `<harness>:<pricing>/<model>` (for example `pi:free/glm-4.7-flash`, `pi-free:free/hy4-flash`
-//! or `opencode:free/deepseek-v4.1-flash`), names the harness that runs the work and leaves the proxy's address
-//! (`free/<model>`) as it is: the proxy still chooses the provider. A run that names its harness this way is
-//! pinned (ADR-0018): the gateway never swaps the harness for another, the free fallback included.
+//! A pinned model address, `<harness>:<pricing>/<model>` (for example `opencode:free/deepseek-v4.1-flash`), names the
+//! harness that runs the work and leaves the proxy's address (`free/<model>`) as it is: the proxy still chooses the
+//! provider. A run that names its harness this way is pinned (ADR-0018): the gateway never swaps the harness for
+//! another, the free fallback included.
 //!
 //! The address stands where a run's `client` and `model` stand; a run that names its `client` keeps naming it
 //! (`client` alone does not pin: only a `<harness>:` address or `client_pinned: true` does). An address whose
 //! harness or pricing prefix is unknown is refused with the ones there are. No address names a provider: the
-//! harness is Pi (`pi`, which takes the Pi route of the pricing prefix, or `pi-<route>` itself) or OpenCode.
+//! harness is OpenCode.
 
 use crate::error::GatewayError;
-use crate::run::is_pi_client;
 
 /// The pricing prefixes of the proxy's addresses.
 pub const PRICINGS: [&str; 3] = ["free", "paid", "auto"];
 
 /// The harnesses a pinned address may name, as the refusal lists them.
-const HARNESSES: &str = "pi, pi-<route> (such as pi-free) and opencode";
+const HARNESSES: &str = "opencode";
 
 /// What an address comes to: the client that runs, and the model it is given.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,15 +54,7 @@ pub fn resolve(address: &str) -> Result<Addressed, GatewayError> {
     }
     let proxy = format!("{pricing}/{name}");
     match harness {
-        "pi" => Ok(Addressed { client: format!("pi-{pricing}"), model: proxy }),
         "opencode" => Ok(Addressed { client: "opencode".to_string(), model: format!("litellm-{pricing}/{proxy}") }),
-        route if is_pi_client(route) => {
-            if route.strip_prefix("pi-") == Some(pricing) {
-                Ok(Addressed { client: route.to_string(), model: proxy })
-            } else {
-                Err(refusal("unknown-harness", format!("{address}: {route} does not serve {pricing}/ addresses: pin pi:{pricing}/{name}, or pi-{pricing}:{pricing}/{name}")))
-            }
-        }
         other => Err(refusal("unknown-harness", format!("{address} names the harness {other:?}, which takes no proxy address: a pinned address names {HARNESSES}"))),
     }
 }

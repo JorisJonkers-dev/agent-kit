@@ -7,7 +7,7 @@
 //! the reason rather than taking the whole listing down.
 
 use crate::json::{self, Object, Value};
-use crate::locations::{pi_models_path, vibe_available_cache_path, vibe_config_path};
+use crate::locations::{vibe_available_cache_path, vibe_config_path};
 use crate::config::{CostClass, GatewayConfig};
 use crate::litellm_catalogue::LiteLlmCatalogue;
 use crate::models::{
@@ -58,7 +58,6 @@ pub fn list_client(runtime: &Runtime, id: &str) -> Option<ClientListing> {
         "hermes" => Some(hermes_listing(runtime)),
         "opencode" => Some(opencode_listing(runtime)),
         "vibe" => Some(vibe_listing(runtime)),
-        client if crate::run::is_pi_client(client) => Some(pi_listing(runtime, client)),
         _ => None,
     }
 }
@@ -95,94 +94,14 @@ fn opencode_listing(runtime: &Runtime) -> ClientListing {
     ClientListing::Models(parse_opencode_models(&result.stdout))
 }
 
-/// Pi's own configuration: setup writes one `litellm-<route>` provider per
-/// LiteLLM route into the home's `models.json`, with the canonical models the
-/// live catalogue says that route's key reaches, so the file is the one
-/// non-interactive source of what a Pi client on that route can run. The
-/// client id names the route (`pi-vibe` is `litellm-vibe`); a file that is
-/// missing, is not JSON or has no such provider leaves the client out with the
-/// reason, rather than offering a model a run would be refused on.
-fn pi_listing(runtime: &Runtime, client: &str) -> ClientListing {
-    let provider = crate::run::pi_provider(client);
-    let path = match pi_models_path(&runtime.env) {
-        Ok(path) => path,
-        Err(error) => return ClientListing::Reason(format!("listing failed: {}", error.message)),
-    };
-    match runtime.files.read_text(&path) {
-        Ok(text) => parse_pi_listing(&text, &provider, &path),
-        Err(error) => ClientListing::Reason(format!(
-            "listing failed: {path} cannot be read ({}): re-run agent-kit setup, which writes the {provider} provider",
-            error.message
-        )),
-    }
-}
-
-/// The models a Pi `models.json` gives one provider, in the order it lists them.
-pub fn parse_pi_listing(text: &str, provider: &str, path: &str) -> ClientListing {
-    let Ok(parsed) = json::parse(text) else {
-        return ClientListing::Reason(format!("listing failed: {path} is not JSON"));
-    };
-    let providers = parsed.as_object().and_then(|object| object.get("providers")).and_then(Value::as_object);
-    let models = providers.and_then(|providers| providers.get(provider)).and_then(Value::as_object).and_then(|entry| entry.get("models"));
-    let Some(Value::Arr(models)) = models else {
-        // Setup writes a provider only for a route that has a usable model (the local route has none until a local model
-        // is probed), so where it wrote the others, this one is absent on purpose and running setup again changes nothing.
-        let written = providers.is_some_and(|providers| providers.entries().iter().any(|(name, _)| *name != provider && name.starts_with("litellm-")));
-        let route = provider.strip_prefix("litellm-").unwrap_or(provider);
-        return ClientListing::Reason(if written {
-            format!("listing failed: {path} has no {provider} provider: setup writes one only for a route with a usable model, and the {route} route has none")
-        } else {
-            format!("listing failed: {path} has no {provider} provider with models: re-run agent-kit setup, which writes it")
-        });
-    };
-    ClientListing::Models(
-        models
-            .iter()
-            .filter_map(|model| model.as_object().and_then(|model| model.get("id")).and_then(Value::as_str))
-            .filter(|id| !id.is_empty())
-            .map(|id| ClientModel { model: id.to_string(), names: Vec::new(), provider: None })
-            .collect(),
-    )
-}
-
-/// Whether the Pi provider's entry for a model prices every field at zero: a `cost` object with at least one
-/// field, each a number equal to 0. A missing, partial or non-numeric `cost` is not free.
-pub fn pi_entry_is_free(text: &str, provider: &str, model: &str) -> bool {
-    let Ok(parsed) = json::parse(text) else {
-        return false;
-    };
-    let models = parsed.as_object().and_then(|object| object.get("providers")).and_then(Value::as_object).and_then(|providers| providers.get(provider)).and_then(Value::as_object).and_then(|entry| entry.get("models"));
-    let Some(Value::Arr(models)) = models else {
-        return false;
-    };
-    let entry = models.iter().filter_map(Value::as_object).find(|entry| entry.get("id").and_then(Value::as_str) == Some(model));
-    let Some(cost) = entry.and_then(|entry| entry.get("cost")).and_then(Value::as_object) else {
-        return false;
-    };
-    let fields: Vec<&Value> = cost.entries().into_iter().map(|(_, value)| value).collect();
-    !fields.is_empty() && fields.iter().all(|value| matches!(value, Value::Num(number) if *number == 0.0))
-}
-
-/// Whether a Pi client's model is free on this machine, read from the home's `models.json`; `false` for a client
-/// that is not Pi's or a file that cannot be read.
-pub fn pi_model_is_free(runtime: &Runtime, client: &str, model: &str) -> bool {
-    if !crate::run::is_pi_client(client) {
-        return false;
-    }
-    let Ok(path) = pi_models_path(&runtime.env) else {
-        return false;
-    };
-    runtime.files.read_text(&path).is_ok_and(|text| pi_entry_is_free(&text, &crate::run::pi_provider(client), model))
-}
-
 /// The listing with every free model marked and, when it is on a subsidised client, moved to the `free` class; any
-/// other class is kept. Free is `litellm_catalogue::is_free`: the catalogue's flag, else Pi's zero price.
-pub fn mark_free(runtime: &Runtime, config: &GatewayConfig, catalogue: Option<&LiteLlmCatalogue>, listing: ModelListing) -> ModelListing {
+/// other class is kept. Free is `litellm_catalogue::is_free`: the catalogue's flag.
+pub fn mark_free(config: &GatewayConfig, catalogue: Option<&LiteLlmCatalogue>, listing: ModelListing) -> ModelListing {
     let models = listing
         .models
         .into_iter()
         .map(|model| {
-            let free = crate::litellm_catalogue::is_free(runtime, config, catalogue, &model.client, &model.model);
+            let free = crate::litellm_catalogue::is_free(config, catalogue, &model.client, &model.model);
             let cost_class = if free && model.cost_class == CostClass::Subsidised { CostClass::Free } else { model.cost_class };
             ListedModel { free, cost_class, ..model }
         })
@@ -193,10 +112,10 @@ pub fn mark_free(runtime: &Runtime, config: &GatewayConfig, catalogue: Option<&L
 /// Why a model of the free client that is not free is never offered.
 pub const NOT_FREE: &str = "this client runs models priced at zero only (free/<model> on the free route), and the catalogue does not mark this one free";
 
-/// The listing with every model of a free-only client (`pi-free`) that is not free moved to `skipped`. Call it after `mark_free`.
+/// The listing with every model on a free-only route (`litellm-free`) that is not free moved to `skipped`. Call it after `mark_free`.
 pub fn hold_to_free(listing: ModelListing) -> ModelListing {
     let (kept, billed): (Vec<ListedModel>, Vec<ListedModel>) =
-        listing.models.into_iter().partition(|model| !crate::run::FREE_ONLY_CLIENTS.contains(&model.client.as_str()) || model.free);
+        listing.models.into_iter().partition(|model| !crate::run::is_free_only(&model.client, &model.model) || model.free);
     let mut skipped = listing.skipped;
     skipped.extend(billed.into_iter().map(|model| SkippedModel { client: model.client, model: model.model, reason: NOT_FREE.to_string() }));
     skipped.sort_by(|left, right| left.client.cmp(&right.client).then_with(|| left.model.cmp(&right.model)));

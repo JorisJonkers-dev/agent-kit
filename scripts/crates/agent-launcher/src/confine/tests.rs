@@ -54,7 +54,7 @@ impl WriteLimit for Fake {
 #[test]
 fn every_option_is_read_and_the_command_follows_the_dashes() {
     let spec = parse(&args(&[
-        "--read", "/p", "--run", "/r", "--write", "/w", "--net-connect", "443", "--net-connect", "8443", "--", "pi", "--read", "x",
+        "--read", "/p", "--run", "/r", "--write", "/w", "--net-connect", "443", "--net-connect", "8443", "--", "tool", "--read", "x",
     ]))
     .unwrap();
     assert_eq!(
@@ -70,7 +70,7 @@ fn every_option_is_read_and_the_command_follows_the_dashes() {
             keychain: false,
             preferences: false,
             env: vec![],
-            command: args(&["pi", "--read", "x"]),
+            command: args(&["tool", "--read", "x"]),
         }
     );
     assert_eq!(parse(&args(&["--check"])).unwrap(), Spec { check: true, ..Spec::default() });
@@ -288,13 +288,13 @@ fn vars(items: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
 
 #[test]
 fn the_command_keeps_the_plain_variables_the_locale_and_the_ones_it_is_named() {
-    let spec = parse(&args(&["--env", "PI_CODING_AGENT_DIR", "--env", "UNSET", "--", "x"])).unwrap();
-    assert_eq!(spec.env, args(&["PI_CODING_AGENT_DIR", "UNSET"]));
+    let spec = parse(&args(&["--env", "AGENT_DIR", "--env", "UNSET", "--", "x"])).unwrap();
+    assert_eq!(spec.env, args(&["AGENT_DIR", "UNSET"]));
     let held = kept_env(
-        vars(&[("PATH", "/bin"), ("LC_ALL", "C"), ("LITELLM_KEY", "k"), ("GH_TOKEN", "t"), ("PI_CODING_AGENT_DIR", "/a"), ("HTTPS_PROXY", "p")]).into_iter(),
+        vars(&[("PATH", "/bin"), ("LC_ALL", "C"), ("LITELLM_KEY", "k"), ("GH_TOKEN", "t"), ("AGENT_DIR", "/a"), ("HTTPS_PROXY", "p")]).into_iter(),
         &spec.env,
     );
-    assert_eq!(held, vars(&[("PATH", "/bin"), ("LC_ALL", "C"), ("PI_CODING_AGENT_DIR", "/a")]));
+    assert_eq!(held, vars(&[("PATH", "/bin"), ("LC_ALL", "C"), ("AGENT_DIR", "/a")]));
     assert!(kept_env(vars(&[("SECRET", "x")]).into_iter(), &[]).is_empty());
 }
 

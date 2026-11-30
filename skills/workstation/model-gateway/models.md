@@ -93,12 +93,12 @@ per row with the same words.
 
 Every listed model also carries `cost` and `providers`. `cost` is
 `{"class": <cost_class>, "input_per_mtok": n, "output_per_mtok": n}`: a free
-model says `0` explicitly, a model with a price in the defaults (or, for a Pi
-model, a price on the model one of its deployments serves) says it in dollars
+model says `0` explicitly, a model with a price in the defaults (or, for a model on
+OpenCode's LiteLLM provider of a pricing, a price on the model one of its deployments serves) says it in dollars
 per million tokens, and a model nobody prices says `"unknown"` for each price,
 never a guess. `providers` lists each provider that serves the model in
 fallback order, as `{"provider", "upstream_id", "route"}`, where `route` is the
-LiteLLM route that reaches it: for a Pi model, the canonical group's
+LiteLLM route that reaches it: for a model on OpenCode's LiteLLM provider, the canonical group's
 deployments in the catalogue (empty when there is no catalogue or it does not
 list the group); for any other client, the one provider the client runs it on.
 
@@ -119,93 +119,59 @@ never offered, and is named in `skipped` with the reason, whether Vibe dropped
 the model or the catalogue outlived it. The entry keeps recording the model's
 prices until it is removed from `defaults.json`.
 
-### Pi: one client per LiteLLM route
+### OpenCode on the LiteLLM proxy: `free/`, `paid/` and `auto/`
 
-Pi is the preferred client: `pi-vibe`, `pi-vibe-study`, `pi-opencode-go`,
-`pi-local`, `pi-free`, `pi-auto`, `pi-tier-vibe`,
-`pi-tier-go-cheap` and `pi-tier-review`, one per LiteLLM route (`registry/generated/litellm/routes.json`),
-all started by the one `pi` program, each on its route's key, which sits in the
-route's own team and budget. `pi-free` is the free-only client (below). A tier client sends the tier's name as the model. All are
-`subsidised`, except a model that is `free` (below).
+OpenCode reaches the proxy through one provider per route (`litellm-free`, `litellm-paid`, `litellm-opencode-go`,
+`litellm-vibe-api`, `litellm-local`, ...), each on its harness's key. A model on one is
+`litellm-<pricing>/<pricing>/<model>` (the address `opencode:paid/glm-5.3-flash` is
+`litellm-paid/paid/glm-5.3-flash`), and its canonical group is what follows the provider (`paid/glm-5.3-flash`). The
+client is `metered-personal` by default; the class of a provider is the one `provider_cost_classes` gives it
+(`subsidised` for the Go, free and paid routes, `metered-personal` for `litellm-vibe-api`), except a model that is `free`
+(below). The Vibe plan accounts are never reached through OpenCode: they are used only by the Vibe CLI.
 
-**One definition of free.** A model is `free` when the live LiteLLM catalogue
-marks it free: for a Pi model, its canonical group, free only when every
-deployment of the group, fallbacks included, is a model its provider marks free
-(a free tier that still bills once its quota is gone is not). Setup writes the
-same flag into Pi's `models.json` as a `cost` of 0 in every field, for every
-catalogue-free model; where the catalogue cannot be read or has no word on a
-model, that zero price (every field a number 0; a missing, empty, partial or
-non-numeric `cost` is not free) stands in. A catalogue that calls the model
-billed always wins over a price in the file. No configuration or ledger file
-can declare `free`. `models` prints a free model with `"free": true` and the
-cost class `free` (ahead of `subsidised`), and `models --free` (or
-`{"free": true}` in the input) lists only the free ones. A free model is held to
-the caps and the plan limit exactly like a `subsidised` one (neither applies).
-Each lists the models the home's
-`~/.pi/agent/models.json` (or `PI_CODING_AGENT_DIR`) gives its
-`litellm-<route>` provider, which setup writes from the live catalogue's
-canonical groups the route's key reaches, so `models` shows what a Pi client
-can run now. A model's family comes from its id (a few more prefixes than the
-other clients know: `ministral`, `magistral`, `voxtral`, `gemma`, `mimo`), and
-its tier and notes from the defaults entries with `"client": "pi"`, which
-describe a model once for every `pi-<route>` client; a canonical model with no
-entry is listed with `"tier": null` and is never picked. A client whose
-`models.json` is missing, is not JSON or has no such provider is named in
-`missing` with the reason. Setup writes a provider only for a route that has a
-usable model (the `local` route has none until a local model is probed), so where
-it wrote the other routes, `missing` says the route has none instead of asking
-to re-run setup.
+**One definition of free.** A model is `free` when the live LiteLLM catalogue marks it free: for a model on a LiteLLM
+provider, its canonical group, free only when every deployment of the group, fallbacks included, is a model its
+provider marks free (a free tier that still bills once its quota is gone is not). Where the catalogue cannot be read or
+has no word on a model, it is not free. No configuration or ledger file can declare `free`. `models` prints a free
+model with `"free": true` and the cost class `free` (ahead of `subsidised`), and `models --free` (or `{"free": true}` in
+the input) lists only the free ones. A free model is held to the caps and the plan limit exactly like a `subsidised` one
+(neither applies).
 
-The live catalogue judges a Pi model by its canonical group, not by a route:
-the group is offered when one of its deployments is usable, is named in
-`skipped` with the provider's own reason when every deployment the catalogue
-probed is blocked or failed, is marked `"free": true` when it is public or every
-deployment tried first is a free model, and is offered unchecked when the
-catalogue probed none of them.
+The live catalogue judges a model on a LiteLLM provider by its canonical group, not by a route: the group is offered
+when one of its deployments is usable, is named in `skipped` with the provider's own reason when every deployment the
+catalogue probed is blocked or failed, is marked `"free": true` when it is public or every deployment tried first is a
+free model, and is offered unchecked when the catalogue probed none of them. A model's family comes from its id (a few
+more prefixes than the other clients know: `ministral`, `magistral`, `voxtral`, `gemma`, `mimo`), and its tier and notes
+from its defaults entry; a canonical model with no entry is listed with `"tier": null` and is never picked.
 
-**The free client.** A free model is reached in one way only: as
-`free/<model>` on `pi-free`, the `free` route, whose key holds the access group
-`free` and nothing else (litellm#106). Each `free/<model>` group is every free
-copy of one model across the free providers; the proxy checks each provider's
-limits before the call, skips a provider that is limited and returns it at its
-reset, and never falls back to a paid deployment, so a request every free copy
-refuses fails instead of billing. No other client, provider or name reaches a
-free model: the old per-provider names (`openrouter/<x>`, `public/<x>`,
-`google-free/<x>`, `opencode-go-free/<x>`) and the
-`pi-public`, `pi-openrouter` and `opencode-free` clients are gone. `pi-free` holds
-its models to the one definition of free: `models` lists a free model and names
-a billed or unpriced one in `skipped` with the reason, and `run` refuses a billed
-one with `free-only-refused` before anything starts. Every client refuses
-OpenRouter: a model named `openrouter/...`, or a Hermes or OpenCode run on the
-`openrouter` provider, is `provider-not-allowed`, and no machine file opens it.
+**The free route.** A free model is reached in one way only: as `litellm-free/free/<model>` (the address
+`opencode:free/<model>`), whose key holds the access group `free` and nothing else (litellm#106). Each `free/<model>`
+group is every free copy of one model across the free providers; the proxy checks each provider's limits before the
+call, skips a provider that is limited and returns it at its reset, and never falls back to a paid deployment, so a
+request every free copy refuses fails instead of billing. No other provider or name reaches a free model: the old
+per-provider names (`openrouter/<x>`, `public/<x>`, `google-free/<x>`, `opencode-go-free/<x>`) are gone. The free route
+holds its models to the one definition of free: `models` lists a free model and names a billed or unpriced one in
+`skipped` with the reason, and `run` refuses a billed one with `free-only-refused` before anything starts (a step of a
+chain on the free proxy is the chain's own, and is not held to it). Every client refuses OpenRouter: a model named
+`openrouter/...`, or a Hermes or OpenCode run on the `openrouter` provider, is `provider-not-allowed`, and no machine
+file opens it.
 
-**The auto client.** `pi-auto` is the `auto` route, whose key (`LITELLM_AUTO_KEY`) holds `public-repo`,
-`free` and `paid`: it runs `auto/<model>` groups and family aliases (`auto/glm-flash`), which try
-the free copies first and then `paid/<model>`. It is `subsidised` (it can spend, so caps, budgets
-and the plan limit apply as for any paid route), and `models` lists its groups with the cost
-class `free, then paid` in `cost.class`, never `free`. It is public-only like `pi-free`. Pin it as
-`pi:auto/<model>`. Until setup holds the key the client reports the usual missing provider.
+**The auto route.** `litellm-auto` (`auto/<model>` groups and family aliases such as `auto/glm-flash`) tries the free
+copies first and then `paid/<model>`. It can spend, so caps, budgets and the plan limit apply as for any paid route, and
+`models` lists its groups with the cost class `free, then paid` in `cost.class`, never `free`.
 
-`pi-free`, `pi-auto` and `pi-tier-review` have `"data_scope": "public"` (a client field,
-`any` by default): a free provider may train on what it is sent, so those routes
-are for public work only, so a delegation that reads a repository is
-sent to it only when GitHub says the repository is public. A public repository
-is already public, so the route may read it: a read-only run and a writing run
-alike, carrying its code and history. A private repository, one whose
-visibility cannot be read and a `nedap` one are refused, whatever an allowlist
-entry lists; `models` with a `repo` follows the same rule, listing the
-client's models for a public repository and leaving them out for any other. With no `repo` it lists as before, since such a
-run carries only what the caller declares.
+The free and auto routes are for public work only (a free provider may train on what it is sent): a delegation that
+reads a repository is sent to one only when GitHub says the repository is public. A public repository is already
+public, so the route may read it: a read-only run and a writing run alike, carrying its code and history. A private
+repository, one whose visibility cannot be read and a `nedap` one are refused, whatever an allowlist entry lists;
+`models` with a `repo` follows the same rule, listing these models for a public repository and leaving them out for any
+other. With no `repo` it lists as before, since such a run carries only what the caller declares. OpenCode's own `-free`
+models on its Zen service are held to the same rule.
 
-A Pi run starts in a Docker Sandbox, never bare: Pi has no
-sandbox of its own and its tools run inside its own process. The launch's own
-agent directory (`<run dir>/<client>/pi-agent`, `PI_CODING_AGENT_DIR` and
-`TMPDIR` for the launch) holds only the route's provider with its key, read from
-the secret store just now and written 0600, and is removed when the launch ends.
-A launch that cannot be sandboxed (no provider for the route in `models.json`,
-a key the store cannot give, no working `sbx`) never starts: the run is
-`launch-failed`, its `stderr.txt` names the reason, and no key is ever in a
-message. See "The `run` command".
+An OpenCode run starts in a Docker Sandbox, never bare, with its own run home that holds only the route's provider with
+its key reference, and removed when the launch ends. A launch that cannot be sandboxed (no provider for the route in
+OpenCode's config, a key the store cannot give, no working `sbx`) never starts: the run is `launch-failed`, its
+`stderr.txt` names the reason, and no key is ever in a message. See "The `run` command".
 
 ### The live LiteLLM catalogue
 
@@ -222,7 +188,7 @@ catalogue marks free carries `"free": true`. A model the catalogue does not
 list is offered as before, on the client's own answer.
 
 A model with no `defaults.json` entry whose id names no known family is placed
-from the catalogue, for a Pi client by its canonical group and for another
+from the catalogue, for a model on a LiteLLM provider by its canonical group and for another
 client by its route's listing: its family is the one the gateway already names
 by the id's prefix, else the vendor of its canonical id
 (`reflection/beam-1.0-501b-a23b` is family `reflection`), else the id's first
@@ -233,9 +199,8 @@ word; its tier is a guess from the name (`routine`; `trivial` for a name with
 catalogue lists under another modality is named in `skipped` with the
 catalogue's own reason, and a model it calls blocked or failed is refused as
 before. `run` places a model the same way, so `run` accepts a model that
-`models` lists. A Pi run names the canonical group (`free/beam-1.0-501b-a23b`),
-not the upstream id it is served under (`beam-free`); the refusal for the upstream
-id names the group.
+`models` lists. A model on a LiteLLM provider names the canonical group
+(`litellm-free/free/beam-1.0-501b-a23b`), not the upstream id it is served under (`beam-free`).
 
 A missing, unreadable or malformed catalogue is never an error: the models
 are listed unchecked and the result carries `warnings` saying so. A catalogue

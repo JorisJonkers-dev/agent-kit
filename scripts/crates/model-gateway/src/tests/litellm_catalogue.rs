@@ -72,7 +72,7 @@ fn a_model_with_no_defaults_entry_takes_its_family_from_its_canonical_id_and_its
     assert_eq!((zzz.family.as_str(), zzz.tier), ("moonshot", Tier::Routine));
     assert_eq!(place("opencode-go/vendorless").expect("known").expect("chat").family, "newco");
     // A group that names no modality takes its deployment's.
-    let grouped = place_from_catalogue(&config, &catalogue, "pi-opencode-go", "g").expect("known").expect("chat");
+    let grouped = place_from_catalogue(&config, &catalogue, "opencode", "litellm-opencode-go/g").expect("known").expect("chat");
     assert_eq!(grouped.family, "moonshot");
     let tiny = place("opencode-go/tiny-lite").expect("known").expect("chat");
     assert_eq!((tiny.family.as_str(), tiny.tier), ("acme", Tier::Trivial));
@@ -121,16 +121,14 @@ fn a_run_on_a_model_only_the_catalogue_knows_is_placed_or_refused_with_the_reaso
     let env = HashMap::from([("XDG_CACHE_HOME".to_string(), "/cache".to_string())]);
     let with = |files: StubFiles| runtime(files, StubGit::new(None, &[]), env.clone());
     let known = with(StubFiles::new().with(path, catalogue));
-    assert_eq!(place_unlisted(&known, &config, "pi-opencode-go", "beam-1.0-501b-a23b"), Ok("reflection".to_string()));
+    assert_eq!(place_unlisted(&known, &config, "opencode", "litellm-opencode-go/beam-1.0-501b-a23b"), Ok("reflection".to_string()));
     assert_eq!(place_unlisted(&known, &config, "opencode", "opencode-go/beam-free"), Ok("reflection".to_string()));
     let embedding = place_unlisted(&known, &config, "opencode", "opencode-go/embed-1").expect_err("not chat");
     assert_eq!(embedding.code, "unknown-model");
     assert!(embedding.message.ends_with("the LiteLLM catalogue lists it as embedding, not a chat model"), "{}", embedding.message);
-    let alias = place_unlisted(&known, &config, "pi-opencode-go", "beam-free").expect_err("an upstream id");
-    assert!(alias.message.ends_with("machine override; Pi names it beam-1.0-501b-a23b, the group that serves it"), "{}", alias.message);
-    let nowhere = place_unlisted(&known, &config, "pi-opencode-go", "nothing").expect_err("unknown");
+    let nowhere = place_unlisted(&known, &config, "opencode", "nothing").expect_err("unknown");
     assert!(nowhere.message.ends_with("machine override"), "{}", nowhere.message);
-    let unread = place_unlisted(&with(StubFiles::new()), &config, "pi-opencode-go", "beam-free").expect_err("no catalogue");
+    let unread = place_unlisted(&with(StubFiles::new()), &config, "opencode", "beam-free").expect_err("no catalogue");
     assert!(unread.message.ends_with("machine override"), "{}", unread.message);
 }
 
@@ -149,14 +147,14 @@ fn a_listed_model_carries_its_cost_and_the_providers_that_serve_it_in_fallback_o
     .expect("catalogue");
     let listed = parse(
         r#"{"status":"ok","models":[
-            {"client":"pi-vibe","model":"glm-5.3","cost_class":"subsidised"},
-            {"client":"pi-vibe","model":"free-one","cost_class":"free","free":true},
-            {"client":"pi-vibe","model":"nobody-knows","cost_class":"subsidised"},
+            {"client":"opencode","model":"litellm-vibe/glm-5.3","cost_class":"subsidised"},
+            {"client":"opencode","model":"litellm-vibe/free-one","cost_class":"free","free":true},
+            {"client":"opencode","model":"litellm-vibe/nobody-knows","cost_class":"subsidised"},
             {"client":"codex","model":"gpt-5.5","cost_class":"metered-employer"},
             {"client":"opencode","model":"opencode-go/kimi-k2.7-code","cost_class":"subsidised"},
             {"client":"claude","model":"claude-opus-5-5","cost_class":"subsidised"},
             7,
-            {"client":"pi-auto","model":"auto/glm-5.3","cost_class":"subsidised"}]}"#,
+            {"client":"opencode","model":"litellm-auto/auto/glm-5.3","cost_class":"subsidised"}]}"#,
     )
     .expect("json");
     let out = annotate(&config, Some(&catalogue), listed.clone());
@@ -165,7 +163,7 @@ fn a_listed_model_carries_its_cost_and_the_providers_that_serve_it_in_fallback_o
         _ => panic!("models"),
     };
     let field = |index: usize, key: &str| crate::json::compact(models[index].as_object().and_then(|object| object.get(key)).expect(key));
-    // A Pi group takes the price of the model its first deployment serves, and lists every deployment in order.
+    // A LiteLLM group takes the price of the model its first deployment serves, and lists every deployment in order.
     assert_eq!(field(0, "cost"), r#"{"class":"subsidised","input_per_mtok":1.4,"output_per_mtok":4.4}"#);
     assert_eq!(
         field(0, "providers"),
@@ -182,7 +180,7 @@ fn a_listed_model_carries_its_cost_and_the_providers_that_serve_it_in_fallback_o
     assert_eq!(field(5, "cost"), r#"{"class":"subsidised","input_per_mtok":"unknown","output_per_mtok":"unknown"}"#);
     // An auto group tries the free copies and then the paid ones, and says so; its client's class still decides the caps.
     assert!(field(7, "cost").starts_with(r#"{"class":"free, then paid","#), "{}", field(7, "cost"));
-    // Without a catalogue a Pi model has no provider to name; a result that lists no models, or an odd entry, is left as it is.
+    // Without a catalogue a LiteLLM model has no provider to name; a result that lists no models, or an odd entry, is left as it is.
     let bare = annotate(&config, None, listed);
     assert!(crate::json::compact(&bare.as_object().and_then(|object| object.get("models")).map(|models| match models { Value::Arr(items) => items[0].clone(), _ => Value::Null }).expect("first")).contains(r#""providers":[]"#));
     assert_eq!(annotate(&config, None, Value::Null), Value::Null);
@@ -190,7 +188,7 @@ fn a_listed_model_carries_its_cost_and_the_providers_that_serve_it_in_fallback_o
 }
 
 #[test]
-fn an_opencode_model_on_a_litellm_provider_is_judged_by_the_group_a_pi_route_names() {
+fn an_opencode_model_on_a_litellm_provider_is_judged_by_the_group_its_provider_names() {
     let config = shipped();
     let catalogue = "{\"updated_at\":\"2026-11-03T11:17:01Z\",\"providers\":{\"opencode-go\":{\"models\":[\
         {\"id\":\"opencode-go/beam-free\",\"metadata\":{\"status\":\"blocked\",\"reason\":\"trains on request data\",\"free\":true,\"modality\":\"chat\"}}]}},\
@@ -200,4 +198,24 @@ fn an_opencode_model_on_a_litellm_provider_is_judged_by_the_group_a_pi_route_nam
     let refused = require_usable(&known, &config, "opencode", "litellm-opencode-go/beam").expect_err("the group is blocked");
     assert_eq!(refused.code, "model-not-usable");
     assert!(require_usable(&known, &config, "opencode", "litellm-opencode-go/unknown-group").is_ok());
+}
+
+#[test]
+fn a_group_or_deployment_that_is_not_well_formed_is_passed_over_and_an_order_that_is_no_number_is_zero() {
+    let catalogue = crate::litellm_catalogue::parse_catalogue(
+        &crate::json::parse(
+            r#"{"updated_at":"2026-11-03T11:17:01Z","providers":{},"groups":{
+                "not-an-object": 5,
+                "no-deployments": {"modality": "chat"},
+                "g": {"deployments": [
+                    {"route": "vibe", "upstream_id": "a", "order": "first"},
+                    {"route": "vibe"},
+                    {"route": "go", "upstream_id": "b", "order": 2}]}}}"#,
+        )
+        .expect("json"),
+    )
+    .expect("catalogue");
+    assert_eq!(catalogue.groups.keys().map(String::as_str).collect::<Vec<_>>(), ["g"]);
+    let orders: Vec<(String, i64)> = catalogue.groups["g"].deployments.iter().map(|deployment| (deployment.upstream.clone(), deployment.order)).collect();
+    assert_eq!(orders, [("a".to_string(), 0), ("b".to_string(), 2)]);
 }

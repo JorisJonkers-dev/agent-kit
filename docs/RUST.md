@@ -364,13 +364,11 @@ how a live Claude Code reads those flags: that was checked against its
 pre-approves no Bash command; a node adds `--allowedTools 'Bash(<command>)'`
 after `--`, and the OS limit confines where that command may write.
 
-**Pi, OpenCode, Hermes and Antigravity** (`tests/other_reach.rs`, same method,
+**OpenCode, Hermes and Antigravity** (`tests/other_reach.rs`, same method,
 stub commands, one test per verified cell and one per refused example). A level an
 agent cannot express from launcher arguments is `unsupported`, the record's
 `check` field says why, and the launcher refuses an id naming it (nothing is
-downgraded). Pi holds `read`, `write-scoped`, `write` and `full` through its
-`--tools` allow-list (it has no web tool and no command allow-list, so
-`read-web`, `research` and `run-one-command` are refused). OpenCode (its CLI has
+downgraded). OpenCode (its CLI has
 no tool or permission flag) and Hermes (toolset fixed over ACP) hold `full`
 only. Antigravity documents no tool, permission or sandbox flag, so all its cells are
 refused on both macOS and Linux (the Linux command is declared, but it cannot
@@ -404,10 +402,9 @@ the reason otherwise; setup runs it on the work Mac and fails the run when it do
 job.
 
 **The confinement (`agent-launcher confine`, #737).** A reach level's limit
-leaves reads alone; a Pi critic needs the opposite, since its `read`, `grep`,
-`find` and `ls` tools run inside the Pi (node) process itself. A sandbox that
-wraps only the shell (`pi-bash-wrap`, `@yuru7/pi-sandbox`) never sees those
-reads and keeps `/` readable; `confine` limits the whole process instead, and
+leaves reads alone; a client whose own read tools run inside its process needs the
+opposite. A sandbox that wraps only the shell never sees those reads and keeps `/`
+readable; `confine` limits the whole process instead, and
 everything it starts:
 
 ```bash
@@ -422,7 +419,7 @@ left behind. The command inherits no more than it is given. Its environment is
 and the certificate-store variables (`SSL_CERT_FILE`, `SSL_CERT_DIR`,
 `NIX_SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`), each when the caller has it, and
 every `--env NAME` the caller names; no key, token or proxy password rides
-along unnamed, and the Pi launch names only `PI_CODING_AGENT_DIR`. Every open
+along unnamed. Every open
 descriptor above the three standard ones is closed once the ruleset is on
 (`close_range`, kernel 5.9), so a file, socket or pipe the caller left open is
 not carried in. The ruleset handles reading
@@ -432,14 +429,14 @@ only these can be read:
 | Grant | Rights | Paths |
 | :- | :- | :- |
 | `--read` | read, list | each path given (the critic's packet copy) |
-| `--run` | read, list, execute | each path given (Pi's own `bin`, which holds `fd`) |
-| `--run-from` | read, list, execute | what running PROGRAM takes (`pi`): its package (the directory right under `node_modules` or `node_modules/@scope`, else its own directory) and, for a script, its `#!` interpreter (`/usr/bin/env NAME` looked up on `PATH`) with that interpreter's install (the directory above its `bin`), links resolved; a directory that would hold the home directory or be `/` is narrowed to the file itself |
+| `--run` | read, list, execute | each path given (a program's own `bin`) |
+| `--run-from` | read, list, execute | what running PROGRAM takes: its package (the directory right under `node_modules` or `node_modules/@scope`, else its own directory) and, for a script, its `#!` interpreter (`/usr/bin/env NAME` looked up on `PATH`) with that interpreter's install (the directory above its `bin`), links resolved; a directory that would hold the home directory or be `/` is narrowed to the file itself |
 | `--write` | read, list, write, create, remove | each directory given (the run's agent directory, its `TMPDIR`) |
 | system runtime | read, list, execute | `/nix/store`, `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`, those that exist (`/nix/store` holds no secret by design; NixOS's `/etc` files and `/run/current-system` resolve into it) |
 | system files | read | `/etc/ssl`, `/etc/pki`, `/etc/ca-certificates`, `/etc/resolv.conf`, `/etc/hosts`, `/etc/host.conf`, `/etc/nsswitch.conf`, `/etc/gai.conf`, `/etc/services`, `/etc/protocols`, `/etc/localtime`, `/etc/zoneinfo`, `/dev/urandom`, `/dev/random`, those that exist |
 | devices | read, write | `/dev/null` |
 
-The system files are what a traced Pi run (`strace -f -e trace=openat,execve`)
+The system files are what a traced confined run (`strace -f -e trace=openat,execve`)
 opened to resolve the proxy's name, check its certificate and read the time
 zone. Nothing under `/proc` or `/sys` is granted (node runs without them), so
 `/proc/<pid>/environ` of another process of the same user is unreadable, and
@@ -589,7 +586,7 @@ lock, a start reserved against a grant's `max_starts` in one locked ledger updat
 (`grant reserve`; `tests/concurrency.rs` runs the real binary with parallel processes and
 checks that exactly the grant's starts pass), and the kept-worktrees file with `git worktree
 remove` and `git branch -D` (`worktrees clean`), and `run` for every client (vibe, agy, claude,
-opencode, hermes, codex, and one Pi client per LiteLLM route, `pi-<route>`): launchers, the retry, climb and swap, cost estimation and cap or grant reservation,
+opencode, hermes, codex): launchers, the retry, climb and swap, cost estimation and cap or grant reservation,
 the read-only proof (critique's `routing.json` is embedded like `defaults.json`), throwaway worktrees, the
 run directory, `result.json` and the ledger line. A writing run is ported too: its worktree under the
 repository's common directory on a branch of its own, entered in the kept list, the other checkouts of the
@@ -603,22 +600,6 @@ independent delegations in parallel at most `max_parallel_per_client` per client
 mutex-and-condvar slot table, and a slot of the client each attempt really runs on), a delegation that fails for
 good skipping only what depends on it, and the reservations of delegations that never ran given back with reason
 `not-run`. The binary swap is done (below). The engine guard is not part of `run` or `batch` and is not ported.
-
-Pi (`src/pi_launch.rs`, `src/launchers.rs`, `src/outputs.rs`): one client per LiteLLM route
-(`pi-vibe`, `pi-vibe-study`, `pi-opencode-go`, `pi-local`, `pi-free` and the tier clients), all started by the one `pi`
-program. A Pi run goes through `agent-launcher confine`, as the Pi critics do: the launch reads (or, for
-a writing run, writes) its working directory, runs Pi, writes its own agent directory and reaches the
-proxy's port, and nothing else. The agent directory is made per launch under the run directory, holds the
-route's provider from the home's `models.json` with its key read from the secret store just now (mode
-0600), and is removed when the launch ends. A launch that cannot be confined (no provider, no key, no
-launcher) never starts: it is `launch-failed` with the reason in `stderr.txt`. `models` lists what the
-home's `models.json` gives each route's provider, judged by the live catalogue's canonical groups
-(`litellm_catalogue.rs`: usable when a deployment is, free when public or every deployment tried first is
-free); the tier and notes come from the defaults entries for client `pi`, which `config_parse` expands into
-one entry per `pi-*` client. A client with `data_scope: public` (`pi-free`, `pi-tier-review`) is sent a repository only when GitHub says it is public, and `pi-free` runs models priced at zero only (`FREE_ONLY_CLIENTS`), each a `free/<model>` group of the proxy.
-The goldens `models-pi`, `run-pi`, `run-pi-unconfined` and `run-write-pi` use a fake `pi` and a fake
-`agent-launcher` that records its arguments and the agent directory it was given. Different from the node
-runner: with no `HOME` the home's Pi directory resolves under `/`, not the working directory.
 
 Known differences from the node runner: a zone-less date-time in a state file
 reads as UTC, not local time (the goldens run with `TZ=UTC`); `Date.parse`'s
@@ -680,8 +661,8 @@ takes no registry dependency: it reuses the ordered JSON, the ports and the adap
 `crates/model-gateway` (a path inside this workspace).
 
 * **Ported so far:** the command line (usage, `--input`/`--json`/standard input, error
-  and exit codes, `--strict`), `allow`, `check-adrs`, `check-plan`, `check-rewrite` and `check-routing` (the deterministic checkers; check-routing fails when a profile of the shipped `defaults.json`, or a Pi client a stage slot or fallback of the shipped `routing.json` names, has a model the catalogue snapshot `registry/litellm-catalogue.json` marks `blocked`, `error` or `not-chat`, judging a Pi model by its canonical group's deployments, and CI runs it as `critique check-routing --json '{"catalogue":"registry/litellm-catalogue.json"}'`; check-plan reads the routing the node runner reads, the shipped `routing.json` embedded in the binary with this machine's override merged over it and the whole result validated; its refactoring-plan format is a hand-written port; the regular expressions of the
-  node runner are hand-written scanners here, since the crate takes no registry dependency), `budget` (the Vibe spend of a feature's flow keys, Vibe's plan windows as the gateway reads them, and what today's Antigravity launches would do to each stage), `check-tickets` (the ticket checker's cycles, dangling blockers, criterion counts and story coverage, over GitHub sub-issues and their native blockers or local ticket files), `cold-read`, `gate` with the `critique-commit-gate` and `critique-pr-gate` hooks (the commits, pushes, merges and `gh pr create` calls a command line runs, read by a port of the node runner's shell reader, each judged from git and the local review, triage and gate indexes; a merge is vouched for commit by commit through `git merge-tree`), `fan-out` (every critic of a prepared run in its own packet copy under the read-only tripwire, the same defect raised twice merged, each finding given the evidence check's pre-verdict, and a failed critic retried once through a fallback; the critics of a wave run one after another in roster order where the node runner starts them side by side), `facts` (code facts, import and source scans, history facts; the scans' regular expressions run on a small JavaScript-semantics engine, `js_regex.rs`), `record` (the verdicts weighed against fan-out's pre-verdicts and the refute round, the report and the summary, the ledger lines, and a feature review's gate and a ticket review's record), `refute` (the refute round: each accepted critical finding goes to the first routed client, base before deep, whose family neither raised it nor is the orchestrator's, through the agy, Codex, Claude, Pi or Vibe client; the answer counts only with evidence the frozen packet holds, and each refuter's launch is logged in both ledgers; a Vibe refuter searches through the runner's own search server as a Vibe critic does, and the refuters of a round run one after another where the node runner starts them side by side), `reviews`, `state` (one feature's flow state computed from the ledger, run directories, review and gate indexes and the tracker, cached per flow, with its single next step), `stats` (both ledgers merged as the node runner merges them, figures, calibration, removal candidates and the rendered report) `triage` (the rules, the gates and the triage model's question; a `gh` port and the tracker, which `check-tickets` reuses) and `setup` (`/flow setup`'s machine checklist: `list`, `check`, `quota` and `kill-switch`; the hooks-installed check reads Claude Code's `settings.json` and Codex's `hooks.json` and `config.toml`, and computes the hash Codex trusts each hook by; the kill-switch check asks the gate itself; the sign-in and version reads and the trivial probe go through the critic clients, and each launch is one invocation line on the ledger; a Vibe client's read-only proof runs the search-reach proof and then one live prompt through `run_typescript`. The proof's inputs hash the bundled `critique.mjs`, as node does, so a result recorded by either runner is current for the other). Every command of the node runner is ported. `search-server` is ported: the MCP stdio
+  and exit codes, `--strict`), `allow`, `check-adrs`, `check-plan`, `check-rewrite` and `check-routing` (the deterministic checkers; check-routing fails when a profile of the shipped `defaults.json`, or an OpenCode client a stage slot or fallback of the shipped `routing.json` names, has a model the catalogue snapshot `registry/litellm-catalogue.json` marks `blocked`, `error` or `not-chat`, judging an OpenCode model by its canonical group's deployments, and CI runs it as `critique check-routing --json '{"catalogue":"registry/litellm-catalogue.json"}'`; check-plan reads the routing the node runner reads, the shipped `routing.json` embedded in the binary with this machine's override merged over it and the whole result validated; its refactoring-plan format is a hand-written port; the regular expressions of the
+  node runner are hand-written scanners here, since the crate takes no registry dependency), `budget` (the Vibe spend of a feature's flow keys, Vibe's plan windows as the gateway reads them, and what today's Antigravity launches would do to each stage), `check-tickets` (the ticket checker's cycles, dangling blockers, criterion counts and story coverage, over GitHub sub-issues and their native blockers or local ticket files), `cold-read`, `gate` with the `critique-commit-gate` and `critique-pr-gate` hooks (the commits, pushes, merges and `gh pr create` calls a command line runs, read by a port of the node runner's shell reader, each judged from git and the local review, triage and gate indexes; a merge is vouched for commit by commit through `git merge-tree`), `fan-out` (every critic of a prepared run in its own packet copy under the read-only tripwire, the same defect raised twice merged, each finding given the evidence check's pre-verdict, and a failed critic retried once through a fallback; the critics of a wave run one after another in roster order where the node runner starts them side by side), `facts` (code facts, import and source scans, history facts; the scans' regular expressions run on a small JavaScript-semantics engine, `js_regex.rs`), `record` (the verdicts weighed against fan-out's pre-verdicts and the refute round, the report and the summary, the ledger lines, and a feature review's gate and a ticket review's record), `refute` (the refute round: each accepted critical finding goes to the first routed client, base before deep, whose family neither raised it nor is the orchestrator's, through the agy, Codex, Claude, OpenCode or Vibe client; the answer counts only with evidence the frozen packet holds, and each refuter's launch is logged in both ledgers; a Vibe refuter searches through the runner's own search server as a Vibe critic does, and the refuters of a round run one after another where the node runner starts them side by side), `reviews`, `state` (one feature's flow state computed from the ledger, run directories, review and gate indexes and the tracker, cached per flow, with its single next step), `stats` (both ledgers merged as the node runner merges them, figures, calibration, removal candidates and the rendered report) `triage` (the rules, the gates and the triage model's question; a `gh` port and the tracker, which `check-tickets` reuses) and `setup` (`/flow setup`'s machine checklist: `list`, `check`, `quota` and `kill-switch`; the hooks-installed check reads Claude Code's `settings.json` and Codex's `hooks.json` and `config.toml`, and computes the hash Codex trusts each hook by; the kill-switch check asks the gate itself; the sign-in and version reads and the trivial probe go through the critic clients, and each launch is one invocation line on the ledger; a Vibe client's read-only proof runs the search-reach proof and then one live prompt through `run_typescript`. The proof's inputs hash the bundled `critique.mjs`, as node does, so a result recorded by either runner is current for the other). Every command of the node runner is ported. `search-server` is ported: the MCP stdio
   server reads standard input a line at a time and answers each request as it arrives, and a critic's `grep` pattern
   runs on `js_regex.rs`, which follows JavaScript's own case folding under `i`. A pattern using syntax the engine does
   not implement (a back reference, a lookbehind, a named group, an octal or `\c` escape) is answered as an invalid
@@ -709,34 +690,6 @@ takes no registry dependency: it reuses the ordered JSON, the ports and the adap
   the command line in the MCP config of a Vibe launch with search differs, and the goldens cannot cover such a launch.
   They cover the launches that read alone, and the unit tests and `tests/binary.rs` (the real binary serving the reach
   proof against a real packet) cover the rest.
-* **Pi critics.** A routing client of kind `pi` (`provider` `litellm-<route>`, `model`, `family`, `binary` defaulting to
-  `pi`) runs a critic or refuter through Pi on a LiteLLM route (`pi_client.rs`, node's `adapters/pi/index.ts`). It is
-  not started through the gateway, which has no Pi client: `pi -p --mode json --no-session --offline
-  --provider <provider> --model <model> --tools read,grep,find,ls` with extensions, skills, prompt templates, themes,
-  context files, MCP and trust-gated project files switched off and the runner's own system prompt, in the critic's
-  packet copy with the prompt on stdin, under the slot's time limit as the outer timer. Pi's read tools run inside the
-  Pi process, so the whole process runs confined (`agent-launcher confine`, above): `agent-launcher confine --read
-  <packet copy> --run-from <binary> [--run ~/.pi/agent/bin] --write <critic>/pi-agent --net-connect <proxy port> --
-  pi ...`, with `PI_CODING_AGENT_DIR` and `TMPDIR` set to `<critic>/pi-agent` and the home's Pi `bin` (Pi's `fd`) first
-  on `PATH`. The launcher is `AGENT_KIT_LAUNCHER_BIN`, else `agent-launcher` on `PATH` (setup installs it as
-  `~/.local/bin/agent-launcher`, `scripts/install-critique-rust.sh`). `<critic>/pi-agent` is made for the one launch
-  (mode 0700): a `settings.json` of `{}` and a `models.json` (mode 0600) holding only the route's provider from the
-  home's `models.json` (`PI_CODING_AGENT_DIR`, else `~/.pi/agent`), its `baseUrl`, `api`, the routed model's entry and
-  the key as a literal, read just before the launch by running the home's `!<program> get <NAME>` without a shell (a
-  literal key is taken as it is; any other command is refused). The directory is removed when Pi ends. So the critic
-  can read nothing secret but that route's own budgeted key; a hostile model could have Pi send that key back to the
-  proxy, and nothing else. A Pi critic that cannot be confined never starts: readiness (prepare, refute) also needs the
-  home's provider with an `http(s)` `baseUrl`, the launcher and a passing `agent-launcher confine --check`, else the
-  client is unavailable with the reason; at launch, a missing route, launcher or key, or the launcher's exit 125, fails
-  the critic as `unconfined`. The JSON event stream is still checked afterwards as a second layer: another tool, or a
-  `path`, `glob` or find `pattern` that reaches past the packet (absolute, `~`, or a `..` that climbs out, resolved
-  lexically), voids the review as `unsafe-tool`; a last assistant message that stopped on an error or was aborted fails
-  it although Pi exits 0. Readiness also reads `pi auth check --provider <provider> --json` and `pi --offline
-  --list-models <model>`, neither of which calls a model, and the ledger lines carry kind `pi`, charged Pi's own
-  `usage.cost.total`. The runner's search server is not attached: Pi takes MCP servers only from its config files, and
-  its own `grep`, `find` and `ls` search the packet. `fan-out-pi`, `refute-pi` and `setup-pi` replay the launches byte
-  for byte through a fake `agent-launcher` and secret store: the launcher keeps its
-  grants beside the packet (`launcher.txt`) and the fake `pi` its argv, stdin and what its agent directory held.
 * **Setup goldens.** The setup scenarios cover every setup action with fake `vibe` and `agy` programs in the sandbox's `bin/`. A Vibe client's read-only proof is not among them, for the reason the search wiring's goldens are not: its launch carries the search server's command line. The harness reads the hash of the bundled runner as `@RUNNER@`, since it changes with every build.
 * **Goldens.** Frozen fixtures under `tests/fixtures/`: scenario inputs and the stdout, stderr,
   exit code and every file left under a temporary sandbox (fixed clock, fixed `HOME`, git
@@ -824,7 +777,7 @@ comes with it.
 | `agents-md [--require] [REPO_ROOT ...]` | `scripts/check_agents_md.py` | Fails when a path, link or `path::symbol` an AGENTS.md names no longer exists. Problems go to stderr as `<root>/AGENTS.md:<line>: <message>`; exit 0 clean, 1 problems, 2 a root that is not a directory. |
 | `marketplace-bump (--base-ref REF \| --base-registry FILE) [--registry FILE] [--git-base URL]` | `scripts/check_marketplace_bump.py` | Reads each plugin the registry installs from a bumped marketplace (and each bumped skill source) at the old and the new commit; a hook, MCP or LSP server, script or shell line only the new commit has fails the run. Upstream code is read, never run. Appends the report to `$GITHUB_STEP_SUMMARY` when it is set. |
 | `skill-sources [--root DIR] [--validate \| --update SKILL \| --sync-issue] [--issue-title T]` | `scripts/check_skill_sources.py` | Checks each estate skill's `sources.yaml` against GitHub through `gh`. A failed request is a failure and never drift; `--sync-issue` keeps one open drift issue and leaves it untouched after a failed run. |
-| `litellm-tiers (--write [--ref REF] \| --check [--upstream REF]) [--path FILE]` | (new, #905) | Snapshots litellm's `tier_groups` (`catalog/routing.json`) into `registry/litellm-tiers.json` through `gh api`, and checks the snapshot's shape and, with `--upstream`, its drift from litellm. `render_registry.py` renders the tier profiles, keys and Pi providers from the snapshot. |
+| `litellm-tiers (--write [--ref REF] \| --check [--upstream REF]) [--path FILE]` | (new, #905) | Snapshots litellm's `tier_groups` (`catalog/routing.json`) into `registry/litellm-tiers.json` through `gh api`, and checks the snapshot's shape and, with `--upstream`, its drift from litellm. `render_registry.py` renders nothing from the snapshot but the tier keys. |
 | `verify-release-asset stamp-version TAG \| check-version TAG \| check-checksum TARBALL SHA256_FILE` | `scripts/verify_release_asset.py` | Stamps the release tag into setup-workstation.sh and checks a published asset against it and against its checksum. |
 
 What changed against the Python, and what did not:

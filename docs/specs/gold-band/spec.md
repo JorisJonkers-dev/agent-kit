@@ -1,5 +1,7 @@
 # Spec: agent-kit on Gold Band — two instances, one backlog
 
+> Pi was deleted in ADR-0021 and its setup retired. Every mention of Pi below is the record of what was specified then.
+
 This spec replaces every open agent-kit epic and spec: #368, #326, #327, #350,
 #367, #111, #113, #167, #181, #182, #214 and #286. It accounts by name for
 every open issue and every open pull request in this repository. The

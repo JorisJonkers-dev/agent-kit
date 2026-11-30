@@ -152,7 +152,7 @@ fn the_report_lists_its_members_in_the_order_the_result_spreads_them() {
         escalation: Some(EscalationEnd::Stopped),
         skipped: vec![skipped.clone()],
         stopped_reason: Some("why".to_string()),
-        alternatives: vec![Alternative { client: "pi-free".to_string(), model: "free/x".to_string() }],
+        alternatives: vec![Alternative { client: "opencode".to_string(), model: "litellm-free/free/x".to_string() }],
     };
     let text: Vec<String> = full.members().iter().map(|(key, value)| format!("{key}={}", compact(value))).collect();
     assert_eq!(
@@ -162,7 +162,7 @@ fn the_report_lists_its_members_in_the_order_the_result_spreads_them() {
             r#"escalation="stopped""#,
             r#"skipped=[{"client":"vibe","model":"glm","reason":"auth"}]"#,
             r#"stopped_reason="why""#,
-            r#"alternatives=[{"client":"pi-free","model":"free/x"}]"#,
+            r#"alternatives=[{"client":"opencode","model":"litellm-free/free/x"}]"#,
         ]
     );
     let bare = EscalationReport { attempts: vec![ok], ..EscalationReport::default() };

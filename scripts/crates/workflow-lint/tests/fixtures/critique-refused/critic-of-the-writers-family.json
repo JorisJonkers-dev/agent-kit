@@ -34,15 +34,15 @@
           "mode": "dynamic",
           "availableAgents": [
             {
-              "provider": "pi",
+              "provider": "opencode",
               "model": "litellm-vibe/glm-5.3"
             },
             {
-              "provider": "pi",
+              "provider": "opencode",
               "model": "litellm-vibe/deepseek-v4.1-flash"
             }
           ],
-          "bootstrapProvider": "pi",
+          "bootstrapProvider": "opencode",
           "bootstrapModel": "litellm-vibe/glm-5.3"
         },
         "goal": "g"
@@ -77,7 +77,7 @@
     "bindings": [
       {
         "executionSlotId": "slot-writer",
-        "agentId": "pi",
+        "agentId": "opencode",
         "modelId": "litellm-vibe-study/deepseek-v4.1-flash"
       },
       {

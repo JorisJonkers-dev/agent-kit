@@ -50,7 +50,7 @@ fn machine_with(collector: &Collector) -> Machine {
 fn start<'a>(machine: &'a Machine, id: &str, workflow: &str) -> RunEvents<'a> {
     let dir = format!("{}/state/agent-kit/model-gateway/runs/{id}", machine.sandbox.text());
     std::fs::create_dir_all(&dir).expect("run dir");
-    let identity = RunIdentity { run_id: id.into(), workflow: workflow.into(), client: "pi".into(), model: "free/hy4-flash".into(), family: "tencent".into() };
+    let identity = RunIdentity { run_id: id.into(), workflow: workflow.into(), client: "opencode".into(), model: "free/hy4-flash".into(), family: "tencent".into() };
     let index = crate::locations::run_index_path(&machine.runtime.env).expect("index path");
     RunEvents::start(machine.runtime.files.as_ref(), machine.runtime.clock.as_ref(), &dir, identity, &RunStart { mode: "read-only", time_limit_s: 900.0 }).indexed(Some(&index))
 }
@@ -106,14 +106,14 @@ fn a_run_becomes_one_span_with_its_events_and_the_gen_ai_attributes_unchanged() 
     assert!(!text.contains("SECRET"), "message and tool text stay on the machine: {text}");
     let spans = spans_of(text.trim());
     let span = &spans[0];
-    assert_eq!(span.get("name").and_then(Value::as_str), Some("invoke_agent pi"));
+    assert_eq!(span.get("name").and_then(Value::as_str), Some("invoke_agent opencode"));
     assert_eq!(span.get("traceId").and_then(Value::as_str).map(str::len), Some(32));
     assert_eq!(span.get("spanId").and_then(Value::as_str).map(str::len), Some(16));
     assert_eq!(crate::json::compact(span.get("status").expect("status")), r#"{"code":1}"#);
     let attributes = list(span, "attributes");
     assert_eq!(attr(&attributes, "gen_ai.request.model").as_deref(), Some(r#"{"stringValue":"free/hy4-flash"}"#));
     assert_eq!(attr(&attributes, "gen_ai.system").as_deref(), Some(r#"{"stringValue":"tencent"}"#));
-    assert_eq!(attr(&attributes, "gen_ai.agent.name").as_deref(), Some(r#"{"stringValue":"pi"}"#));
+    assert_eq!(attr(&attributes, "gen_ai.agent.name").as_deref(), Some(r#"{"stringValue":"opencode"}"#));
     assert_eq!(attr(&attributes, "gen_ai.operation.name").as_deref(), Some(r#"{"stringValue":"invoke_agent"}"#));
     assert_eq!(attr(&attributes, "gen_ai.usage.input_tokens").as_deref(), Some(r#"{"intValue":"120"}"#));
     assert_eq!(attr(&attributes, "gateway.run_id").as_deref(), Some(r#"{"stringValue":"r-ok"}"#));
@@ -214,7 +214,7 @@ fn a_run_with_no_events_has_no_span() {
     let machine = machine_with(&Collector::new(0, false, ""));
     let dir = format!("{}/state/agent-kit/model-gateway/runs/empty", machine.sandbox.text());
     std::fs::create_dir_all(&dir).expect("dir");
-    let run = crate::run_index::IndexedRun { run_id: "empty".into(), run_dir: dir, workflow: "w".into(), client: "pi".into(), model: "m".into(), family: "f".into(), mode: "read-only".into(), started_ms: 0, gateway_pid: None, finished: None };
+    let run = crate::run_index::IndexedRun { run_id: "empty".into(), run_dir: dir, workflow: "w".into(), client: "opencode".into(), model: "m".into(), family: "f".into(), mode: "read-only".into(), started_ms: 0, gateway_pid: None, finished: None };
     assert!(crate::otlp::span_of(&run, &[]).is_none());
 }
 

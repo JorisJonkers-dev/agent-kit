@@ -136,7 +136,6 @@ GOLD_BAND_BUILT_INS = frozenset({
     "opencode",
     "kimi",
     "amp-acp",
-    "pi-acp",
 })
 
 

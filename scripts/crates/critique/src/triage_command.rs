@@ -303,7 +303,6 @@ fn ask(runtime: &Runtime, request: &Ask<'_>) -> Result<Decided, CritiqueError> {
         status: if failed { "failed" } else { "ok" }.to_string(),
         tokens: None,
         vibe_cost_usd: via.vibe_cost(&report),
-        routing: None,
     };
     let client = via.ledger_client();
     let ledger_warning = FlowBudget::new(runtime).log_invocation(&context, &run, &client, request.spec)?;

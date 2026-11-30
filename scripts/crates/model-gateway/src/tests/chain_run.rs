@@ -105,7 +105,7 @@ fn owner_config(machine: &Machine) {
 fn run(chain: &Chain, model: &str, extra: &str) -> Result<Value, GatewayError> {
     let _held = super::scenarios::EXEC_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let input = format!(r#"{{"workflow":"w","mode":"read-only","model":"{model}","prompt":"p"{extra}}}"#);
-    RunCommand { runtime: &chain.machine.runtime, decision: None }.run(&parse(&input).expect("JSON"))
+    RunCommand { runtime: &chain.machine.runtime }.run(&parse(&input).expect("JSON"))
 }
 
 fn member<'a>(value: &'a Value, key: &str) -> &'a Value {
@@ -157,7 +157,7 @@ fn an_address_is_told_from_a_client_and_a_model() {
     for address in ["paid/deepseek-flash", "free/x", "auto/x", "local/x", "tier-review", "vibe:paid/x", "opencode:free/x"] {
         assert!(is_chain_address(address), "{address}");
     }
-    for address in ["pi:free/x", "paid/", "cheap/x", "deepseek-flash", "claude-sonnet-5-5", "tier-x/y", "opencode:x"] {
+    for address in ["claude:free/x", "paid/", "cheap/x", "deepseek-flash", "claude-sonnet-5-5", "tier-x/y", "opencode:x"] {
         assert!(!is_chain_address(address), "{address}");
     }
     assert!(names_a_chain(&parse(r#"{"model":"paid/x"}"#).expect("JSON")));

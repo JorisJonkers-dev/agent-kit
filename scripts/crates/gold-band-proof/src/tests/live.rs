@@ -29,7 +29,7 @@ fn temp_dir(label: &str) -> PathBuf {
 /// A workflow with a model node, one gate pair in two rounds, a verdict and a
 /// manual check.
 const WORKFLOW: &str = r#"{"workflow":{"id":"live-wf","entry":"w","nodes":[
-  {"type":"worker","id":"w","provider":"pi","model":"litellm-vibe/glm-5.3","profile":"pf-builtin-dev","output":{"kind":"json","schema":{"ok":true}}},
+  {"type":"worker","id":"w","provider":"opencode","model":"litellm-vibe/glm-5.3","profile":"pf-builtin-dev","output":{"kind":"json","schema":{"ok":true}}},
   {"type":"worker","id":"gate-build","provider":"gate-build","model":"pinned-command","profile":"pf-builtin-dev"},
   {"type":"worker","id":"copy-build","provider":"copy-build","model":"pinned-command","profile":"pf-builtin-dev"},
   {"type":"worker","id":"gate-build-r1","provider":"gate-build-r1","model":"pinned-command","profile":"pf-builtin-dev"},
@@ -122,7 +122,7 @@ fn a_shim_is_found_by_name_then_without_its_repair_or_round() {
 fn the_run_home_adds_a_pinned_agent_for_every_shim_and_keeps_the_instance() {
     let home = instance(&json!({
         "settingsSchemaVersion": 12,
-        "agents": { "pi": { "adapter": { "command": "pi-acp" } } },
+        "agents": { "opencode": { "adapter": { "command": "opencode-acp" } } },
         "contextServers": [],
     }));
     let (run_home, result) = build(WORKFLOW, &pins(), &home);
@@ -144,11 +144,11 @@ fn the_run_home_adds_a_pinned_agent_for_every_shim_and_keeps_the_instance() {
             "gate-build",
             "gate-build-r1",
             "gate-findings-2",
-            "pi",
+            "opencode",
             "verdict-2"
         ]
     );
-    assert_eq!(agents["pi"], json!({ "adapter": { "command": "pi-acp" } }));
+    assert_eq!(agents["opencode"], json!({ "adapter": { "command": "opencode-acp" } }));
     let gate = &agents["gate-build-r1"]["adapter"];
     assert_eq!(gate["command"], "/bin/gold-band-proof");
     assert_eq!(gate["args"], json!(["pinned-acp"]));
@@ -193,7 +193,7 @@ fn an_instance_without_profiles_gets_no_context_link() {
     fs::create_dir_all(home.join(".gold-band")).unwrap();
     fs::write(
         home.join(".gold-band/settings.json"),
-        r#"{"agents":{"pi":{}}}"#,
+        r#"{"agents":{"opencode":{}}}"#,
     )
     .unwrap();
     let (run_home, result) = build(WORKFLOW, &pins(), &home);
@@ -230,7 +230,7 @@ fn every_reason_a_run_cannot_be_bound_is_reported() {
         "{text}"
     );
     assert!(
-        text.contains("agent pi: not in the instance's agent map"),
+        text.contains("agent opencode: not in the instance's agent map"),
         "{text}"
     );
     assert_eq!(problems.len(), 4, "{text}");
@@ -251,7 +251,7 @@ fn an_unreadable_instance_is_refused() {
 
 #[test]
 fn a_run_home_that_cannot_be_built_is_refused() {
-    let home = instance(&json!({ "agents": { "pi": {} } }));
+    let home = instance(&json!({ "agents": { "opencode": {} } }));
     let info = inspect(WORKFLOW).unwrap();
     let blocker = temp_dir("blocker").join("file");
     fs::write(&blocker, "").unwrap();
