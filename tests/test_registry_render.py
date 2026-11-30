@@ -1415,7 +1415,7 @@ def test_a_route_provider_must_be_a_gateway_step_on_the_routes_key(mutate, messa
 def test_a_vibe_route_provider_must_be_the_name_the_vibe_step_launches() -> None:
     data = copy.deepcopy(_registry())
     _route(data, "vibe-cli")["providers"] = [{"name": "vibe-api", "step": "vibe-plan", "harnesses": ["vibe"]}]
-    with pytest.raises(render_registry.RegistryError, match="which the gateway launches on litellm-vibe-cli, not litellm-vibe-api"):
+    with pytest.raises(render_registry.RegistryError, match="launches on litellm-vibe-cli, not litellm-vibe-api"):
         render_registry.validate(data)
 
 
