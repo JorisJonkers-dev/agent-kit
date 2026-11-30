@@ -1,5 +1,17 @@
 # Changelog
 
+## [6.20.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.19.1...v6.20.0) (2026-11-30)
+
+
+### Features
+
+* **setup:** install the release's prebuilt tools instead of compiling them ([#1032](https://github.com/JorisJonkers-dev/agent-kit/issues/1032)) ([489d9f3](https://github.com/JorisJonkers-dev/agent-kit/commit/489d9f36c397d273406e455205f5db85c770d358))
+
+
+### Bug Fixes
+
+* **model-gateway:** read the one-entry-per-line output the Vibe launch prints ([#1033](https://github.com/JorisJonkers-dev/agent-kit/issues/1033)) ([ff37bcd](https://github.com/JorisJonkers-dev/agent-kit/commit/ff37bcd1977618098c7b8937fbaa8288d1da8a6b))
+
 ## [6.19.1](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.19.0...v6.19.1) (2026-11-30)
 
 

@@ -42,7 +42,14 @@ sh <this directory>/critique --help
 
 `prepare` chooses the depth from the artifact unless its input names one
 (`"depth": "base"` or `"deep"`), and returns the choice and the signals behind
-it. A routing override on this machine, `~/.config/agent-kit/critique-routing.json`,
+it. A code stage's `prepare` input also takes `since` (a re-review: the commit the
+last review ended at, so the diff is `since..head`), `source_only` (leave test
+and doc files out of the diff) and `window_bytes` (the most bytes of diff one
+critic reads, 15000 unless named). A diff over it is cut into windows that
+`fan-out` reviews side by side, and `fan-out` holds each try of a code stage's
+critic to `try_limit_s` (300 seconds unless named).
+
+A routing override on this machine, `~/.config/agent-kit/critique-routing.json`,
 is applied over `routing.json` key by key (a JSON merge patch: name only what
 changes, `null` removes a key).
 

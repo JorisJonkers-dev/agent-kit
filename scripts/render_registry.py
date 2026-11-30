@@ -1733,6 +1733,13 @@ def _leaked_runner_workspace_trust_fn(w: Any) -> None:
 _AGENT_KIT_MERGE_FN = (
     "agent_kit_merge() {",
     '  local bin="${AGENT_KIT_MERGE:-}" candidate target="${CARGO_TARGET_DIR:-${KIT_ROOT}/scripts/target}"',
+    '  # A release run uses the release\'s own agent-kit-merge, never one an older run left behind.',
+    '  if [ -z "${bin}" ] && [ -n "${AGENT_KIT_PREBUILT_MODE:-}" ] \\',
+    '    && [ "${AGENT_KIT_PREBUILT_MODE}" != source ]; then',
+    '    echo "the release\'s agent-kit-merge is not installed yet (setup without --check installs it," \\',
+    '      "or use --build-from-source); an older one is not used" >&2',
+    "    return 127",
+    "  fi",
     '  if [ -z "${bin}" ]; then',
     '    for candidate in "${AK_BIN_DIR}/agent-kit-merge" "${HOME}/.local/bin/agent-kit-merge" \\',
     '      "${target}/release/agent-kit-merge"; do',
@@ -1756,7 +1763,8 @@ _AGENT_KIT_MERGE_FN = (
     "# build fails the step instead of passing for an absent tool.",
     "agent_kit_merge_current() {",
     '  local target="${CARGO_TARGET_DIR:-${KIT_ROOT}/scripts/target}"',
-    '  if [ -z "${AGENT_KIT_MERGE:-}" ] && command -v cargo >/dev/null 2>&1; then',
+    '  if [ -z "${AGENT_KIT_MERGE:-}" ] && command -v cargo >/dev/null 2>&1 \\',
+    '    && { [ -z "${AGENT_KIT_PREBUILT_MODE:-}" ] || [ "${AGENT_KIT_PREBUILT_MODE}" = source ]; }; then',
     '    cargo build --release --locked --quiet -p agent-kit-merge \\',
     '      --manifest-path "${KIT_ROOT}/scripts/Cargo.toml" </dev/null >&2 \\',
     '      || { echo "agent-kit-merge did not build" >&2; return 1; }',
@@ -1765,6 +1773,54 @@ _AGENT_KIT_MERGE_FN = (
     "  fi",
     '  agent_kit_merge "$@"',
     "}",
+)
+
+# The Rust tools: the release's prebuilt ones when the kit is a release bundle or a checkout that
+# matches a release, built from source otherwise. One step per run (scripts/prebuilt-tools.sh); the
+# installers below read its result, so nothing downloads twice. A release run keeps agent-kit-merge
+# to the release's own, so a converge never runs an older one.
+_PREBUILT_TOOLS_FN = (
+    "prebuilt_tools_setup() {",
+    '  [ "${UNINSTALL}" = 1 ] && return 0',
+    "  local rc=0 merge registry ready=0 v",
+    "  # Nothing saved by an earlier run counts: every result is made here.",
+    '  for v in ${!AGENT_KIT_PREBUILT_*}; do unset "${v}"; done',
+    '  if [ ! -f "${KIT_ROOT}/scripts/prebuilt-tools.sh" ]; then',
+    '    log "prebuilt tools: this kit has no scripts/prebuilt-tools.sh; building from source"',
+    "    return 0",
+    "  fi",
+    "  # shellcheck disable=SC1091",
+    '  . "${KIT_ROOT}/scripts/prebuilt-tools.sh"',
+    "  PB_LOG=log PB_WARN=warn PB_FAIL=fail",
+    "  # A cloud session builds nothing but needs the merge tool and the instance checker.",
+    '  [ "${CLOUD}" = 1 ] && export AGENT_KIT_PREBUILT_ONLY="agent-kit-merge gold-band-registry"',
+    '  if [ "${CHECK_ONLY}" = 1 ]; then prebuilt_ensure --check || rc=$?; else prebuilt_ensure || rc=$?; fi',
+    "  # A source build leaves the tools to their old places and to cargo, as before.",
+    '  [ "${AGENT_KIT_PREBUILT_MODE:-}" = source ] && return 0',
+    '  [ "${rc}" = 0 ] && [ "${AGENT_KIT_PREBUILT_PENDING:-0}" != 1 ] && ready=1',
+    '  [ "${ready}" = 1 ] || MERGE_WHY=" (the release\'s agent-kit-merge is not installed yet)"',
+    '  merge="$(pb_dest_of agent-kit-merge)" || merge=""',
+    '  registry="$(pb_dest_of gold-band-registry)" || registry="${HOME}/.local/share/agent-kit/bin/gold-band-registry"',
+    "  # Past this point nothing compiles: not for a failed install either. A tool the caller named",
+    "  # in the environment is an explicit override and is said so; otherwise it is the release's own",
+    "  # binary, or, while that is not installed (failed, --check), one that cannot be started.",
+    '  if [ -n "${AGENT_KIT_MERGE:-}" ]; then',
+    '    warn "AGENT_KIT_MERGE=${AGENT_KIT_MERGE} from the environment is used"'
+    '" instead of the release\'s agent-kit-merge"',
+    '  elif [ "${ready}" = 1 ] && [ -x "${merge}" ]; then',
+    '    export AGENT_KIT_MERGE="${merge}"',
+    "  fi",
+    '  if [ -n "${GOLD_BAND_REGISTRY_BIN:-}" ]; then',
+    '    warn "GOLD_BAND_REGISTRY_BIN=${GOLD_BAND_REGISTRY_BIN} from the environment is used"'
+    '" instead of the release\'s gold-band-registry"',
+    '  elif [ "${ready}" = 1 ]; then',
+    '    export GOLD_BAND_REGISTRY_BIN="${registry}"',
+    "  else",
+    '    export GOLD_BAND_REGISTRY_BIN="${registry}.release-not-installed"',
+    "  fi",
+    "  return 0",
+    "}",
+    "prebuilt_tools_setup",
 )
 
 # The no-agent-attribution rule, one marked block in each agent's global
@@ -2094,7 +2150,9 @@ def _converge_plugins(data: dict[str, Any], w: Any) -> None:
     w(f"    --retired-markets {','.join(str(r['marketplace']) for r in retired)} \\")
     w(f"    --retired-plugins {','.join(str(r['ref']) for r in retired)} 2>&1) || rc=$?")
     w('  while IFS= read -r line; do [ -n "${line}" ] && log "${line}"; done <<< "${out}"')
-    w('  if [ "${rc}" = 127 ]; then warn "agent-kit-merge is not available; plugins not converged"; return 0; fi')
+    w('  if [ "${rc}" = 127 ]; then')
+    w('    warn "agent-kit-merge is not available${MERGE_WHY:-}; plugins not converged"; return 0')
+    w("  fi")
     w('  [ "${rc}" = 0 ] || fail "plugins did not converge (see above)"')
     w("}")
     w("")
@@ -2121,7 +2179,9 @@ def _converge_mcp(data: dict[str, Any], w: Any) -> None:
     private = ",".join(str(s["name"]) for s in _entries(data, "mcp_servers") if session_only(s))
     w(f'    --retired {",".join(retired_servers(data))} --private {private} 2>&1) || rc=$?')
     w('  while IFS= read -r line; do [ -n "${line}" ] && log "${line}"; done <<< "${out}"')
-    w('  if [ "${rc}" = 127 ]; then warn "agent-kit-merge is not available; MCP servers not converged"; return 0; fi')
+    w('  if [ "${rc}" = 127 ]; then')
+    w('    warn "agent-kit-merge is not available${MERGE_WHY:-}; MCP servers not converged"; return 0')
+    w("  fi")
     w('  [ "${rc}" = 0 ] || fail "MCP servers did not converge (see above)"')
     w("}")
     w("")
@@ -2451,9 +2511,9 @@ def _workspace_tools_step(data: dict[str, Any], w: Any) -> None:
     names = [str(t["name"]) for t in _entries(data, "workspace_tools") if on_surface(t, "workstation")]
     if not names:
         return
-    w("# The kit's own command-line tools (registry workspace_tools:), built from its pinned")
-    w("# cargo workspace and installed into ~/.local/bin. A failed")
-    w("# build or smoke check leaves every installed tool as it was.")
+    w("# The kit's own command-line tools (registry workspace_tools:) in ~/.local/bin: the release's")
+    w("# prebuilt ones when the kit matches a release (prebuilt_tools_setup above), else built from its")
+    w("# pinned cargo workspace. A failed install, build or smoke check leaves every installed tool as it was.")
     w("workspace_tools_setup() {")
     w("  local rc=0 mode=() out line")
     w('  if [ "${CLOUD}" = 1 ]; then')
@@ -3616,7 +3676,7 @@ def _gold_band_step(w: Any, data: dict[str, Any]) -> None:
     w('    "${args[@]}" --registry "${KIT_ROOT}/registry/estate-tooling.yaml" 2>&1) || rc=$?')
     w('  while IFS= read -r line; do [ -n "${line}" ] && log "${line}"; done <<< "${out}"')
     w('  if [ "${rc}" = 127 ]; then')
-    w('    warn "agent-kit-merge is not available; the Gold Band roles are not converged"')
+    w('    warn "agent-kit-merge is not available${MERGE_WHY:-}; the Gold Band roles are not converged"')
     w("    return 0")
     w("  fi")
     w('  if [ "${rc}" = 4 ]; then')
@@ -3656,7 +3716,8 @@ def _gold_band_step(w: Any, data: dict[str, Any]) -> None:
     w('    "${args[@]}" --registry "${KIT_ROOT}/registry/estate-tooling.yaml" 2>&1) || rc=$?')
     w('  while IFS= read -r line; do [ -n "${line}" ] && log "${line}"; done <<< "${out}"')
     w('  if [ "${rc}" = 127 ]; then')
-    w('    warn "agent-kit-merge is not available; the Gold Band workflow templates are not converged"')
+    w('    warn "agent-kit-merge is not available${MERGE_WHY:-};"' \
+      '" the Gold Band workflow templates are not converged"')
     w("    return 0")
     w("  fi")
     w('  if [ "${rc}" = 4 ]; then')
@@ -3803,6 +3864,9 @@ def render_setup_script(data: dict[str, Any]) -> str:
     w("#   ./setup-workstation.sh --no-mcp        skip MCP registration")
     w("#   ./setup-workstation.sh --no-profiles   only the primary Claude profile")
     w("#   ./setup-workstation.sh --no-prompt     never ask; report what needs a hand")
+    w("#   ./setup-workstation.sh --build-from-source")
+    w("#                                          build the Rust tools here instead of")
+    w("#                                          installing the release's prebuilt ones")
     w("#   ./setup-workstation.sh --cloud         a Claude Code cloud environment's")
     w("#                                          setup script (docs/CLOUD.md)")
     w("#   ./setup-workstation.sh --uninstall     remove what a PREVIOUS install.sh /")
@@ -3813,6 +3877,10 @@ def render_setup_script(data: dict[str, Any]) -> str:
     w("# Run outside an agent-kit checkout (`curl | bash`), it fetches the kit")
     w("# bundle attached to its own GitHub release and re-runs the copy inside it.")
     w("# AGENT_KIT_SKILLS_BUNDLE_URL overrides where that bundle comes from.")
+    w("#")
+    w("# The Rust tools are that release's prebuilt ones, checked against its SHA256SUMS, when the")
+    w("# kit is a release bundle or a checkout whose build inputs equal a release tag's; otherwise")
+    w("# they are built from source (docs/SETUP.md, \"Rust tools\").")
     w("#")
     w("# Secrets are read from the environment and never written here:")
     for server in _entries(data, "mcp_servers"):
@@ -3857,6 +3925,7 @@ def render_setup_script(data: dict[str, Any]) -> str:
     w("    --no-mcp) DO_MCP=0 ;;")
     w("    --no-profiles) DO_PROFILES=0 ;;")
     w("    --no-prompt) PROMPT=0 ;;")
+    w("    --build-from-source) export AGENT_KIT_BUILD_FROM_SOURCE=1 ;;")
     w("    --cloud) CLOUD=1; DO_PROFILES=0 ;;")
     w("    --uninstall) UNINSTALL=1 ;;")
     w(f"    --help|-h) sed -n '2,{help_lines}p' \"$0\"; exit 0 ;;")
@@ -3934,8 +4003,9 @@ def render_setup_script(data: dict[str, Any]) -> str:
     w("# agent-kit-keys signs you in, mints what is missing and stores it; either way")
     w("# env.sh is rewritten and loaded, so this run registers what needs them.")
     w('AGENT_KIT_BIN="${XDG_DATA_HOME:-${HOME:-}/.local/share}/agent-kit/bin"')
-    w("# Builds and installs the workstation's Rust tools (agent-kit-keys, litellm-harness,")
-    w("# measure-litellm-budget, workstation-kube) into ${AGENT_KIT_BIN}; a failed build leaves them as they were.")
+    w("# Installs the workstation's Rust tools (agent-kit-keys, litellm-harness, measure-litellm-budget,")
+    w("# workstation-kube) into ${AGENT_KIT_BIN}, from the release or a source build; a failure")
+    w("# leaves them as they were.")
     w("workstation_rust_setup() {")
     w("  local rc=0 mode=()")
     w('  [ "${CHECK_ONLY}" = 1 ] && mode=(--check)')
@@ -4823,7 +4893,13 @@ def render_setup_script(data: dict[str, Any]) -> str:
     w("  # Under curl | bash the rest of this script is still on stdin: drain it so no")
     w("  # command below reads it as input and curl is not cut off mid-write.")
     w("  [ -t 0 ] || cat >/dev/null")
-    w('  AGENT_KIT_BUNDLE_STAGE="${stage}" exec bash "${stage}/installer/setup-workstation.sh" \\')
+    w("  # The copy in the bundle carries no stamp; hand it the tag of the release it came from, unless")
+    w("  # the bundle came from somewhere the tag does not name.")
+    w('  local bundle_tag=""')
+    w('  [ -n "${AGENT_KIT_SKILLS_BUNDLE_URL:-}" ] \\')
+    w('    || case "${AGENT_KIT_RELEASE_TAG}" in v[0-9]*) bundle_tag="${AGENT_KIT_RELEASE_TAG}" ;; esac')
+    w('  AGENT_KIT_BUNDLE_STAGE="${stage}" AGENT_KIT_BUNDLE_TAG="${bundle_tag}" \\')
+    w('    exec bash "${stage}/installer/setup-workstation.sh" \\')
     w('    ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"} </dev/null')
     w("}")
     w('[ "${UNINSTALL}" = 1 ] || use_kit_bundle')
@@ -4843,6 +4919,9 @@ def render_setup_script(data: dict[str, Any]) -> str:
     w("export AK_BIN_DIR AK_OPT_DIR")
     w("")
     for line in _AGENT_KIT_MERGE_FN:
+        w(line)
+    w("")
+    for line in _PREBUILT_TOOLS_FN:
         w(line)
     w("")
     w('if [ "${CLOUD}" = 1 ]; then')
@@ -6178,8 +6257,8 @@ def render_setup_script(data: dict[str, Any]) -> str:
     w("purge_leaked_runner_workspace_trust /workspace")
     w('log "critique hooks"')
     w("critique_hooks install")
-    w("# The critique runner's Rust build: the skill's launcher prefers it once it is")
-    w("# installed (there is no node runner), so a failed build changes nothing.")
+    w("# The critique runner's Rust install (the release's prebuilt one or a source build): the skill's launcher")
+    w("# prefers it once it is installed (there is no node runner), so a failure changes nothing.")
     w("critique_rust_setup() {")
     w("  local rc=0 mode=()")
     w('  if [ "${CLOUD}" = 1 ]; then')
@@ -6191,7 +6270,8 @@ def render_setup_script(data: dict[str, Any]) -> str:
     w('  [ "${rc}" = 0 ] || warn "critique runner (rust): not installed (exit ${rc}); the node runner stays"')
     w("}")
     w("critique_rust_setup")
-    w("# The build tracker's Rust build, installed on PATH as ~/.local/bin/build-tracker: the")
+    w("# The build tracker's Rust install (the release's prebuilt one or a source build) on PATH as")
+    w("# ~/.local/bin/build-tracker: the")
     w("# build-tracker skill's launcher prefers it once it is installed, and runs the node bundle")
     w("# until then, so a failed build changes nothing.")
     w("build_tracker_rust_setup() {")

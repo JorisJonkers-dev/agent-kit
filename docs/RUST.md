@@ -1176,9 +1176,9 @@ It is std-only apart from `serde_json`.
 
 ## Release binaries
 
-Every release carries prebuilt, statically linked builds of the command-line
-tools setup installs from source today (#806, part of #802). They are the first
-step of the bootstrap that replaces `cargo build` on a clean machine; the
+Every release carries prebuilt, statically linked builds of every Rust tool setup
+installs or runs (#806, part of #802; #1026 for the full set). Setup itself installs from
+them instead of compiling (docs/SETUP.md, "The kit's own command-line tools"); the
 bootstrap shell and NixOS packaging that consume them are described under
 "Bootstrap" below (#807). There is no single `agent-kit` binary yet; the multicall crate
 is a later child of #802, and the tarball will carry it when it exists.
@@ -1186,8 +1186,18 @@ is a later child of #802, and the tarball will carry it when it exists.
 * **What ships.** The `workspace_tools` of `registry/estate-tooling.yaml`
   (agent-launcher, gold-band-gate, gold-band-run-start, gold-band-findings,
   gold-band-proof, research-layout, ticket-publish, workflow-lint,
-  coverage-gate, ci-wait, litellm-gate, projects-layout-guard, estate, pr-composer, agent-kit-merge) plus critique, model-gateway and
-  build-tracker. The list is `TOOLS` in `scripts/release-binaries.sh`.
+  coverage-gate, ci-wait, litellm-gate, projects-layout-guard, estate, pr-composer,
+  agent-kit-merge), `code-nav`, critique, model-gateway, build-tracker and the
+  workstation tools (agent-kit-keys, litellm-harness, measure-litellm-budget, which is
+  the binary of the `litellm-budget` crate, and workstation-kube) and gold-band-registry
+  (the instance checker `scripts/gold_band_instances.py` runs). The list is
+  `scripts/release-tools.list` (binary, crate, install place): the release build, the
+  smoke test (which also fails on a binary the list does not name), setup's install step
+  and `scripts/test-prebuilt-tools.sh` all read it. Every tool ships on every target:
+  none depends on a C library, a build script or a link directive (the lockfile has no
+  `cc`, `openssl-sys` or similar, and `scripts/test-prebuilt-tools.sh` checks that),
+  so none has a reason not to link statically on musl. Only a `Release` workflow dry
+  run proves each target builds.
 * **Targets.** `x86_64-unknown-linux-musl` (hosted `ubuntu-latest`),
   `aarch64-unknown-linux-musl` (the native `ubuntu-24.04-arm` runner) and
   `aarch64-apple-darwin` (`macos-latest`). Each is built natively on a runner of
@@ -1238,11 +1248,14 @@ curl -fsSL https://github.com/JorisJonkers-dev/agent-kit/releases/latest/downloa
   arguments it was given. A failed check installs nothing.
 * **Where tools go.** `~/.local/bin` (`AGENT_KIT_BIN_DIR`), except `critique` and
   `model-gateway`, which go where their launchers look
-  (`~/.local/share/agent-kit/<tool>/`). A pin file
-  (`~/.config/agent-kit/critique-node`, `model-gateway-node`,
-  `build-tracker-node`) keeps the node runner, as for the source installers.
-  Without cargo setup's own installers skip; with cargo they may replace these
-  with a local build.
+  (`~/.local/share/agent-kit/<tool>/`), and `agent-kit-keys`, `litellm-harness`,
+  `measure-litellm-budget`, `workstation-kube` and `gold-band-registry` in `~/.local/share/agent-kit/bin/`.
+  A pin file (`~/.config/agent-kit/critique-node`, `model-gateway-node`,
+  `build-tracker-node`) keeps the node runner. It writes the install record that
+  setup reads (`~/.local/share/agent-kit/prebuilt-tools.record`), so the setup it
+  runs next downloads nothing. A setup run from a checkout that matches a release,
+  or from a release bundle, keeps these tools from that release; one from a
+  checkout that does not match builds from source and replaces them.
 * **Stamping.** The release attaches `bootstrap.sh` with its tag and the
   release-wide `SHA256SUMS` lines stamped in (`scripts/release-binaries.sh stamp`,
   run by the `checksums` job), so the tarball is checked against a value that
@@ -1256,7 +1269,12 @@ curl -fsSL https://github.com/JorisJonkers-dev/agent-kit/releases/latest/downloa
   with the release's `SHA256SUMS`. The Linux binaries are static, so nothing is
   patched.
 * **Developer fallback.** `cargo build` from a checkout, as before.
-* **Test.** `scripts/test-bootstrap.sh` (CI, Shell Lint job) runs the bootstrap
+* **Setup's own install.** `scripts/prebuilt-tools.sh` is the same install for setup, with
+  the rules for which release a run may use (docs/SETUP.md). The kit bundle ships it and
+  `scripts/release-tools.list`.
+* **Test.** `scripts/test-prebuilt-tools.sh` (CI, Shell Lint job) covers that step and the
+  installers against a fake release built by `release-binaries.sh`, with a `cargo` that fails
+  if it runs. `scripts/test-bootstrap.sh` (CI, Shell Lint job) runs the bootstrap
   against a fake release over `file://`: install paths, pins, stamping, a
   tampered tarball, a bad tag, a PATH with no Python, Node or cargo, and the
   derivation's evaluation when nix is present. It needs no network.
