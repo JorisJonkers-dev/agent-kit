@@ -107,7 +107,10 @@ def test_a_registry_that_is_not_a_mapping_is_refused(tmp_path):
     [
         (lambda p: p["cheap-research"]["models"].append("opencode:no-such-model"), "no model of the catalogue"),
         (lambda p: p["implement-cheap"].update(pin="opencode:no-such-model"), "pin names opencode:no-such-model"),
-        (lambda p: p["implement-cheap"].update(ladder=["opencode:no-such-model"]), "ladder names opencode:no-such-model"),
+        (
+            lambda p: p["implement-cheap"].update(ladder=["opencode:no-such-model"]),
+            "ladder names opencode:no-such-model",
+        ),
         (lambda p: p["cheap-research"].update(distinct_families=9), "more than the families"),
         (
             lambda p: p["public-gemini"].update(

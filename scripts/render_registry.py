@@ -6932,7 +6932,9 @@ def litellm_route_models(
             model["contextWindow"] = entry.context_length
         # A reasoning model spends its thinking from the output tokens, so a long review was cut short at the
         # default of 16384. Twice that, never more than half the context.
-        model["maxTokens"] = min(MAX_OUTPUT_TOKENS, entry.context_length // 2) if entry.context_length else MAX_OUTPUT_TOKENS
+        model["maxTokens"] = (
+            min(MAX_OUTPUT_TOKENS, entry.context_length // 2) if entry.context_length else MAX_OUTPUT_TOKENS
+        )
         # An auto group may fall through to paid, so it never claims a zero cost.
         if entry.free and not auto:
             model["cost"] = {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
