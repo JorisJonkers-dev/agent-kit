@@ -8,7 +8,8 @@
 #
 #   AGENT_KIT_TAG           the release (default: the one stamped in, else the latest)
 #   AGENT_KIT_RELEASE_BASE  where the assets are (default: the GitHub release)
-#   AGENT_KIT_BIN_DIR       where the tools go (default ~/.local/bin)
+#   AGENT_KIT_BIN_DIR       where the tools go (default ~/.local/bin); critique, model-gateway
+#                           and the workstation tools go where their launchers look
 #   AGENT_KIT_SKIP_SETUP=1  install the tools and stop
 #
 # The release ships this file with the tag and the SHA256SUMS lines stamped in
@@ -34,8 +35,12 @@ case "$(uname -s)/$(uname -m)" in
   *) die "no prebuilt tools for $(uname -s)/$(uname -m); build from a checkout with cargo" ;;
 esac
 
-if command -v sha256sum >/dev/null 2>&1; then sha_check() { sha256sum -c "$@"; }
-elif command -v shasum >/dev/null 2>&1; then sha_check() { shasum -a 256 -c "$@"; }
+if command -v sha256sum >/dev/null 2>&1; then
+  sha_check() { sha256sum -c "$@"; }
+  sha_of() { sha256sum "$1" | { read -r h _; printf '%s\n' "$h"; }; }
+elif command -v shasum >/dev/null 2>&1; then
+  sha_check() { shasum -a 256 -c "$@"; }
+  sha_of() { shasum -a 256 "$1" | { read -r h _; printf '%s\n' "$h"; }; }
 else die "neither sha256sum nor shasum is installed"; fi
 
 if command -v curl >/dev/null 2>&1; then fetch() { curl -fsSL -o "$2" "$1"; }
@@ -49,7 +54,8 @@ if [ -z "$tag" ]; then
   tag=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest") || die "could not resolve the latest release"
   tag=${tag##*/}
 fi
-case $tag in "" | */* | *[!A-Za-z0-9._-]*) die "not a release tag: $tag" ;; esac
+# Classes spelled out: a bracket range follows the locale's collation order.
+case $tag in "" | */* | *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*) die "not a release tag: $tag" ;; esac
 base=${AGENT_KIT_RELEASE_BASE:-https://github.com/$REPO/releases/download/$tag}
 name=agent-kit-tools-$tag-$target
 bin_dir=${AGENT_KIT_BIN_DIR:-$HOME/.local/bin}
@@ -70,6 +76,19 @@ grep " $name.tar.gz\$" "$work/SHA256SUMS" > "$work/mine" || die "SHA256SUMS has 
 (cd "$work" && sha_check mine >/dev/null) || die "$name.tar.gz does not match its sha256"
 say "sha256 verified"
 
+# Unpack only what stays inside the tarball's own directory: no absolute path, no `..`, and
+# nothing but files and directories (no link, device or fifo).
+tar -tzf "$work/$name.tar.gz" > "$work/names" 2>/dev/null || die "could not list $name.tar.gz"
+tar -tvzf "$work/$name.tar.gz" > "$work/types" 2>/dev/null || die "could not list $name.tar.gz"
+[ "$(wc -l < "$work/names")" = "$(wc -l < "$work/types")" ] || die "$name.tar.gz has an unreadable member list"
+while IFS= read -r member; do
+  case $member in "$name" | "$name/" | "$name"/*) ;; *) die "$name.tar.gz holds a path outside $name/: $member" ;; esac
+  case /$member/ in */../* | */./*) die "$name.tar.gz holds a path with ..: $member" ;; esac
+  case $member in /* | *\\*) die "$name.tar.gz holds an unsafe path: $member" ;; esac
+done < "$work/names"
+while IFS= read -r member; do
+  case $member in -* | d*) ;; *) die "$name.tar.gz holds a link or special file: $member" ;; esac
+done < "$work/types"
 tar -C "$work" -xzf "$work/$name.tar.gz"
 kit=$work/$name
 [ "$(sed -n 1p "$kit/VERSION")" = "$tag" ] || die "the tarball is not release $tag"
@@ -82,17 +101,32 @@ install_one() { # tool dest_dir pin
   mkdir -p "$2"
   tmp=$(mktemp "$2/.$1.XXXXXX")
   if cp "$kit/bin/$1" "$tmp" && chmod 0755 "$tmp" && mv -f "$tmp" "$2/$1"; then :; else rm -f "$tmp"; die "could not install $2/$1"; fi
+  printf '%s  %s\n' "$(sha_of "$2/$1")" "$2/$1" >> "$work/record.body"
   say "installed $2/$1"
 }
+# The record of what this release installed, written last: setup (scripts/prebuilt-tools.sh)
+# reads it, hashes the real files against it and then downloads nothing. A failed install leaves
+# none, so it can never claim success.
+record=$data_dir/prebuilt-tools.record
+rm -f "$record"
+: > "$work/record.body"
 for path in "$kit"/bin/*; do
   tool=${path##*/}
   case $tool in
     critique) install_one "$tool" "$data_dir/critique" "$conf_dir/critique-node" ;;
     model-gateway) install_one "$tool" "$data_dir/model-gateway" "$conf_dir/model-gateway-node" ;;
     build-tracker) install_one "$tool" "$bin_dir" "$conf_dir/build-tracker-node" ;;
+    agent-kit-keys | litellm-harness | measure-litellm-budget | workstation-kube | gold-band-registry) install_one "$tool" "$data_dir/bin" "" ;;
     *) install_one "$tool" "$bin_dir" "" ;;
   esac
 done
+
+if mkdir -p "$data_dir" && rtmp=$(mktemp "$data_dir/.prebuilt-tools.XXXXXX"); then
+  { printf 'agent-kit-prebuilt-tools 1\ntag %s\ntarget %s\n' "$tag" "$target"; cat "$work/record.body"; } > "$rtmp"
+  mv -f "$rtmp" "$record" || { rm -f "$rtmp"; say "could not write $record; setup will install the tools again"; }
+else
+  say "could not write $record; setup will install the tools again"
+fi
 
 if [ "${AGENT_KIT_SKIP_SETUP:-}" = 1 ]; then say "tools installed; setup skipped"; exit 0; fi
 command -v bash >/dev/null 2>&1 || die "setup needs bash"

@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# Builds the workstation's Rust tools from this kit's cargo workspace and
-# installs them in ~/.local/share/agent-kit/bin: agent-kit-keys (tokens and
-# keys), litellm-harness (LiteLLM provider entries and the agent-kit-litellm
-# launcher), measure-litellm-budget and workstation-kube. Setup runs it before
-# the tokens-and-keys step, which needs agent-kit-keys.
+# Installs the workstation's Rust tools in ~/.local/share/agent-kit/bin:
+# agent-kit-keys (tokens and keys), litellm-harness (LiteLLM provider entries and
+# the agent-kit-litellm launcher), measure-litellm-budget and workstation-kube.
+# They are the release's prebuilt tools when the source matches a release
+# (scripts/prebuilt-tools.sh); otherwise they are built from this kit's cargo
+# workspace. Setup runs it before the tokens-and-keys step, which needs agent-kit-keys.
 #
 #   --check                    report what would happen; build nothing.
 #   KIT_ROOT                   the kit (default: this script's parent).
 #
-# Exit status: 0 installed, already current, or --check; 1 the build or the
-# install failed (what was installed stays as it was); 2 bad usage; 3 cargo is
-# not on PATH.
+# Exit status: 0 installed, already current, or --check; 1 the build, the release
+# install or the install failed (what was installed stays as it was); 2 bad usage;
+# 3 cargo is not on PATH (a source build only).
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -27,6 +28,14 @@ case "${1:-}" in
 esac
 
 say() { printf 'workstation tools (rust): %s\n' "$*"; }
+
+# The release's prebuilt tools, when the source matches a release (scripts/prebuilt-tools.sh);
+# otherwise the build below. A failed release install builds nothing.
+# shellcheck disable=SC1091
+. "$HERE/prebuilt-tools.sh"
+rc=0
+prebuilt_gate "workstation tools (rust)" "$CHECK" "${BINARIES[@]}" || rc=$?
+[ "$rc" = 10 ] || exit "$rc"
 
 if [ "$CHECK" = 1 ]; then say "would build and install ${BINARIES[*]} in $DEST_DIR"; exit 0; fi
 command -v cargo >/dev/null 2>&1 || { say "cargo is not on PATH; the tools are not built"; exit 3; }

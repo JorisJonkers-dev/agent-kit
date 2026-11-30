@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Builds the user-facing tools that setup installs from source today
-# (registry/estate-tooling.yaml workspace_tools, plus critique, model-gateway
-# and build-tracker) for one target and packs them as one tarball:
+# Builds every Rust tool that setup installs or runs (scripts/release-tools.list:
+# the registry's workspace_tools, critique, model-gateway, build-tracker, code-nav and
+# the workstation tools) for one target and packs them as one tarball:
 #
 #   release-binaries.sh build TAG TARGET [OUT_DIR]   -> OUT_DIR/agent-kit-tools-TAG-TARGET.tar.gz (+ .sha256)
 #   release-binaries.sh sums OUT_DIR                 -> OUT_DIR/SHA256SUMS over every *.tar.gz in it
 #   release-binaries.sh stamp TAG DIR               -> DIR/bootstrap.sh: scripts/bootstrap.sh with TAG and DIR/SHA256SUMS stamped in
 #   release-binaries.sh smoke TAG TARGET DIR         -> verify DIR against SHA256SUMS, unpack, run every binary
+#   release-binaries.sh tools                        -> the binaries in the list, one per line
 #
 # Build from the repository root's pinned workspace with --locked, so the
 # lockfile is what is built, and from the repository. Linux
@@ -14,8 +15,20 @@
 # "Release binaries".
 set -euo pipefail
 
-TOOLS="agent-launcher gold-band-gate gold-band-run-start gold-band-findings gold-band-proof research-layout ticket-publish workflow-lint coverage-gate ci-wait litellm-gate projects-layout-guard estate critique model-gateway build-tracker pr-composer agent-kit-merge"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# One list, shared with setup's install step: "binary package where" per line. The binary is
+# not always the package's name (litellm-budget builds measure-litellm-budget).
+LIST="$ROOT/scripts/release-tools.list"
+TOOLS="" PACKAGES=""
+while read -r binary package _where; do
+  case "$binary" in "" | "#"*) continue ;; esac
+  TOOLS="$TOOLS $binary"
+  case " $PACKAGES " in *" $package "*) ;; *) PACKAGES="$PACKAGES $package" ;; esac
+done < "$LIST"
+[ -n "$TOOLS" ] || { echo "no tools in $LIST" >&2; exit 1; }
+
+# shellcheck disable=SC2086 # TOOLS is a space-separated list of plain names
+tool_lines() { printf '%s\n' $TOOLS; }
 
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 sha_check() { if command -v sha256sum >/dev/null 2>&1; then sha256sum -c "$@"; else shasum -a 256 -c "$@"; fi; }
@@ -36,7 +49,7 @@ cmd_build() {
   local tag="${1:?tag}" target="${2:?target}" out="${3:-dist}"
   local name="agent-kit-tools-${tag}-${target}"
   local pkgs=() tool
-  for tool in $TOOLS; do pkgs+=(-p "$tool"); done
+  for tool in $PACKAGES; do pkgs+=(-p "$tool"); done
   mkdir -p "$out"
   out="$(cd "$out" && pwd)"
   local tdir="${CARGO_TARGET_DIR:-$ROOT/scripts/target}"
@@ -91,6 +104,11 @@ cmd_smoke() {
   (cd "$work/$name" && sha_check SHA256SUMS)
   [ "$(sed -n 1p "$work/$name/VERSION")" = "$tag" ] || { echo "VERSION does not carry $tag" >&2; return 1; }
   local tool out code
+  # Exactly the listed tools: a binary the list does not name would be installed by nothing.
+  local have want
+  have="$(find "$work/$name/bin" -type f | sed 's|.*/||' | sort | tr '\n' ' ')"
+  want="$(tool_lines | sort | tr '\n' ' ')"
+  [ "$have" = "$want" ] || { echo "the tarball holds [$have] but scripts/release-tools.list names [$want]" >&2; return 1; }
   for tool in $TOOLS; do
     [ -x "$work/$name/bin/$tool" ] || { echo "missing $tool" >&2; return 1; }
     is_static "$target" "$work/$name/bin/$tool"
@@ -113,5 +131,6 @@ case "${1:-}" in
   sums) shift; cmd_sums "$@" ;;
   stamp) shift; cmd_stamp "$@" ;;
   smoke) shift; cmd_smoke "$@" ;;
-  *) echo "usage: release-binaries.sh build TAG TARGET [OUT_DIR] | sums OUT_DIR | stamp TAG DIR | smoke TAG TARGET DIR" >&2; exit 2 ;;
+  tools) tool_lines ;;
+  *) echo "usage: release-binaries.sh build TAG TARGET [OUT_DIR] | sums OUT_DIR | stamp TAG DIR | smoke TAG TARGET DIR | tools" >&2; exit 2 ;;
 esac

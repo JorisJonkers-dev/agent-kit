@@ -76,6 +76,8 @@ KIT_PATHS=(
   scripts/converge.py
   scripts/gold_band_instances.py
   scripts/install-workspace-tools.sh
+  scripts/prebuilt-tools.sh
+  scripts/release-tools.list
   scripts/Cargo.toml
   scripts/Cargo.lock
   scripts/crates

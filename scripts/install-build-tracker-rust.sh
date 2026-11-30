@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds the Rust build tracker from this kit's cargo workspace and installs it
+# Installs the Rust build tracker (the release's prebuilt one when the source matches a
+# release, scripts/prebuilt-tools.sh, else a build of this kit's cargo workspace)
 # on PATH as ~/.local/bin/build-tracker, where the build-tracker skill's launcher
 # (skills/workstation/build-tracker/build-tracker) looks for it. There is no other runner, so until it is
 # installed the launcher says so and exits 127; a build that fails leaves the
@@ -24,6 +25,14 @@ case "${1:-}" in
 esac
 
 say() { printf 'build-tracker (rust): %s\n' "$*"; }
+
+# The release's prebuilt tools, when the source matches a release (scripts/prebuilt-tools.sh);
+# otherwise the build below. A failed release install builds nothing.
+# shellcheck disable=SC1091
+. "$HERE/prebuilt-tools.sh"
+rc=0
+prebuilt_gate "build-tracker (rust)" "$CHECK" build-tracker || rc=$?
+[ "$rc" = 10 ] || exit "$rc"
 
 if [ ! -f "$MANIFEST" ]; then say "skipped, no cargo workspace at $MANIFEST"; exit 0; fi
 if ! command -v cargo >/dev/null 2>&1; then say "skipped, cargo is not on PATH; no runner is installed (the node runners are gone)"; exit 0; fi
