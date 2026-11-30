@@ -1035,7 +1035,8 @@ def test_the_schema_states_the_route_layout_sections() -> None:
     assert defs["step"]["properties"]["data_scope"]["enum"] == ["any", "public"]
     assert defs["step"]["properties"]["modes"]["items"]["enum"] == ["read-only", "write"]
     assert defs["chainModel"]["required"] == ["model", "family", "runs_on"]
-    assert list(schema["properties"]["chains"]["properties"]["templates"]["properties"]) == ["free", "paid", "auto", "local"]
+    templates = schema["properties"]["chains"]["properties"]["templates"]["properties"]
+    assert list(templates) == ["free", "paid", "auto", "local"]
 
 
 def test_the_shipped_accounts_carry_the_caps_and_bindings_of_the_layout() -> None:
