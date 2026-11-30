@@ -286,4 +286,6 @@ pub struct GatewayConfig {
     pub disabled: Vec<String>,
     /// The delegation profiles the shipped defaults state, by name; a machine file does not add or change them.
     pub profiles: BTreeMap<String, DelegationProfile>,
+    /// The accounts, steps, chain templates, tiers and per-model `runs_on` of the route layout; empty when the defaults state none.
+    pub chains: crate::chain_config::ChainConfig,
 }

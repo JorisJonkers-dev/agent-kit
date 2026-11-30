@@ -296,7 +296,7 @@ An error prints "status": "error" with its "code" and exits 1.
 "#;
 
 /// The subcommands the gateway has, and the command each one runs.
-const COMMANDS: [(&str, Command); 21] = [
+const COMMANDS: [(&str, Command); 22] = [
     ("batch", Command::Batch),
     ("cancel", Command::Cancel),
     ("catalog", Command::Catalog),
@@ -307,6 +307,7 @@ const COMMANDS: [(&str, Command); 21] = [
     ("logs", Command::Logs),
     ("matrix", Command::Matrix),
     ("models", Command::Models),
+    ("plan", Command::Plan),
     ("ps", Command::Ps),
     ("run", Command::Run),
     ("sandbox prune", Command::SandboxPrune),

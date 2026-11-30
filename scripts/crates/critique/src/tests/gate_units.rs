@@ -63,3 +63,45 @@ fn a_configuration_that_is_not_an_object_fails_the_gate_open() {
     assert_eq!(text("failure").as_deref(), Some("unreadable-state"));
     assert_eq!(text("detail"), Some(format!("{config}/critique.json: the value must be a JSON object")));
 }
+
+/// The gate's answer to a harmless `Read` call under one combination of the environment and the configuration.
+fn gate_reason(on: bool, off: bool, config: Option<&str>) -> String {
+    let sandbox = Sandbox::new();
+    if let Some(config) = config {
+        let dir = format!("{}/.config/agent-kit", sandbox.text());
+        std::fs::create_dir_all(&dir).expect("create the configuration directory");
+        std::fs::write(format!("{dir}/critique.json"), config).expect("write the configuration");
+    }
+    let mut runtime = crate::runtime::default_runtime();
+    runtime.env.insert("HOME".to_string(), sandbox.text());
+    runtime.env.remove("CRITIQUE_ON");
+    runtime.env.remove("CRITIQUE_OFF");
+    if on {
+        runtime.env.insert("CRITIQUE_ON".to_string(), "1".to_string());
+    }
+    if off {
+        runtime.env.insert("CRITIQUE_OFF".to_string(), "1".to_string());
+    }
+    let payload = model_gateway::json::parse(r#"{"cwd":"/","tool_name":"Read","tool_input":{"command":"git commit"}}"#).expect("payload");
+    let result = decide_in_time(&payload, &runtime, Duration::from_secs(60));
+    result.as_object().and_then(|object| object.get("reason")).and_then(Value::as_str).expect("a reason").to_string()
+}
+
+#[test]
+fn the_gate_is_off_unless_it_is_turned_on() {
+    assert_eq!(gate_reason(false, false, None), "not-enabled");
+    assert_eq!(gate_reason(false, false, Some("{}")), "not-enabled");
+    assert_eq!(gate_reason(false, false, Some(r#"{"enabled":false}"#)), "not-enabled");
+    assert_eq!(gate_reason(true, false, None), "not-gated");
+    assert_eq!(gate_reason(false, false, Some(r#"{"enabled":true}"#)), "not-gated");
+    assert_eq!(gate_reason(true, false, Some(r#"{"enabled":true}"#)), "not-gated");
+}
+
+#[test]
+fn the_kill_switch_wins_over_turning_the_gate_on() {
+    assert_eq!(gate_reason(false, true, None), "off");
+    assert_eq!(gate_reason(true, true, Some(r#"{"enabled":true}"#)), "off");
+    assert_eq!(gate_reason(true, false, Some(r#"{"disabled":true}"#)), "disabled");
+    assert_eq!(gate_reason(false, false, Some(r#"{"enabled":true,"disabled":true}"#)), "disabled");
+    assert_eq!(gate_reason(true, true, Some(r#"{"enabled":true,"disabled":true}"#)), "off");
+}

@@ -1,6 +1,6 @@
 //! `setup`: the bookkeeping of `/flow setup`'s machine checklist. `list` says, per item, whether it is current or due;
 //! `check` runs one item and records its result per machine, with the inputs it depended on; `quota` stores the owner's
-//! Antigravity plan limit in the per-machine routing override; `kill-switch` turns the critique hooks off or on in the
+//! Antigravity plan limit in the per-machine routing override; `kill-switch` turns the critique hooks on or off in the
 //! per-machine critique configuration. A check that costs Vibe money or Antigravity quota runs only when the input
 //! confirms it. The one-item-at-a-time walk with the owner is the skill's. The node runner's `application/setup.ts`.
 
@@ -75,7 +75,7 @@ enum Input {
     List { repo: Option<String> },
     Check { check: String, confirmed: bool, force: bool },
     Quota { daily_cap: f64, reserve_threshold: f64 },
-    KillSwitch { disabled: bool },
+    KillSwitch { enabled: bool },
 }
 
 fn read_setup_input(raw: &Value) -> Result<Input, crate::error::ShapeError> {
@@ -88,7 +88,7 @@ fn read_setup_input(raw: &Value) -> Result<Input, crate::error::ShapeError> {
             confirmed: if fields.has("confirmed") { fields.boolean("confirmed")? } else { false },
             force: if fields.has("force") { fields.boolean("force")? } else { false },
         },
-        "kill-switch" => Input::KillSwitch { disabled: fields.boolean("disabled")? },
+        "kill-switch" => Input::KillSwitch { enabled: fields.boolean("enabled")? },
         _ => Input::Quota { daily_cap: fields.positive_integer("daily_cap")?, reserve_threshold: fields.positive_integer("reserve_threshold")? },
     })
 }
@@ -97,17 +97,17 @@ pub fn run(raw: &Value, runtime: &Runtime) -> Result<Value, CritiqueError> {
     match read_input("setup", read_setup_input(raw))? {
         Input::List { repo } => list(runtime, repo.as_deref()),
         Input::Check { check, confirmed, force } => Ok(check_json(&run_check(runtime, &check, confirmed, force)?)),
-        Input::KillSwitch { disabled } => set_switch(runtime, disabled),
+        Input::KillSwitch { enabled } => set_switch(runtime, enabled),
         Input::Quota { daily_cap, reserve_threshold } => set_quota(runtime, daily_cap, reserve_threshold),
     }
 }
 
-fn set_switch(runtime: &Runtime, disabled: bool) -> Result<Value, CritiqueError> {
-    let config_path = set_kill_switch(runtime, disabled)?;
+fn set_switch(runtime: &Runtime, enabled: bool) -> Result<Value, CritiqueError> {
+    let config_path = set_kill_switch(runtime, enabled)?;
     let checked = run_check(runtime, "kill-switch", false, true)?;
     Ok(json::object(vec![
         ("config_path", Value::Str(config_path)),
-        ("disabled", Value::Bool(disabled)),
+        ("enabled", Value::Bool(enabled)),
         ("item", checked.item.to_json()),
         ("status", Value::str("kill-switch-set")),
     ]))

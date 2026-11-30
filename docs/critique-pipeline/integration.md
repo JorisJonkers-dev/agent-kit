@@ -2465,7 +2465,7 @@ The pipeline README and `/flow explain` (agent-kit#194) fixed these:
   commit.
 - **`/flow explain` reads it on every call.** The skill maps the owner's
   `<thing>` to one of six `## ` headings (Stages, Lenses, Depth, Routing,
-  Gates and the kill switch, Budget and quota) and answers from that section
+  Gates and the on/off switch, Budget and quota) and answers from that section
   alone; no explanation lives in `skills/workstation/flow/SKILL.md`. A pytest checks that
   each heading the skill names is in the README, that every stage in
   `routing.json` has a row and that every file in `lenses/` has a line, so
@@ -2518,11 +2518,14 @@ around it.
   `review-failed`, `unstaged`, `no-feature-review`, `gate-fail`,
   `head-unknown`. Each block line names `/review-implementation` or
   `/review-pr`.
-- **Kill switch.** `CRITIQUE_OFF=1` returns `off` before anything is read.
-  The per-machine flag is `{"disabled": true}` in
+- **Kill switch and opt-in.** The hooks are off by default (ADR-0002's
+  amendment). `CRITIQUE_OFF=1` returns `off` before anything is read.
+  The per-machine flags are `{"disabled": true}` and `{"enabled": true}` in
   `~/.config/agent-kit/critique.json` (`critiqueConfigPath`); a file that does
-  not parse fails open. The README's kill-switch line names it. `/flow setup`
-  (#195, #198) owns writing it.
+  not parse fails open. `disabled` returns `disabled`. Unless `CRITIQUE_ON=1`
+  or `enabled` is set, the gate returns `not-enabled` and reads nothing more.
+  The README's on/off line names them. `/flow setup` (#195, #198) owns writing
+  `enabled`.
 - **Fail open.** The gate races its work against a 700 ms deadline
   (`GATE_DEADLINE_MS`, through `ClockPort.sleep`). A crash, an index line or
   allowlist that does not parse, broken routing or the deadline returns
@@ -2737,12 +2740,14 @@ Later work builds on these:
     sees our hook as new (untrusted) or changed. The check reports it as
     "not trusted yet" or "changed since it was trusted".
   - `kill-switch` runs the gate in-process on a command it never gates
-    (`true`). `off` and `disabled` pass as "Off: …", `not-gated` passes as
-    "On: the hooks run …", and `failed-open` (a `critique.json` that does not
-    parse) fails. `setup` gained `{action: "kill-switch", disabled}`, which
-    writes the flag and keeps the file's other keys. It refuses (`invalid-input`)
+    (`true`). `off`, `disabled` and `not-enabled` pass as "Off: …", `not-gated`
+    passes as "On: the hooks run …", and `failed-open` (a `critique.json` that
+    does not parse) fails. `setup` takes `{action: "kill-switch", enabled}`
+    (it took `disabled` before the hooks became opt-in), which writes the
+    flag, clears a `disabled` flag when it turns the hooks on, and keeps the
+    file's other keys. It refuses (`invalid-input`)
     a file that is not a JSON object and leaves it as it is, then checks again
-    and returns `{status: "kill-switch-set", config_path, disabled, item}`.
+    and returns `{status: "kill-switch-set", config_path, enabled, item}`.
 - **Setup's merge** (`scripts/render_registry.py`, `critique_hooks
   install|remove`, rendered into `setup-workstation.sh`). It reads the hook
   names, events and agents from `manifest.yaml`'s `hooks` section, the one
@@ -2839,12 +2844,13 @@ order, after merging. `<kit>` is an agent-kit checkout on the merged branch.
    ask either agent to run `git push origin release`. Expect
    `Push to release blocked: no /review-pr run has recorded a gate for <sha>. Run /review-pr, then push.`
    A push of `feat/probe` goes through.
-9. **Kill switch.** Turn the kill switch on at its `/flow setup` item, or
-   run
-   `node ~/.claude/skills/critique/critique.mjs setup --json '{"action":"kill-switch","disabled":true}'`.
+9. **On/off switch.** The hooks are off until turned on, so run steps 5 to 8
+   with `CRITIQUE_ON=1` or after `setup --json '{"action":"kill-switch","enabled":true}'`.
+   Turn them off again at the `/flow setup` item, or run
+   `node ~/.claude/skills/critique/critique.mjs setup --json '{"action":"kill-switch","enabled":false}'`.
    The commit from step 5 now goes through in both agents, and a session
-   start prints no line. With the switch back off (`"disabled":false`),
-   `CRITIQUE_OFF=1 claude` does the same.
+   start prints no line. `CRITIQUE_OFF=1 claude` does the same whatever
+   else is set.
 10. **Uninstall.** `bash <kit>/installer/setup-workstation.sh --uninstall`
     prints `critique hooks removed from Claude Code` and `…from Codex`. Both
     files keep your own hooks, and no group names `critique-`. Run setup

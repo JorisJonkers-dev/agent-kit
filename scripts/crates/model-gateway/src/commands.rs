@@ -37,6 +37,7 @@ pub enum Command {
     Logs,
     Matrix,
     Models,
+    Plan,
     Ps,
     Run,
     SandboxPrune,
@@ -55,6 +56,7 @@ pub fn run(command: Command, _name: &str, input: &Object, runtime: &Runtime) -> 
     match command {
         Command::Models => models_command(input, runtime),
         Command::Matrix => crate::matrix::run(input, runtime),
+        Command::Plan => crate::chain::plan_command(input, runtime),
         Command::Catalog => crate::catalog::run(input, runtime),
         Command::SandboxPrune => crate::sbx_prune::command(input, runtime),
         Command::SandboxRefresh => crate::sbx_images::refresh_command(runtime),
@@ -139,7 +141,11 @@ fn models_command(input: &Object, runtime: &Runtime) -> Result<Value, GatewayErr
     let free_only = read_free(input)?;
     let gathered = gather(input, runtime, free_only, false)?;
     let result = policy::models_result_json(&gathered.policy_reason, &gathered.permitted, &gathered.profiles, gathered.reading.warning.as_deref());
-    Ok(crate::effort::annotate(runtime, crate::model_facts::annotate(&gathered.config, gathered.reading.catalogue.as_ref(), result)))
+    let mut result = crate::model_facts::annotate(&gathered.config, gathered.reading.catalogue.as_ref(), result);
+    if let (Value::Obj(members), false) = (&mut result, gathered.config.chains.is_empty()) {
+        members.set("chains", crate::chain::listing_json(&gathered.config.chains));
+    }
+    Ok(crate::effort::annotate(runtime, result))
 }
 
 /// Lists the client models, judges them by the catalogue and holds them to the data policy of the caller's repository.

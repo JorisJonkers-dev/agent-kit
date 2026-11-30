@@ -97,6 +97,132 @@
     {"client": "pi", "model": "qwen3.8-flash", "family": "alibaba", "tier": "routine", "notes": "Fast Qwen; routine edits and summaries."},
     {"client": "pi", "model": "minimax-m3.1-flash", "family": "minimax", "tier": "routine", "notes": "Fast MiniMax; routine edits and summaries."}
   ],
+  "accounts": {
+    "vibe-study": {"bound_to": "vibe", "cap": 127, "cap_unit": "units-per-month", "cost_class": "subsidised"},
+    "vibe": {"bound_to": "vibe", "cap": 255, "cap_unit": "units-per-month", "cost_class": "subsidised"},
+    "vibe-study-api": {"bound_to": "any", "cap": 12.7, "cap_unit": "units-per-month", "cost_class": "metered-personal"},
+    "vibe-api": {"bound_to": "any", "cap": 25.5, "cap_unit": "units-per-month", "cost_class": "metered-personal"},
+    "opencode-go": {"bound_to": "opencode", "cap": 40, "cap_unit": "units-per-30-days", "cost_class": "subsidised"},
+    "opencode-zen": {"bound_to": "opencode", "cost_class": "free"},
+    "free-pool": {"bound_to": "any", "cost_class": "free"},
+    "openrouter-free": {"bound_to": "any", "cost_class": "free"},
+    "google": {"bound_to": "agy", "cost_class": "subsidised"},
+    "local": {"bound_to": "any", "cost_class": "free"}
+  },
+  "steps": {
+    "vibe-plan": {"client": "vibe", "route": "proxy", "target": "vibe/{id}", "key": "LITELLM_VIBE_CLI_KEY", "provider": "vibe-litellm", "accounts": ["vibe-study", "vibe"], "cost_class": "subsidised", "data_scope": "any", "modes": ["read-only", "write"], "inline_only": false},
+    "go": {"client": "opencode", "route": "proxy", "target": "opencode-go/{id}", "key": "LITELLM_OPENCODE_KEY", "provider": "litellm-opencode-go", "accounts": ["opencode-go"], "cost_class": "subsidised", "data_scope": "any", "modes": ["read-only", "write"], "inline_only": false},
+    "vibe-api": {"client": "opencode", "route": "proxy", "target": "vibe-api/{id}", "key": "LITELLM_OPENCODE_KEY", "provider": "litellm-vibe-api", "accounts": ["vibe-study-api", "vibe-api"], "cost_class": "metered-personal", "data_scope": "any", "modes": ["read-only", "write"], "inline_only": false},
+    "free-proxy": {"client": "opencode", "route": "proxy", "target": "free/{id}", "key": "LITELLM_FREE_KEY", "provider": "litellm-free", "accounts": ["free-pool"], "cost_class": "free", "data_scope": "public", "modes": ["read-only", "write"], "inline_only": false},
+    "free-zen": {"client": "opencode", "route": "direct", "target": "opencode/{id}", "provider": "opencode", "accounts": ["opencode-zen"], "cost_class": "free", "data_scope": "public", "modes": ["read-only", "write"], "inline_only": false},
+    "free-router": {"client": "opencode", "route": "proxy", "target": "free-router/{id}", "key": "LITELLM_FREE_KEY", "provider": "litellm-free", "accounts": ["openrouter-free"], "cost_class": "free", "data_scope": "public", "modes": ["read-only", "write"], "inline_only": false},
+    "agy": {"client": "agy", "route": "direct", "target": "{id}", "accounts": ["google"], "cost_class": "subsidised", "data_scope": "any", "inline_only": true, "modes": ["read-only", "write"]},
+    "local": {"client": "opencode", "route": "proxy", "target": "local/{id}", "key": "LITELLM_LOCAL_KEY", "provider": "litellm-local", "accounts": ["local"], "cost_class": "free", "data_scope": "any", "modes": ["read-only", "write"], "inline_only": false}
+  },
+  "chains": {
+    "templates": {
+      "free": ["free-proxy", "free-zen"],
+      "paid": ["agy", "vibe-plan", "go", "vibe-api"],
+      "auto": ["free-proxy", "free-zen", "vibe-plan", "go", "vibe-api"],
+      "local": ["local"]
+    },
+    "tiers": {
+      "tier-vibe": [
+        {"step": "vibe-plan", "model": "deepseek-flash"},
+        {"step": "vibe-plan", "model": "glm-flash"},
+        {"step": "vibe-plan", "model": "mistral-small"},
+        {"step": "go", "model": "deepseek-flash"},
+        {"step": "go", "model": "glm-flash"},
+        {"step": "vibe-api", "model": "deepseek-flash"},
+        {"step": "vibe-api", "model": "glm-flash"}
+      ],
+      "tier-go-cheap": [
+        {"step": "go", "model": "deepseek-flash"},
+        {"step": "go", "model": "glm-flash"},
+        {"step": "go", "model": "mimo-v2.6-flash"},
+        {"step": "vibe-api", "model": "deepseek-flash"},
+        {"step": "vibe-api", "model": "glm-flash"}
+      ],
+      "tier-strong-open": [
+        {"step": "vibe-plan", "model": "glm-5.3"},
+        {"step": "go", "model": "kimi-k3.1-pro"},
+        {"step": "go", "model": "qwen4-max"},
+        {"step": "go", "model": "gpt-6-luna"},
+        {"tier": "tier-vibe"}
+      ],
+      "tier-review": [
+        {"step": "free-proxy", "model": "nemotron-3-ultra-550b-a55b"},
+        {"step": "free-proxy", "model": "gemma-4-31b-it"},
+        {"step": "free-proxy", "model": "glm-4.7-flash"},
+        {"step": "free-proxy", "model": "gpt-oss-120b"},
+        {"step": "vibe-plan", "model": "deepseek-flash"},
+        {"step": "vibe-plan", "model": "glm-flash"},
+        {"step": "go", "model": "qwen3.8-flash"},
+        {"step": "go", "model": "minimax-m3.1-flash"}
+      ],
+      "tier-free": [
+        {"step": "free-zen", "model": "hy4-flash"},
+        {"step": "free-zen", "model": "longcat-2.5"},
+        {"step": "free-zen", "model": "beam-1.0-501b-a23b"},
+        {"step": "free-proxy", "model": "glm-4.7-flash"},
+        {"step": "free-proxy", "model": "qwen3.8-27b"},
+        {"step": "free-router", "model": "openrouter-free"}
+      ]
+    }
+  },
+  "chain_models": [
+    {"model": "deepseek-v4.1-flash", "family": "deepseek", "aliases": ["deepseek-flash"], "runs_on": [{"step": "free-proxy", "efforts": "unknown"}, {"step": "free-zen", "id": "deepseek-v4.1-flash-free", "efforts": "unknown"}, {"step": "vibe-plan", "efforts": "unknown"}, {"step": "go", "efforts": "unknown"}, {"step": "vibe-api", "efforts": "unknown"}]},
+    {"model": "glm-5.3-flash", "family": "zhipu", "aliases": ["glm-flash"], "runs_on": [{"step": "free-proxy", "efforts": "unknown"}, {"step": "vibe-plan", "efforts": "unknown"}, {"step": "go", "efforts": "unknown"}, {"step": "vibe-api", "efforts": "unknown"}]},
+    {"model": "glm-5.3", "family": "zhipu", "opt_in_only": true, "runs_on": [{"step": "vibe-plan", "efforts": "unknown"}, {"step": "vibe-api", "efforts": "unknown"}]},
+    {"model": "mistral-large-4", "family": "mistral", "aliases": ["mistral-large"], "runs_on": [{"step": "vibe-plan", "efforts": "unknown"}, {"step": "vibe-api", "efforts": "unknown"}]},
+    {"model": "mistral-medium", "family": "mistral", "runs_on": [{"step": "vibe-plan", "efforts": "unknown"}, {"step": "vibe-api", "efforts": "unknown"}]},
+    {"model": "mistral-small", "family": "mistral", "runs_on": [{"step": "free-proxy", "efforts": "unknown"}, {"step": "vibe-plan", "efforts": "unknown"}, {"step": "vibe-api", "efforts": "unknown"}]},
+    {"model": "codestral", "family": "mistral", "runs_on": [{"step": "vibe-plan", "efforts": "unknown"}, {"step": "vibe-api", "efforts": "unknown"}]},
+    {"model": "ministral-3b", "family": "mistral", "runs_on": [{"step": "vibe-plan", "efforts": "unknown"}, {"step": "vibe-api", "efforts": "unknown"}]},
+    {"model": "ministral-8b", "family": "mistral", "runs_on": [{"step": "vibe-plan", "efforts": "unknown"}, {"step": "vibe-api", "efforts": "unknown"}]},
+    {"model": "ministral-14b", "family": "mistral", "runs_on": [{"step": "vibe-plan", "efforts": "unknown"}, {"step": "vibe-api", "efforts": "unknown"}]},
+    {"model": "magistral-medium", "family": "mistral", "runs_on": [{"step": "vibe-plan", "efforts": "unknown"}, {"step": "vibe-api", "efforts": "unknown"}]},
+    {"model": "magistral-small", "family": "mistral", "runs_on": [{"step": "vibe-plan", "efforts": "unknown"}, {"step": "vibe-api", "efforts": "unknown"}]},
+    {"model": "mistral-vibe-cli-fast", "family": "mistral", "runs_on": [{"step": "vibe-plan", "efforts": "unknown"}, {"step": "vibe-api", "efforts": "unknown"}]},
+    {"model": "mistral-vibe-cli-with-tools", "family": "mistral", "runs_on": [{"step": "vibe-plan", "efforts": "unknown"}, {"step": "vibe-api", "efforts": "unknown"}]},
+    {"model": "kimi-k2.7-code", "family": "moonshot", "runs_on": [{"step": "go", "efforts": "unknown"}]},
+    {"model": "qwen3.8-flash", "family": "alibaba", "runs_on": [{"step": "go", "efforts": "unknown"}]},
+    {"model": "minimax-m3.1-flash", "family": "minimax", "runs_on": [{"step": "go", "efforts": "unknown"}]},
+    {"model": "mimo-v2.6-pro", "family": "xiaomi", "runs_on": [{"step": "go", "efforts": "unknown"}]},
+    {"model": "gpt-6-luna", "family": "openai", "runs_on": [{"step": "go", "efforts": "unknown"}]},
+    {"model": "hy3", "family": "tencent", "runs_on": [{"step": "go", "efforts": "unknown"}]},
+    {"model": "hy4-preview", "family": "tencent", "runs_on": [{"step": "go", "efforts": "unknown"}]},
+    {"model": "muse-spark-1.2", "family": "meta", "runs_on": [{"step": "go", "efforts": "unknown"}]},
+    {"model": "muse-spark-1.3", "family": "meta", "runs_on": [{"step": "go", "efforts": "unknown"}]},
+    {"model": "step-5-preview", "family": "stepfun", "runs_on": [{"step": "go", "efforts": "unknown"}]},
+    {"model": "gemini-decision-1", "family": "google", "runs_on": [{"step": "go", "efforts": "unknown"}]},
+    {"model": "jev-1.14.0", "family": "jev", "runs_on": [{"step": "go", "efforts": "unknown"}]},
+    {"model": "mimo-v2.6-flash", "family": "xiaomi", "runs_on": [{"step": "free-proxy", "efforts": "unknown"}, {"step": "free-zen", "id": "mimo-v2.6-flash-free", "efforts": "unknown"}, {"step": "go", "efforts": "unknown"}]},
+    {"model": "longcat-2.5", "family": "meituan", "runs_on": [{"step": "free-zen", "id": "longcat-2.5-free", "efforts": "unknown"}]},
+    {"model": "hy4-flash", "family": "tencent", "runs_on": [{"step": "free-zen", "id": "hy4-flash-free", "efforts": "unknown"}]},
+    {"model": "beam-1.0-501b-a23b", "family": "reflection", "aliases": ["beam"], "runs_on": [{"step": "free-zen", "id": "beam-free", "efforts": "unknown"}]},
+    {"model": "gemini-flash", "family": "google", "runs_on": [{"step": "agy", "id": "gemini-3.8-flash", "efforts": ["low", "medium", "high"]}]},
+    {"model": "gemini-pro", "family": "google", "runs_on": [{"step": "agy", "id": "gemini-pro", "efforts": "unknown"}]},
+    {"model": "glm-4.7-flash", "family": "zhipu", "runs_on": [{"step": "free-proxy", "efforts": "unknown"}]},
+    {"model": "glm-4.5-flash", "family": "zhipu", "runs_on": [{"step": "free-proxy", "efforts": "unknown"}]},
+    {"model": "gpt-oss-120b", "family": "openai", "runs_on": [{"step": "free-proxy", "efforts": "unknown"}]},
+    {"model": "gpt-oss-20b", "family": "openai", "runs_on": [{"step": "free-proxy", "efforts": "unknown"}]},
+    {"model": "gemma-4-31b-it", "family": "google", "runs_on": [{"step": "free-proxy", "efforts": "unknown"}]},
+    {"model": "nemotron-3-ultra-550b-a55b", "family": "nvidia", "runs_on": [{"step": "free-proxy", "efforts": "unknown"}]},
+    {"model": "qwen3.8-27b", "family": "alibaba", "runs_on": [{"step": "free-proxy", "efforts": "unknown"}]},
+    {"model": "gemini-3.6-flash", "family": "google", "runs_on": [{"step": "free-proxy", "efforts": "unknown"}]},
+    {"model": "gemini-3.5-flash-lite", "family": "google", "runs_on": [{"step": "free-proxy", "efforts": "unknown"}]},
+    {"model": "ling-3.2-flash", "family": "inclusionai", "runs_on": [{"step": "free-proxy", "efforts": "unknown"}]},
+    {"model": "particle-1", "family": "particle", "runs_on": [{"step": "free-proxy", "efforts": "unknown"}]},
+    {"model": "nemotron-3.5-super-vl", "family": "nvidia", "runs_on": [{"step": "free-proxy", "efforts": "unknown"}, {"step": "free-zen", "id": "nemotron-3.5-super-vl-free", "efforts": "unknown"}]},
+    {"model": "nemotron-3.5-lightning", "family": "nvidia", "runs_on": [{"step": "free-proxy", "efforts": "unknown"}, {"step": "free-zen", "id": "nemotron-3.5-lightning-free", "efforts": "unknown"}]},
+    {"model": "flint", "family": "recursive", "runs_on": [{"step": "free-zen", "id": "flint-40b-free", "efforts": "unknown"}]},
+    {"model": "iceman", "family": "opencode-stealth", "runs_on": [{"step": "free-zen", "id": "iceman-free", "efforts": "unknown"}]},
+    {"model": "seaglass", "family": "opencode-stealth", "runs_on": [{"step": "free-zen", "id": "seaglass-alpha-free", "efforts": "unknown"}]},
+    {"model": "tidepool", "family": "opencode-stealth", "runs_on": [{"step": "free-zen", "id": "tidepool-alpha-free", "efforts": "unknown"}]},
+    {"model": "openrouter-free", "family": "openrouter", "runs_on": [{"step": "free-router", "id": "openrouter", "efforts": "unknown"}]},
+    {"model": "qwen3:32b", "family": "alibaba", "runs_on": [{"step": "local", "efforts": "unknown"}]}
+  ],
   "profiles": {
     "cheap-research": {
       "description": "Read-only research and lookups on the cheapest subsidised models, with no tools attached.",

@@ -149,9 +149,9 @@ fn kill_switch() -> SetupCheck {
     base(
         "kill-switch",
         "kill-switch",
-        "The kill switch turns the hooks off",
-        "CRITIQUE_OFF=1 or the disabled flag in the per-machine critique configuration must make every hook a no-op at once.",
-        "Turn the kill switch off or on here, or fix the critique configuration file the detail names.",
+        "The critique hooks are turned on or off",
+        "The hooks are off unless CRITIQUE_ON=1 or the enabled flag in the per-machine critique configuration turns them on; CRITIQUE_OFF=1 or the disabled flag turn every hook off at once.",
+        "Turn the hooks on or off here, or fix the critique configuration file the detail names.",
     )
 }
 

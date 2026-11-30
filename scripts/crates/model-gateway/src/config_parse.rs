@@ -56,7 +56,8 @@ pub fn parse_defaults(raw: &Value) -> Result<GatewayConfig, GatewayError> {
     let settings = parse_settings(settings_raw)?;
     let known: BTreeSet<String> = models.iter().map(|entry| format!("{}:{}", entry.client, entry.model)).collect();
     let profiles = parse_profiles(object.get("profiles"), &known)?;
-    Ok(GatewayConfig { version: CONFIG_VERSION, clients, models, settings, disabled, profiles })
+    let chains = crate::chain_config::parse_chains(object, &clients)?;
+    Ok(GatewayConfig { version: CONFIG_VERSION, clients, models, settings, disabled, profiles, chains })
 }
 
 /// The prefix of the Pi clients that are a LiteLLM tier's route.
@@ -108,7 +109,7 @@ pub fn apply_override(config: &GatewayConfig, raw: &Value) -> Result<GatewayConf
     };
     let models = merge_models(&config.models, object.get("models"))?;
     let settings = merge_settings(&config.settings, object.get("settings"))?;
-    Ok(GatewayConfig { version: CONFIG_VERSION, clients, models, settings, disabled, profiles: config.profiles.clone() })
+    Ok(GatewayConfig { version: CONFIG_VERSION, clients, models, settings, disabled, profiles: config.profiles.clone(), chains: config.chains.clone() })
 }
 
 /// The shipped defaults with this machine's override applied over them. A
@@ -246,7 +247,7 @@ fn parse_plan_limits(raw: &Value, where_: &str) -> Result<Vec<PlanLimit>, Gatewa
 }
 
 /// Refuses a key a file may not name, so a machine file that misspells one learns it, rather than losing it.
-fn refuse_unknown_fields(raw: &Object, where_: &str, allowed: &[&str], what: &str) -> Result<(), GatewayError> {
+pub(crate) fn refuse_unknown_fields(raw: &Object, where_: &str, allowed: &[&str], what: &str) -> Result<(), GatewayError> {
     match raw.entries().into_iter().find(|(key, _)| !allowed.contains(key)) {
         None => Ok(()),
         Some((key, _)) => Err(invalid(format!("{where_}.{key} is not {what}; choose from {}", allowed.join(", ")))),
@@ -500,7 +501,7 @@ fn parse_disabled(raw: Option<&Value>) -> Result<Vec<String>, GatewayError> {
     }
 }
 
-fn require_strings(value: Option<&Value>, where_: &str) -> Result<Vec<String>, GatewayError> {
+pub(crate) fn require_strings(value: Option<&Value>, where_: &str) -> Result<Vec<String>, GatewayError> {
     let Some(Value::Arr(items)) = value else {
         return Err(invalid(format!("{where_} must be a list of non-empty strings")));
     };
@@ -514,14 +515,14 @@ fn require_strings(value: Option<&Value>, where_: &str) -> Result<Vec<String>, G
     Ok(strings)
 }
 
-fn require_string(value: Option<&Value>, where_: &str) -> Result<String, GatewayError> {
+pub(crate) fn require_string(value: Option<&Value>, where_: &str) -> Result<String, GatewayError> {
     match value {
         Some(Value::Str(text)) if !text.is_empty() => Ok(text.clone()),
         _ => Err(invalid(format!("{where_} must be a non-empty string"))),
     }
 }
 
-fn require_number(value: Option<&Value>, where_: &str) -> Result<f64, GatewayError> {
+pub(crate) fn require_number(value: Option<&Value>, where_: &str) -> Result<f64, GatewayError> {
     match value {
         Some(Value::Num(number)) if number.is_finite() => Ok(*number),
         _ => Err(invalid(format!("{where_} must be a number"))),
@@ -529,7 +530,7 @@ fn require_number(value: Option<&Value>, where_: &str) -> Result<f64, GatewayErr
 }
 
 /// The index of `value` in `allowed`, refused with the list when it is not one of them.
-fn require_one_of(value: Option<&Value>, allowed: &[&str], where_: &str) -> Result<usize, GatewayError> {
+pub(crate) fn require_one_of(value: Option<&Value>, allowed: &[&str], where_: &str) -> Result<usize, GatewayError> {
     match value {
         Some(Value::Str(text)) => match allowed.iter().position(|candidate| candidate == text) {
             Some(index) => Ok(index),
@@ -564,7 +565,7 @@ fn is_integer(number: f64) -> bool {
     number.fract() == 0.0 && number.is_finite()
 }
 
-fn invalid(message: impl Into<String>) -> GatewayError {
+pub(crate) fn invalid(message: impl Into<String>) -> GatewayError {
     GatewayError::new("invalid-config", message)
 }
 
