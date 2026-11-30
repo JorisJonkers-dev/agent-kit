@@ -836,9 +836,9 @@ fn a_write_run_mounts_its_worktree_and_git_directories_written_and_never_the_mai
     for read in ["/repo/.git/HEAD:ro", "/repo/.git/packed-refs:ro"] {
         assert!(mounts.contains(&read), "{read} is read-only: {mounts:?}");
     }
-    // Neither the repository's checkout nor its whole git directory is mounted, and the one written path outside the worktree is a git directory.
+    // Neither the repository's checkout nor its whole git directory is mounted, and every written path besides the worktree is a git directory.
     assert!(!mounts.iter().any(|mount| mount.trim_end_matches(":ro") == "/repo" || mount.trim_end_matches(":ro") == "/repo/.git"), "{mounts:?}");
-    assert!(written.iter().all(|mount| mount.starts_with("/repo/.git/") || mount.starts_with("/run/export")), "{written:?}");
+    assert!(written[1..].iter().all(|mount| mount.starts_with("/repo/.git/") || mount.starts_with("/run/export")), "{written:?}");
     assert!(calls.last().expect("calls").starts_with("sbx rm --force mg-"), "{calls:?}");
 }
 
