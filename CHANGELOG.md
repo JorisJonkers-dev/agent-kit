@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.25.1](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.25.0...v6.25.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **model-gateway:** let a capped metered step and an unverified effort run in a chain ([#1047](https://github.com/JorisJonkers-dev/agent-kit/issues/1047)) ([55a285a](https://github.com/JorisJonkers-dev/agent-kit/commit/55a285a800d924756c4f4c81df7d9afdc83c7659))
+
 ## [6.25.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.24.0...v6.25.0) (2026-11-30)
 
 
