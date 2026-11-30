@@ -480,10 +480,11 @@ fn prompt(toolset: &CriticToolset) -> crate::prompt::CriticPrompt {
     assemble_prompt(&sources, &[], "spec", &[], toolset)
 }
 
-/// Vibe as a critic in the sandbox sees it: it writes the export beside its packet copy and prints a journal.
+/// Vibe as a critic in the sandbox sees it: it writes the export beside its packet copy and prints a journal, the
+/// searches (each starting with a comma) before the answer, as a turn ends on its answer.
 pub fn vibing(searches: &str) -> Handler {
     let journal = format!(
-        r#"[{{"type":"message","role":"assistant","content":[{{"text":"```json\n{{\"findings\":[],\"no_findings_reason\":\"clean\"}}\n```"}}]}}{searches}]"#
+        r#"[{{"type":"message","role":"user","content":[{{"text":"review"}}]}}{searches},{{"type":"message","role":"assistant","content":[{{"text":"```json\n{{\"findings\":[],\"no_findings_reason\":\"clean\"}}\n```"}}]}}]"#
     );
     Box::new(move |command| {
         if command.command == "/opt/critique" {

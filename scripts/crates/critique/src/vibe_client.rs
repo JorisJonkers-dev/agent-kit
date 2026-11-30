@@ -17,6 +17,7 @@ use model_gateway::ports::ProcessResult;
 use model_gateway::run::{RunClient, RUN_CLIENTS};
 use model_gateway::text::{join, js_trim};
 use model_gateway::vibe_sign_in::{node_platform, vibe_signed_in};
+use std::collections::HashMap;
 
 /// The tools the runner's search server offers, as `domain/packet-search.ts` names them.
 const SEARCH_TOOLS: [&str; 3] = ["grep", "list", "symbol"];
@@ -272,25 +273,73 @@ pub(crate) fn js_string(value: Option<&Value>) -> String {
     }
 }
 
-/// The journal's entries, each as an object when it is one; none when stdout is not a JSON array.
-pub(crate) fn journal_entries(stdout: &str) -> Vec<Option<Object>> {
-    match parse(stdout) {
+/// The journal's entries, each as an object when it is one, or none when stdout is not a journal. A journal is either
+/// one JSON array (what `--output json` prints), or one JSON object per line (`--output streaming`, which the launch
+/// uses): CRLF line ends, blank lines and a missing final newline are fine, but one line that is not an object, or
+/// output that is both, is not a journal, so damaged output never passes for a shorter one. Vibe prints an entry only
+/// once it is completed; if an id is printed again anyway, only its last version counts, at the place it was first
+/// printed, so an early message printed again never replaces the answer after it.
+pub(crate) fn journal_entries(stdout: &str) -> Option<Vec<Option<Object>>> {
+    let entries = match parse(stdout) {
         Ok(Value::Arr(items)) => items.iter().map(|item| item.as_object().cloned()).collect(),
-        _ => Vec::new(),
-    }
+        _ => entries_by_line(stdout)?.into_iter().map(Some).collect(),
+    };
+    Some(last_versions(entries))
 }
 
-/// The text of the journal's last assistant message: its text parts joined, every other part empty.
+/// The objects of a stream with one on each line, none when a line is not an object.
+fn entries_by_line(stdout: &str) -> Option<Vec<Object>> {
+    let lines: Vec<&str> = stdout.split('\n').map(|line| line.trim_end_matches('\r')).filter(|line| !line.trim().is_empty()).collect();
+    lines.into_iter().map(|line| parse(line).ok().and_then(|entry| entry.as_object().cloned())).collect()
+}
+
+/// The entries with each id once: its last version, at its first place. Entries without an id are all kept.
+fn last_versions(entries: Vec<Option<Object>>) -> Vec<Option<Object>> {
+    let mut places: HashMap<String, usize> = HashMap::new();
+    let mut kept: Vec<Option<Object>> = Vec::new();
+    for entry in entries {
+        let id = entry.as_ref().and_then(|entry| entry.get("id")).and_then(Value::as_str).map(str::to_string);
+        match id.as_ref().and_then(|id| places.get(id)) {
+            Some(place) => kept[*place] = entry,
+            None => {
+                places.extend(id.map(|id| (id, kept.len())));
+                kept.push(entry);
+            }
+        }
+    }
+    kept
+}
+
+/// Whether a journal entry is of this `type`.
+fn is_type(entry: &Object, kind: &str) -> bool {
+    entry.get("type").and_then(Value::as_str) == Some(kind)
+}
+
+/// Whether the message is finished: Vibe prints an entry once its `generationStatus` is `completed`, and a message that
+/// carries an `outcome` must be `committed` (a draft a hook sent back, or an interrupted answer, is `discarded`). A
+/// message without either, as in older arrays, counts as finished.
+fn is_finished(message: &Object) -> bool {
+    let status_ok = match message.get("generationStatus") {
+        None | Some(Value::Null) => true,
+        Some(status) => status.as_str() == Some("completed"),
+    };
+    let outcome_ok = match message.get("outcome") {
+        None | Some(Value::Null) => true,
+        Some(outcome) => outcome.as_object().and_then(|outcome| outcome.get("type")).and_then(Value::as_str) == Some("committed"),
+    };
+    status_ok && outcome_ok
+}
+
+/// The text of the journal's last assistant message: its text parts joined, every other part empty. The message must be
+/// the last entry (a turn ends on the model's answer, after any tool call it made, so a later call or message means the
+/// output stops before the answer; a `reasoning` entry may follow) and must be finished.
 fn final_assistant_text(stdout: &str) -> Option<String> {
-    let entries = journal_entries(stdout);
-    let last = entries.iter().rev().find_map(|entry| {
-        entry.as_ref().filter(|entry| {
-            entry.get("type").and_then(Value::as_str) == Some("message")
-                && entry.get("role").and_then(Value::as_str) == Some("assistant")
-        })
-    })?;
-    let content = last.get("content")?;
-    let Value::Arr(parts) = content else {
+    let entries = journal_entries(stdout)?;
+    let last = entries.iter().rev().find(|entry| entry.as_ref().is_none_or(|entry| !is_type(entry, "reasoning")))?.as_ref()?;
+    if !is_type(last, "message") || last.get("role").and_then(Value::as_str) != Some("assistant") || !is_finished(last) {
+        return None;
+    }
+    let Value::Arr(parts) = last.get("content")? else {
         return None;
     };
     let text = parts
