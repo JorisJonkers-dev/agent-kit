@@ -2,7 +2,7 @@
 //! proof's problems. The expected text is the node runner's, copied from `domain/critic-tools.ts`.
 
 use crate::critic_tools::{
-    gateway_problems, pi_search_tool, read_tool, tool_names, tools_section, CriticToolset, SearchServerLaunch, ToolCall, AGY_TOOLS,
+    gateway_problems, opencode_search_tool, pi_search_tool, read_tool, tool_names, tools_section, CriticToolset, SearchServerLaunch, ToolCall, AGY_TOOLS,
     GATEWAY_PROOF, READ_ONLY_TOOLSET, VIBE_SEARCH_SERVER,
 };
 use crate::packet_search::{default_search_limits, SearchLimits, SearchToolName, SEARCH_TOOLS};
@@ -204,4 +204,26 @@ fn a_gateway_that_was_not_tried_or_did_not_search_says_which() {
             "mcp_packet.grep did not complete through run_typescript",
         ]
     );
+}
+
+fn opencode_search(search: &[SearchToolName]) -> CriticToolset {
+    CriticToolset::OpenCodeSearch {
+        search: search.to_vec(),
+        limits: default_search_limits(),
+        server: SearchServerLaunch { command: "critique".to_string(), args: vec!["search".to_string()] },
+    }
+}
+
+#[test]
+fn an_opencode_critic_has_its_own_read_tools_and_those_of_the_server_by_opencode_names() {
+    assert_eq!(tool_names(&CriticToolset::OpenCode), ["read", "grep", "glob"]);
+    assert_eq!(tool_names(&opencode_search(&[SearchToolName::Grep, SearchToolName::Symbol])), ["read", "grep", "glob", "packet_grep", "packet_symbol"]);
+    assert_eq!(opencode_search_tool(SearchToolName::List), "packet_list");
+    assert_eq!((read_tool(&CriticToolset::OpenCode), read_tool(&opencode_search(&[SearchToolName::Grep]))), ("read", "read"));
+    let alone = tools_section(&CriticToolset::OpenCode);
+    assert!(alone.starts_with("# Tools\n\nYour tools read and search your working directory: `read` reads one file, `grep` searches the contents of files and `glob` finds files by a glob."), "{alone}");
+    assert!(!alone.contains("packet_"), "{alone}");
+    let section = tools_section(&opencode_search(&[SearchToolName::Grep, SearchToolName::List]));
+    assert!(section.contains("are called by name: `packet_grep`, `packet_list`. An answer holds at most 50 matches and 8192 bytes;"), "{section}");
+    assert!(section.ends_with("calling them only wastes your turns."), "{section}");
 }

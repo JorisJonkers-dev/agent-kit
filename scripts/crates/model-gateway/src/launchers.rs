@@ -572,7 +572,7 @@ fn opencode_read(stdout: &str, _exported: Option<&Value>) -> ClientOutput {
 }
 
 static OPENCODE: ClientLauncher = ClientLauncher {
-    extras: &["env", "network_allow", "tools"],
+    extras: &["env", "mcp_servers", "network_allow", "tools"],
     sandboxed_extras: &[],
     protected_env: &OPENCODE_PROTECTED_ENV,
     command: opencode_command,

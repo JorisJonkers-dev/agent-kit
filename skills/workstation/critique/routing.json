@@ -15,77 +15,67 @@
       "family": "anthropic",
       "gateway": { "client": "claude", "model": "claude-sonnet-5-5" }
     },
-    "pi-paid-mistral-small": {
-      "kind": "pi",
-      "provider": "litellm-paid",
-      "model": "paid/mistral-small",
+    "opencode-paid-mistral-small": {
+      "kind": "opencode",
+      "model": "litellm-vibe-api/mistral-small",
       "family": "mistral",
       "data_scope": "any"
     },
-    "pi-paid-mistral-large": {
-      "kind": "pi",
-      "provider": "litellm-paid",
-      "model": "paid/mistral-large-4",
+    "opencode-paid-mistral-large": {
+      "kind": "opencode",
+      "model": "litellm-vibe-api/mistral-large-4",
       "family": "mistral",
       "data_scope": "any"
     },
-    "pi-paid-glm": {
-      "kind": "pi",
-      "provider": "litellm-paid",
-      "model": "paid/glm-5.3",
+    "opencode-paid-glm": {
+      "kind": "opencode",
+      "model": "litellm-vibe-api/glm-5.3",
       "family": "zhipu",
       "data_scope": "any"
     },
-    "pi-paid-glm-flash": {
-      "kind": "pi",
-      "provider": "litellm-paid",
-      "model": "paid/glm-5.3-flash",
+    "opencode-paid-glm-flash": {
+      "kind": "opencode",
+      "model": "litellm-opencode-go/glm-5.3-flash",
       "family": "zhipu",
       "data_scope": "any"
     },
-    "pi-paid-deepseek-flash": {
-      "kind": "pi",
-      "provider": "litellm-paid",
-      "model": "paid/deepseek-v4.1-flash",
+    "opencode-paid-deepseek-flash": {
+      "kind": "opencode",
+      "model": "litellm-opencode-go/deepseek-v4.1-flash",
       "family": "deepseek",
       "data_scope": "any"
     },
-    "pi-free-gemini-flash": {
-      "kind": "pi",
-      "provider": "litellm-free",
-      "model": "free/gemini-3.6-flash",
+    "opencode-free-gemini-flash": {
+      "kind": "opencode",
+      "model": "litellm-free/free/gemini-3.6-flash",
       "family": "google",
       "data_scope": "public",
       "free": true
     },
-    "pi-free-nemotron-ultra": {
-      "kind": "pi",
-      "provider": "litellm-free",
-      "model": "free/nemotron-3-ultra-550b-a55b",
+    "opencode-free-nemotron-ultra": {
+      "kind": "opencode",
+      "model": "litellm-free/free/nemotron-3-ultra-550b-a55b",
       "family": "nvidia",
       "data_scope": "public",
       "free": true
     },
-    "pi-free-gemma": {
-      "kind": "pi",
-      "provider": "litellm-free",
-      "model": "free/gemma-4-31b-it",
+    "opencode-free-gemma": {
+      "kind": "opencode",
+      "model": "litellm-free/free/gemma-4-31b-it",
       "family": "google",
       "data_scope": "public",
       "free": true
     },
-    "pi-free-north-mini-code": {
-      "kind": "pi",
-      "provider": "litellm-free",
-      "model": "free/north-mini-code",
+    "opencode-free-north-mini-code": {
+      "kind": "opencode",
+      "model": "litellm-free/free/north-mini-code",
       "family": "cohere",
       "data_scope": "public",
       "free": true
     },
-    "pi-free-beam": {
-      "kind": "pi",
-      "provider": "litellm-free",
-      "model": "free/beam-1.0-501b-a23b",
+    "opencode-free-beam": {
+      "kind": "opencode",
+      "model": "opencode/beam-free",
       "family": "reflection",
       "data_scope": "public",
       "free": true
@@ -192,9 +182,9 @@
     "merge_commits": 50
   },
   "fallbacks": {
-    "agy-gemini-flash-high": ["pi-paid-glm-flash", "pi-free-gemini-flash"],
-    "pi-free-nemotron-ultra": ["pi-free-north-mini-code"],
-    "pi-free-gemma": ["pi-free-beam"]
+    "agy-gemini-flash-high": ["opencode-paid-glm-flash", "opencode-free-gemini-flash"],
+    "opencode-free-nemotron-ultra": ["opencode-free-north-mini-code"],
+    "opencode-free-gemma": ["opencode-free-beam"]
   },
   "packet": {
     "cap_bytes": 153600,
@@ -213,14 +203,14 @@
       "distinct_families": true,
       "free": [
         {
-          "client": "pi-free-nemotron-ultra",
+          "client": "opencode-free-nemotron-ultra",
           "role": "gap-critic",
           "lenses": ["unasked-questions"],
           "max_price_usd": 0.05,
           "time_limit_s": 1800
         },
         {
-          "client": "pi-free-gemma",
+          "client": "opencode-free-gemma",
           "role": "gap-critic",
           "lenses": ["unasked-questions", "failure-modes"],
           "max_price_usd": 0.05,
@@ -245,7 +235,7 @@
       ],
       "base": [
         {
-          "client": "pi-paid-mistral-small",
+          "client": "opencode-paid-mistral-small",
           "role": "gap-critic",
           "lenses": ["unasked-questions"],
           "max_price_usd": 0.9,
@@ -261,7 +251,7 @@
       ],
       "adr": [
         {
-          "client": "pi-paid-deepseek-flash",
+          "client": "opencode-paid-deepseek-flash",
           "role": "adr-reviewer",
           "lenses": ["adr-record"],
           "max_price_usd": 0.9,
@@ -270,7 +260,7 @@
       ],
       "deep": [
         {
-          "client": "pi-paid-glm-flash",
+          "client": "opencode-paid-glm-flash",
           "role": "gap-critic",
           "lenses": ["integration"],
           "max_price_usd": 0.9,
@@ -301,14 +291,14 @@
       "distinct_families": true,
       "free": [
         {
-          "client": "pi-free-nemotron-ultra",
+          "client": "opencode-free-nemotron-ultra",
           "role": "spec-redteam",
           "lenses": ["fidelity", "testability"],
           "max_price_usd": 0.05,
           "time_limit_s": 1800
         },
         {
-          "client": "pi-free-gemma",
+          "client": "opencode-free-gemma",
           "role": "spec-redteam",
           "lenses": ["failure-modes", "security"],
           "max_price_usd": 0.05,
@@ -333,7 +323,7 @@
       ],
       "base": [
         {
-          "client": "pi-paid-mistral-small",
+          "client": "opencode-paid-mistral-small",
           "role": "spec-redteam",
           "lenses": ["fidelity", "testability"],
           "max_price_usd": 1.5,
@@ -349,14 +339,14 @@
       ],
       "deep": [
         {
-          "client": "pi-paid-glm-flash",
+          "client": "opencode-paid-glm-flash",
           "role": "spec-redteam",
           "lenses": ["integration", "operability"],
           "max_price_usd": 1.5,
           "time_limit_s": 900
         },
         {
-          "client": "pi-paid-deepseek-flash",
+          "client": "opencode-paid-deepseek-flash",
           "role": "spec-redteam",
           "lenses": ["simplicity", "fidelity"],
           "max_price_usd": 1.5,
@@ -388,7 +378,7 @@
       "distinct_families": true,
       "free": [
         {
-          "client": "pi-free-nemotron-ultra",
+          "client": "opencode-free-nemotron-ultra",
           "role": "ticket-linter",
           "lenses": ["testability"],
           "max_price_usd": 0.05,
@@ -413,7 +403,7 @@
       ],
       "base": [
         {
-          "client": "pi-paid-deepseek-flash",
+          "client": "opencode-paid-deepseek-flash",
           "role": "ticket-linter",
           "lenses": ["testability"],
           "max_price_usd": 3,
@@ -422,7 +412,7 @@
       ],
       "deep": [
         {
-          "client": "pi-paid-mistral-small",
+          "client": "opencode-paid-mistral-small",
           "role": "ticket-linter",
           "lenses": ["simplicity"],
           "max_price_usd": 3,
@@ -455,14 +445,14 @@
       "distinct_families": true,
       "free": [
         {
-          "client": "pi-free-nemotron-ultra",
+          "client": "opencode-free-nemotron-ultra",
           "role": "diff-reviewer",
           "lenses": ["spec-conformance", "failure-modes", "security"],
           "max_price_usd": 0.05,
           "time_limit_s": 1800
         },
         {
-          "client": "pi-free-gemma",
+          "client": "opencode-free-gemma",
           "role": "diff-reviewer",
           "lenses": ["standards"],
           "max_price_usd": 0.05,
@@ -494,7 +484,7 @@
           "time_limit_s": 720
         },
         {
-          "client": "pi-paid-glm-flash",
+          "client": "opencode-paid-glm-flash",
           "role": "diff-reviewer",
           "lenses": ["standards"],
           "max_price_usd": 1.5,
@@ -503,7 +493,7 @@
       ],
       "deep": [
         {
-          "client": "pi-paid-mistral-small",
+          "client": "opencode-paid-mistral-small",
           "role": "diff-reviewer",
           "lenses": ["integration"],
           "max_price_usd": 1.5,
@@ -519,14 +509,14 @@
       "distinct_families": true,
       "free": [
         {
-          "client": "pi-free-nemotron-ultra",
+          "client": "opencode-free-nemotron-ultra",
           "role": "feature-reviewer",
           "lenses": ["integration"],
           "max_price_usd": 0.05,
           "time_limit_s": 1800
         },
         {
-          "client": "pi-free-gemma",
+          "client": "opencode-free-gemma",
           "role": "feature-reviewer",
           "lenses": ["failure-modes"],
           "max_price_usd": 0.05,
@@ -551,7 +541,7 @@
       ],
       "base": [
         {
-          "client": "pi-paid-mistral-small",
+          "client": "opencode-paid-mistral-small",
           "role": "feature-reviewer",
           "lenses": ["integration"],
           "max_price_usd": 3,
@@ -567,14 +557,14 @@
       ],
       "deep": [
         {
-          "client": "pi-paid-glm-flash",
+          "client": "opencode-paid-glm-flash",
           "role": "feature-reviewer",
           "lenses": ["operability"],
           "max_price_usd": 3,
           "time_limit_s": 1080
         },
         {
-          "client": "pi-paid-deepseek-flash",
+          "client": "opencode-paid-deepseek-flash",
           "role": "feature-reviewer",
           "lenses": ["simplicity"],
           "max_price_usd": 3,
@@ -589,14 +579,14 @@
       "distinct_families": true,
       "free": [
         {
-          "client": "pi-free-nemotron-ultra",
+          "client": "opencode-free-nemotron-ultra",
           "role": "plan-critic",
           "lenses": ["incremental-safety"],
           "max_price_usd": 0.05,
           "time_limit_s": 1800
         },
         {
-          "client": "pi-free-gemma",
+          "client": "opencode-free-gemma",
           "role": "plan-critic",
           "lenses": ["evidence-anchoring"],
           "max_price_usd": 0.05,
@@ -625,7 +615,7 @@
       ],
       "base": [
         {
-          "client": "pi-paid-deepseek-flash",
+          "client": "opencode-paid-deepseek-flash",
           "role": "plan-critic",
           "lenses": [
             "incremental-safety"
@@ -634,7 +624,7 @@
           "time_limit_s": 900
         },
         {
-          "client": "pi-paid-mistral-small",
+          "client": "opencode-paid-mistral-small",
           "role": "plan-critic",
           "lenses": [
             "evidence-anchoring"
@@ -645,7 +635,7 @@
       ],
       "deep": [
         {
-          "client": "pi-paid-glm-flash",
+          "client": "opencode-paid-glm-flash",
           "role": "plan-critic",
           "lenses": [
             "coupling",
@@ -682,14 +672,14 @@
       "distinct_families": true,
       "free": [
         {
-          "client": "pi-free-nemotron-ultra",
+          "client": "opencode-free-nemotron-ultra",
           "role": "architecture-critic",
           "lenses": ["dependency-direction", "coupling"],
           "max_price_usd": 0.05,
           "time_limit_s": 1800
         },
         {
-          "client": "pi-free-gemma",
+          "client": "opencode-free-gemma",
           "role": "architecture-critic",
           "lenses": ["domain-language", "aggregates"],
           "max_price_usd": 0.05,
@@ -732,7 +722,7 @@
           "time_limit_s": 900
         },
         {
-          "client": "pi-paid-mistral-small",
+          "client": "opencode-paid-mistral-small",
           "role": "architecture-critic",
           "lenses": [
             "domain-language",
@@ -744,7 +734,7 @@
       ],
       "deep": [
         {
-          "client": "pi-paid-glm-flash",
+          "client": "opencode-paid-glm-flash",
           "role": "architecture-critic",
           "lenses": [
             "test-seams",
@@ -754,7 +744,7 @@
           "time_limit_s": 900
         },
         {
-          "client": "pi-paid-deepseek-flash",
+          "client": "opencode-paid-deepseek-flash",
           "role": "decision-recoverer",
           "lenses": [],
           "max_price_usd": 1.5,
@@ -772,14 +762,14 @@
       "distinct_families": true,
       "free": [
         {
-          "client": "pi-free-nemotron-ultra",
+          "client": "opencode-free-nemotron-ultra",
           "role": "decision-recoverer",
           "lenses": [],
           "max_price_usd": 0.05,
           "time_limit_s": 1800
         },
         {
-          "client": "pi-free-gemma",
+          "client": "opencode-free-gemma",
           "role": "decision-recoverer",
           "lenses": [],
           "max_price_usd": 0.05,
@@ -804,14 +794,14 @@
       ],
       "base": [
         {
-          "client": "pi-paid-deepseek-flash",
+          "client": "opencode-paid-deepseek-flash",
           "role": "decision-recoverer",
           "lenses": [],
           "max_price_usd": 1.5,
           "time_limit_s": 900
         },
         {
-          "client": "pi-paid-mistral-small",
+          "client": "opencode-paid-mistral-small",
           "role": "decision-recoverer",
           "lenses": [],
           "max_price_usd": 1.5,
@@ -826,14 +816,14 @@
       "distinct_families": true,
       "free": [
         {
-          "client": "pi-free-nemotron-ultra",
+          "client": "opencode-free-nemotron-ultra",
           "role": "adr-reviewer",
           "lenses": ["adr-record"],
           "max_price_usd": 0.05,
           "time_limit_s": 1800
         },
         {
-          "client": "pi-free-gemma",
+          "client": "opencode-free-gemma",
           "role": "adr-reviewer",
           "lenses": ["decision-log"],
           "max_price_usd": 0.05,
@@ -858,7 +848,7 @@
       ],
       "base": [
         {
-          "client": "pi-paid-mistral-small",
+          "client": "opencode-paid-mistral-small",
           "role": "adr-reviewer",
           "lenses": ["adr-record"],
           "max_price_usd": 1.5,
@@ -874,7 +864,7 @@
       ],
       "deep": [
         {
-          "client": "pi-paid-glm-flash",
+          "client": "opencode-paid-glm-flash",
           "role": "adr-reviewer",
           "lenses": ["adr-record", "decision-log"],
           "max_price_usd": 1.5,

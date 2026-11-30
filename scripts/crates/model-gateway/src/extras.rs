@@ -7,12 +7,15 @@
 
 use std::collections::BTreeMap;
 
-/// One MCP server a run attaches to its client.
+/// One MCP server a run attaches to its client: a program the client starts (`command` and `args`), or, when `url`
+/// is set, a server already listening there, which a client in a sandbox reaches because no sandbox image holds the
+/// program.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AttachedServer {
     pub name: String,
     pub command: String,
     pub args: Vec<String>,
+    pub url: Option<String>,
 }
 
 /// The sandbox profiles a launcher maps to its client's own flags.

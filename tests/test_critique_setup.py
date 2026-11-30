@@ -196,10 +196,10 @@ def test_setup_installs_check_tickets_beside_the_shared_skill_in_every_agent_hom
 def test_shipped_routing_defines_the_tickets_stage() -> None:
     tickets = json.loads(ROUTING.read_text())["stages"]["tickets"]
     assert [(s["client"], s["role"], s["lenses"], s["max_price_usd"], s["time_limit_s"]) for s in tickets["base"]] == [
-        ("pi-paid-deepseek-flash", "ticket-linter", ["testability"], 3, 900)
+        ("opencode-paid-deepseek-flash", "ticket-linter", ["testability"], 3, 900)
     ]
     assert [(s["client"], s["role"], s["lenses"], s["max_price_usd"], s["time_limit_s"]) for s in tickets["deep"]] == [
-        ("pi-paid-mistral-small", "ticket-linter", ["simplicity"], 3, 900)
+        ("opencode-paid-mistral-small", "ticket-linter", ["simplicity"], 3, 900)
     ]
     assert tickets["ticket_size"] == {"max_modules": 5, "max_criteria": 8}
     assert (KIT_ROOT / "skills" / "workstation" / "critique" / "roles" / "ticket-linter.md").is_file()
@@ -209,43 +209,44 @@ def _slots(stage: dict) -> list[str]:
     return [slot["client"] for roster in ("base", "deep") for slot in stage.get(roster, [])]
 
 
-def test_shipped_routing_puts_pi_critics_over_litellm_in_every_base_and_deep_slot() -> None:
-    """#737: every stage's base and deep critics are Pi clients on a LiteLLM route (or agy), spread over at
-    least three model families, and no fallback reaches a Vibe login: the Vibe CLI runs only when routing names it."""
+def test_shipped_routing_puts_opencode_critics_in_every_base_and_deep_slot() -> None:
+    """Every stage's base and deep critics are OpenCode clients (or agy), spread over at least three model
+    families, and no fallback reaches a Vibe login: the Vibe CLI runs only when routing names it."""
     routing = json.loads(ROUTING.read_text())
     clients = routing["clients"]
     for name, stage in routing["stages"].items():
         slots = _slots(stage)
         assert slots, name
-        assert {clients[c]["kind"] for c in slots} <= {"pi", "agy"}, f"{name} routes a Vibe login first: {slots}"
+        assert {clients[c]["kind"] for c in slots} <= {"opencode", "agy"}, f"{name} routes a Vibe login first: {slots}"
         families = [clients[c]["family"] for c in slots]
         assert len(set(families)) == len(families), f"{name} repeats a family: {families}"
         assert stage["distinct_families"] is True, name
-    pi = {name: c for name, c in clients.items() if c["kind"] == "pi"}
-    assert len({c["family"] for c in pi.values()}) >= 3
-    assert all(c["provider"].startswith("litellm-") for c in pi.values())
-    # The paid/ chain tries the subscriptions in order itself, so a paid client has no fallback behind it.
-    for name in ("pi-paid-mistral-small", "pi-paid-glm-flash", "pi-paid-deepseek-flash"):
+    opencode = {name: c for name, c in clients.items() if c["kind"] == "opencode"}
+    assert len({c["family"] for c in opencode.values()}) >= 3
+    assert not [name for name, c in clients.items() if c["kind"] == "pi"], "a Pi critic is shipped"
+    # Only the routes an OpenCode critic may use: never a Vibe plan account (litellm-vibe, litellm-vibe-study).
+    providers = {"litellm-opencode-go", "litellm-vibe-api", "litellm-free", "opencode"}
+    assert all(c["model"].split("/")[0] in providers for c in opencode.values())
+    # The route tries its accounts in order itself, so a paid client has no fallback behind it.
+    for name in ("opencode-paid-mistral-small", "opencode-paid-glm-flash", "opencode-paid-deepseek-flash"):
         behind = routing["fallbacks"].get(name, [])
-        assert all(clients[c]["kind"] == "pi" for c in behind), f"{name} falls back off Pi: {behind}"
+        assert all(clients[c]["kind"] == "opencode" for c in behind), f"{name} falls back off OpenCode: {behind}"
     assert not [c for names in routing["fallbacks"].values() for c in names if clients[c]["kind"] == "vibe"]
     assert any(clients[c]["kind"] == "agy" for stage in routing["stages"].values() for c in _slots(stage))
 
 
-def test_every_pi_client_names_its_routes_data_scope_and_no_public_one_leads_a_slot() -> None:
-    """A client on a `data_scope: public` route (public, openrouter) never reviews a private repository, so the
-    runner needs the scope in routing; it has to be the one routes.json gives the route, and a public client
-    only ever sits behind another client as a fallback."""
+def test_every_opencode_client_names_its_data_scope_and_no_public_one_leads_a_slot() -> None:
+    """A free model is for public material alone, so a client on one never reviews a private repository, and a
+    public client only ever sits behind another client as a fallback or in a free roster."""
     routing = json.loads(ROUTING.read_text())
-    routes = json.loads((KIT_ROOT / "registry" / "generated" / "litellm" / "routes.json").read_text())["routes"]
-    scope = {f"litellm-{route['agent']}": "public" if route["data_scope"] == "public" else "any" for route in routes}
     leading = {c for stage in routing["stages"].values() for c in _slots(stage)}
     public = []
     for name, client in routing["clients"].items():
-        if client["kind"] != "pi":
+        if client["kind"] != "opencode":
             continue
-        expected = scope[client["provider"]]
-        assert client["data_scope"] == expected, f"{name}: {client['provider']} is {expected}"
+        free = client["model"].startswith(("litellm-free/free/", "opencode/"))
+        assert client["data_scope"] == ("public" if free else "any"), name
+        assert client.get("free", False) is free, name
         if client["data_scope"] == "public":
             public.append(name)
             assert name not in leading, f"{name} is public-only and leads a slot"
@@ -281,10 +282,10 @@ def test_shipped_routing_defines_the_adr_review_stage_outside_the_antigravity_re
     routing = json.loads(ROUTING.read_text())
     review = routing["stages"]["adr-review"]
     assert [(s["client"], s["max_price_usd"]) for s in review["base"]] == [
-        ("pi-paid-mistral-small", 1.5),
+        ("opencode-paid-mistral-small", 1.5),
         ("agy-gemini-flash-high", 1.5),
     ]
-    assert [s["client"] for s in review["deep"]] == ["pi-paid-glm-flash"]
+    assert [s["client"] for s in review["deep"]] == ["opencode-paid-glm-flash"]
     assert review["depth_signals"]["thresholds"] == {"adrs": 10}
     assert review["depth_signals"]["risk_terms"] == routing["stages"]["spec"]["depth_signals"]["risk_terms"]
     assert "adr-review" not in routing["antigravity_quota"]["reserved_stages"]
@@ -531,11 +532,11 @@ def test_shipped_routing_defines_the_ticket_review_stage() -> None:
     # Two axes of the code review, each its own critic from its own family (#797): Spec and Standards.
     assert [(s["client"], s["role"], s["lenses"], s["max_price_usd"], s["time_limit_s"]) for s in review["base"]] == [
         ("agy-gemini-flash-high", "diff-reviewer", ["spec-conformance", "failure-modes", "security"], 1.5, 720),
-        ("pi-paid-glm-flash", "diff-reviewer", ["standards"], 1.5, 720),
+        ("opencode-paid-glm-flash", "diff-reviewer", ["standards"], 1.5, 720),
     ]
     for lens in ("spec-conformance", "standards"):
         assert (KIT_ROOT / "skills" / "workstation" / "critique" / "lenses" / f"{lens}.md").is_file()
-    assert [(s["client"], s["role"]) for s in review["deep"]] == [("pi-paid-mistral-small", "diff-reviewer")]
+    assert [(s["client"], s["role"]) for s in review["deep"]] == [("opencode-paid-mistral-small", "diff-reviewer")]
     assert review["depth_signals"]["thresholds"] == {"changed_lines": 600, "risk_path_hits": 3}
     assert (KIT_ROOT / "skills" / "workstation" / "critique" / "roles" / "diff-reviewer.md").is_file()
 

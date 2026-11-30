@@ -27,7 +27,7 @@ pub fn vibe_extras(agent: &str, search: Option<(&[SearchToolName], &SearchServer
         agent: Some(agent.to_string()),
         disable_home_mcp: Some(true),
         env: Some(BTreeMap::from([("VIBE_ENABLE_CONNECTORS".to_string(), "false".to_string())])),
-        mcp_servers: Some(vec![AttachedServer { name: VIBE_SEARCH_SERVER.to_string(), command: server.command.clone(), args: server.args.clone() }]),
+        mcp_servers: Some(vec![AttachedServer { name: VIBE_SEARCH_SERVER.to_string(), command: server.command.clone(), args: server.args.clone(), url: None }]),
         tools: Some(tools),
         ..RunExtras::default()
     }

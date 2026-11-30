@@ -105,12 +105,12 @@ def test_shipped_routing_follows_the_architecture_review_roster() -> None:
     base = [(slot["client"], slot["role"], slot["lenses"]) for slot in stage["base"]]
     assert base == [
         ("agy-gemini-flash-high", "architecture-critic", ["dependency-direction", "coupling"]),
-        ("pi-paid-mistral-small", "architecture-critic", ["domain-language", "aggregates"]),
+        ("opencode-paid-mistral-small", "architecture-critic", ["domain-language", "aggregates"]),
     ]
     deep = [(slot["client"], slot["role"], slot["lenses"]) for slot in stage["deep"]]
     assert deep == [
-        ("pi-paid-glm-flash", "architecture-critic", ["test-seams", "quality-scenarios"]),
-        ("pi-paid-deepseek-flash", "decision-recoverer", []),
+        ("opencode-paid-glm-flash", "architecture-critic", ["test-seams", "quality-scenarios"]),
+        ("opencode-paid-deepseek-flash", "decision-recoverer", []),
     ]
     assert stage["distinct_families"] is True
     assert stage["depth_signals"]["thresholds"] == {"source_lines": 20000, "context_maps": 0}

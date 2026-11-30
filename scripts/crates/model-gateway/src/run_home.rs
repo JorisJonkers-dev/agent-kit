@@ -15,6 +15,7 @@
 //!
 //! Every home has a `tmp` directory, which `TMPDIR` names: a confined client may write nowhere else.
 
+use crate::extras::AttachedServer;
 use crate::json::{self, Value};
 use crate::launchers::LaunchPaths;
 use crate::ports::Files;
@@ -119,7 +120,7 @@ const OPENCODE_READ_ACTIONS: [&str; 5] = ["read", "grep", "glob", "webfetch", "w
 /// the tools that act outside the run (a shell, code execution, subagents, a path outside the working
 /// directory) are denied last, since the last rule that matches wins. A read-only run also denies `edit`, which
 /// covers `write`, `edit` and `patch`. The v1 `permission` and `tools` keys say the same, for an OpenCode that
-/// reads them in place of `permissions`. No `mcp` key is written: the run's home declares no server.
+/// reads them in place of `permissions`. No `mcp` key is written: the run's home declares no server unless the caller attaches one.
 pub fn opencode_config(mode: Option<RunMode>, provider: Option<(&str, Value)>) -> Value {
     opencode_config_with(mode, provider, true)
 }
@@ -140,6 +141,13 @@ pub fn opencode_config_with(mode: Option<RunMode>, provider: Option<(&str, Value
 /// `opencode_config_with`, with the tools a caller names (`extras.tools`) as the only read actions granted: a run that
 /// is to see inline content alone names `read` and gets no `webfetch`, `websearch`, `grep` or `glob`.
 pub fn opencode_config_scoped(mode: Option<RunMode>, provider: Option<(&str, Value)>, web_search: bool, tools: Option<&[String]>) -> Value {
+    opencode_config_attached(mode, provider, web_search, tools, &[])
+}
+
+/// `opencode_config_scoped`, with the MCP servers a caller attaches (`extras.mcp_servers`): each is declared under `mcp`
+/// and its tools (OpenCode names them `<server>_<tool>`) are the only ones of any server that are allowed. A run that
+/// attaches none declares no server.
+pub fn opencode_config_attached(mode: Option<RunMode>, provider: Option<(&str, Value)>, web_search: bool, tools: Option<&[String]>, servers: &[AttachedServer]) -> Value {
     let write = mode == Some(RunMode::Write);
     let granted: Vec<&str> = OPENCODE_READ_ACTIONS
         .iter()
@@ -147,8 +155,9 @@ pub fn opencode_config_scoped(mode: Option<RunMode>, provider: Option<(&str, Val
         .filter(|action| web_search || *action != "websearch")
         .filter(|action| tools.is_none_or(|named| named.iter().any(|tool| tool == action)))
         .collect();
+    let attached: Vec<String> = servers.iter().map(|server| format!("{}_*", server.name)).collect();
     let mut rules = vec![rule("*", "deny")];
-    rules.extend(granted.iter().map(|action| rule(action, "allow")));
+    rules.extend(granted.iter().copied().chain(attached.iter().map(String::as_str)).map(|action| rule(action, "allow")));
     if write {
         rules.push(rule("edit", "allow"));
     }
@@ -158,7 +167,7 @@ pub fn opencode_config_scoped(mode: Option<RunMode>, provider: Option<(&str, Val
     }
     rules.extend(denied.into_iter().map(|action| rule(action, "deny")));
     let mut permission = vec![("*", Value::str("deny"))];
-    permission.extend(granted.iter().map(|action| (*action, Value::str("allow"))));
+    permission.extend(granted.iter().copied().chain(attached.iter().map(String::as_str)).map(|action| (action, Value::str("allow"))));
     permission.extend([("edit", Value::str(if write { "allow" } else { "deny" })), ("bash", Value::str("deny")), ("external_directory", Value::str("deny")), ("task", Value::str("deny"))]);
     // The v1 `tools` map agrees with `permission`: the edit tools are on for a writing run and off otherwise.
     let mut tools = vec![("bash", Value::Bool(false)), ("task", Value::Bool(false))];
@@ -177,7 +186,22 @@ pub fn opencode_config_scoped(mode: Option<RunMode>, provider: Option<(&str, Val
     if let Some((name, entry)) = provider {
         members.push(("provider", json::object(vec![(name, entry)])));
     }
+    if !servers.is_empty() {
+        members.push(("mcp", json::object(servers.iter().map(|server| (server.name.as_str(), mcp_entry(server))).collect())));
+    }
     json::object(members)
+}
+
+/// One attached server as OpenCode's `mcp` config declares it: a `remote` one at its url, or a `local` one as the
+/// command line that starts it.
+fn mcp_entry(server: &AttachedServer) -> Value {
+    match &server.url {
+        Some(url) => json::object(vec![("type", Value::str("remote")), ("url", Value::str(url)), ("enabled", Value::Bool(true))]),
+        None => {
+            let command = std::iter::once(&server.command).chain(&server.args).map(|word| Value::str(word)).collect();
+            json::object(vec![("type", Value::str("local")), ("command", Value::Arr(command)), ("enabled", Value::Bool(true))])
+        }
+    }
 }
 
 /// Whether a member's name says it holds a secret: a key, token, password or authorization header.
@@ -227,6 +251,13 @@ fn opencode_provider(files: &dyn Files, env: &HashMap<String, String>, provider:
     Ok(Value::Obj(entry))
 }
 
+/// Why a model cannot run through OpenCode on this machine, or none: a model on a `litellm-<route>` provider needs that
+/// provider in the owner's OpenCode config, which setup writes; a model on any other provider needs nothing of it.
+pub fn opencode_route_problem(files: &dyn Files, env: &HashMap<String, String>, model: &str) -> Option<String> {
+    let provider = crate::models::open_code_provider(model).filter(|name| name.starts_with("litellm-"))?;
+    opencode_provider(files, env, &provider, model).err()
+}
+
 /// A launch's OpenCode home: the run-local config (its tools per the run's mode, the one provider the model
 /// names, no MCP server) and the variables that put OpenCode on it. The owner's config directory, skills,
 /// `AGENTS.md` and plugins are never read. OpenCode also reads `.claude`'s skills and the project's own
@@ -248,7 +279,12 @@ pub fn prepare_opencode_with(files: &dyn Files, env: &HashMap<String, String>, m
 }
 
 /// `prepare_opencode_with`, with the tools the caller names (`extras.tools`) as the only read actions the config grants.
-pub fn prepare_opencode_scoped(files: &dyn Files, env: &HashMap<String, String>, model: &str, mode: Option<RunMode>, dir: &str, (web_search, tools): (bool, Option<&[String]>)) -> Result<RunHome, String> {
+pub fn prepare_opencode_scoped(files: &dyn Files, env: &HashMap<String, String>, model: &str, mode: Option<RunMode>, dir: &str, scope: (bool, Option<&[String]>)) -> Result<RunHome, String> {
+    prepare_opencode_attached(files, env, model, mode, dir, scope, &[])
+}
+
+/// `prepare_opencode_scoped`, with the MCP servers the caller attaches declared in the run's own config.
+pub fn prepare_opencode_attached(files: &dyn Files, env: &HashMap<String, String>, model: &str, mode: Option<RunMode>, dir: &str, (web_search, tools): (bool, Option<&[String]>), servers: &[AttachedServer]) -> Result<RunHome, String> {
     let provider = crate::models::open_code_provider(model);
     let litellm = provider.as_deref().filter(|name| name.starts_with("litellm-"));
     let entry = match litellm {
@@ -256,7 +292,7 @@ pub fn prepare_opencode_scoped(files: &dyn Files, env: &HashMap<String, String>,
         None => None,
     };
     let config = join(&[dir, "opencode.json"]);
-    files.write_private(&config, &format!("{}\n", json::pretty(&opencode_config_scoped(mode, entry, web_search, tools)))).map_err(|error| format!("opencode: cannot write the launch's home {dir}: {}", error.message))?;
+    files.write_private(&config, &format!("{}\n", json::pretty(&opencode_config_attached(mode, entry, web_search, tools, servers)))).map_err(|error| format!("opencode: cannot write the launch's home {dir}: {}", error.message))?;
     made_tmp(files, dir, "opencode")?;
     let mut vars = home_vars(dir);
     let mut writes = Vec::new();

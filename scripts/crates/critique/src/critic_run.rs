@@ -2,7 +2,7 @@
 //! The node runner's `application/critic-run.ts` and the tool choice of `application/critic-tools.ts`.
 
 use crate::clients::{review_with, CriticLaunch, CriticOutcome};
-use crate::critic_tools::{tool_names, CriticToolset, READ_ONLY_TOOLSET};
+use crate::critic_tools::{tool_names, CriticToolset, SearchServerLaunch, READ_ONLY_TOOLSET};
 use crate::error::CritiqueError;
 use crate::evidence::PacketText;
 use crate::findings::CriticFinding;
@@ -12,7 +12,7 @@ use crate::paths::join;
 use crate::prompt::CriticPrompt;
 use crate::roster::RosterCritic;
 use crate::routing::CriticClient;
-use crate::packet_search::SearchLimits;
+use crate::packet_search::{SearchLimits, SearchToolName};
 use crate::runtime::Runtime;
 use crate::search_client::{prove_search_reach, server_launch, session, stop, SearchSession};
 use crate::vibe_search::search_blocked;
@@ -106,29 +106,39 @@ impl CriticTools {
         }
     }
 
-    /// A Pi critic searches with its own read-only tools, checked against the packet after the run, and with the
-    /// runner's search server too when it proved it cannot see past the packet and started on this critic's copy.
-    fn pi(&self, runtime: &Runtime, packet_dir: &str) -> ToolChoice {
+    /// A Pi or an OpenCode critic searches with its client's own read-only tools, checked against the packet after the
+    /// run, and with the runner's search server too when it proved it cannot see past the packet and started on this
+    /// critic's copy. `reads` is the toolset of the client that reads alone, `searches` builds the one that also searches.
+    fn own_tools(
+        &self,
+        runtime: &Runtime,
+        packet_dir: &str,
+        (reads, searches): (CriticToolset, fn(Vec<SearchToolName>, SearchLimits, SearchServerLaunch) -> CriticToolset),
+    ) -> ToolChoice {
         let Some(own) = &runtime.search else {
-            return ToolChoice { toolset: CriticToolset::Pi, search_failure: None };
+            return ToolChoice { toolset: reads, search_failure: None };
         };
-        let alone = |failure: String| ToolChoice { toolset: CriticToolset::Pi, search_failure: Some(failure) };
+        let alone = |failure: String| ToolChoice { toolset: reads.clone(), search_failure: Some(failure) };
         if let Some(unproven) = self.proven(runtime) {
             return alone(format!("search is not proven to stay inside the packet: {unproven}"));
         }
         match session(runtime, own, packet_dir, &self.limits, &[]) {
             SearchSession::Failed { detail } => alone(detail),
-            SearchSession::Started { tools, .. } => ToolChoice {
-                toolset: CriticToolset::PiSearch { search: tools, limits: self.limits.clone(), server: server_launch(own, packet_dir, &self.limits) },
-                search_failure: None,
-            },
+            SearchSession::Started { tools, .. } => ToolChoice { toolset: searches(tools, self.limits.clone(), server_launch(own, packet_dir, &self.limits)), search_failure: None },
         }
     }
 
     pub fn choose(&self, runtime: &Runtime, critic: &RosterCritic, packet_dir: &str) -> Result<ToolChoice, CritiqueError> {
         let config = match &critic.client_config {
             CriticClient::Agy(_) => return CriticTools::agy(runtime, critic),
-            CriticClient::Pi(_) => return Ok(self.pi(runtime, packet_dir)),
+            CriticClient::Pi(_) => {
+                let searches: fn(Vec<SearchToolName>, SearchLimits, SearchServerLaunch) -> CriticToolset = |search, limits, server| CriticToolset::PiSearch { search, limits, server };
+                return Ok(self.own_tools(runtime, packet_dir, (CriticToolset::Pi, searches)));
+            }
+            CriticClient::OpenCode(_) => {
+                let searches: fn(Vec<SearchToolName>, SearchLimits, SearchServerLaunch) -> CriticToolset = |search, limits, server| CriticToolset::OpenCodeSearch { search, limits, server };
+                return Ok(self.own_tools(runtime, packet_dir, (CriticToolset::OpenCode, searches)));
+            }
             CriticClient::Vibe(config) => config,
             // Codex and the work Claude agent read the packet alone: the runner's search server is a Vibe client's.
             _ => return Ok(ToolChoice { toolset: READ_ONLY_TOOLSET, search_failure: None }),
@@ -189,7 +199,7 @@ pub fn run_critic(runtime: &Runtime, launch: &Launch<'_>) -> Result<CriticLaunch
         },
     );
     // The server stops with the critic, whatever came of the launch.
-    if matches!(choice.toolset, CriticToolset::VibeSearch { .. } | CriticToolset::PiSearch { .. }) {
+    if matches!(choice.toolset, CriticToolset::VibeSearch { .. } | CriticToolset::PiSearch { .. } | CriticToolset::OpenCodeSearch { .. }) {
         stop(runtime, &packet_dir);
     }
     let report = report?;

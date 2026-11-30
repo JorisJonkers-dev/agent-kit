@@ -38,7 +38,7 @@ frontier clients (`codex-work`, `claude-work`) stay only as the `work` pool, the
 orchestrator and deep tier, never a cheap review slot.
 `scripts/crates/critique/src/tests/review_routes.rs` fails on a review route, a Vibe critic
 agent, a review profile of the gateway or a `tier-review` step outside that class,
-unless the test lists the exception with its reason. `pi-paid-mistral-large` and `pi-paid-glm` stay in `routing.json` only so the Gold Band lint can read the family of a template binding such as `mistral-large-4-0`; no slot names them.
+unless the test lists the exception with its reason. `opencode-paid-mistral-large` and `opencode-paid-glm` stay in `routing.json` only so the Gold Band lint can read the family of a template binding such as `mistral-large-4-0`; no slot names them.
 
 ## Stages
 
@@ -398,7 +398,7 @@ section of the report, and one `refute` line each in the ledger (the
 finding, its check, the outcome and answer, and the refuter's client, model
 and cost). A refuter's launch is logged like any critic's, so its spend
 counts against the flow's Vibe cap, agy's against the day's quota, and a Pi
-refuter's against its LiteLLM route's budget. A run
+or OpenCode refuter's against its route's budget. A run
 is refuted once, and only before it is recorded.
 
 The stage skills run refute right after their verdicts, before any fix,
@@ -560,8 +560,61 @@ and `setup` says so.
 A default for every machine is a change to agent-kit's
 `skills/workstation/critique/routing.json`.
 
+**OpenCode critics.** A client of kind `opencode` runs one critic or refuter
+through OpenCode on one model, named as OpenCode launches it:
+`litellm-opencode-go/<id>` (the Go account's route), `litellm-vibe-api/<id>`
+(the general Mistral API keys), `litellm-free/free/<id>` (the free proxy) or
+`opencode/<id>-free` (OpenCode's own free models). It names the model, the
+model's family and its data scope; `binary` is optional and defaults to
+`opencode`. Its routing name is `opencode-<paid|free>-<model>`:
+
+```json
+{
+  "clients": {
+    "opencode-paid-glm-flash": { "kind": "opencode", "model": "litellm-opencode-go/glm-5.3-flash", "family": "zhipu", "data_scope": "any" },
+    "opencode-free-gemma": { "kind": "opencode", "model": "litellm-free/free/gemma-4-31b-it", "family": "google", "data_scope": "public", "free": true }
+  }
+}
+```
+
+A Vibe plan account (`litellm-vibe`, `litellm-vibe-study`) is used only by the
+Vibe CLI, so routing refuses any other provider for an OpenCode critic, and a
+Mistral model on the Go route, which does not serve it. A model on the free proxy
+or OpenCode's own free models is marked `"free": true` with `"data_scope":
+"public"`, and no other model is. The roster is the Flash models and the free
+models, and each keeps the family it had: `opencode-paid-mistral-small` and
+`opencode-paid-mistral-large` (mistral, `litellm-vibe-api`), `opencode-paid-glm` (zhipu,
+`litellm-vibe-api/glm-5.3`, an opt-in model Go does not serve), `opencode-paid-glm-flash`
+and `opencode-paid-deepseek-flash` (`litellm-opencode-go`), and the five free clients
+below.
+
+The runner launches it through the gateway's client run, as a delegation is
+launched: in a Docker Sandbox (ADR-0019), in the critic's packet copy, read-only, with
+the prompt as OpenCode's message and a run home of its own. The run's config denies every
+tool but `read`, `grep` and `glob`, so there is no shell, no edit, no `webfetch` and no
+`websearch`, and it declares no MCP server but the runner's search server. A critic that
+searches reaches that server as `packet_grep`, `packet_list` and `packet_symbol`; in a
+sandbox the runner serves it over HTTP on the host's loopback for the length of the critic
+(the sandbox is allowed that one `host.docker.internal:<port>` rule), and outside one OpenCode
+starts the runner's own program. `CRITIQUE_SEARCH_OFF=1` gives no critic a search server.
+
+The JSON event stream is still checked after the run as a second layer. The review
+is void (`unsafe-tool`) if the run called any tool other than those, or gave one a path
+or glob that reaches past the packet (absolute, `~`, or a `..` that climbs out). The
+tripwire catches writes as it does for every critic. An `error` event fails the critic
+(`rate-limited` for a 429 or a quota, else `infrastructure-failure`) even though OpenCode
+exits 0, and a launch the gateway refuses fails it as `unconfined`. The review's cost and
+tokens are the stream's (`step_finish`), charged to the route's own account and never to the
+flow's Vibe cap; the launch is logged in both ledgers with kind `opencode`. An OpenCode
+client is ready when `opencode` is on `PATH`, the owner's OpenCode config has the model's
+`litellm-<route>` provider (setup writes it) and `sbx version` answers. `/flow setup`
+lists `opencode-signed-in` (free), one `critic:<client>` trivial prompt per OpenCode
+client (cost `opencode`) and a read-only item that is not available, since the run config
+and the stream check stand in for a live proof.
+
 **Pi critics over LiteLLM.** A client of kind `pi` runs one critic or
-refuter through Pi on a LiteLLM route. It names the route's Pi provider,
+refuter through Pi on a LiteLLM route. No shipped client is one any more: only a tier
+reviewer (below) is launched through Pi, until Pi is deleted. It names the route's Pi provider,
 the model id that route reaches, and the model's family; `binary` is
 optional and defaults to `pi`. Its routing name is `pi-<route>-<model>`:
 
@@ -634,31 +687,30 @@ back like any other. `/flow setup` lists `pi-signed-in` (free), one
 `critic:<client>` trivial prompt per Pi client (cost `pi`), and a read-only
 item that is not available, since no read-only proof is wired for Pi yet.
 
-**Pi is the default critic.** In the shipped `routing.json` every stage's
-base and deep slot is a Pi client over the LiteLLM `vibe` route, or `agy`:
-`pi-paid-mistral-small` (mistral), `pi-paid-glm-flash` (zhipu),
-`pi-paid-deepseek-flash` (deepseek) and `agy-gemini-flash-high` (google), so
+**OpenCode is the default critic.** In the shipped `routing.json` every stage's
+base and deep slot is an OpenCode client or `agy`:
+`opencode-paid-mistral-small` (mistral), `opencode-paid-glm-flash` (zhipu),
+`opencode-paid-deepseek-flash` (deepseek) and `agy-gemini-flash-high` (google), so
 each stage still has one critic per family and `distinct_families` holds. Each
-Pi client falls back to a Pi client on the `opencode-go` route (`pi-opencode-go-*`,
-the same models on another route and budget), and nothing further: the
+OpenCode client has no fallback of its own, and the
 Vibe-login clients (`vibe-mistral-small`, `vibe-glm-flash`, `vibe-deepseek-flash`)
 spend the owner's Mistral account and run only when an owner's routing override
-names them, so a slot whose Pi clients cannot run stays empty.
-`agy-gemini-flash-high` falls back to `pi-paid-glm-flash` and, last,
-`pi-free-gemini-flash` (the Gemini free tier as `free/gemini-3.6-flash`). The work roster, the triage model and the cold
+names them, so a slot whose OpenCode client cannot run stays empty.
+`agy-gemini-flash-high` falls back to `opencode-paid-glm-flash` and, last,
+`opencode-free-gemini-flash` (the Gemini free tier as `litellm-free/free/gemini-3.6-flash`). The work roster, the triage model and the cold
 read are unchanged.
 
-**Data scope.** A Pi client names the data scope of its route, as
-`registry/generated/litellm/routes.json` has it: `any`, or `public` for a
-route whose key is for public work only (`free`, `tier-review`). The field
-is required, and a test checks it against `routes.json`. A client with
+**Data scope.** A Pi or OpenCode client names the data scope of its route: `any`, or `public` for a
+route whose key is for public work only (`free`, `tier-review`), which for an OpenCode client
+is exactly a free model. The field
+is required. A client with
 `data_scope: public` is routed only to a repository GitHub says is public; for
 any other repository it is dropped from the roster with the reason `data-scope`
 (its slot goes to the next fallback), it is not kept as a fallback, and a refute
 round passes it over. The run's manifest carries `public_repository: true` only
 when GitHub said so at prepare, so a refute round applies the same bar as the run
 it follows. No public-scope client leads a
-slot in the shipped routing: `pi-free-gemini-flash` is only a last fallback,
+slot in the shipped routing: `opencode-free-gemini-flash` is only a last fallback,
 so it runs for a public repository when everything before it could not.
 
 **Tier review (#908).** `critique tier-review` runs the spec critique on the
@@ -688,19 +740,20 @@ and exits 3; fewer than three resolvable families is the refusal `too-few-famili
 families `openai`, `alibaba`, `minimax` and `xiaomi` join the ones a critic and an
 allowlist entry may name (the allowlist takes the last three).
 
-**Free-only roster.** A run costs nothing when its critics are free Pi models.
-A free model is reached only as `free/<model>` on the `litellm-free` provider
-(the `free` route's key, which holds the access group `free` alone), where the
-proxy tries every free copy of the model and never a paid one. Such a client
+**Free-only roster.** A run costs nothing when its critics are free models.
+A free model is reached only as `litellm-free/free/<model>` (the `free` route's key,
+which holds the access group `free` alone), where the
+proxy tries every free copy of the model and never a paid one, or as OpenCode's own
+`opencode/<id>-free`. Such a client
 carries `"free": true` (allowed only with `"data_scope": "public"`), and a
 stage's `free` slots, parallel to `work`, name only free clients; a free client's
-fallbacks are free clients too. The shipped routing has five free clients, all on
-`litellm-free`: `pi-free-nemotron-ultra` (nvidia, `free/nemotron-3-ultra-550b-a55b`),
-`pi-free-gemma` (google, `free/gemma-4-31b-it`), `pi-free-north-mini-code` (cohere,
-`free/north-mini-code`), `pi-free-beam` (reflection, `free/beam-1.0-501b-a23b`) and
-`pi-free-gemini-flash` (google, `free/gemini-3.6-flash`, the last fallback of
+fallbacks are free clients too. The shipped routing has five free clients, four on
+`litellm-free` and one of OpenCode's own: `opencode-free-nemotron-ultra` (nvidia, `litellm-free/free/nemotron-3-ultra-550b-a55b`),
+`opencode-free-gemma` (google, `litellm-free/free/gemma-4-31b-it`), `opencode-free-north-mini-code` (cohere,
+`litellm-free/free/north-mini-code`), `opencode-free-beam` (reflection, `opencode/beam-free`, served only by OpenCode's own free models) and
+`opencode-free-gemini-flash` (google, `litellm-free/free/gemini-3.6-flash`, the last fallback of
 `agy-gemini-flash-high`). Each stage's `free` roster mirrors its base roster's roles
-and lenses, and `pi-free-north-mini-code` and `pi-free-beam` are the fallbacks of
+and lenses, and `opencode-free-north-mini-code` and `opencode-free-beam` are the fallbacks of
 the first two. A run asks for it with `"roster": "free"` in
 the prepare input. Free models are for public material only, so prepare refuses
 (`not-public`) unless GitHub says the repository is public, and refuses
@@ -708,8 +761,8 @@ the prepare input. Free models are for public material only, so prepare refuses
 read-only tripwire, quote check, writer-family exclusion (the orchestrator's family
 never critiques) and refute round, except that the round draws only on the stage's free
 clients, so it costs nothing either (the manifest records `free_roster: true`).
-`critique check-routing` also holds each free client to the catalogue: its model must
-be one the snapshot calls free.
+`critique check-routing` also holds each free client on the proxy to the catalogue: its model must
+be one the snapshot calls free (OpenCode's own free models are not proxy groups, so the snapshot has no word on them).
 
 **Decide what to change** with `/critique-stats`: from the ledger
 (`~/.local/share/agent-kit/critique/ledger.jsonl`, metadata only) it reports

@@ -17,7 +17,7 @@ pub struct SearchServerLaunch {
 /// this critic's copy; otherwise it reads alone. An agy critic reads with `view_file`, and searches with agy's own
 /// `list_dir`, `grep_search` and `find_by_name` only once setup has proven agy read-only on this machine (#178). A Pi
 /// critic reads and searches with Pi's own `read`, `grep`, `find` and `ls`, and any call that reaches past the packet
-/// voids its review.
+/// voids its review. An OpenCode critic does the same with OpenCode's `read`, `grep` and `glob`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CriticToolset {
     /// A Vibe critic that reads alone.
@@ -31,6 +31,11 @@ pub enum CriticToolset {
     /// A Pi critic that also searches through the runner's search server, which Pi starts from the launch's own
     /// `mcp.json` and whose tools it names `mcp__packet__<tool>`.
     PiSearch { search: Vec<SearchToolName>, limits: SearchLimits, server: SearchServerLaunch },
+    /// An OpenCode critic, with OpenCode's own `read`, `grep` and `glob`.
+    OpenCode,
+    /// An OpenCode critic that also searches through the runner's search server, which the launch declares in its own
+    /// config and whose tools OpenCode names `packet_<tool>`.
+    OpenCodeSearch { search: Vec<SearchToolName>, limits: SearchLimits, server: SearchServerLaunch },
 }
 
 /// The tools of a critic that reads alone.
@@ -52,6 +57,14 @@ pub fn pi_search_tool(tool: SearchToolName) -> String {
     format!("mcp__{VIBE_SEARCH_SERVER}__{}", tool.name())
 }
 
+/// The name OpenCode gives one of the search server's tools: `<server>_<tool>`.
+pub fn opencode_search_tool(tool: SearchToolName) -> String {
+    format!("{VIBE_SEARCH_SERVER}_{}", tool.name())
+}
+
+/// OpenCode's own read-only tools, the only ones an OpenCode critic is launched with: one to read and two to search.
+pub const OPENCODE_TOOLS: [&str; 3] = ["read", "grep", "glob"];
+
 /// agy's own read-only tools a critic is told about: one to read and three to list and search.
 pub const AGY_TOOLS: [&str; 4] = ["view_file", "list_dir", "grep_search", "find_by_name"];
 
@@ -63,6 +76,8 @@ pub fn tool_names(toolset: &CriticToolset) -> Vec<String> {
     match toolset {
         CriticToolset::Pi => PI_TOOLS.iter().map(|tool| (*tool).to_string()).collect(),
         CriticToolset::PiSearch { search, .. } => PI_TOOLS.iter().map(|tool| (*tool).to_string()).chain(search.iter().map(|tool| pi_search_tool(*tool))).collect(),
+        CriticToolset::OpenCode => OPENCODE_TOOLS.iter().map(|tool| (*tool).to_string()).collect(),
+        CriticToolset::OpenCodeSearch { search, .. } => OPENCODE_TOOLS.iter().map(|tool| (*tool).to_string()).chain(search.iter().map(|tool| opencode_search_tool(*tool))).collect(),
         CriticToolset::Agy { search: true } => AGY_TOOLS.iter().map(|tool| (*tool).to_string()).collect(),
         CriticToolset::Agy { search: false } => vec!["view_file".to_string()],
         CriticToolset::VibeRead => vec!["read_file".to_string()],
@@ -79,7 +94,7 @@ pub fn read_tool(toolset: &CriticToolset) -> &'static str {
     match toolset {
         CriticToolset::VibeRead | CriticToolset::VibeSearch { .. } => "read_file",
         CriticToolset::Agy { .. } => "view_file",
-        CriticToolset::Pi | CriticToolset::PiSearch { .. } => "read",
+        CriticToolset::Pi | CriticToolset::PiSearch { .. } | CriticToolset::OpenCode | CriticToolset::OpenCodeSearch { .. } => "read",
     }
 }
 
@@ -116,6 +131,18 @@ pub fn tools_section(toolset: &CriticToolset) -> String {
             let names: Vec<String> = search.iter().map(|tool| format!("`{}`", pi_search_tool(*tool))).collect();
             format!(
                 "# Tools\n\nYour tools read and search your working directory: `read` reads one file, `ls` lists a directory, `grep` searches the contents of files and `find` finds files by a glob. Give every path relative to your working directory: a call that reaches outside it voids your review. The runner's search tools see only your working directory too, and are called by name: {}. An answer holds at most {} matches and {} bytes; past that it ends by saying how many were left out, so search narrower rather than wider. {SEARCH_FIRST}\n\n{SWITCHED_OFF}",
+                names.join(", "),
+                number_text(limits.max_matches),
+                number_text(limits.max_bytes)
+            )
+        }
+        CriticToolset::OpenCode => format!(
+            "# Tools\n\nYour tools read and search your working directory: `read` reads one file, `grep` searches the contents of files and `glob` finds files by a glob. Give every path relative to your working directory: a call that reaches outside it voids your review. {SEARCH_FIRST}\n\n{SWITCHED_OFF}"
+        ),
+        CriticToolset::OpenCodeSearch { search, limits, .. } => {
+            let names: Vec<String> = search.iter().map(|tool| format!("`{}`", opencode_search_tool(*tool))).collect();
+            format!(
+                "# Tools\n\nYour tools read and search your working directory: `read` reads one file, `grep` searches the contents of files and `glob` finds files by a glob. Give every path relative to your working directory: a call that reaches outside it voids your review. The runner's search tools see only your working directory too, and are called by name: {}. An answer holds at most {} matches and {} bytes; past that it ends by saying how many were left out, so search narrower rather than wider. {SEARCH_FIRST}\n\n{SWITCHED_OFF}",
                 names.join(", "),
                 number_text(limits.max_matches),
                 number_text(limits.max_bytes)
