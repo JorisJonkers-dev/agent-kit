@@ -423,3 +423,24 @@ fn a_level_the_images_own_help_does_not_list_is_refused_before_anything_starts_w
     }
     assert_eq!(text(&run(&machine, &claude_run(r#","effort":"high""#)).expect("a listed level runs"), "status"), "ok");
 }
+
+#[test]
+fn a_dry_run_refuses_a_word_the_saved_check_does_not_list_and_an_image_that_is_not_pinned_is_refused() {
+    let sbx = FakeSbx::new();
+    *sbx.help.lock().expect("the help") = "Usage: claude [options]\n  --effort <level>  Level (medium, high)\n".to_string();
+    let mut machine = machine(&sbx);
+    machine.process.install("claude");
+    backend(&mut machine, "sbx");
+    crate::effort_image::ensure_checked(&machine.runtime, "claude", "claude-sonnet-5-5", "high").expect("checked and saved");
+    backend(&mut machine, "sbx-dry-run");
+    let error = crate::effort_image::ensure_checked(&machine.runtime, "claude", "claude-sonnet-5-5", "low").expect_err("not listed");
+    assert!(error.message.contains("lists medium, high for --effort, not low"), "{}", error.message);
+
+    // A record whose digest is not a sha256 one names an image that cannot be told apart from another.
+    backend(&mut machine, "sbx");
+    let path = crate::sbx_images::records_path(&machine.runtime.env).expect("a path");
+    let records = std::fs::read_to_string(&path).expect("the records");
+    std::fs::write(&path, records.replace("sha256:", "md5:")).expect("rewrite");
+    let error = crate::effort_image::ensure_checked(&machine.runtime, "claude", "claude-sonnet-5-5", "high").expect_err("not pinned");
+    assert!(error.message.contains("is not pinned by digest"), "{}", error.message);
+}

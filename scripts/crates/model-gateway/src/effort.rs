@@ -123,12 +123,9 @@ fn declared(client: &str, model: &str) -> Option<Levels> {
     })
 }
 
-/// The one place verified per-model, per-route levels will go. There are none yet: a level is listed only after it was
-/// shown, for that client, model and route, to be taken by the program and not dropped on the way (LiteLLM's
-/// `drop_params` can drop a reasoning option silently, and Pi's own `off` is not a switch).
-fn verified(_client: &str, _model: &str) -> Option<Levels> {
-    None
-}
+// Per-model, per-route levels for Pi, Vibe and OpenCode are listed only after one was shown, for that client, model and route,
+// to be taken by the program and not dropped on the way (LiteLLM's `drop_params` can drop a reasoning option silently, and
+// Pi's own `off` is not a switch). None has been shown yet, so those clients are unknown below.
 
 const PI_REASON: &str = "Pi's own list is not the model's: a model without reasoning: true takes `off` only, which sends no reasoning option and does not switch reasoning off, one with it gets Pi's generic list, and LiteLLM's drop_params can drop the option silently for a model behind the proxy; no verified per-model, per-route data exists yet";
 const VIBE_REASON: &str = "a model's thinking_levels in Vibe's config.toml name what Vibe offers, not what the LiteLLM route behind it passes (drop_params can drop the option silently), and `off` is not shown to switch reasoning off; no verified per-model, per-route data exists yet";
@@ -145,9 +142,9 @@ pub fn levels_of(client: &str, model: &str) -> Knowledge {
         "hermes" => Knowledge::Unsupported { reason: HERMES_REASON.to_string() },
         "agy" => Knowledge::Unsupported { reason: AGY_REASON.to_string() },
         "claude" => declared(client, model).map_or_else(|| Knowledge::Unknown { reason: format!("no source names the levels of {model}: the gateway declares those of claude-opus-5-5, claude-sonnet-5-5 and claude-haiku-5-5") }, Knowledge::Known),
-        "opencode" => verified(client, model).map_or_else(|| unknown(OPENCODE_REASON), Knowledge::Known),
-        "vibe" => verified(client, model).map_or_else(|| unknown(VIBE_REASON), Knowledge::Known),
-        client if is_pi_client(client) => verified(client, model).map_or_else(|| unknown(PI_REASON), Knowledge::Known),
+        "opencode" => unknown(OPENCODE_REASON),
+        "vibe" => unknown(VIBE_REASON),
+        client if is_pi_client(client) => unknown(PI_REASON),
         _ => Knowledge::Unknown { reason: format!("the gateway knows no effort option for {client}") },
     }
 }
@@ -226,7 +223,7 @@ pub fn knowledge_json(runtime: &Runtime, client: &str, model: &str, known: &Know
             let mut members = vec![
                 ("status", Value::str("known")),
                 ("levels", Value::Arr(levels.accepted.iter().map(|level| Value::str(level)).collect())),
-                ("default", levels.default.as_deref().map_or_else(|| Value::str("unknown"), Value::str)),
+                ("default", Value::str(levels.default.as_deref().unwrap_or("unknown"))),
                 ("source", Value::str(levels.source.as_str())),
                 ("basis", Value::str(levels.basis)),
                 ("settable_now", Value::Arr(now.iter().map(|level| Value::str(level)).collect())),
