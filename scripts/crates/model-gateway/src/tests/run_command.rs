@@ -281,6 +281,7 @@ fn a_run_result_says_what_the_escalation_asks_and_prints_every_optional_member_i
         rewrite: None,
         routing: crate::routing::Routing::unseen("claude"),
         effort: None,
+        chain: None,
     };
     assert!(!result.is_ok() && result.check_output_path().is_none());
     assert_eq!((result.family(), result.summary()), (Some("anthropic"), Some("s")));
@@ -645,7 +646,7 @@ fn the_free_fallback_an_attempt_is_handed_is_in_its_events_and_its_result() {
         recommendation: "name tier-free".into(),
     };
     let input = crate::run::read_run_input(&parse(r#"{"workflow":"w","client":"claude","mode":"read-only","model":"claude-sonnet-5-5","prompt":"p","escalate":false}"#).expect("JSON")).expect("input");
-    let options = super::super::run_command::RunOptions { link: None, start_check: None, reservation: None, tag: None, fallback: Some(fallback), retry: None };
+    let options = super::super::run_command::RunOptions { link: None, start_check: None, reservation: None, tag: None, fallback: Some(fallback), retry: None, chain: None, family: None };
     let result = {
         let _held = super::scenarios::EXEC_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         RunCommand { runtime: &machine.runtime, decision: None }.run_once(&input, &options).expect("a run")
@@ -668,7 +669,7 @@ fn a_retry_an_attempt_is_handed_is_in_its_events_and_its_result() {
         .expect("a wait")
         .report;
     let input = crate::run::read_run_input(&parse(r#"{"workflow":"w","client":"claude","mode":"read-only","model":"claude-sonnet-5-5","prompt":"p","escalate":false}"#).expect("JSON")).expect("input");
-    let options = super::super::run_command::RunOptions { link: None, start_check: None, reservation: None, tag: None, fallback: None, retry: Some(report) };
+    let options = super::super::run_command::RunOptions { link: None, start_check: None, reservation: None, tag: None, fallback: None, retry: Some(report), chain: None, family: None };
     let result = {
         let _held = super::scenarios::EXEC_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         RunCommand { runtime: &machine.runtime, decision: None }.run_once(&input, &options).expect("a run")
@@ -694,7 +695,7 @@ fn a_result_that_was_watched_says_which_route_served_it() {
     assert!(result.to_json().as_object().is_some_and(|object| object.get("routing").is_none()));
 }
 
-fn a_result() -> RunResult {
+pub(super) fn a_result() -> RunResult {
     RunResult {
         ok: true,
         run_id: "r".into(),
@@ -723,5 +724,6 @@ fn a_result() -> RunResult {
         rewrite: None,
         routing: crate::routing::Routing::unseen("pi-free"),
         effort: None,
+        chain: None,
     }
 }

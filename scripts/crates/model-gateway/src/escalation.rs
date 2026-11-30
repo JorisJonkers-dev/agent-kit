@@ -303,19 +303,43 @@ fn provider_of(input: &RunInput) -> Option<String> {
     }
 }
 
+/// The client an account-bound model must stay on, when the chains say so: a step whose every account is bound to its own
+/// client (the Vibe plan accounts to Vibe, the OpenCode Go account to OpenCode) is the only way to spend those accounts, so
+/// a model it serves is never moved to another client. A model on an account any client may spend is not bound.
+pub fn bound_client<'a>(config: &'a GatewayConfig, client: &str, model: &str) -> Option<&'a str> {
+    let named = open_code_provider(model);
+    let provider = match named.as_deref() {
+        Some(crate::go_route::DIRECT_PROVIDER) => Some(crate::go_route::LITELLM_PROVIDER),
+        other => other,
+    };
+    config
+        .chains
+        .steps
+        .values()
+        .filter(|step| step.client == client && (client != "opencode" || step.provider.as_deref() == provider))
+        .find(|step| !step.accounts.is_empty() && step.accounts.iter().all(|account| config.chains.accounts.get(account).is_some_and(|found| found.bound_to == crate::chain_config::BoundTo::Client(step.client.clone()))))
+        .map(|step| step.client.as_str())
+}
+
 /// Every catalogue model the delegation may be moved to: one a client that can run a delegation offers, that
 /// the data policy permits for what the run carries, that this machine has not disabled, and whose provider the
 /// machine allows. A metered-employer model joins the pool only while a live grant covers the workflow, so a
 /// client that cannot start is swapped for one of them only when the owner allowed that workflow to spend on it.
-/// A client that runs on a provider the caller names is open only to the provider the caller named.
+/// A client that runs on a provider the caller names is open only to the provider the caller named. A model whose account is
+/// bound to a client (`bound_client`) is moved among that client's models only.
 pub fn candidate_pool(config: &GatewayConfig, input: &RunInput, permissions: &[ModelPermission], granted: &BTreeSet<String>) -> Vec<Candidate> {
     let permitted: BTreeSet<String> =
         permissions.iter().filter(|permission| carries(permission, input)).map(|permission| model_key(&permission.client, &permission.model)).collect();
+    let bound = bound_client(config, &input.client, &input.model);
     let mut pool = Vec::new();
     for entry in &config.models {
         let Some(client) = config.clients.get(&entry.client) else {
             continue;
         };
+        // A model on a bound account stays on the client that account is bound to, whether the delegation swaps or climbs.
+        if bound.is_some_and(|bound| entry.client != bound) {
+            continue;
+        }
         if !RUN_CLIENTS.contains(&entry.client.as_str()) || !permitted.contains(&model_key(&entry.client, &entry.model)) {
             continue;
         }

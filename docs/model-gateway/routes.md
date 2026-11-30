@@ -1,8 +1,9 @@
 # Model routes: addresses, chains, harnesses and providers
 
 Status: **accepted** (2026-11-30). It describes the target layout after Pi is retired and the
-model gateway, not the caller, picks the harness. Nothing here is implemented yet except the
-`paid/` change in LiteLLM (JorisJonkers-dev/litellm#269). The owner's decisions are listed at the end.
+model gateway, not the caller, picks the harness. Implemented in the gateway: the data model, the planner (`plan`,
+`models --json`) and the chain runner with its report and events (`run` by address). The profiles and tiers as chains, the
+Pi deletion and the LiteLLM keys are not yet; the `paid/` change in LiteLLM is JorisJonkers-dev/litellm#269. The owner's decisions are listed at the end.
 
 ## 1. The rules this layout follows
 

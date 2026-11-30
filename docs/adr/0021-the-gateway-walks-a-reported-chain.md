@@ -23,9 +23,10 @@ or let the gateway stop a client from spending an account that is not its own.
 - **Tiers become gateway chains.** A tier is the one chain that may change model along the way. The proxy's `tier-*` groups
   and keys are removed.
 - **Pi is deleted in one release,** with its setup and code. Setup removes it from converged machines.
-- **This change ships the data model only.** `defaults.json` states the accounts, steps, chain templates, tiers and per-model
-  `runs_on`; `models --json` shows the chain per address and `plan` prints it without a model call. `run` behaves as before until
-  the chain runner lands.
+- **The data model shipped first, the runner second.** `defaults.json` states the accounts, steps, chain templates, tiers and per-model
+  `runs_on`; `models --json` shows the chain per address and `plan` prints it without a model call. `run` walks the chain of an
+  address (`chain_run`), reports it as `chain` and as events, and keeps a bound account bound: a swap or climb never moves a Vibe
+  plan model off Vibe or a Go model off OpenCode. A run that names a client and a model behaves as before, free fallback included.
 
 ## What this supersedes
 
