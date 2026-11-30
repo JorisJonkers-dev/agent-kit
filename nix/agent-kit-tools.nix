@@ -1,7 +1,8 @@
 # The release's prebuilt static tools as a package (#807): the same
 # agent-kit-tools-<tag>-<target>.tar.gz the bootstrap shell installs, checked
 # against the release's SHA256SUMS. Nothing is built; the Linux binaries are
-# statically linked (musl), so no patching is needed.
+# statically linked (musl), so no patching is needed. It installs every tool in the
+# tarball, which is the list in scripts/release-tools.list.
 #
 #   pkgs.callPackage ./agent-kit-tools.nix {
 #     tag = "v1.2.3";

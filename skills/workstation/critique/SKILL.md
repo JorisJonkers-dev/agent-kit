@@ -25,7 +25,7 @@ Claude Code stays the interactive author and the orchestrator that rules on find
 
 | path | what it is |
 |---|---|
-| `README.md` | the owner's guide to the pipeline: what runs when, depth, budget, the gates, the kill switch and routing; `/flow explain` reads it |
+| `README.md` | the owner's guide to the pipeline: what runs when, depth, budget, the gates, the on/off switch and routing; `/flow explain` reads it |
 | `critique` | the launcher: runs the Rust runner setup installed (exits 127 until it is); `AGENT_KIT_CRITIQUE_BIN` names another binary |
 | `routing.json` | the default routing: which critic clients, roles and lenses each stage runs at base and deep depth, with their caps and depth signals, and risk triage's risk paths, size threshold and triage model |
 | `prompts/` | the shared preamble and the output contract every critic prompt carries, and the triage model's yes/no prompt |
@@ -42,7 +42,14 @@ sh <this directory>/critique --help
 
 `prepare` chooses the depth from the artifact unless its input names one
 (`"depth": "base"` or `"deep"`), and returns the choice and the signals behind
-it. A routing override on this machine, `~/.config/agent-kit/critique-routing.json`,
+it. A code stage's `prepare` input also takes `since` (a re-review: the commit the
+last review ended at, so the diff is `since..head`), `source_only` (leave test
+and doc files out of the diff) and `window_bytes` (the most bytes of diff one
+critic reads, 15000 unless named). A diff over it is cut into windows that
+`fan-out` reviews side by side, and `fan-out` holds each try of a code stage's
+critic to `try_limit_s` (300 seconds unless named).
+
+A routing override on this machine, `~/.config/agent-kit/critique-routing.json`,
 is applied over `routing.json` key by key (a JSON merge patch: name only what
 changes, `null` removes a key).
 

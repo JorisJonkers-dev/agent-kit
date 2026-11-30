@@ -1,5 +1,32 @@
 # Changelog
 
+## [6.21.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.20.0...v6.21.0) (2026-11-30)
+
+
+### Features
+
+* **critique:** make the critique hooks opt-in ([#1035](https://github.com/JorisJonkers-dev/agent-kit/issues/1035)) ([a3ea1eb](https://github.com/JorisJonkers-dev/agent-kit/commit/a3ea1ebc5044d418728d5f84fc3b5823e4ba7060))
+* **critique:** review a code diff in parallel windows, from a since commit, under a short try limit ([#1031](https://github.com/JorisJonkers-dev/agent-kit/issues/1031)) ([e913c69](https://github.com/JorisJonkers-dev/agent-kit/commit/e913c6975ea65096ee0b2cb7102bbfac8eece10b))
+
+## [6.20.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.19.1...v6.20.0) (2026-11-30)
+
+
+### Features
+
+* **setup:** install the release's prebuilt tools instead of compiling them ([#1032](https://github.com/JorisJonkers-dev/agent-kit/issues/1032)) ([489d9f3](https://github.com/JorisJonkers-dev/agent-kit/commit/489d9f36c397d273406e455205f5db85c770d358))
+
+
+### Bug Fixes
+
+* **model-gateway:** read the one-entry-per-line output the Vibe launch prints ([#1033](https://github.com/JorisJonkers-dev/agent-kit/issues/1033)) ([ff37bcd](https://github.com/JorisJonkers-dev/agent-kit/commit/ff37bcd1977618098c7b8937fbaa8288d1da8a6b))
+
+## [6.19.1](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.19.0...v6.19.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **model-gateway:** make write-run worktrees outside the repository's .git ([#1028](https://github.com/JorisJonkers-dev/agent-kit/issues/1028)) ([32847f6](https://github.com/JorisJonkers-dev/agent-kit/commit/32847f6175919c419d85e73aa098187fd0bded34))
+
 ## [6.19.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.18.2...v6.19.0) (2026-11-29)
 
 

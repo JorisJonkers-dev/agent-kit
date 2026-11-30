@@ -15,7 +15,7 @@ and stop.
    | a lens, or "lenses" | `## Lenses`: the lens's line |
    | depth, base or deep | `## Depth` |
    | routing, fallbacks or retuning | `## Routing` |
-   | a gate, the hooks or the kill switch | `## Gates and the kill switch` |
+   | a gate, the hooks or the kill switch | `## Gates and the on/off switch` |
    | budget, quota or cost | `## Budget and quota` |
 
    A stage or lens is any name in that section's table or list. With no

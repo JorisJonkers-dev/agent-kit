@@ -71,9 +71,9 @@ fn read_input(raw: &Value) -> Result<Input, CritiqueError> {
 }
 
 /// What was decided, and when the model was launched, what it was asked and answered.
-struct Decided {
-    decision: &'static str,
-    signal: TriageSignal,
+pub(crate) struct Decided {
+    pub(crate) decision: &'static str,
+    pub(crate) signal: TriageSignal,
     /// Why the gateway's ledger would not take the model's run, where it would not.
     ledger_warning: Option<String>,
     model: Option<RecordModel>,
@@ -311,7 +311,7 @@ fn ask(runtime: &Runtime, request: &Ask<'_>) -> Result<Decided, CritiqueError> {
 }
 
 /// A yes is risky and a no low-risk; a failed run or any other answer leaves the change risky.
-fn answered(report: &ModelAnswerReport) -> Decided {
+pub(crate) fn answered(report: &ModelAnswerReport) -> Decided {
     match &report.answer {
         ModelAnswer::Failed { failure, detail, .. } => unavailable(FAILED, format!("{failure}: {detail}")),
         ModelAnswer::Answered { text, .. } => match read_triage_answer(text) {

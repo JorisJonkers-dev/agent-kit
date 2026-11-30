@@ -96,6 +96,12 @@ pub struct CodeSource {
     /// Only when a ticket review reviewed the staged change: its hash, so a commit gate can tell whether what it is
     /// about to commit is what was reviewed.
     pub staged_diff: Option<String>,
+    /// Only for a re-review: the commit the review started from, so the diff is `since..head` and `base_commit` is
+    /// this commit.
+    pub since: Option<String>,
+    /// Only when the diff came in several windows: the packet path of each, in order. Each critic reviews one window
+    /// at a time, with the others left out of its copy.
+    pub windows: Option<Vec<String>>,
 }
 
 /// Where the artifact under critique came from.
@@ -370,6 +376,8 @@ fn read_code_source(code: &Fields<'_>) -> Result<CodeSource, ShapeError> {
         head_commit: code.string("head_commit")?,
         slices: if code.has("slices") { Some(code.list("slices", |slice| read_code_slice(slice))?) } else { None },
         staged_diff: if code.has("staged_diff") { Some(code.string("staged_diff")?) } else { None },
+        since: if code.has("since") { Some(code.string("since")?) } else { None },
+        windows: if code.has("windows") { Some(code.strings("windows")?) } else { None },
     })
 }
 

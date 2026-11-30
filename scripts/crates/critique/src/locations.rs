@@ -30,6 +30,28 @@ pub fn critique_config_path(env: &HashMap<String, String>) -> Result<String, Cri
     in_home(env, &[".config", "agent-kit", "critique.json"])
 }
 
+/// What this machine's critique configuration says about turning the hooks off and on.
+#[derive(Default)]
+pub struct Switch {
+    pub disabled: bool,
+    pub enabled: bool,
+}
+
+impl Switch {
+    /// Whether the hooks run: they are opt-in, so `CRITIQUE_ON=1` or `"enabled": true` turns them on, and `"disabled": true` wins over both.
+    pub fn is_on(&self, env: &HashMap<String, String>) -> bool {
+        !self.disabled && (self.enabled || env.get("CRITIQUE_ON").map(String::as_str) == Some("1"))
+    }
+}
+
+/// Reads the `disabled` and `enabled` flags of the configuration's text; a flag that is absent is false.
+pub fn read_switch(text: &str) -> Result<Switch, String> {
+    let value = model_gateway::json::parse(text)?;
+    let file = crate::fields::Fields::of(&value, "").map_err(|error| error.0)?;
+    let flag = |key: &str| if file.has(key) { file.boolean(key).map_err(|error| error.0) } else { Ok(false) };
+    Ok(Switch { disabled: flag("disabled")?, enabled: flag("enabled")? })
+}
+
 /// Where the gates and the session-start hook log what they could not decide.
 pub fn gate_log_path(env: &HashMap<String, String>) -> Result<String, CritiqueError> {
     in_home(env, &[".local", "share", "agent-kit", "critique", "gate.log.jsonl"])

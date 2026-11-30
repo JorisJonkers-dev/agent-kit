@@ -10,7 +10,7 @@
 //!   latest feature review of the commit it sends says `GATE: PASS`.
 //!
 //! It does nothing in a repository that is not opted in for code, has a `nedap` remote or none, has no active flow,
-//! and under the kill switch. Anything that keeps it from deciding allows the command and is logged. The node runner's
+//! and unless the hooks are turned on (`CRITIQUE_ON=1`, or `"enabled": true` in the per-machine configuration); `CRITIQUE_OFF=1` and `"disabled": true` win over both. Anything that keeps it from deciding allows the command and is logged. The node runner's
 //! `application/gate.ts`, `application/merge-gate.ts` and the results of `domain/gate.ts`. Like `session-start`, a
 //! decision slower than the deadline is answered as the node runner's timer answers, once it is made.
 
@@ -18,7 +18,7 @@ use crate::feature_gate::gate_index_path;
 use crate::feature_review::{parse_gate_record, GateRecord};
 use crate::fields::Fields;
 use crate::git::CommitLink;
-use crate::locations::{critique_config_path, gate_log_path};
+use crate::locations::{critique_config_path, gate_log_path, read_switch, Switch};
 use crate::merge_commit::{diff_of_paths, differs_only_in_pins, is_manifest};
 use crate::paths::join;
 use crate::repository::{read_allowlist, resolve, Resolution, Resolved};
@@ -157,17 +157,6 @@ fn read_state<T>(where_: &str, parsed: Result<T, String>) -> Result<T, Failure> 
 
 fn json_fields(text: &str) -> Result<Value, String> {
     json::parse(text)
-}
-
-/// This machine's critique configuration's kill switch.
-fn config_disabled(text: &str) -> Result<bool, String> {
-    let value = json_fields(text)?;
-    let file = Fields::of(&value, "").map_err(|error| error.0)?;
-    if file.has("disabled") {
-        file.boolean("disabled").map_err(|error| error.0)
-    } else {
-        Ok(false)
-    }
 }
 
 /// A flow state file's phase and repository; a file that does not read is an error, one that does not parse is
@@ -323,11 +312,16 @@ impl Gate<'_> {
     fn decide(&mut self, raw: &Value) -> Decided {
         let runtime = self.runtime;
         let config = critique_config_path(&runtime.env)?;
+        let mut switch = Switch::default();
         if runtime.files.exists(&config).unwrap_or(false) {
             let text = read_text(runtime, &config)?;
-            if read_state(&config, config_disabled(&text))? {
-                return Ok(allowed(None, "disabled"));
-            }
+            switch = read_state(&config, read_switch(&text))?;
+        }
+        if switch.disabled {
+            return Ok(allowed(None, "disabled"));
+        }
+        if !switch.is_on(&runtime.env) {
+            return Ok(allowed(None, "not-enabled"));
         }
         let (command, cwd, gate, tool) = read_payload(raw).map_err(Failure::Error)?;
         if tool.as_deref().is_some_and(|tool| tool != "Bash") {

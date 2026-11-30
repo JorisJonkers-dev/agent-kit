@@ -1,0 +1,172 @@
+{
+  "steps": [
+    {
+      "argv": [
+        "--help"
+      ],
+      "write": {
+        "repos/c1/docs/agents/issue-tracker.md": "# Issue tracker: Local Markdown\n\nTickets live in .scratch.\n",
+        "repos/c1/src/a.rs": "pub fn a_0() { a_1() }\npub fn a_1() { a_2() }\npub fn a_2() { a_3() }\npub fn a_3() { a_4() }\npub fn a_4() { a_5() }\npub fn a_5() { a_6() }\npub fn a_6() { a_7() }\npub fn a_7() { a_8() }\npub fn a_8() { a_9() }\npub fn a_9() { a_10() }\npub fn a_10() { a_11() }\npub fn a_11() { a_12() }\npub fn a_12() { a_13() }\npub fn a_13() { a_14() }\npub fn a_14() { a_15() }\npub fn a_15() { a_16() }\npub fn a_16() { a_17() }\npub fn a_17() { a_18() }\npub fn a_18() { a_19() }\npub fn a_19() { a_20() }\npub fn a_20() { a_21() }\npub fn a_21() { a_22() }\npub fn a_22() { a_23() }\npub fn a_23() { a_24() }\npub fn a_24() { a_25() }\npub fn a_25() { a_26() }\npub fn a_26() { a_27() }\npub fn a_27() { a_28() }\npub fn a_28() { a_29() }\npub fn a_29() { a_30() }\npub fn a_30() { a_31() }\npub fn a_31() { a_32() }\npub fn a_32() { a_33() }\npub fn a_33() { a_34() }\npub fn a_34() { a_35() }\npub fn a_35() { a_36() }\npub fn a_36() { a_37() }\npub fn a_37() { a_38() }\npub fn a_38() { a_39() }\npub fn a_39() { a_40() }\npub fn a_40() { a_41() }\npub fn a_41() { a_42() }\npub fn a_42() { a_43() }\npub fn a_43() { a_44() }\npub fn a_44() { a_45() }\npub fn a_45() { a_46() }\npub fn a_46() { a_47() }\npub fn a_47() { a_48() }\npub fn a_48() { a_49() }\npub fn a_49() { a_50() }\npub fn a_50() { a_51() }\npub fn a_51() { a_52() }\npub fn a_52() { a_53() }\npub fn a_53() { a_54() }\npub fn a_54() { a_55() }\npub fn a_55() { a_56() }\npub fn a_56() { a_57() }\npub fn a_57() { a_58() }\npub fn a_58() { a_59() }\npub fn a_59() { a_60() }\n",
+        "repos/c1/src/b.rs": "pub fn b_0() { b_1() }\npub fn b_1() { b_2() }\npub fn b_2() { b_3() }\npub fn b_3() { b_4() }\npub fn b_4() { b_5() }\npub fn b_5() { b_6() }\npub fn b_6() { b_7() }\npub fn b_7() { b_8() }\npub fn b_8() { b_9() }\npub fn b_9() { b_10() }\npub fn b_10() { b_11() }\npub fn b_11() { b_12() }\npub fn b_12() { b_13() }\npub fn b_13() { b_14() }\npub fn b_14() { b_15() }\npub fn b_15() { b_16() }\npub fn b_16() { b_17() }\npub fn b_17() { b_18() }\npub fn b_18() { b_19() }\npub fn b_19() { b_20() }\npub fn b_20() { b_21() }\npub fn b_21() { b_22() }\npub fn b_22() { b_23() }\npub fn b_23() { b_24() }\npub fn b_24() { b_25() }\npub fn b_25() { b_26() }\npub fn b_26() { b_27() }\npub fn b_27() { b_28() }\npub fn b_28() { b_29() }\npub fn b_29() { b_30() }\n",
+        "repos/c1/tests/t.rs": "pub fn t_0() { t_1() }\npub fn t_1() { t_2() }\npub fn t_2() { t_3() }\npub fn t_3() { t_4() }\npub fn t_4() { t_5() }\npub fn t_5() { t_6() }\npub fn t_6() { t_7() }\npub fn t_7() { t_8() }\npub fn t_8() { t_9() }\npub fn t_9() { t_10() }\npub fn t_10() { t_11() }\npub fn t_11() { t_12() }\npub fn t_12() { t_13() }\npub fn t_13() { t_14() }\npub fn t_14() { t_15() }\npub fn t_15() { t_16() }\npub fn t_16() { t_17() }\npub fn t_17() { t_18() }\npub fn t_18() { t_19() }\npub fn t_19() { t_20() }\npub fn t_20() { t_21() }\npub fn t_21() { t_22() }\npub fn t_22() { t_23() }\npub fn t_23() { t_24() }\npub fn t_24() { t_25() }\npub fn t_25() { t_26() }\npub fn t_26() { t_27() }\npub fn t_27() { t_28() }\npub fn t_28() { t_29() }\npub fn t_29() { t_30() }\n",
+        "repos/c1/docs/notes.md": "# notes\nline 0\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32\nline 33\nline 34\nline 35\nline 36\nline 37\nline 38\nline 39\n",
+        "repos/c1/.scratch/feat/spec.md": "# Feature\n\nChange `src/a.rs` and `src/b.rs`.\n",
+        "repos/c1/.scratch/feat/issues/01-one.md": "# 01: One\n\n- [ ] a\n"
+      },
+      "shims": [
+        "env",
+        "mkdir",
+        "git"
+      ],
+      "git": [
+        [
+          "init",
+          "-q",
+          "--template=",
+          "repos/c1"
+        ],
+        [
+          "-C",
+          "repos/c1",
+          "remote",
+          "add",
+          "origin",
+          "git@github.com:JorisJonkers-dev/example.git"
+        ],
+        [
+          "-C",
+          "repos/c1",
+          "add",
+          "-A"
+        ],
+        [
+          "-C",
+          "repos/c1",
+          "commit",
+          "-q",
+          "-m",
+          "base #12"
+        ]
+      ]
+    },
+    {
+      "argv": [
+        "--help"
+      ],
+      "write": {
+        "repos/c1/src/a.rs": "pub fn a_0() { a_1() }\npub fn a_1() { a_2() }\npub fn a_2() { a_3x() }\npub fn a_3x() { a_4() }\npub fn a_4() { a_5() }\npub fn a_5() { a_6() }\npub fn a_6() { a_7() }\npub fn a_7() { a_8() }\npub fn a_8() { a_9() }\npub fn a_9() { a_10() }\npub fn a_10() { a_11() }\npub fn a_11() { a_12() }\npub fn a_12() { a_13() }\npub fn a_13() { a_14() }\npub fn a_14() { a_15() }\npub fn a_15() { a_16() }\npub fn a_16() { a_17() }\npub fn a_17() { a_18() }\npub fn a_18() { a_19() }\npub fn a_19() { a_20() }\npub fn a_20() { a_21() }\npub fn a_21() { a_22() }\npub fn a_22() { a_23() }\npub fn a_23() { a_24() }\npub fn a_24() { a_25() }\npub fn a_25() { a_26() }\npub fn a_26() { a_27() }\npub fn a_27() { a_28() }\npub fn a_28() { a_29() }\npub fn a_29() { a_30x() }\npub fn a_30x() { a_31() }\npub fn a_31() { a_32() }\npub fn a_32() { a_33() }\npub fn a_33() { a_34() }\npub fn a_34() { a_35() }\npub fn a_35() { a_36() }\npub fn a_36() { a_37() }\npub fn a_37() { a_38() }\npub fn a_38() { a_39() }\npub fn a_39() { a_40() }\npub fn a_40() { a_41() }\npub fn a_41() { a_42() }\npub fn a_42() { a_43() }\npub fn a_43() { a_44() }\npub fn a_44() { a_45() }\npub fn a_45() { a_46() }\npub fn a_46() { a_47() }\npub fn a_47() { a_48() }\npub fn a_48() { a_49() }\npub fn a_49() { a_50() }\npub fn a_50() { a_51() }\npub fn a_51() { a_52() }\npub fn a_52() { a_53() }\npub fn a_53() { a_54() }\npub fn a_54() { a_55() }\npub fn a_55() { a_56() }\npub fn a_56() { a_57() }\npub fn a_57() { a_58() }\npub fn a_58() { a_59() }\npub fn a_59() { a_60() }\n",
+        "repos/c1/src/b.rs": "pub fn b_0() { b_1() }\npub fn b_1() { b_2() }\npub fn b_2() { b_3() }\npub fn b_3() { b_4() }\npub fn b_4() { b_5x() }\npub fn b_5x() { b_6() }\npub fn b_6() { b_7() }\npub fn b_7() { b_8() }\npub fn b_8() { b_9() }\npub fn b_9() { b_10() }\npub fn b_10() { b_11() }\npub fn b_11() { b_12() }\npub fn b_12() { b_13() }\npub fn b_13() { b_14() }\npub fn b_14() { b_15() }\npub fn b_15() { b_16() }\npub fn b_16() { b_17() }\npub fn b_17() { b_18() }\npub fn b_18() { b_19() }\npub fn b_19() { b_20() }\npub fn b_20() { b_21() }\npub fn b_21() { b_22() }\npub fn b_22() { b_23() }\npub fn b_23() { b_24() }\npub fn b_24() { b_25() }\npub fn b_25() { b_26() }\npub fn b_26() { b_27() }\npub fn b_27() { b_28() }\npub fn b_28() { b_29() }\npub fn b_29() { b_30() }\n",
+        "repos/c1/tests/t.rs": "pub fn t_0() { t_1() }\npub fn t_1() { t_2() }\npub fn t_2() { t_3() }\npub fn t_3() { t_4() }\npub fn t_4() { t_5() }\npub fn t_5() { t_6() }\npub fn t_6() { t_7x() }\npub fn t_7x() { t_8() }\npub fn t_8() { t_9() }\npub fn t_9() { t_10() }\npub fn t_10() { t_11() }\npub fn t_11() { t_12() }\npub fn t_12() { t_13() }\npub fn t_13() { t_14() }\npub fn t_14() { t_15() }\npub fn t_15() { t_16() }\npub fn t_16() { t_17() }\npub fn t_17() { t_18() }\npub fn t_18() { t_19() }\npub fn t_19() { t_20() }\npub fn t_20() { t_21() }\npub fn t_21() { t_22() }\npub fn t_22() { t_23() }\npub fn t_23() { t_24() }\npub fn t_24() { t_25() }\npub fn t_25() { t_26() }\npub fn t_26() { t_27() }\npub fn t_27() { t_28() }\npub fn t_28() { t_29() }\npub fn t_29() { t_30() }\n",
+        "repos/c1/docs/notes.md": "# notes\nline 0 edited\nline 1 edited\nline 2 edited\nline 3 edited\nline 4 edited\nline 5 edited\nline 6 edited\nline 7 edited\nline 8 edited\nline 9 edited\nline 10 edited\nline 11 edited\nline 12 edited\nline 13 edited\nline 14 edited\nline 15 edited\nline 16 edited\nline 17 edited\nline 18 edited\nline 19 edited\nline 20 edited\nline 21 edited\nline 22 edited\nline 23 edited\nline 24 edited\nline 25 edited\nline 26 edited\nline 27 edited\nline 28 edited\nline 29 edited\nline 30 edited\nline 31 edited\nline 32 edited\nline 33 edited\nline 34 edited\nline 35 edited\nline 36 edited\nline 37 edited\nline 38 edited\nline 39 edited\n"
+      },
+      "git": [
+        [
+          "-C",
+          "repos/c1",
+          "add",
+          "-A"
+        ],
+        [
+          "-C",
+          "repos/c1",
+          "commit",
+          "-q",
+          "-m",
+          "round one"
+        ]
+      ]
+    },
+    {
+      "argv": [
+        "--help"
+      ],
+      "write": {
+        "repos/c1/src/a.rs": "pub fn a_0() { a_1() }\npub fn a_1() { a_2() }\npub fn a_2() { a_3x() }\npub fn a_3x() { a_4() }\npub fn a_4() { a_5() }\npub fn a_5() { a_6() }\npub fn a_6() { a_7() }\npub fn a_7() { a_8() }\npub fn a_8() { a_9() }\npub fn a_9() { a_10() }\npub fn a_10() { a_11() }\npub fn a_11() { a_12() }\npub fn a_12() { a_13() }\npub fn a_13() { a_14() }\npub fn a_14() { a_15() }\npub fn a_15() { a_16() }\npub fn a_16() { a_17() }\npub fn a_17() { a_18() }\npub fn a_18() { a_19() }\npub fn a_19() { a_20() }\npub fn a_20() { a_21() }\npub fn a_21() { a_22() }\npub fn a_22() { a_23() }\npub fn a_23() { a_24() }\npub fn a_24() { a_25() }\npub fn a_25() { a_26() }\npub fn a_26() { a_27() }\npub fn a_27() { a_28() }\npub fn a_28() { a_29() }\npub fn a_29() { a_30x() }\npub fn a_30x() { a_31() }\npub fn a_31() { a_32() }\npub fn a_32() { a_33() }\npub fn a_33() { a_34() }\npub fn a_34() { a_35() }\npub fn a_35() { a_36() }\npub fn a_36() { a_37() }\npub fn a_37() { a_38() }\npub fn a_38() { a_39() }\npub fn a_39() { a_40() }\npub fn a_40() { a_41() }\npub fn a_41() { a_42() }\npub fn a_42() { a_43() }\npub fn a_43() { a_44() }\npub fn a_44() { a_45() }\npub fn a_45() { a_46() }\npub fn a_46() { a_47() }\npub fn a_47() { a_48() }\npub fn a_48() { a_49() }\npub fn a_49() { a_50y() }\npub fn a_50y() { a_51() }\npub fn a_51() { a_52() }\npub fn a_52() { a_53() }\npub fn a_53() { a_54() }\npub fn a_54() { a_55() }\npub fn a_55() { a_56() }\npub fn a_56() { a_57() }\npub fn a_57() { a_58() }\npub fn a_58() { a_59() }\npub fn a_59() { a_60() }\n"
+      },
+      "git": [
+        [
+          "-C",
+          "repos/c1",
+          "add",
+          "-A"
+        ],
+        [
+          "-C",
+          "repos/c1",
+          "commit",
+          "-q",
+          "-m",
+          "round two"
+        ]
+      ]
+    },
+    {
+      "argv": [
+        "prepare",
+        "--json",
+        "{\"stage\":\"feature-review\",\"orchestrator_family\":\"anthropic\",\"repo\":\"@SANDBOX@/repos/c1\",\"spec\":\".scratch/feat/spec.md\",\"base\":\"HEAD~2\",\"head\":\"HEAD\",\"window_bytes\":1500}"
+      ],
+      "path": [
+        "bin"
+      ],
+      "roots": [
+        "repos/c1/.git/critique"
+      ],
+      "write": {
+        "home/.config/agent-kit/critique-allowlist.json": "{\"repositories\":{\"github.com/jorisjonkers-dev/example\":{\"code\":true,\"families\":[\"mistral\",\"zhipu\",\"deepseek\",\"google\"],\"history\":false,\"updated_at\":\"2026-11-01T00:00:00.000Z\"}},\"version\":1}\n"
+      }
+    },
+    {
+      "argv": [
+        "prepare",
+        "--json",
+        "{\"stage\":\"feature-review\",\"orchestrator_family\":\"anthropic\",\"repo\":\"@SANDBOX@/repos/c1\",\"spec\":\".scratch/feat/spec.md\",\"base\":\"HEAD~2\",\"head\":\"HEAD\",\"since\":\"HEAD~1\",\"window_bytes\":1500}"
+      ],
+      "path": [
+        "bin"
+      ],
+      "roots": [
+        "repos/c1/.git/critique"
+      ]
+    },
+    {
+      "argv": [
+        "prepare",
+        "--json",
+        "{\"stage\":\"feature-review\",\"orchestrator_family\":\"anthropic\",\"repo\":\"@SANDBOX@/repos/c1\",\"spec\":\".scratch/feat/spec.md\",\"base\":\"HEAD~2\",\"head\":\"HEAD\",\"source_only\":true,\"window_bytes\":1500}"
+      ],
+      "path": [
+        "bin"
+      ],
+      "roots": [
+        "repos/c1/.git/critique"
+      ]
+    },
+    {
+      "argv": [
+        "prepare",
+        "--json",
+        "{\"stage\":\"feature-review\",\"orchestrator_family\":\"anthropic\",\"repo\":\"@SANDBOX@/repos/c1\",\"spec\":\".scratch/feat/spec.md\",\"base\":\"HEAD~2\",\"head\":\"HEAD\",\"window_bytes\":0}"
+      ],
+      "path": [
+        "bin"
+      ],
+      "roots": [
+        "repos/c1/.git/critique"
+      ]
+    },
+    {
+      "argv": [
+        "prepare",
+        "--json",
+        "{\"stage\":\"feature-review\",\"orchestrator_family\":\"anthropic\",\"repo\":\"@SANDBOX@/repos/c1\",\"spec\":\".scratch/feat/spec.md\",\"base\":\"HEAD~2\",\"head\":\"HEAD\",\"since\":\"nowhere\"}"
+      ],
+      "path": [
+        "bin"
+      ],
+      "roots": [
+        "repos/c1/.git/critique"
+      ]
+    }
+  ]
+}

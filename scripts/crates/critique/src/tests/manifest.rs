@@ -137,6 +137,8 @@ fn full_manifest() -> RunManifest {
                 reason: "touches f".to_string(),
             }]),
             staged_diff: Some("hash".to_string()),
+            since: None,
+            windows: None,
         }),
         ticket_check: Some(TicketCheckSummary {
             status: "passed".to_string(),
@@ -457,4 +459,21 @@ fn a_depth_choice_names_its_wrong_field() {
         error(&[("depth_choice", r#"{"chosen_by":"argument","measures":{},"signals":[{"kind":"label"}]}"#)]),
         "depth_choice.signals[0].label must be a non-empty string"
     );
+}
+
+#[test]
+fn a_re_review_and_a_diff_in_windows_are_recorded_in_the_code_source() {
+    let code = r#"{"base":"main","base_commit":"abc","head":"feat","head_commit":"def","changed_files":[],"since":"abc","windows":["diff/part-01.diff","diff/part-02.diff"]}"#;
+    let source = parse_manifest(&manifest_text(&[("code", code)])).expect("manifest").code.expect("code");
+    assert_eq!(source.since.as_deref(), Some("abc"));
+    assert_eq!(source.windows, Some(vec!["diff/part-01.diff".to_string(), "diff/part-02.diff".to_string()]));
+    let plain = r#"{"base":"main","base_commit":"abc","head":"feat","head_commit":"def","changed_files":[]}"#;
+    let source = parse_manifest(&manifest_text(&[("code", plain)])).expect("manifest").code.expect("code");
+    assert_eq!((source.since, source.windows), (None, None));
+}
+
+#[test]
+fn a_window_note_says_which_part_a_critic_has() {
+    let note = crate::prompt::window_note(2, 5, "diff/part-02.diff");
+    assert!(note.contains("## Part 2 of 5") && note.contains("part 2 only, as `diff/part-02.diff`") && note.contains("read `diff/part-02.diff`"));
 }

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds the Rust model gateway from this kit's cargo workspace and installs it
+# Installs the Rust model gateway (the release's prebuilt one when the source matches a
+# release, scripts/prebuilt-tools.sh, else a build of this kit's cargo workspace)
 # where the `model-gateway` command on PATH looks for it
 # (~/.local/share/agent-kit/model-gateway/model-gateway). There is no other runner: until it is installed the launcher says so and
 # exits 127. A build that fails leaves the installed binary as it was.
@@ -23,6 +24,14 @@ case "${1:-}" in
 esac
 
 say() { printf 'model-gateway (rust): %s\n' "$*"; }
+
+# The release's prebuilt tools, when the source matches a release (scripts/prebuilt-tools.sh);
+# otherwise the build below. A failed release install builds nothing.
+# shellcheck disable=SC1091
+. "$HERE/prebuilt-tools.sh"
+rc=0
+prebuilt_gate "model-gateway (rust)" "$CHECK" model-gateway || rc=$?
+[ "$rc" = 10 ] || exit "$rc"
 
 if [ ! -f "$MANIFEST" ]; then say "skipped, no cargo workspace at $MANIFEST"; exit 0; fi
 if ! command -v cargo >/dev/null 2>&1; then say "skipped, cargo is not on PATH; no runner is installed (the node runners are gone)"; exit 0; fi

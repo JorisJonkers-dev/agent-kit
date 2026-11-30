@@ -42,6 +42,7 @@ pub mod decode;
 pub mod decision_docs_reader;
 pub mod decisions;
 pub mod depth;
+pub mod diff_split;
 pub mod diff_window;
 pub mod dirs;
 pub mod drop_summary;

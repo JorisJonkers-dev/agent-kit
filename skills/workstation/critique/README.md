@@ -193,20 +193,43 @@ files, their importers, the files holding a slice and any file the diff, a
 ticket or the spec names, and counted per directory and reason, with their
 bytes, for the rest of the tree.
 
-A diff too big to fit beside the tickets, the spec, the repo map and the
-facts index is sent in windows by file instead of refused: the changed
-source files, then the tests, then the docs, each group by changed lines,
-most first. It takes at most half the room those documents leave, so the
-tree keeps room for the slices. Each hunk keeps its `@@` line, so a line
-it shows can be cited as `tree/<path>:<line>` even where the tree does not
-hold it; `facts/INDEX.md` lists each hunk left out by file and line, and a
-citation of a line only a left-out hunk shows is rejected unless the tree
-holds it. A deleted or emptied file's hunks are cited at their lines at
+A diff longer than one window (15,000 bytes, or `window_bytes` in the
+prepare input) is cut into **windows** and reviewed window by window, so no
+hunk is left out and no critic reads a whole large diff. The files go in
+order, the changed source files, then the tests, then the docs, each group
+by changed lines, most first; a window holds whole files while they fit, a
+file over the window is cut at its hunks, and a hunk over it is cut by
+lines, every piece under the file's header and an `@@` line of its own, so
+a line keeps its number. The packet freezes each window as
+`diff/part-NN.diff` (a diff that fits stays `diff/change.diff`, as before)
+and the manifest's `code.windows` lists them. Fan-out runs every critic once
+per window, up to four side by side, each in a copy of the packet that holds
+its window only and a prompt that says it has part k of n; the findings of
+all windows are merged, a citation of a line any window shows is checked
+against it, and a window that failed is retried alone through the critic's
+fallback. A run record is named `<critic id>-w<k>`.
+
+When the largest window still does not fit beside the tickets, the spec,
+the repo map and the facts index, the diff is sent in a window by file
+instead of refused. It takes at most half the room those documents leave,
+so the tree keeps room for the slices. Each hunk keeps its `@@` line, so a
+line it shows can be cited as `tree/<path>:<line>` even where the tree does
+not hold it; `facts/INDEX.md` lists each hunk left out by file and line,
+and a citation of a line only a left-out hunk shows is rejected unless the
+tree holds it. A deleted or emptied file's hunks are cited at their lines at
 the base. When listing every drop it names would not fit, the facts index
 takes a quarter of the room and ends each list of names with a line
 counting what it leaves unlisted; the per-directory counts stay. Prepare still refuses with `packet-over-cap` when the
 tickets, the spec, the repo map and the facts index's own text pass the
 cap.
+
+A **re-review** after a fix round names the commit the last review ended at:
+prepare takes `"since": "<commit>"` and the diff runs from there to the head,
+so the critics read only what the fix round changed. The manifest records it
+as `code.since`, and `code.base_commit` is that commit. `"source_only": true`
+leaves the test and doc files out of the diff, for a review of the source
+alone. Neither changes the changed-file list the risk rules and the slices
+read.
 
 A ticket review starts with **triage**: the change is risky when a path
 matches routing's `triage.risk_paths` (auth, crypto, migrations,
@@ -401,6 +424,11 @@ that fired either way.
 
 ## Budget and quota
 
+- **Per try**: a critic of a ticket or feature review is held to 300
+  seconds a try (`try_limit_s` in the fan-out input), however long its slot's
+  `time_limit_s` is, so a model that has stopped answering is failed and
+  retried at once; a slot's shorter limit stays. The retry follows the failed
+  try with no wait between them. Other stages keep their slot's limit.
 - **Per critic**: a price cap and a time limit. Vibe checks its cap between
   turns, so a critic can overshoot by one turn; where Vibe's figure can't be
   trusted, the runner charges the cap.
@@ -434,7 +462,7 @@ that fired either way.
   allowlist, your family and readiness, so it may pick a later one or leave
   the slot empty.
 
-## Gates and the kill switch
+## Gates and the on/off switch
 
 - **Commit gate**: a risky staged change needs a passing `/review-implementation` run
   for that exact staged change, matched by a hash taken at record time, fixes
@@ -442,7 +470,7 @@ that fired either way.
   needs another. A review fails ("do not commit") while an accepted critical
   finding is unfixed. A degraded review, in which no critic reported, does
   not pass either: the commit stays blocked until a `/review-implementation` run in
-  which a critic reported, or the kill switch.
+  which a critic reported, or the hooks are off.
 - **Merge commits**: the commit gate also runs before a `git merge` or
   `git pull` that may record a merge commit, and before a `git commit` (or
   `git merge --continue`) while `MERGE_HEAD` is set. A merge goes through
@@ -470,7 +498,7 @@ hooks, for Claude Code and Codex only: `critique-commit-gate` (before
 `git commit`, or a merge that records a merge commit), `critique-pr-gate` (before `gh pr create`, or a push outside
 the feature branch patterns) and `critique-session-start` (one line
 suggesting `/flow setup` when this machine's setup is missing or failing).
-They do nothing in a repository that isn't opted in, call no model or
+They do nothing until turned on (below), nothing in a repository that isn't opted in, call no model or
 network, let the command through on their own errors, and block only on an
 explicit FAIL, with one line naming the skill to run. Setup installs them
 into Claude Code's `settings.json` and Codex's `hooks.json`, merged by name
@@ -478,11 +506,14 @@ beside your own hooks; Codex runs them once you trust them in `/hooks`, and
 `/flow setup`'s "hooks installed" item checks that. The runner's `gate`
 command decides both gates.
 
-**Kill switch**: `CRITIQUE_OFF=1` in the environment, or
-`{"disabled": true}` in `~/.config/agent-kit/critique.json` (the per-machine
-critique configuration), turns every hook into a no-op; `/flow setup`'s
-kill-switch item writes or clears that flag. A stage you start yourself
-still runs.
+**On/off switch**: the hooks are opt-in and do nothing until you turn them
+on, with `CRITIQUE_ON=1` in the environment or `{"enabled": true}` in
+`~/.config/agent-kit/critique.json` (the per-machine critique configuration);
+the session-start line is silent until then too. `CRITIQUE_OFF=1` in the
+environment, or `{"disabled": true}` in the same file, turns every hook off
+and wins over both. `/flow setup`'s kill-switch item shows which state this
+machine is in and writes `enabled`. A stage you start yourself
+(`/review-implementation` and the rest) still runs.
 
 ## Routing
 
