@@ -6652,12 +6652,6 @@ def _validate_litellm(data: dict[str, Any]) -> None:
     if not routes:
         raise RegistryError("litellm.routes must name at least one agent id")
     secrets_by_env = {str(e["env"]): e for e in _entries(data, "workstation_secrets") if not e.get("retired")}
-    try:
-        tier_problems = delegation_profiles.key_problems(delegation_profiles.tier_groups(), routes)
-    except delegation_profiles.ProfilesError as exc:
-        raise RegistryError(str(exc)) from exc
-    if tier_problems:
-        raise RegistryError("; ".join(tier_problems))
     seen_agents: set[str] = set()
     seen_envs: set[str] = set()
     seen_providers: set[str] = set()
@@ -7170,13 +7164,7 @@ def render_nixos_packages(data: dict[str, Any]) -> str:
 def _defaults_with_profiles() -> str:
     """The gateway's defaults.json with its profiles section rendered from registry/delegation-profiles.yaml."""
     current = (KIT_ROOT / delegation_profiles.DEFAULTS_PATH).read_text()
-    return delegation_profiles.render_defaults(delegation_profiles.load_profiles(), current, _tier_profiles())
-
-
-def _tier_profiles() -> dict[str, dict[str, Any]]:
-    """The profile per LiteLLM tier, rendered from the tier snapshot and the registry's routes."""
-    routes = (load_registry().get("litellm") or {}).get("routes") or []
-    return delegation_profiles.tier_profiles(delegation_profiles.tier_groups(), routes)
+    return delegation_profiles.render_defaults(delegation_profiles.load_profiles(), current)
 
 
 def artifacts(data: dict[str, Any]) -> dict[Path, tuple[str, int]]:
@@ -7246,7 +7234,7 @@ def main(argv: list[str] | None = None) -> int:
         data = load_registry()
         profiles = delegation_profiles.load_profiles()
         delegation_profiles.validate(
-            profiles, json.loads((KIT_ROOT / delegation_profiles.DEFAULTS_PATH).read_text()), _tier_profiles()
+            profiles, json.loads((KIT_ROOT / delegation_profiles.DEFAULTS_PATH).read_text())
         )
         refused = gold_band_instances.validate(data, args.overlay)
     except (
