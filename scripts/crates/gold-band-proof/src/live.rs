@@ -1,7 +1,7 @@
 //! The live run home: the personal instance's agents plus a pinned shim agent
 //! for every gate, copier and verdict id a workflow binds (issue #455).
 //!
-//! A live run uses the instance's own agent map (the real Pi, Claude and Vibe
+//! A live run uses the instance's own agent map (the real OpenCode, Claude and Vibe
 //! adapters setup converged) and its generated profiles, untouched. What the
 //! instance cannot hold is the shim agents: one per gate node, each pinned to
 //! its own command, which belongs to the repository under test, not to setup.

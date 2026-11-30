@@ -69,7 +69,7 @@ impl Machine {
     }
 
     fn plain() -> Machine {
-        Machine::new(&[("alpha", template("alpha", "claude", "do it")), ("beta", template("beta", "pi", "do it"))], "keep: []\n")
+        Machine::new(&[("alpha", template("alpha", "claude", "do it")), ("beta", template("beta", "vibe", "do it"))], "keep: []\n")
     }
 
     fn store(&self) -> PathBuf {
@@ -161,7 +161,7 @@ fn a_missing_store_is_created_owner_only_and_a_second_run_writes_nothing() {
 
 #[test]
 fn drift_is_replaced_in_place_and_the_rest_of_the_store_is_left_alone() {
-    let machine = Machine::new(&[("alpha", template("alpha", "claude", "new goal")), ("beta", template("beta", "pi", "do it"))], "keep: []\n");
+    let machine = Machine::new(&[("alpha", template("alpha", "claude", "new goal")), ("beta", template("beta", "vibe", "do it"))], "keep: []\n");
     // alpha drifted (a different goal); beta differs only by a null field the app drops and sits in a slot named
     // otherwise; gamma is the owner's own.
     let old_alpha = template_value("alpha", "claude", "old goal");
@@ -169,7 +169,7 @@ fn drift_is_replaced_in_place_and_the_rest_of_the_store_is_left_alone() {
         r#"{{"id": "alpha", "name": "My alpha", "isBuiltIn": false, "workflow": {}, "modelBindings": {{"bindings": []}}, "createdAt": "1Z", "updatedAt": "1Z", "extra": "kept"}}"#,
         json::dumps(old_alpha.as_object().unwrap().get("workflow").unwrap())
     );
-    let beta = template_value("beta", "pi", "do it");
+    let beta = template_value("beta", "vibe", "do it");
     let beta_text = json::dumps(beta.as_object().unwrap().get("workflow").unwrap()).replace(r#""provider": null,"#, "");
     let held_beta = format!(
         r#"{{"id": "renamed-slot", "name": "Beta", "isBuiltIn": false, "workflow": {beta_text}, "modelBindings": {}, "createdAt": "2Z", "updatedAt": "2Z"}}"#,
@@ -191,7 +191,7 @@ fn drift_is_replaced_in_place_and_the_rest_of_the_store_is_left_alone() {
 fn a_binding_change_alone_is_drift_and_check_writes_nothing() {
     let machine = Machine::plain();
     assert_eq!(machine.run(&[]).0, 0);
-    fs::write(machine.root.join("workflows/alpha.json"), template("alpha", "pi-vibe", "do it")).unwrap();
+    fs::write(machine.root.join("workflows/alpha.json"), template("alpha", "vibe-study", "do it")).unwrap();
     let before = fs::read_to_string(machine.store()).unwrap();
     assert_eq!(machine.run(&["--check"]), (0, "would change alpha\n".to_string()));
     assert_eq!(fs::read_to_string(machine.store()).unwrap(), before);
