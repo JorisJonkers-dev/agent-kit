@@ -18,7 +18,7 @@ const ACCOUNTS: &str = r#"{
 }"#;
 
 const STEPS: &str = r#"{
-"vibe-plan": {"client": "vibe", "route": "proxy", "target": "vibe/{id}", "key": "K", "provider": "p", "accounts": ["plan"], "cost_class": "subsidised", "data_scope": "any", "modes": ["read-only", "write"], "inline_only": false},
+"vibe-plan": {"client": "vibe", "route": "proxy", "target": "vibe/{id}", "key": "K", "provider": "litellm-vibe-cli", "accounts": ["plan"], "cost_class": "subsidised", "data_scope": "any", "modes": ["read-only", "write"], "inline_only": false},
 "go": {"client": "opencode", "route": "proxy", "target": "go/{id}", "accounts": ["go"], "cost_class": "subsidised", "data_scope": "any", "modes": ["read-only", "write"], "inline_only": false},
 "free": {"client": "opencode", "route": "proxy", "target": "free/{id}", "accounts": ["pool"], "cost_class": "free", "data_scope": "public", "modes": ["read-only", "write"], "inline_only": false},
 "agy": {"client": "agy", "route": "direct", "target": "{id}", "accounts": ["google"], "cost_class": "subsidised", "data_scope": "any", "modes": ["read-only", "write"], "inline_only": true},
@@ -594,7 +594,7 @@ fn a_step_is_launched_with_the_opencode_model_id_agent_kit_forms_today() {
     let config = parts.read().expect("chains");
     let chain = plan(&config, "auto/m", &Conditions { mode: Some(RunMode::ReadOnly), effort: None, data: Data::Public, blocked: BTreeMap::new() }).expect("the plan");
     let models: Vec<(&str, Option<&str>)> = chain.steps.iter().map(|step| (step.step.as_str(), step.launch_model.as_deref())).collect();
-    assert_eq!(models, [("free", Some("litellm-free/free/m")), ("vibe-plan", Some("p/m")), ("go", Some("litellm-opencode-go/m-go"))]);
+    assert_eq!(models, [("free", Some("litellm-free/free/m")), ("vibe-plan", Some("litellm-vibe-cli/m")), ("go", Some("litellm-opencode-go/m-go"))]);
     // A step that does not serve the model has none.
     let other = plan(&config, "auto/o", &Conditions::listing()).expect("the plan");
     assert_eq!(other.steps.iter().find(|step| step.step == "free").map(|step| step.launch_model.clone()), Some(None));

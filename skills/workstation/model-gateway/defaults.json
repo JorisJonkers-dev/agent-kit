@@ -80,7 +80,7 @@
     "local": {"bound_to": "any", "cost_class": "free"}
   },
   "steps": {
-    "vibe-plan": {"client": "vibe", "route": "proxy", "target": "vibe/{id}", "key": "LITELLM_VIBE_CLI_KEY", "provider": "vibe-litellm", "accounts": ["vibe-study", "vibe"], "cost_class": "subsidised", "data_scope": "any", "modes": ["read-only", "write"], "inline_only": false},
+    "vibe-plan": {"client": "vibe", "route": "proxy", "target": "vibe/{id}", "key": "LITELLM_VIBE_CLI_KEY", "provider": "litellm-vibe-cli", "accounts": ["vibe-study", "vibe"], "cost_class": "subsidised", "data_scope": "any", "modes": ["read-only", "write"], "inline_only": false},
     "go": {"client": "opencode", "route": "proxy", "target": "opencode-go/{id}", "key": "LITELLM_OPENCODE_KEY", "provider": "litellm-opencode-go", "accounts": ["opencode-go"], "cost_class": "subsidised", "data_scope": "any", "modes": ["read-only", "write"], "inline_only": false},
     "vibe-api": {"client": "opencode", "route": "proxy", "target": "vibe-api/{id}", "key": "LITELLM_OPENCODE_KEY", "provider": "litellm-vibe-api", "accounts": ["vibe-study-api", "vibe-api"], "cost_class": "metered-personal", "data_scope": "any", "modes": ["read-only", "write"], "inline_only": false},
     "free-proxy": {"client": "opencode", "route": "proxy", "target": "free/{id}", "key": "LITELLM_FREE_KEY", "provider": "litellm-free", "accounts": ["free-pool"], "cost_class": "free", "data_scope": "public", "modes": ["read-only", "write"], "inline_only": false},
