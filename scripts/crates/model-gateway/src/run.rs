@@ -725,12 +725,29 @@ fn is_dot(unit: u16) -> bool {
 }
 
 /// What a client prints when it is out of allowance for now, its account's quota included:
-/// `/rate.?limit|too many requests|quota (exceeded|reached)|resource_exhausted/i`.
+/// `/rate.?limit|too many requests|quota (exceeded|reached)|resource_exhausted/i`, and a spent Vibe budget or Go allowance.
 fn is_rate_limited(said: &[u16]) -> bool {
     let rate_limit = (0..said.len()).any(|at| {
         stands_at(said, at, "rate") && (stands_at(said, at + 4, "limit") || (said.get(at + 4).copied().is_some_and(is_dot) && stands_at(said, at + 5, "limit")))
     });
-    rate_limit || ["too many requests", "quota exceeded", "quota reached", "resource_exhausted"].iter().any(|needle| contains(said, needle))
+    // A spent Vibe plan budget and a spent OpenCode Go allowance are the same refusal for the chain: the account is out for now.
+    rate_limit
+        || [
+            "too many requests",
+            "quota exceeded",
+            "quota reached",
+            "resource_exhausted",
+            "budget has been exceeded",
+            "budget exceeded",
+            "exceeded budget",
+            "exceeded your budget",
+            "usage limit",
+            "allowance exhausted",
+            "allowance reached",
+            "allowance used",
+        ]
+        .iter()
+        .any(|needle| contains(said, needle))
 }
 
 /// What a client prints when the account may not use the model it named at all, however long it waits: `/is hosted outside/i`.

@@ -97,6 +97,9 @@ pub struct RunResult {
     pub routing: Routing,
     /// The effort the run asked for and the option its client was given. Not what the provider used.
     pub effort: Option<Requested>,
+    /// The chain this run is the last launch of, when it was run by address: every step, which one served and why each
+    /// other did not (docs/model-gateway/routes.md section 5).
+    pub chain: Option<Value>,
 }
 
 impl RunResult {
@@ -148,6 +151,7 @@ impl RunResult {
         members.extend(optional.into_iter().filter_map(|(key, value)| value.map(|value| (key, value))));
         members.extend(self.fallback.iter().flat_map(FallbackReport::members));
         members.extend(self.retry.iter().map(|retry| ("retry", retry.to_json())));
+        members.extend(self.chain.iter().map(|chain| ("chain", chain.clone())));
         if self.routing.watched() || self.fallback.is_some() {
             members.push(("routing", self.routing.report(&self.client, &self.model, self.fallback.is_some())));
         }
@@ -249,12 +253,45 @@ pub struct RunOptions<'a> {
     pub fallback: Option<FallbackReport>,
     /// Set when this attempt runs again after a wait the proxy named.
     pub retry: Option<RetryReport>,
+    /// Set when this attempt is one step of a chain run by address.
+    pub chain: Option<ChainLink>,
+    /// The model's family, when the chain already knows it; the catalogue is not asked.
+    pub family: Option<String>,
+}
+
+/// What a run that is a step of a chain writes into its own log: the chain's events so far, then `step.start`, and
+/// at its end `step.served` or `step.fail`, so the log alone says where the run stands in its chain.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChainLink {
+    /// The chain's events up to this launch: the plan, the steps skipped or failed before it, and the fallback.
+    pub before: Vec<(&'static str, Value)>,
+    /// The step's place in the plan.
+    pub index: usize,
+    pub step: String,
+    /// The effort the run asked for, which the step was given as asked.
+    pub effort_passed: Option<String>,
+}
+
+impl ChainLink {
+    /// The event that ends this step with `result`: `step.served`, or `step.fail` with the reason and its detail.
+    pub fn outcome(&self, result: &RunResult) -> (&'static str, Value) {
+        let base = vec![("index", Value::count(self.index)), ("step", Value::str(&self.step)), ("run_id", Value::str(&result.run_id))];
+        if result.ok {
+            let mut members = base;
+            members.extend(self.effort_passed.as_deref().map(|effort| ("effort_passed", Value::str(effort))));
+            return ("step.served", json::object(members));
+        }
+        let mut members = base;
+        members.push(("reason", Value::str(result.reason.as_deref().unwrap_or("failed"))));
+        members.extend(result.failure.as_ref().map(|failure| ("detail", Value::str(&failure.reason))));
+        ("step.fail", json::object(members))
+    }
 }
 
 impl RunOptions<'_> {
     /// The options of a run that is not part of a batch: nothing taken up front, and nothing tagged.
     fn plain<'a, 'b: 'a>(options: &'a AttemptOptions<'b>) -> RunOptions<'a> {
-        RunOptions { link: options.link.clone(), start_check: options.start_check, reservation: None, tag: None, fallback: options.fallback.clone(), retry: options.retry.clone() }
+        RunOptions { link: options.link.clone(), start_check: options.start_check, reservation: None, tag: None, fallback: options.fallback.clone(), retry: options.retry.clone(), chain: None, family: None }
     }
 }
 
@@ -315,6 +352,9 @@ pub struct RunCommand<'a> {
 impl RunCommand<'_> {
     /// Reads the input and runs the delegation: a run, retried, climbed and swapped as the escalation decides.
     pub fn run(&self, raw: &Value) -> Result<Value, GatewayError> {
+        if crate::chain_run::names_a_chain(raw) {
+            return (crate::chain_run::ChainRunner { command: self }).run(raw);
+        }
         let input = read_run_input(raw)?;
         let delegation = (EscalatedRun { runtime: self.runtime }).run(&input, &mut |attempt, options| self.run_once(attempt, &RunOptions::plain(options)))?;
         Ok(match delegation {
@@ -340,7 +380,7 @@ impl RunCommand<'_> {
             let give = given.slot.map(|slot| slot(&attempt.client));
             let result = self.run_once(
                 attempt,
-                &RunOptions { link: options.link.clone(), start_check: options.start_check, reservation: taken, tag: given.tag.clone(), fallback: options.fallback.clone(), retry: options.retry.clone() },
+                &RunOptions { link: options.link.clone(), start_check: options.start_check, reservation: taken, tag: given.tag.clone(), fallback: options.fallback.clone(), retry: options.retry.clone(), chain: None, family: None },
             );
             drop(give);
             result
@@ -353,7 +393,7 @@ impl RunCommand<'_> {
     pub fn check(&self, asked: &RunInput) -> Result<Checked, GatewayError> {
         let rerouted = reroute(self.runtime, asked)?;
         let input = rerouted.as_ref().map_or(asked, |(routed, _)| routed);
-        let placed = self.place(input)?;
+        let placed = self.place(input, None, false)?;
         let cost_class = run_cost_class(&placed.client, input);
         let estimate = (CapGuard { runtime: self.runtime }).estimate(input, placed.entry.as_ref(), &placed.config)?;
         self.require_workflow_open(&input.workflow)?;
@@ -385,7 +425,7 @@ impl RunCommand<'_> {
         // OpenCode's direct Go provider is run through LiteLLM's copy of the model, and the run says so.
         let rerouted = reroute(self.runtime, asked)?;
         let given = rerouted.as_ref().map_or(asked, |(routed, _)| routed);
-        let placed = self.place(given)?;
+        let placed = self.place(given, options.family.as_deref(), options.chain.is_some())?;
         let Placed { repository, client, config, entry, family, root } = placed;
         let held = options.reservation.as_ref();
         let cost_class = run_cost_class(&client, given);
@@ -482,6 +522,12 @@ impl RunCommand<'_> {
         if let Some(effort) = input.effort.as_deref() {
             events.record("effort", Requested::of(&input.client, effort).to_json());
         }
+        if let Some(link) = &options.chain {
+            for (kind, data) in &link.before {
+                events.record(kind, data.clone());
+            }
+            events.record("step.start", json::object(vec![("index", Value::count(link.index)), ("step", Value::str(&link.step)), ("run_id", Value::str(&id))]));
+        }
         let delegated = self.delegate(&Delegated {
             started_at,
             started_ms,
@@ -528,6 +574,10 @@ impl RunCommand<'_> {
         result.warnings.extend(warnings_of(&input.client, &windows));
         let text = format!("{}\n", json::pretty(&result.to_json()));
         self.runtime.files.write_text(&join(&[&run_dir, "result.json"]), &text).map_err(GatewayError::from_fs)?;
+        if let Some(link) = &options.chain {
+            let (kind, data) = link.outcome(&result);
+            events.record(kind, data);
+        }
         events.finish(finished_data(&result));
         Ok(result)
     }
@@ -579,12 +629,14 @@ impl RunCommand<'_> {
 
     /// Where a client model stands for one delegation, or the refusal that says why it cannot run: the client
     /// and its provider, the model the catalogue places, the repository it works in and the data policy for it.
-    fn place(&self, input: &RunInput) -> Result<Placed, GatewayError> {
+    fn place(&self, input: &RunInput, family_hint: Option<&str>, chain_step: bool) -> Result<Placed, GatewayError> {
         let config = load_config(self.runtime)?;
         let Some(client) = config.clients.get(&input.client).cloned() else {
             return Err(GatewayError::new("unknown-model", format!("the gateway knows no client {}", input.client)));
         };
-        if input.client == "opencode" {
+        // A step of a chain names the provider the shipped chains give it (the Go, Vibe API and free routes); only a
+        // provider list this machine states itself can still refuse it.
+        if input.client == "opencode" && (!chain_step || client.providers.is_some()) {
             require_allowed_provider(&input.model, client.providers.as_deref())?;
         }
         require_provider(input, &client)?;
@@ -596,7 +648,7 @@ impl RunCommand<'_> {
                 format!("{}:{} is not priced at zero: this client runs free models only, so a billed one is never run", input.client, input.model),
             ));
         }
-        let family = match entry.as_ref().map(|entry| entry.family.clone()).or_else(|| family_of_model_id(&input.model).map(str::to_string)) {
+        let family = match entry.as_ref().map(|entry| entry.family.clone()).or_else(|| family_hint.map(str::to_string)).or_else(|| family_of_model_id(&input.model).map(str::to_string)) {
             Some(family) => family,
             None => crate::litellm_catalogue::place_unlisted(self.runtime, &config, &input.client, &input.model)?,
         };
@@ -838,6 +890,7 @@ impl RunCommand<'_> {
             rewrite: None,
             routing,
             effort: input.effort.as_deref().map(|effort| Requested::of(&input.client, effort)),
+            chain: None,
         })
     }
 

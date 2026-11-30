@@ -360,6 +360,7 @@ fn view_with(state: &str) -> RunView {
         gateway_fallback: false,
         retry: false,
         effort: None,
+        chain: None,
     }
 }
 

@@ -14,7 +14,10 @@ same for every client. Each line has `v` (the schema version, `1`), `seq`
 | `sandbox.started` | `name`: the run's Docker Sandbox, which `cancel` removes |
 | `diagnostic` | `level`, `source` (`stderr`: one per stderr line, the first 200; `gateway`: what the runner did, such as the time limit's SIGTERM), `text` |
 | `heartbeat` | every 15 s while the client runs: `pid`, `alive_s`, `stdout_bytes`, `stderr_bytes`, `last_output_age_s` |
-| `fallback` | the free fallback this run is: `fallback` (`from`, `to`, `reason`, `from_run_id`), `available_again_in_s`, `available_at`, `recommendation` |
+| `fallback` | (a run on a client alone) the free fallback this run is: `fallback` (`from`, `to`, `reason`, `from_run_id`), `available_again_in_s`, `available_at`, `recommendation` |
+| `chain` | a run by address, first after `run.started`: the planned chain, the `chain` report below with no step launched yet |
+| `step.start`, `step.skip`, `step.fail`, `step.served` | the chain's steps, each with its `index` in the plan and its `step`: `run_id` (start, fail, served), `reason` and `detail` (skip, fail), `effort_passed` (served). A run's log holds the chain's events up to its own launch and its own outcome, so the log alone says where the run stands |
+| `fallback` | (chain) the walk moved on: `from`, `to`, `reason` of the step that could not serve |
 | `retry` | this run runs again after the wait the proxy named: the `retry` object above |
 | `routing` | when the gateway saw the proxy's answers: `capture`, `requested`, `litellm_model_id`, `api_base`, `served_model`, `attempted_fallbacks`, `fallback_fired` (LiteLLM's own fallback) and `gateway_fallback` (this run is the free fallback) |
 | `message` | what the model said or thought, read from the client's own output as it arrives: `role`, `kind` (`text` or `thinking`), `text` (cut at 8,000 characters) |

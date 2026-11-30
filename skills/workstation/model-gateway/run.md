@@ -153,6 +153,25 @@ The run's record carries `"effort": {"requested": "low", "option_passed": "--eff
 the ledger line and in the run's `effort` event, and `status` shows it. That is what was asked and what the client
 was given. It is not what the provider used. A run without an effort has no such member anywhere.
 
+### Running by address
+
+A run that names no `client` and whose `model` is an address (`paid/deepseek-flash`, `free/glm-flash`, `auto/deepseek-flash`,
+`local/<m>`, a tier name such as `tier-review`, or `vibe:paid/<m>` and `opencode:paid/<m>` as filters) is walked as a chain
+(docs/model-gateway/routes.md, ADR-0021). The planner picks the steps for the mode, the effort and the repository's data; the
+runner launches step 1 and, when it cannot start, is refused its credentials (`auth`), fails to launch (`launch-failed`), has no such
+model for the account (`model-unavailable`) or is rate limited (`rate-limited`, which a spent Vibe budget and a spent Go allowance
+also read as), records it and goes on to step 2. A short wait the proxy names is waited out inside the step. Any other failure ends
+the walk, since another route would not change it. A step whose client is not installed or is signed out, or that the machine's
+provider list, the data policy, the effort or the caps refuse, is skipped with that reason. A metered step the catalogue gives no
+price (`vibe-api` today) cannot be held to the caps and is skipped as `cap`. The model never changes between the steps of one address.
+A run on `client` and `model` runs as before.
+
+The result carries `chain`: `address`, `model`, `mode`, `effort`, every step in order with its `state` (`served`, `failed`,
+`skipped`, `not-reached`), `reason` and `detail`, `served` (`step`, `client`, `account`, `cost_class`), `fell_through` and a one-line
+`summary` (`paid/deepseek-flash: vibe-plan (rate-limited) → go served`), which also opens the run's summary when the run fell through.
+`status` shows the same `chain`, folded from the run's events. A chain with no step to try is refused (`no-step`) with its plan; one
+whose every step was skipped at run time ends `unavailable` with the chain.
+
 ### Waiting for a free model
 
 When every free copy of a model is briefly limited the proxy answers a 429

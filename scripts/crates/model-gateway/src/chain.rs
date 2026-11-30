@@ -1,6 +1,6 @@
 //! The chain planner of the route layout (docs/model-gateway/routes.md): for an address, a mode, an effort and what the
 //! run carries, which steps the gateway would try, in order, and why it would skip each one it cannot. It is pure and
-//! launches nothing; `plan` prints it and `models` shows it per address. `run` does not read it yet.
+//! launches nothing; `plan` prints it and `models` shows it per address. `run` walks it (`chain_run`).
 
 use crate::chain_config::{ChainConfig, ChainModel, Efforts, TierEntry, PRICINGS};
 use crate::config_parse::load_config;
@@ -12,7 +12,7 @@ use crate::run::RunMode;
 use std::collections::BTreeMap;
 
 /// The harnesses an address may use as a filter: `<harness>:<pricing>/<model>` keeps only that client's steps.
-const FILTERS: [&str; 2] = ["vibe", "opencode"];
+pub const FILTERS: [&str; 2] = ["vibe", "opencode"];
 
 /// What the run would carry, which decides the steps a policy refuses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
