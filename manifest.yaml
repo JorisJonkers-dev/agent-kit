@@ -269,7 +269,7 @@ critique:
       sha256: fa4dceabc2764d7d2fcf4638b376f9444553764b674ce42aec3c295012dfd20a
       mode: "0644"
     - path: skills/workstation/critique/README.md
-      sha256: 0efec12b59b4442b856f657b2cadec39a2aa6f1ac63ad9a42d50cd12d9d36a52
+      sha256: 5b2a0ad84b14e39057bf031b2c7a86ac5e4d4f9208738b0645465d16c9fe3da9
       mode: "0644"
     - path: skills/workstation/critique/routing.json
       sha256: 361f1b1667a3da6db8585803a7f24cf7ba0cefbe1ad0bf2b745d3b55b328a7f7

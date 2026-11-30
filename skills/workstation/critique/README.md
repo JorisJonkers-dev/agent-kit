@@ -193,20 +193,43 @@ files, their importers, the files holding a slice and any file the diff, a
 ticket or the spec names, and counted per directory and reason, with their
 bytes, for the rest of the tree.
 
-A diff too big to fit beside the tickets, the spec, the repo map and the
-facts index is sent in windows by file instead of refused: the changed
-source files, then the tests, then the docs, each group by changed lines,
-most first. It takes at most half the room those documents leave, so the
-tree keeps room for the slices. Each hunk keeps its `@@` line, so a line
-it shows can be cited as `tree/<path>:<line>` even where the tree does not
-hold it; `facts/INDEX.md` lists each hunk left out by file and line, and a
-citation of a line only a left-out hunk shows is rejected unless the tree
-holds it. A deleted or emptied file's hunks are cited at their lines at
+A diff longer than one window (15,000 bytes, or `window_bytes` in the
+prepare input) is cut into **windows** and reviewed window by window, so no
+hunk is left out and no critic reads a whole large diff. The files go in
+order, the changed source files, then the tests, then the docs, each group
+by changed lines, most first; a window holds whole files while they fit, a
+file over the window is cut at its hunks, and a hunk over it is cut by
+lines, every piece under the file's header and an `@@` line of its own, so
+a line keeps its number. The packet freezes each window as
+`diff/part-NN.diff` (a diff that fits stays `diff/change.diff`, as before)
+and the manifest's `code.windows` lists them. Fan-out runs every critic once
+per window, up to four side by side, each in a copy of the packet that holds
+its window only and a prompt that says it has part k of n; the findings of
+all windows are merged, a citation of a line any window shows is checked
+against it, and a window that failed is retried alone through the critic's
+fallback. A run record is named `<critic id>-w<k>`.
+
+When the largest window still does not fit beside the tickets, the spec,
+the repo map and the facts index, the diff is sent in a window by file
+instead of refused. It takes at most half the room those documents leave,
+so the tree keeps room for the slices. Each hunk keeps its `@@` line, so a
+line it shows can be cited as `tree/<path>:<line>` even where the tree does
+not hold it; `facts/INDEX.md` lists each hunk left out by file and line,
+and a citation of a line only a left-out hunk shows is rejected unless the
+tree holds it. A deleted or emptied file's hunks are cited at their lines at
 the base. When listing every drop it names would not fit, the facts index
 takes a quarter of the room and ends each list of names with a line
 counting what it leaves unlisted; the per-directory counts stay. Prepare still refuses with `packet-over-cap` when the
 tickets, the spec, the repo map and the facts index's own text pass the
 cap.
+
+A **re-review** after a fix round names the commit the last review ended at:
+prepare takes `"since": "<commit>"` and the diff runs from there to the head,
+so the critics read only what the fix round changed. The manifest records it
+as `code.since`, and `code.base_commit` is that commit. `"source_only": true`
+leaves the test and doc files out of the diff, for a review of the source
+alone. Neither changes the changed-file list the risk rules and the slices
+read.
 
 A ticket review starts with **triage**: the change is risky when a path
 matches routing's `triage.risk_paths` (auth, crypto, migrations,
@@ -401,6 +424,11 @@ that fired either way.
 
 ## Budget and quota
 
+- **Per try**: a critic of a ticket or feature review is held to 300
+  seconds a try (`try_limit_s` in the fan-out input), however long its slot's
+  `time_limit_s` is, so a model that has stopped answering is failed and
+  retried at once; a slot's shorter limit stays. The retry follows the failed
+  try with no wait between them. Other stages keep their slot's limit.
 - **Per critic**: a price cap and a time limit. Vibe checks its cap between
   turns, so a critic can overshoot by one turn; where Vibe's figure can't be
   trusted, the runner charges the cap.

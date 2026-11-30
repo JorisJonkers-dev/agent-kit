@@ -77,6 +77,8 @@ pub struct ReadOnlyTripwire {
     packet_dir: String,
     repo_root: String,
     frozen: Vec<(String, String)>,
+    /// Frozen files a critic's own copy does not hold: the other windows of the diff. The run's packet holds them all.
+    hidden: Vec<String>,
 }
 
 impl ReadOnlyTripwire {
@@ -90,12 +92,23 @@ impl ReadOnlyTripwire {
             }
             frozen.push((file.path.clone(), text));
         }
-        Ok(ReadOnlyTripwire { packet_dir: manifest.packet_dir.clone(), repo_root: manifest.repo_root.clone(), frozen })
+        Ok(ReadOnlyTripwire { packet_dir: manifest.packet_dir.clone(), repo_root: manifest.repo_root.clone(), frozen, hidden: Vec::new() })
+    }
+
+    /// The same tripwire for a critic that reviews one window of the diff: its copy holds `window` and none of the
+    /// `windows` beside it.
+    pub fn for_window(&self, window: &str, windows: &[String]) -> ReadOnlyTripwire {
+        ReadOnlyTripwire {
+            packet_dir: self.packet_dir.clone(),
+            repo_root: self.repo_root.clone(),
+            frozen: self.frozen.clone(),
+            hidden: windows.iter().filter(|other| other.as_str() != window).cloned().collect(),
+        }
     }
 
     /// Writes the critic's copy of the packet to `packet_dir` and records the state it starts from.
     pub fn arm(&self, runtime: &Runtime, packet_dir: &str) -> Result<ArmedTripwire, CritiqueError> {
-        self.restore(runtime, packet_dir)?;
+        self.restore(runtime, packet_dir, true)?;
         Ok(ArmedTripwire { packet_dir: packet_dir.to_string(), before: self.states(runtime, packet_dir)? })
     }
 
@@ -107,8 +120,8 @@ impl ReadOnlyTripwire {
         changes.extend(packet_changes("run packet", &armed.before.run_packet, &after.run_packet));
         changes.extend(working_tree_changes(&armed.before.working_tree, &after.working_tree));
         if !changes.is_empty() {
-            self.restore(runtime, &armed.packet_dir)?;
-            self.restore(runtime, &self.packet_dir)?;
+            self.restore(runtime, &armed.packet_dir, true)?;
+            self.restore(runtime, &self.packet_dir, false)?;
         }
         Ok(changes)
     }
@@ -124,14 +137,15 @@ impl ReadOnlyTripwire {
         Ok(entries.into_iter().map(|PorcelainEntry { code, path }| (path.clone(), WorkingTreeEntry { code, hash: fingerprint(runtime, &join(&[&self.repo_root, &path])) })).collect())
     }
 
-    /// Puts back every frozen file and removes every other file.
-    fn restore(&self, runtime: &Runtime, dir: &str) -> Result<(), CritiqueError> {
+    /// Puts back every frozen file and removes every other file. A critic's copy (`copy`) leaves out the hidden files.
+    fn restore(&self, runtime: &Runtime, dir: &str, copy: bool) -> Result<(), CritiqueError> {
+        let held = |path: &str| !copy || !self.hidden.iter().any(|hidden| hidden == path);
         for path in runtime.dirs.list_tree(dir) {
-            if !self.frozen.iter().any(|(known, _)| *known == path) {
+            if !self.frozen.iter().any(|(known, _)| *known == path && held(known)) {
                 runtime.files.remove(&join(&[dir, &path])).map_err(CritiqueError::from_fs)?;
             }
         }
-        for (path, text) in &self.frozen {
+        for (path, text) in self.frozen.iter().filter(|(path, _)| held(path)) {
             runtime.files.write_text(&join(&[dir, path]), text).map_err(CritiqueError::from_fs)?;
         }
         Ok(())
