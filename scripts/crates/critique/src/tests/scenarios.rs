@@ -259,6 +259,8 @@ impl Replay {
         }
         env.insert("XDG_STATE_HOME".into(), sandbox.join("state").to_string_lossy().into_owned());
         env.insert("AGENT_KIT_SANDBOX".into(), "host".into());
+        // The hooks are opt-in; the scenarios exercise them, so they start turned on and a step's `env` can remove this.
+        env.insert("CRITIQUE_ON".into(), "1".into());
         if let Some(Value::Obj(overrides)) = field(step, "env") {
             for (key, value) in overrides.entries() {
                 match value {

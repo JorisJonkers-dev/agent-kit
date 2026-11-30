@@ -373,15 +373,18 @@ fn agent_problems(runtime: &Runtime, agent: &AgentHome) -> Result<Vec<String>, C
     Ok(problems.into_iter().filter(|problem| !problem.is_empty()).collect())
 }
 
-/// sha256 of what the kill switch reads: the configuration's text and `CRITIQUE_OFF`.
+/// sha256 of what the switch reads: the configuration's text, `CRITIQUE_ON` and `CRITIQUE_OFF`.
 pub fn kill_switch_files_hash(runtime: &Runtime) -> Result<String, CritiqueError> {
     let config = optional_text(text(runtime, &critique_config_path(&runtime.env)?)?);
     let off = runtime.env.get("CRITIQUE_OFF").map_or(Value::Null, |off| Value::str(off));
-    Ok(sha256_of(&json::object(vec![("config", config), ("off", off)])))
+    let on = runtime.env.get("CRITIQUE_ON").map_or(Value::Null, |on| Value::str(on));
+    Ok(sha256_of(&json::object(vec![("config", config), ("off", off), ("on", on)])))
 }
 
-/// The kill switch: `CRITIQUE_OFF=1`, or `"disabled": true` in this machine's critique configuration, makes every hook a
-/// no-op. The check asks the gate itself, with a command it never gates, so it reads the switch exactly as the hooks do.
+/// The hooks are opt-in: they do nothing unless `CRITIQUE_ON=1` is set or this machine's critique configuration has
+/// `"enabled": true`, and `CRITIQUE_OFF=1` or `"disabled": true` turn them off whatever else is set. The check passes in
+/// both states and says which. It asks the gate itself, with a command it never gates, so it reads the switch exactly as
+/// the hooks do.
 pub fn check_kill_switch(runtime: &Runtime) -> Result<MachineCheckOutcome, CritiqueError> {
     let path = critique_config_path(&runtime.env)?;
     let payload = json::object(vec![
@@ -394,14 +397,16 @@ pub fn check_kill_switch(runtime: &Runtime) -> Result<MachineCheckOutcome, Criti
     let (result, detail) = match field("reason").as_deref() {
         Some("off") => ("pass", "Off: CRITIQUE_OFF=1 is set in this environment.".to_string()),
         Some("disabled") => ("pass", format!("Off: {path} disables every hook.")),
+        Some("not-enabled") => ("pass", format!("Off (the default): CRITIQUE_ON=1, or {{\"enabled\": true}} in {path}, turns the hooks on.")),
         Some("failed-open") => ("fail", format!("{path} does not parse, so every hook fails open and logs: {}", field("detail").unwrap_or_default())),
         _ => ("pass", format!("On: the hooks run. CRITIQUE_OFF=1, or {{\"disabled\": true}} in {path}, turns every one of them off.")),
     };
     Ok(MachineCheckOutcome { result, detail })
 }
 
-/// Writes the disabled flag, keeping the configuration's other keys. A file that is not a JSON object is left as it is.
-pub fn set_kill_switch(runtime: &Runtime, disabled: bool) -> Result<String, CritiqueError> {
+/// Writes the enabled flag, keeping the configuration's other keys; turning the hooks on also clears a `disabled` flag
+/// that would keep them off. A file that is not a JSON object is left as it is.
+pub fn set_kill_switch(runtime: &Runtime, enabled: bool) -> Result<String, CritiqueError> {
     let path = critique_config_path(&runtime.env)?;
     let mut config = Object::new();
     if runtime.files.exists(&path).unwrap_or(false) {
@@ -411,12 +416,15 @@ pub fn set_kill_switch(runtime: &Runtime, disabled: bool) -> Result<String, Crit
             _ => {
                 return Err(CritiqueError::new(
                     "invalid-input",
-                    format!("setup input: {path} is not a JSON object; fix or remove it before turning the kill switch"),
+                    format!("setup input: {path} is not a JSON object; fix or remove it before turning the hooks on or off"),
                 ))
             }
         }
     }
-    config.set("disabled", Value::Bool(disabled));
+    config.set("enabled", Value::Bool(enabled));
+    if enabled && config.get("disabled").is_some() {
+        config.set("disabled", Value::Bool(false));
+    }
     runtime.files.write_text(&path, &format!("{}\n", json::pretty(&Value::Obj(config)))).map_err(CritiqueError::from_fs)?;
     Ok(path)
 }

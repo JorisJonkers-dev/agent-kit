@@ -10,7 +10,7 @@
 
 use crate::error::{CritiqueError, ShapeError};
 use crate::fields::Fields;
-use crate::locations::{critique_config_path, gate_log_path, setup_results_path};
+use crate::locations::{critique_config_path, gate_log_path, read_switch, setup_results_path, Switch};
 use crate::repository::{read_allowlist, resolve, Resolution};
 use crate::routing::CriticClient;
 use crate::routing_source::load_routing;
@@ -71,13 +71,16 @@ fn shape(error: ShapeError) -> CritiqueError {
 
 fn decide(raw: &Value, runtime: &Runtime) -> Result<Value, CritiqueError> {
     let config_path = critique_config_path(&runtime.env)?;
+    let mut switch = Switch::default();
     if runtime.files.exists(&config_path).unwrap_or(false) {
         let text = runtime.files.read_text(&config_path).map_err(CritiqueError::from_fs)?;
-        let value = json::parse(&text).map_err(CritiqueError::unexpected)?;
-        let file = Fields::of(&value, "").map_err(shape)?;
-        if file.has("disabled") && file.boolean("disabled").map_err(shape)? {
-            return Ok(silent("disabled"));
-        }
+        switch = read_switch(&text).map_err(CritiqueError::unexpected)?;
+    }
+    if switch.disabled {
+        return Ok(silent("disabled"));
+    }
+    if !switch.is_on(&runtime.env) {
+        return Ok(silent("not-enabled"));
     }
     let cwd = Fields::of(raw, "the session-start payload").and_then(|fields| fields.string("cwd")).map_err(shape)?;
     let repository = match resolve(runtime, &cwd)? {
