@@ -80,7 +80,8 @@ def _ids(models: list[dict[str, Any]]) -> list[str]:
 def test_every_route_renders_one_provider_with_its_models() -> None:
     data = render_registry.load_registry()
     table = json.loads(render_registry.render_pi_providers(data))
-    routes = data["litellm"]["routes"]
+    # A per-harness key (one that names its providers) is for OpenCode, Vibe and Hermes: Pi gets no provider for it.
+    routes = [r for r in data["litellm"]["routes"] if "providers" not in r]
     assert table["base_url"] == data["litellm"]["base_url"]
     assert table["api"] == "openai-completions"
     # A route with no usable model has no provider: local has none until a local/* model is probed. The

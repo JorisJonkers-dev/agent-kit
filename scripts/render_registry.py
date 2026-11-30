@@ -6522,6 +6522,13 @@ def _has_plugin_pins(data: dict[str, Any]) -> bool:
 
 LITELLM_ENV = re.compile(r"[A-Z][A-Z0-9_]*")
 LITELLM_ROUTE_KEYS = {"agent", "key_env", "budget_eur", "budget_duration", "data_scope", "models"}
+# A route may also name the harness providers its key serves (`providers`, a list of `{name, step}`).
+LITELLM_ROUTE_OPTIONAL_KEYS = {"providers"}
+# The harnesses setup writes a provider into.
+LITELLM_PROVIDER_HARNESSES = {"codex", "hermes", "opencode", "vibe"}
+# The model gateway's shipped chain data: the steps whose group and key a provider must match, and the models
+# each step serves.
+GATEWAY_DEFAULTS = Path("skills/workstation/model-gateway/defaults.json")
 # The public-only access group: the free deployments, whose provider may train on the prompts.
 # The litellm repository serves every free model only as a `free/<model>` group (litellm#106),
 # each holding every free copy of one model across the free providers, in this one access group.
@@ -6565,6 +6572,7 @@ def _validate_litellm(data: dict[str, Any]) -> None:
         raise RegistryError("; ".join(tier_problems))
     seen_agents: set[str] = set()
     seen_envs: set[str] = set()
+    seen_providers: set[str] = set()
     for route in routes:
         if not isinstance(route, dict):
             raise RegistryError("each litellm route must be a mapping")
@@ -6577,8 +6585,12 @@ def _validate_litellm(data: dict[str, Any]) -> None:
                 f"litellm route {agent}: budget_eur must be a positive number of at most two decimals, "
                 "or null for no cap",
             )
-        if set(route) != LITELLM_ROUTE_KEYS:
-            raise RegistryError(f"litellm route {agent!r} takes exactly {sorted(LITELLM_ROUTE_KEYS)}")
+        if not LITELLM_ROUTE_KEYS <= set(route) <= LITELLM_ROUTE_KEYS | LITELLM_ROUTE_OPTIONAL_KEYS:
+            raise RegistryError(
+                f"litellm route {agent!r} takes {sorted(LITELLM_ROUTE_KEYS)} and optionally "
+                f"{sorted(LITELLM_ROUTE_OPTIONAL_KEYS)}",
+            )
+        _validate_route_providers(route, seen_providers)
         if not re.fullmatch(r"[a-z][a-z0-9-]*", agent) or agent in seen_agents:
             raise RegistryError(f"litellm route agent {agent!r} must be a unique lower-case agent id")
         seen_agents.add(agent)
@@ -6645,6 +6657,52 @@ def _validate_litellm(data: dict[str, Any]) -> None:
             raise RegistryError(
                 f"litellm route {agent}: a data_scope: public key must hold a public-only group "
                 f"({', '.join(LITELLM_PUBLIC_GROUPS)})",
+            )
+
+
+def gateway_defaults() -> dict[str, Any]:
+    """The model gateway's shipped chain data, read from the checkout: steps, and the models each step serves."""
+    defaults: dict[str, Any] = json.loads((KIT_ROOT / GATEWAY_DEFAULTS).read_text(encoding="utf-8"))
+    return defaults
+
+
+def _validate_route_providers(route: dict[str, Any], seen: set[str]) -> None:
+    """A route's providers each name a gateway step that this route's key reaches, under the provider's own name.
+
+    The gateway launches OpenCode on ``<step.provider>/<id>`` and calls the proxy with the step's key, so a
+    provider setup writes has to be that provider, on that key, or a launch would name a model nobody wrote."""
+    agent = route.get("agent")
+    providers = route.get("providers", [])
+    if not isinstance(providers, list):
+        raise RegistryError(f"litellm route {agent}: providers must be a list")
+    steps = gateway_defaults()["steps"]
+    for provider in providers:
+        if not isinstance(provider, dict) or not {"name", "step"} <= set(provider) <= {"name", "step", "harnesses"}:
+            raise RegistryError(f"litellm route {agent}: each provider takes name, step and optionally harnesses")
+        harnesses = provider.get("harnesses", [])
+        if not isinstance(harnesses, list) or not set(harnesses) <= LITELLM_PROVIDER_HARNESSES:
+            raise RegistryError(
+                f"litellm route {agent}: provider {provider['name']} harnesses must be a list of "
+                f"{sorted(LITELLM_PROVIDER_HARNESSES)}",
+            )
+        name, step_id = str(provider["name"]), str(provider["step"])
+        if not re.fullmatch(r"[a-z][a-z0-9-]*", name) or name in seen:
+            raise RegistryError(f"litellm route {agent}: provider {name!r} must be a unique lower-case name")
+        seen.add(name)
+        step = steps.get(step_id)
+        if step is None or not str(step.get("target", "")).endswith("{id}") or "key" not in step:
+            raise RegistryError(
+                f"litellm route {agent}: provider {name} names step {step_id!r}, which is no proxy step",
+            )
+        if step["key"] != route.get("key_env"):
+            raise RegistryError(
+                f"litellm route {agent}: provider {name} is step {step_id}, which the gateway calls with "
+                f"{step['key']}, not {route.get('key_env')}",
+            )
+        if step["client"] == "opencode" and step.get("provider") != f"litellm-{name}":
+            raise RegistryError(
+                f"litellm route {agent}: provider {name} is step {step_id}, which the gateway launches on "
+                f"{step.get('provider')}, not litellm-{name}",
             )
 
 
@@ -6821,6 +6879,9 @@ def render_pi_providers(data: dict[str, Any]) -> str:
     section = data.get("litellm") or {}
     providers = []
     for route in section.get("routes") or []:
+        # A route that names its providers is a per-harness key: Pi, which is being retired, gets none for it.
+        if "providers" in route:
+            continue
         models = litellm_route_models(route["models"], route=route)
         # A route with nothing usable (the local server before any local/* model is probed) gets no
         # provider, so Pi never lists a model that would be refused; setup removes one it wrote before.
@@ -6864,21 +6925,68 @@ def render_litellm_harnesses(data: dict[str, Any]) -> str:
     """The route table litellm-harness reads: proxy URL, and per route its provider,
     key variable, data scope and models. Never a key."""
     section = data.get("litellm") or {}
+    routes = section.get("routes") or []
+    # A provider a per-harness key names takes over the name of an older route's provider.
+    claimed = {f"litellm-{provider['name']}" for route in routes for provider in route.get("providers", [])}
+    entries: list[dict[str, Any]] = []
+    for route in routes:
+        if "providers" in route:
+            entries += _harness_provider_entries(route)
+        elif pi_provider_name(route) not in claimed:
+            entries.append(
+                {
+                    "agent": route["agent"],
+                    "provider": pi_provider_name(route),
+                    "key_env": route["key_env"],
+                    "data_scope": route["data_scope"],
+                    "models": litellm_route_models(route["models"], route=route),
+                }
+            )
     table = {
         "generated_from": "registry/estate-tooling.yaml",
         "base_url": section.get("base_url"),
-        "routes": [
-            {
-                "agent": route["agent"],
-                "provider": pi_provider_name(route),
-                "key_env": route["key_env"],
-                "data_scope": route["data_scope"],
-                "models": litellm_route_models(route["models"], route=route),
-            }
-            for route in section.get("routes") or []
-        ],
+        "routes": entries,
     }
     return json.dumps(table, indent=2) + "\n"
+
+
+def _harness_provider_entries(route: dict[str, Any]) -> list[dict[str, Any]]:
+    """One table entry per provider a per-harness key names: the models its gateway step serves.
+
+    A model's ``id`` is what the harness is launched with (``litellm-opencode-go/<id>``) and ``upstream`` the name
+    the proxy serves it under, the step's group (``opencode-go/<id>``)."""
+    defaults = gateway_defaults()
+    sizes = {model["id"]: model for model in litellm_route_models([litellm_catalogue.CANONICAL])}
+    entries = []
+    for provider in route["providers"]:
+        step_id = provider["step"]
+        group = defaults["steps"][step_id]["target"].replace("{id}", "")
+        models = []
+        for served in defaults["chain_models"]:
+            runs_on = next((on for on in served["runs_on"] if on["step"] == step_id), None)
+            if runs_on is None:
+                continue
+            model_id = runs_on.get("id") or served["model"]
+            known = sizes.get(model_id, {})
+            models.append(
+                {
+                    "id": model_id,
+                    "upstream": group + model_id,
+                    **{key: known[key] for key in ("contextWindow",) if key in known},
+                    "maxTokens": known.get("maxTokens", PI_MAX_TOKENS),
+                }
+            )
+        entry = {
+            "agent": provider["name"],
+            "provider": f"litellm-{provider['name']}",
+            "key_env": route["key_env"],
+            "data_scope": route["data_scope"],
+            "models": sorted(models, key=lambda model: model["id"]),
+        }
+        if provider.get("harnesses"):
+            entry["harnesses"] = sorted(provider["harnesses"])
+        entries.append(entry)
+    return entries
 
 
 def _litellm_harness_block() -> list[str]:

@@ -124,22 +124,52 @@ fn the_rendered_table_has_routes_with_providers_and_holds_no_key() {
 }
 
 /// The model ids each harness is configured with for one route, from the config `configure` wrote.
-fn configured_models(tmp: &Tmp, table: &str, harness: &str, config: &str, route: &Value) -> std::collections::BTreeSet<String> {
+fn configured_models(
+    tmp: &Tmp,
+    table: &str,
+    harness: &str,
+    config: &str,
+    route: &Value,
+) -> std::collections::BTreeSet<String> {
     let provider = route["provider"].as_str().unwrap();
     let body = std::fs::read_to_string(config).unwrap();
     match harness {
         "opencode" => {
             let data: Value = serde_json::from_str(&body).unwrap();
-            data["provider"][provider]["models"].as_object().map(|models| models.keys().cloned().collect()).unwrap_or_default()
+            data["provider"][provider]["models"]
+                .as_object()
+                .map(|models| models.keys().cloned().collect())
+                .unwrap_or_default()
         }
         "hermes" => {
             let data = yaml(&body);
-            data["providers"][provider]["models"].as_mapping().map(|models| models.keys().map(|key| key.as_str().unwrap().to_string()).collect()).unwrap_or_default()
+            data["providers"][provider]["models"]
+                .as_mapping()
+                .map(|models| {
+                    models
+                        .keys()
+                        .map(|key| key.as_str().unwrap().to_string())
+                        .collect()
+                })
+                .unwrap_or_default()
         }
         "vibe" => {
             let doc: DocumentMut = body.parse().unwrap();
             let prefix = format!("{provider}/");
-            doc["models"].as_array_of_tables().map(|models| models.iter().filter_map(|model| model["alias"].as_str().and_then(|alias| alias.strip_prefix(&prefix)).map(str::to_string)).collect()).unwrap_or_default()
+            doc["models"]
+                .as_array_of_tables()
+                .map(|models| {
+                    models
+                        .iter()
+                        .filter_map(|model| {
+                            model["alias"]
+                                .as_str()
+                                .and_then(|alias| alias.strip_prefix(&prefix))
+                                .map(str::to_string)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
         }
         other => panic!("{other}: {table} {}", tmp.0.display()),
     }
@@ -149,26 +179,81 @@ fn configured_models(tmp: &Tmp, table: &str, harness: &str, config: &str, route:
 fn setup_lists_the_same_models_for_every_harness_as_the_generated_config() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../registry/generated");
     let table_path = root.join("litellm/harnesses.json");
-    let table: Value = serde_json::from_str(&std::fs::read_to_string(&table_path).unwrap()).unwrap();
-    let pi: Value = serde_json::from_str(&std::fs::read_to_string(root.join("pi/providers.json")).unwrap()).unwrap();
+    let table: Value =
+        serde_json::from_str(&std::fs::read_to_string(&table_path).unwrap()).unwrap();
+    let pi: Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join("pi/providers.json")).unwrap())
+            .unwrap();
     let tmp = Tmp::new();
     let table_arg = table_path.display().to_string();
-    for (harness, name, seed) in [("opencode", "opencode.json", "{}"), ("hermes", "config.yaml", "model: x\n"), ("vibe", "vibe-litellm/config.toml", "")] {
+    for (harness, name, seed) in [
+        ("opencode", "opencode.json", "{}"),
+        ("hermes", "config.yaml", "model: x\n"),
+        ("vibe", "vibe-litellm/config.toml", ""),
+    ] {
         let config = tmp.file(name, seed);
-        let (code, _, err, _) = main_run(&tmp, &["--table", &table_arg, "configure", harness, "--config", config.to_str().unwrap()]);
+        let (code, _, err, _) = main_run(
+            &tmp,
+            &[
+                "--table",
+                &table_arg,
+                "configure",
+                harness,
+                "--config",
+                config.to_str().unwrap(),
+            ],
+        );
         assert_eq!(code, 0, "{harness}: {err}");
-        for route in routes(&table) {
-            let wanted: std::collections::BTreeSet<String> = model_ids(route).unwrap().into_iter().collect();
-            assert_eq!(configured_models(&tmp, &table_arg, harness, config.to_str().unwrap(), route), wanted, "{harness} lists other models than the generated config for {}", route["provider"]);
+        for route in routes_for(&table, harness) {
+            // Hermes names the model the proxy serves; the other harnesses are launched by the bare id.
+            let wanted: std::collections::BTreeSet<String> = if harness == "hermes" {
+                model_pairs(route)
+                    .unwrap()
+                    .into_iter()
+                    .map(|(_, upstream)| upstream)
+                    .collect()
+            } else {
+                model_ids(route).unwrap().into_iter().collect()
+            };
+            assert_eq!(
+                configured_models(&tmp, &table_arg, harness, config.to_str().unwrap(), route),
+                wanted,
+                "{harness} lists other models than the generated config for {}",
+                route["provider"]
+            );
         }
     }
     // Pi's providers are rendered from the same registry: the same routes and the same model ids.
-    for route in routes(&table) {
+    // (the per-harness providers, whose models carry the proxy group, are not Pi's)
+    for route in routes(&table).iter().filter(|route| {
+        route["models"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|model| model.get("upstream").is_none())
+    }) {
         let provider = route["provider"].as_str().unwrap();
-        let wanted: std::collections::BTreeSet<String> = model_ids(route).unwrap().into_iter().collect();
-        let found = pi["providers"].as_array().unwrap().iter().find(|entry| entry["name"] == provider);
-        let listed: std::collections::BTreeSet<String> = found.map(|entry| entry["models"].as_array().unwrap().iter().map(|model| model["id"].as_str().unwrap().to_string()).collect()).unwrap_or_default();
-        assert_eq!(listed, wanted, "pi lists other models than the generated config for {provider}");
+        let wanted: std::collections::BTreeSet<String> =
+            model_ids(route).unwrap().into_iter().collect();
+        let found = pi["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["name"] == provider);
+        let listed: std::collections::BTreeSet<String> = found
+            .map(|entry| {
+                entry["models"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|model| model["id"].as_str().unwrap().to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert_eq!(
+            listed, wanted,
+            "pi lists other models than the generated config for {provider}"
+        );
     }
 }
 
@@ -986,6 +1071,10 @@ fn a_table_with_a_missing_field_is_refused_and_a_number_is_shown() {
     assert!(code == 2 && err.contains("lacks \"key_env\""), "{err}");
     let mut numbered = table();
     numbered["routes"][1]["agent"] = serde_json::json!(5);
+    numbered["routes"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("provider");
     assert_eq!(provider_name(&numbered["routes"][1]).unwrap(), "litellm-5");
     // an unreadable model entry stops the run before the key is read
     let mut modelless = table();
@@ -1142,4 +1231,141 @@ fn the_default_secret_helper_is_in_the_home_bin() {
     let (code, _, _, calls) = main_run(&tmp, &["--table", &table, "run", "codex", "vibe"]);
     assert_eq!(code, 0);
     assert_eq!(get(&calls[0].2, "LITELLM_VIBE_KEY"), Some(KEY));
+}
+
+/// A table whose providers are named for the group they serve, not their route: the per-harness keys.
+fn per_harness_table(tmp: &Tmp) -> String {
+    tmp.file("per-harness.json", &per_harness_table_value().to_string())
+        .display()
+        .to_string()
+}
+
+fn per_harness_table_value() -> Value {
+    serde_json::json!({
+        "base_url": "https://litellm.example/v1",
+        "routes": [
+            {"agent": "opencode-go", "provider": "litellm-opencode-go", "key_env": "LITELLM_OPENCODE_KEY", "data_scope": "any",
+             "models": [{"id": "glm-5.3-flash", "upstream": "opencode-go/glm-5.3-flash"}]},
+            {"agent": "opencode-go-plain", "key_env": "LITELLM_OPENCODE_KEY", "data_scope": "any",
+             "models": [{"id": "plain"}]},
+        ],
+    })
+}
+
+#[test]
+fn opencode_sends_the_proxy_group_name_for_a_model_launched_by_its_bare_id() {
+    let tmp = Tmp::new();
+    let table = per_harness_table(&tmp);
+    let config = tmp.file("opencode.json", "{}");
+    let (code, ..) = main_run(
+        &tmp,
+        &[
+            "--table",
+            &table,
+            "configure",
+            "opencode",
+            "--config",
+            config.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(code, 0);
+    let data: Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+    let entry = &data["provider"]["litellm-opencode-go"];
+    assert_eq!(entry["options"]["apiKey"], "{env:LITELLM_OPENCODE_KEY}");
+    assert_eq!(
+        entry["models"]["glm-5.3-flash"],
+        serde_json::json!({"name": "glm-5.3-flash", "id": "opencode-go/glm-5.3-flash"})
+    );
+    // a route with no provider of its own is still litellm-<agent>, and a model with no upstream names no id
+    assert_eq!(
+        data["provider"]["litellm-opencode-go-plain"]["models"]["plain"],
+        serde_json::json!({"name": "plain"})
+    );
+}
+
+#[test]
+fn vibe_and_hermes_call_the_proxy_group_name_and_keep_the_bare_alias() {
+    let tmp = Tmp::new();
+    let table = per_harness_table(&tmp);
+    let config = tmp.file(".config/agent-kit/vibe-litellm/config.toml", "");
+    let (code, ..) = main_run(
+        &tmp,
+        &[
+            "--table",
+            &table,
+            "configure",
+            "vibe",
+            "--config",
+            config.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(code, 0);
+    let doc: DocumentMut = std::fs::read_to_string(&config).unwrap().parse().unwrap();
+    let model = doc["models"].as_array_of_tables().unwrap().get(0).unwrap();
+    assert_eq!(model["name"].as_str(), Some("opencode-go/glm-5.3-flash"));
+    assert_eq!(
+        model["alias"].as_str(),
+        Some("litellm-opencode-go/glm-5.3-flash")
+    );
+    let hermes = tmp.file("config.yaml", "");
+    let (code, ..) = main_run(
+        &tmp,
+        &[
+            "--table",
+            &table,
+            "configure",
+            "hermes",
+            "--config",
+            hermes.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(code, 0);
+    let data = yaml(&std::fs::read_to_string(&hermes).unwrap());
+    assert_eq!(
+        data["providers"]["litellm-opencode-go"]["default_model"],
+        "opencode-go/glm-5.3-flash"
+    );
+}
+
+#[test]
+fn a_route_that_names_its_harnesses_is_written_into_those_alone() {
+    let tmp = Tmp::new();
+    let mut only = per_harness_table_value();
+    only["routes"][0]["harnesses"] = serde_json::json!(["vibe"]);
+    let table = tmp
+        .file("only.json", &only.to_string())
+        .display()
+        .to_string();
+    let opencode = tmp.file("opencode.json", "{}");
+    let (code, ..) = main_run(
+        &tmp,
+        &[
+            "--table",
+            &table,
+            "configure",
+            "opencode",
+            "--config",
+            opencode.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(code, 0);
+    let data: Value = serde_json::from_str(&std::fs::read_to_string(&opencode).unwrap()).unwrap();
+    assert!(data["provider"].get("litellm-opencode-go").is_none());
+    assert!(data["provider"].get("litellm-opencode-go-plain").is_some());
+    let vibe = tmp.file(".config/agent-kit/vibe-litellm/config.toml", "");
+    let (code, ..) = main_run(
+        &tmp,
+        &[
+            "--table",
+            &table,
+            "configure",
+            "vibe",
+            "--config",
+            vibe.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(code, 0);
+    assert!(std::fs::read_to_string(&vibe)
+        .unwrap()
+        .contains("litellm-opencode-go"));
 }

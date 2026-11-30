@@ -20,6 +20,31 @@ token numbers are never used; the proxy's refusal is the only budget signal.
 | `paid` | `LITELLM_PAID_KEY` | none | `paid` | `paid/<model>` only (each a budgeted paid group, see the paid groups in AGENTS.md of litellm); a dedicated key for callers that name a paid model explicitly |
 | `auto` | `LITELLM_AUTO_KEY` | none | `public-repo`, `free`, `paid` | `auto/<model>` and its family aliases (`auto/glm-flash`): the free copies first, then `paid/<model>`; it can spend, so **public repositories and public inline content only** |
 
+### The per-harness keys
+
+The accepted layout (`docs/model-gateway/routes.md`, sections 3 and 8) gives each harness its own key, so
+spend per harness shows in the key alias and a misused key can be told from the others. They are new
+names beside the keys above, not renames: a key minted earlier keeps the groups it was minted with, so
+the older keys stay declared until a later change retires them. None carries a budget: the account
+caps in LiteLLM are authoritative, and a team budget would count the proxy's own cost estimate a
+second time.
+
+| Agent id (team) | Virtual key | Access groups | Held by |
+|---|---|---|---|
+| `vibe-cli` | `LITELLM_VIBE_CLI_KEY` | `vibe-cli` | the Vibe CLI's home `vibe-litellm` only, which reaches `vibe/<model>` (the Vibe plan accounts) |
+| `opencode` | `LITELLM_OPENCODE_KEY` | `paid`, `vibe-api`, `opencode-go`, `local` | OpenCode: `litellm-opencode-go` (`opencode-go/<model>`), `litellm-vibe-api` (`vibe-api/<model>`); never a plan account |
+| `hermes` | `LITELLM_HERMES_KEY` | `vibe-api`, `local` | Hermes, named explicitly only; no provider is written for it yet, and it holds no `free` group because that group is public-only |
+| `free`, `auto`, `local` | unchanged | unchanged | `litellm-free`, `litellm-auto`, `litellm-local` |
+
+A route that names `providers` in the registry gets them written into the harnesses: provider
+`litellm-<name>` on the route's key, whose models are the ones the gateway's chain step of that group
+serves (`skills/workstation/model-gateway/defaults.json`). OpenCode is launched as
+`litellm-opencode-go/<id>` and sends the proxy `opencode-go/<id>` (the model's `id` field); the Vibe home
+has `litellm-vibe-cli` with model `vibe/<id>`. `render_registry.py` refuses a provider that is not the
+provider, group and key the gateway's step launches. Setup mints the new keys the next time it
+runs with a management key (`registry/generated/litellm/make-admin-token.sh`); until then the
+providers read a key that is not in the secret store yet and the launch says so.
+
 A key lists **access groups**, not a provider wildcard (the free `local` key alone adds its own
 `local/*`: LiteLLM puts a wildcard in an access group only with an Enterprise licence, so the key
 names it): a caller sends one canonical model

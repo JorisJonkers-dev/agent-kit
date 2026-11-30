@@ -88,8 +88,26 @@ fn routes(table: &Value) -> &[Value] {
         .map_or(&[], Vec::as_slice)
 }
 
+/// The provider a route is written as: the table's own `provider` when it names one (a per-harness key serves
+/// several providers, and a provider is not always named for its route), else `litellm-<agent>`.
 fn provider_name(route: &Value) -> Res<String> {
-    Ok(format!("{PREFIX}{}", field(route, "agent")?))
+    match route.get("provider").and_then(Value::as_str) {
+        Some(name) => Ok(name.to_string()),
+        None => Ok(format!("{PREFIX}{}", field(route, "agent")?)),
+    }
+}
+
+/// The routes written into one harness: those that name no `harnesses`, and those that name it.
+fn routes_for<'a>(table: &'a Value, harness: &str) -> Vec<&'a Value> {
+    routes(table)
+        .iter()
+        .filter(
+            |route| match route.get("harnesses").and_then(Value::as_array) {
+                None => true,
+                Some(only) => only.iter().any(|name| name.as_str() == Some(harness)),
+            },
+        )
+        .collect()
 }
 
 fn route_named<'a>(table: &'a Value, agent: &str) -> Res<&'a Value> {
@@ -115,6 +133,26 @@ fn model_ids(route: &Value) -> Res<Vec<String>> {
     models.iter().map(|model| field(model, "id")).collect()
 }
 
+/// The name the proxy serves a model under: its `upstream` when the table gives one (`opencode-go/<id>` for the
+/// model launched as `<id>`), else its id.
+fn upstream_of(model: &Value) -> Res<String> {
+    match model.get("upstream").and_then(Value::as_str) {
+        Some(name) => Ok(name.to_string()),
+        None => field(model, "id"),
+    }
+}
+
+fn model_pairs(route: &Value) -> Res<Vec<(String, String)>> {
+    let models = route
+        .get("models")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
+    models
+        .iter()
+        .map(|model| Ok((field(model, "id")?, upstream_of(model)?)))
+        .collect()
+}
+
 // ----- the entry each harness gets, by provider name ---------------------------
 
 fn text(value: &str) -> Yaml {
@@ -131,7 +169,7 @@ fn map(pairs: Vec<(&str, Yaml)>) -> Yaml {
 
 fn hermes_entries(table: &Value) -> Res<Vec<(String, Yaml)>> {
     let mut out = Vec::new();
-    for route in routes(table) {
+    for route in routes_for(table, "hermes") {
         let name = provider_name(route)?;
         let mut pairs = vec![
             ("name", text(&name)),
@@ -139,7 +177,10 @@ fn hermes_entries(table: &Value) -> Res<Vec<(String, Yaml)>> {
             ("key_env", text(&field(route, "key_env")?)),
             ("api_mode", text("chat_completions")),
         ];
-        let ids = model_ids(route)?;
+        let ids: Vec<String> = model_pairs(route)?
+            .into_iter()
+            .map(|(_, upstream)| upstream)
+            .collect();
         if let Some(first) = ids.first() {
             pairs.push(("default_model", text(first)));
             let models = ids.iter().map(|id| (text(id), map(vec![]))).collect();
@@ -152,15 +193,21 @@ fn hermes_entries(table: &Value) -> Res<Vec<(String, Yaml)>> {
 
 fn opencode_entries(table: &Value) -> Res<Vec<(String, Yaml)>> {
     let mut out = Vec::new();
-    for route in routes(table) {
+    for route in routes_for(table, "opencode") {
         let key_env = field(route, "key_env")?;
         let options = map(vec![
             ("baseURL", text(&field(table, "base_url")?)),
             ("apiKey", text(&format!("{{env:{key_env}}}"))),
         ]);
-        let models = model_ids(route)?
+        let models = model_pairs(route)?
             .iter()
-            .map(|id| (text(id), map(vec![("name", text(id))])))
+            .map(|(id, upstream)| {
+                let mut pairs = vec![("name", text(id))];
+                if upstream != id {
+                    pairs.push(("id", text(upstream)));
+                }
+                (text(id), map(pairs))
+            })
             .collect();
         let entry = map(vec![
             ("npm", text("@ai-sdk/openai-compatible")),
@@ -175,7 +222,7 @@ fn opencode_entries(table: &Value) -> Res<Vec<(String, Yaml)>> {
 
 fn codex_entries(table: &Value) -> Res<Vec<(String, Table)>> {
     let mut out = Vec::new();
-    for route in routes(table) {
+    for route in routes_for(table, "codex") {
         let mut entry = Table::new();
         entry["name"] = value(format!("LiteLLM {}", field(route, "agent")?));
         entry["base_url"] = value(field(table, "base_url")?);
@@ -190,7 +237,7 @@ type Tables = Vec<Table>;
 
 fn vibe_entries(table: &Value) -> Res<(Tables, Tables)> {
     let (mut providers, mut models) = (Vec::new(), Vec::new());
-    for route in routes(table) {
+    for route in routes_for(table, "vibe") {
         let name = provider_name(route)?;
         let mut provider = Table::new();
         provider["name"] = value(&name);
@@ -199,9 +246,9 @@ fn vibe_entries(table: &Value) -> Res<(Tables, Tables)> {
         provider["api_style"] = value("openai");
         provider["backend"] = value("generic");
         providers.push(provider);
-        for id in model_ids(route)? {
+        for (id, upstream) in model_pairs(route)? {
             let mut model = Table::new();
-            model["name"] = value(&id);
+            model["name"] = value(&upstream);
             model["provider"] = value(&name);
             model["alias"] = value(format!("{name}/{id}"));
             models.push(model);

@@ -165,6 +165,29 @@ pub(crate) fn parse_routes(text: &str) -> Vec<RegistryRoute> {
         .collect()
 }
 
+/// The key variable a LiteLLM provider name (`opencode-go` for `litellm-opencode-go`) reads: the key of the route that
+/// names the provider (a per-harness key serves several), else the key of the route of that name.
+pub(crate) fn provider_key(provider: &str) -> Option<String> {
+    provider_key_in(SHIPPED_ROUTES, provider).or_else(|| route_key(provider))
+}
+
+/// The key of the route in a `routes.json` text whose `providers` name `provider`.
+pub(crate) fn provider_key_in(text: &str, provider: &str) -> Option<String> {
+    let Ok(Value::Obj(table)) = json::parse(text) else {
+        return None;
+    };
+    let Some(Value::Arr(routes)) = table.get("routes") else {
+        return None;
+    };
+    routes.iter().filter_map(Value::as_object).find_map(|route| {
+        let Some(Value::Arr(providers)) = route.get("providers") else {
+            return None;
+        };
+        let names = providers.iter().filter_map(Value::as_object).filter_map(|entry| entry.get("name").and_then(Value::as_str));
+        names.into_iter().any(|name| name == provider).then(|| route.get("key_env").and_then(Value::as_str).map(str::to_string)).flatten()
+    })
+}
+
 /// The key a route's deployments are reached through on the proxy, when the registry mints one for the route.
 pub(crate) fn route_key(route: &str) -> Option<String> {
     registry_routes().into_iter().find(|(agent, ..)| agent == route).map(|(_, key, ..)| key)

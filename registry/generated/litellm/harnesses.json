@@ -361,185 +361,6 @@
       ]
     },
     {
-      "agent": "opencode-go",
-      "provider": "litellm-opencode-go",
-      "key_env": "LITELLM_OPENCODE_GO_KEY",
-      "data_scope": "any",
-      "models": [
-        {
-          "id": "codestral",
-          "contextWindow": 256000,
-          "maxTokens": 32768
-        },
-        {
-          "id": "deepseek-v4.1-flash",
-          "contextWindow": 1048576,
-          "maxTokens": 32768
-        },
-        {
-          "id": "gemini-decision-1",
-          "maxTokens": 32768
-        },
-        {
-          "id": "glm-5",
-          "contextWindow": 1048576,
-          "maxTokens": 32768
-        },
-        {
-          "id": "glm-5.3",
-          "contextWindow": 1048576,
-          "maxTokens": 32768
-        },
-        {
-          "id": "glm-5.3-flash",
-          "contextWindow": 1048576,
-          "maxTokens": 32768
-        },
-        {
-          "id": "gpt-6-luna",
-          "maxTokens": 32768
-        },
-        {
-          "id": "hy3",
-          "maxTokens": 32768
-        },
-        {
-          "id": "hy4-preview",
-          "maxTokens": 32768
-        },
-        {
-          "id": "jev-1.14.0",
-          "maxTokens": 32768
-        },
-        {
-          "id": "kimi-k2.7-code",
-          "maxTokens": 32768
-        },
-        {
-          "id": "longcat-2.5",
-          "maxTokens": 32768
-        },
-        {
-          "id": "magistral-small",
-          "contextWindow": 262144,
-          "maxTokens": 32768
-        },
-        {
-          "id": "mimo-v2.6-flash",
-          "maxTokens": 32768
-        },
-        {
-          "id": "mimo-v2.6-pro",
-          "maxTokens": 32768
-        },
-        {
-          "id": "minimax-m3.1-flash",
-          "maxTokens": 32768
-        },
-        {
-          "id": "ministral-14b",
-          "contextWindow": 262144,
-          "maxTokens": 32768
-        },
-        {
-          "id": "ministral-3b",
-          "contextWindow": 131072,
-          "maxTokens": 32768
-        },
-        {
-          "id": "ministral-8b",
-          "contextWindow": 262144,
-          "maxTokens": 32768
-        },
-        {
-          "id": "mistral-code",
-          "contextWindow": 256000,
-          "maxTokens": 32768
-        },
-        {
-          "id": "mistral-code-fim",
-          "contextWindow": 256000,
-          "maxTokens": 32768
-        },
-        {
-          "id": "mistral-large-4",
-          "contextWindow": 1048576,
-          "maxTokens": 32768
-        },
-        {
-          "id": "mistral-large-4-0",
-          "contextWindow": 1048576,
-          "maxTokens": 32768
-        },
-        {
-          "id": "mistral-medium",
-          "contextWindow": 262144,
-          "maxTokens": 32768
-        },
-        {
-          "id": "mistral-medium-3",
-          "contextWindow": 262144,
-          "maxTokens": 32768
-        },
-        {
-          "id": "mistral-medium-3.5",
-          "contextWindow": 262144,
-          "maxTokens": 32768
-        },
-        {
-          "id": "mistral-small",
-          "contextWindow": 262144,
-          "maxTokens": 32768
-        },
-        {
-          "id": "mistral-vibe-cli-fast",
-          "contextWindow": 262144,
-          "maxTokens": 32768
-        },
-        {
-          "id": "mistral-vibe-cli-with-tools",
-          "contextWindow": 262144,
-          "maxTokens": 32768
-        },
-        {
-          "id": "muse-spark-1.2",
-          "maxTokens": 32768
-        },
-        {
-          "id": "muse-spark-1.3",
-          "maxTokens": 32768
-        },
-        {
-          "id": "qwen3.8-flash",
-          "maxTokens": 32768
-        },
-        {
-          "id": "qwen3:32b",
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0,
-            "output": 0,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          }
-        },
-        {
-          "id": "step-5-preview",
-          "maxTokens": 32768
-        },
-        {
-          "id": "voxtral-small",
-          "contextWindow": 32768,
-          "maxTokens": 16384
-        },
-        {
-          "id": "zai-glm",
-          "contextWindow": 1048576,
-          "maxTokens": 32768
-        }
-      ]
-    },
-    {
       "agent": "local",
       "provider": "litellm-local",
       "key_env": "LITELLM_LOCAL_KEY",
@@ -6252,6 +6073,276 @@
         {
           "id": "paid/zai-glm",
           "contextWindow": 1048576,
+          "maxTokens": 32768
+        }
+      ]
+    },
+    {
+      "agent": "vibe-cli",
+      "provider": "litellm-vibe-cli",
+      "key_env": "LITELLM_VIBE_CLI_KEY",
+      "data_scope": "any",
+      "models": [
+        {
+          "id": "codestral",
+          "upstream": "vibe/codestral",
+          "contextWindow": 256000,
+          "maxTokens": 32768
+        },
+        {
+          "id": "deepseek-v4.1-flash",
+          "upstream": "vibe/deepseek-v4.1-flash",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "glm-5.3",
+          "upstream": "vibe/glm-5.3",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "glm-5.3-flash",
+          "upstream": "vibe/glm-5.3-flash",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "magistral-medium",
+          "upstream": "vibe/magistral-medium",
+          "maxTokens": 32768
+        },
+        {
+          "id": "magistral-small",
+          "upstream": "vibe/magistral-small",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "ministral-14b",
+          "upstream": "vibe/ministral-14b",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "ministral-3b",
+          "upstream": "vibe/ministral-3b",
+          "contextWindow": 131072,
+          "maxTokens": 32768
+        },
+        {
+          "id": "ministral-8b",
+          "upstream": "vibe/ministral-8b",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "mistral-large-4",
+          "upstream": "vibe/mistral-large-4",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "mistral-medium",
+          "upstream": "vibe/mistral-medium",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "mistral-small",
+          "upstream": "vibe/mistral-small",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "mistral-vibe-cli-fast",
+          "upstream": "vibe/mistral-vibe-cli-fast",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "mistral-vibe-cli-with-tools",
+          "upstream": "vibe/mistral-vibe-cli-with-tools",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        }
+      ],
+      "harnesses": [
+        "vibe"
+      ]
+    },
+    {
+      "agent": "opencode-go",
+      "provider": "litellm-opencode-go",
+      "key_env": "LITELLM_OPENCODE_KEY",
+      "data_scope": "any",
+      "models": [
+        {
+          "id": "deepseek-v4.1-flash",
+          "upstream": "opencode-go/deepseek-v4.1-flash",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "gemini-decision-1",
+          "upstream": "opencode-go/gemini-decision-1",
+          "maxTokens": 32768
+        },
+        {
+          "id": "glm-5.3-flash",
+          "upstream": "opencode-go/glm-5.3-flash",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "gpt-6-luna",
+          "upstream": "opencode-go/gpt-6-luna",
+          "maxTokens": 32768
+        },
+        {
+          "id": "hy3",
+          "upstream": "opencode-go/hy3",
+          "maxTokens": 32768
+        },
+        {
+          "id": "hy4-preview",
+          "upstream": "opencode-go/hy4-preview",
+          "maxTokens": 32768
+        },
+        {
+          "id": "jev-1.14.0",
+          "upstream": "opencode-go/jev-1.14.0",
+          "maxTokens": 32768
+        },
+        {
+          "id": "kimi-k2.7-code",
+          "upstream": "opencode-go/kimi-k2.7-code",
+          "maxTokens": 32768
+        },
+        {
+          "id": "mimo-v2.6-flash",
+          "upstream": "opencode-go/mimo-v2.6-flash",
+          "maxTokens": 32768
+        },
+        {
+          "id": "mimo-v2.6-pro",
+          "upstream": "opencode-go/mimo-v2.6-pro",
+          "maxTokens": 32768
+        },
+        {
+          "id": "minimax-m3.1-flash",
+          "upstream": "opencode-go/minimax-m3.1-flash",
+          "maxTokens": 32768
+        },
+        {
+          "id": "muse-spark-1.2",
+          "upstream": "opencode-go/muse-spark-1.2",
+          "maxTokens": 32768
+        },
+        {
+          "id": "muse-spark-1.3",
+          "upstream": "opencode-go/muse-spark-1.3",
+          "maxTokens": 32768
+        },
+        {
+          "id": "qwen3.8-flash",
+          "upstream": "opencode-go/qwen3.8-flash",
+          "maxTokens": 32768
+        },
+        {
+          "id": "step-5-preview",
+          "upstream": "opencode-go/step-5-preview",
+          "maxTokens": 32768
+        }
+      ]
+    },
+    {
+      "agent": "vibe-api",
+      "provider": "litellm-vibe-api",
+      "key_env": "LITELLM_OPENCODE_KEY",
+      "data_scope": "any",
+      "models": [
+        {
+          "id": "codestral",
+          "upstream": "vibe-api/codestral",
+          "contextWindow": 256000,
+          "maxTokens": 32768
+        },
+        {
+          "id": "deepseek-v4.1-flash",
+          "upstream": "vibe-api/deepseek-v4.1-flash",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "glm-5.3",
+          "upstream": "vibe-api/glm-5.3",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "glm-5.3-flash",
+          "upstream": "vibe-api/glm-5.3-flash",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "magistral-medium",
+          "upstream": "vibe-api/magistral-medium",
+          "maxTokens": 32768
+        },
+        {
+          "id": "magistral-small",
+          "upstream": "vibe-api/magistral-small",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "ministral-14b",
+          "upstream": "vibe-api/ministral-14b",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "ministral-3b",
+          "upstream": "vibe-api/ministral-3b",
+          "contextWindow": 131072,
+          "maxTokens": 32768
+        },
+        {
+          "id": "ministral-8b",
+          "upstream": "vibe-api/ministral-8b",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "mistral-large-4",
+          "upstream": "vibe-api/mistral-large-4",
+          "contextWindow": 1048576,
+          "maxTokens": 32768
+        },
+        {
+          "id": "mistral-medium",
+          "upstream": "vibe-api/mistral-medium",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "mistral-small",
+          "upstream": "vibe-api/mistral-small",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "mistral-vibe-cli-fast",
+          "upstream": "vibe-api/mistral-vibe-cli-fast",
+          "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "mistral-vibe-cli-with-tools",
+          "upstream": "vibe-api/mistral-vibe-cli-with-tools",
+          "contextWindow": 262144,
           "maxTokens": 32768
         }
       ]

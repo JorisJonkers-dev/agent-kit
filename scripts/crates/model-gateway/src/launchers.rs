@@ -618,9 +618,9 @@ pub(crate) const SECRET_TOOL: &str = "agent-kit-secret";
 pub(crate) const HERMES_KEYED: &str = r#"key=$("$1" get "$2") && [ -n "$key" ] || { echo "hermes: $1 get $2 gave no key" >&2; exit 70; }; export "$2=$key"; shift 2; exec "$@""#;
 
 /// The environment variable of the key a Hermes provider of a LiteLLM route reads (`litellm-<route>`), from the
-/// routes the registry mints keys for; `None` for any other provider.
+/// routes the registry mints keys for (a provider a per-harness key names reads that key); `None` for any other provider.
 pub(crate) fn hermes_key(provider: &str) -> Option<String> {
-    crate::catalog::route_key(provider.strip_prefix("litellm-")?)
+    crate::catalog::provider_key(provider.strip_prefix("litellm-")?)
 }
 
 fn hermes_read(stdout: &str, usage: Option<&Value>) -> ClientOutput {

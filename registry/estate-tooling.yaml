@@ -173,6 +173,30 @@ workstation_secrets:
     check: "https://litellm.jorisjonkers.dev/key/info"
     check_method: GET
     export: false
+  # The per-harness keys of the accepted layout (docs/model-gateway/routes.md, section 8). They are
+  # new names beside the older route keys, not renames: a key minted earlier keeps the groups it was
+  # minted with, so these are minted fresh when setup runs with a management key. The older keys
+  # stay declared until the later retirement change removes them.
+  # The Vibe CLI's key: the `vibe/<model>` groups (the Vibe plan accounts), held by the Vibe home
+  # `vibe-litellm` alone.
+  - env: LITELLM_VIBE_CLI_KEY
+    mint: litellm
+    check: "https://litellm.jorisjonkers.dev/key/info"
+    check_method: GET
+    export: false
+  # OpenCode's key for the account groups: `opencode-go/<model>`, `vibe-api/<model>`, `paid/<model>`
+  # and `local`. Never the Vibe plan accounts.
+  - env: LITELLM_OPENCODE_KEY
+    mint: litellm
+    check: "https://litellm.jorisjonkers.dev/key/info"
+    check_method: GET
+    export: false
+  # Hermes, named explicitly only: the general Mistral API groups and the local server.
+  - env: LITELLM_HERMES_KEY
+    mint: litellm
+    check: "https://litellm.jorisjonkers.dev/key/info"
+    check_method: GET
+    export: false
   - env: LITELLM_LOCAL_KEY
     mint: litellm
     check: "https://litellm.jorisjonkers.dev/key/info"
@@ -303,6 +327,42 @@ litellm:
       budget_duration: null
       data_scope: any
       models: ["paid"]
+    # The per-harness keys (docs/model-gateway/routes.md, section 8), new names beside the keys above.
+    # Account caps in LiteLLM are authoritative (owner decision 7), so no key carries a budget, and
+    # no team does: a cap here would count the proxy's own cost estimate a second time.
+    # `providers` is what setup writes into the harnesses for the key: a provider `litellm-<name>`
+    # whose models are the ids the gateway's chain step (`step`, in
+    # skills/workstation/model-gateway/defaults.json) serves, sent to the proxy under that step's
+    # group, `opencode-go/<id>`. `harnesses` limits the harnesses that get the provider (the Vibe plan
+    # accounts are for the Vibe CLI alone, so no other harness is written a provider for them). A
+    # provider named here takes over the name of an older route's provider in the harness configs;
+    # Pi's providers are not touched.
+    - agent: vibe-cli
+      key_env: LITELLM_VIBE_CLI_KEY
+      budget_eur: null
+      budget_duration: null
+      data_scope: any
+      models: ["vibe-cli"]
+      providers:
+        - {name: vibe-cli, step: vibe-plan, harnesses: [vibe]}
+    - agent: opencode
+      key_env: LITELLM_OPENCODE_KEY
+      budget_eur: null
+      budget_duration: null
+      data_scope: any
+      models: ["paid", "vibe-api", "opencode-go", "local"]
+      providers:
+        - {name: opencode-go, step: go}
+        - {name: vibe-api, step: vibe-api}
+    # Hermes is not a gateway step: it is named by hand, so no provider is written for it yet. It
+    # holds no `free` group: that group is public-only, and this key serves private work too.
+    - agent: hermes
+      key_env: LITELLM_HERMES_KEY
+      budget_eur: null
+      budget_duration: null
+      data_scope: any
+      models: ["vibe-api", "local"]
+      providers: []
     # The auto key (litellm#204): `auto/<model>` tries the free copies and then `paid/<model>`,
     # and the fallback needs `paid` on the key. It can bill, so public work only.
     - agent: auto
