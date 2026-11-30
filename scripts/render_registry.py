@@ -6699,7 +6699,7 @@ def _validate_route_providers(route: dict[str, Any], seen: set[str]) -> None:
                 f"litellm route {agent}: provider {name} is step {step_id}, which the gateway calls with "
                 f"{step['key']}, not {route.get('key_env')}",
             )
-        if step["client"] == "opencode" and step.get("provider") != f"litellm-{name}":
+        if step["client"] in ("opencode", "vibe") and step.get("provider") != f"litellm-{name}":
             raise RegistryError(
                 f"litellm route {agent}: provider {name} is step {step_id}, which the gateway launches on "
                 f"{step.get('provider')}, not litellm-{name}",

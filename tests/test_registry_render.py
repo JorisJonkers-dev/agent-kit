@@ -1412,13 +1412,21 @@ def test_a_route_provider_must_be_a_gateway_step_on_the_routes_key(mutate, messa
         render_registry.validate(data)
 
 
+def test_a_vibe_route_provider_must_be_the_name_the_vibe_step_launches() -> None:
+    data = copy.deepcopy(_registry())
+    _route(data, "vibe-cli")["providers"] = [{"name": "vibe-api", "step": "vibe-plan", "harnesses": ["vibe"]}]
+    with pytest.raises(render_registry.RegistryError, match="launches on litellm-vibe-cli, not litellm-vibe-api"):
+        render_registry.validate(data)
+
+
 def test_a_per_harness_key_gives_the_harnesses_the_providers_the_gateway_launches() -> None:
     """The provider names, keys and proxy names setup writes are the ones the gateway's steps launch."""
     table = json.loads((KIT_ROOT / "registry" / "generated" / "litellm" / "harnesses.json").read_text())
     routes = {route["provider"]: route for route in table["routes"]}
     steps = render_registry.gateway_defaults()["steps"]
-    for step in ("go", "vibe-api", "free-proxy", "local"):
+    for step in ("go", "vibe-api", "free-proxy", "local", "vibe-plan"):
         assert routes[steps[step]["provider"]]["key_env"] == steps[step]["key"], step
+    assert steps["vibe-plan"]["provider"] == "litellm-vibe-cli"
     assert routes["litellm-vibe-cli"]["key_env"] == steps["vibe-plan"]["key"]
     # The Vibe plan accounts are for the Vibe CLI alone: no other harness is written a provider for them.
     assert routes["litellm-vibe-cli"]["harnesses"] == ["vibe"]
