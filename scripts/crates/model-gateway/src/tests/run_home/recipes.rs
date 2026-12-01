@@ -209,16 +209,16 @@ fn opencode_on_its_own_providers_writes_the_owners_data_directory_and_on_a_route
     let own = grants_of(&signed_in, &request(RunClient::Opencode, "opencode/free", None, RunMode::ReadOnly));
     assert_eq!(grant_values(&own, "--write"), ["/run", "/home/me/.local/share/opencode"]);
     assert!(has(&own, "--env", "OPENCODE_DB") && grant_values(&own, "--net-connect") == ["443"] && own.contains(&"--net-loopback".to_string()));
-    let routed = grants_of(&owner(), &request(RunClient::Opencode, "litellm-vibe/glm-5.3", None, RunMode::ReadOnly));
+    let routed = grants_of(&owner(), &request(RunClient::Opencode, "litellm-opencode-go/glm-5.3", None, RunMode::ReadOnly));
     assert_eq!(grant_values(&routed, "--write"), ["/run"]);
-    assert!(has(&routed, "--env", "LITELLM_VIBE_KEY") && has(&routed, "--env", "XDG_CONFIG_HOME"));
+    assert!(has(&routed, "--env", "LITELLM_OPENCODE_KEY") && has(&routed, "--env", "XDG_CONFIG_HOME"));
 }
 
 const HERMES_LOCAL: &str = "providers:\n  litellm-local:\n    name: litellm-local\n    base_url: http://localhost:4000/v1\n    key_env: LITELLM_LOCAL_KEY\n";
 
 #[test]
 fn hermes_reaches_its_providers_port_and_a_provider_of_the_owners_reads_one_file() {
-    let routed = grants_of(&owner(), &request(RunClient::Hermes, "glm-5.3", Some("litellm-vibe"), RunMode::ReadOnly));
+    let routed = grants_of(&owner(), &request(RunClient::Hermes, "glm-5.3", Some("litellm-opencode-go"), RunMode::ReadOnly));
     assert!(has(&routed, "--net-connect", "443") && has(&routed, "--env", "HERMES_HOME"));
     // A base URL names its own port, and one without a URL has none to name.
     let home = prepare_hermes(&Disk::default().with("/home/me/.hermes/config.yaml", HERMES_LOCAL), &env(), "litellm-local", "/run/h").expect("a home");

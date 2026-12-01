@@ -93,6 +93,8 @@ def test_the_shipped_defaults_name_every_client_with_its_cost_class_and_source()
         "opencode-go": "subsidised",
         "litellm-opencode-go": "subsidised",
         "litellm-paid": "subsidised",
+        "litellm-vibe": "subsidised",
+        "litellm-vibe-study": "subsidised",
         "litellm-vibe-api": "metered-personal",
         "litellm-free": "subsidised",
         "litellm-local": "subsidised",
