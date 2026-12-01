@@ -162,7 +162,7 @@ fn a_stream_is_its_tool_calls_and_passes_over_a_line_that_is_not_an_event() {
     assert_eq!((stream.calls[0].tool.as_str(), stream.calls[0].status.as_str(), stream.calls[0].error.clone()), ("read", "completed", None));
     assert_eq!((stream.calls[1].tool.as_str(), stream.calls[1].status.as_str(), stream.calls[1].args.is_none()), ("undefined", "", true));
     assert_eq!((stream.calls[2].status.as_str(), stream.calls[2].error.as_deref()), ("error", Some("boom")));
-    assert_eq!(read_stream("only a notice\n"), OpenCodeStream { events: 0, calls: vec![] });
+    assert_eq!(read_stream("only a notice\n"), OpenCodeStream { events: 0, calls: vec![], rate_limit: None });
 }
 
 #[test]
@@ -219,6 +219,20 @@ fn a_provider_error_that_names_a_rate_limit_or_a_quota_is_a_rate_limit_and_any_o
     // An error event with no text still fails the run.
     let result = ok(&format!("{}\n{}", r#"{"type":"error"}"#, finished("x")));
     assert_eq!(failure(classify_run(&result, &output_of(&result), &read_stream(&result.stdout), "/p", 600.0, &[])).0, "infrastructure-failure");
+}
+
+#[test]
+fn a_run_that_stopped_while_retrying_a_rate_limited_model_is_a_rate_limit() {
+    let classify = |result: ProcessResult| failure(classify_run(&result, &output_of(&result), &read_stream(&result.stdout), "/p", 600.0, &allowed_tools(&CriticToolset::OpenCode)));
+    let retry = r#"{"type":"retry","error":{"type":"provider.rate-limit","message":"every free deployment is limited","status":429}}"#;
+    let error = r#"{"type":"error","error":{"type":"api","message":"cooldown","status":429}}"#;
+    let wanted = |message: &str| ("rate-limited".to_string(), format!("opencode was still retrying a rate-limited model when it stopped: {message}"));
+    assert_eq!(classify(ProcessResult { timed_out: true, ..ok(retry) }), wanted("every free deployment is limited"));
+    assert_eq!(classify(ended(1, "", &format!("{retry}\n{error}"))), wanted("cooldown"));
+    // Another error, or a rate limit the model got past, says nothing about why the run stopped.
+    let other = r#"{"type":"retry","error":{"type":"api","message":"boom","status":500}}"#;
+    assert_eq!(classify(ProcessResult { timed_out: true, ..ok(other) }).0, "timeout");
+    assert_eq!(read_stream(r#"{"type":"retry","error":"text"}"#).rate_limit, None);
 }
 
 #[test]

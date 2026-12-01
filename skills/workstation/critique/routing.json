@@ -235,9 +235,9 @@
       ],
       "base": [
         {
-          "client": "opencode-paid-mistral-small",
+          "client": "opencode-paid-glm-flash",
           "role": "gap-critic",
-          "lenses": ["unasked-questions"],
+          "lenses": ["unasked-questions", "failure-modes"],
           "max_price_usd": 0.9,
           "time_limit_s": 360
         },
@@ -260,9 +260,9 @@
       ],
       "deep": [
         {
-          "client": "opencode-paid-glm-flash",
+          "client": "opencode-paid-deepseek-flash",
           "role": "gap-critic",
-          "lenses": ["integration"],
+          "lenses": ["unasked-questions", "failure-modes"],
           "max_price_usd": 0.9,
           "time_limit_s": 360
         }

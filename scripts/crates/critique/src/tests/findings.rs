@@ -125,3 +125,21 @@ fn a_suggestion_that_is_not_text_is_a_shape_error_and_a_run_finding_reads_its_pr
     assert_eq!(read.pre_verdict.map(|pre| pre.reason_code), Some("no-check".to_string()));
     assert_eq!(read.declared_severity.as_deref(), Some("minor"));
 }
+
+#[test]
+fn a_reply_that_ends_in_a_bare_findings_object_reads_as_if_fenced() {
+    let text = "My findings follow.\n{\n  \"findings\": [],\n  \"no_findings_reason\": \"checked every decision\"\n}\n";
+    let FindingsParse::Ok { findings, no_findings_reason } = parse_findings(text) else { panic!("failed") };
+    assert_eq!((findings.len(), no_findings_reason.as_deref()), (0, Some("checked every decision")));
+    let failed = |text: &str| match parse_findings(text) {
+        FindingsParse::Failed { failure, .. } => failure,
+        FindingsParse::Ok { .. } => panic!("parsed"),
+    };
+    // An object without a findings key, one that prose follows, or one that is not JSON is still no block.
+    assert_eq!(failed("{\n\"other\": 1\n}"), "no-findings-block");
+    assert_eq!(failed("{\n\"findings\": []\n}\nThat is all."), "no-findings-block");
+    assert_eq!(failed("{\n\"findings\": [\n}"), "no-findings-block");
+    // A nested object at the start of a line does not hide the outer one.
+    let nested = "{\n\"findings\": [],\n\"no_findings_reason\": \"x\",\n\"extra\":\n{\n\"a\": 1\n}\n}";
+    assert!(matches!(parse_findings(nested), FindingsParse::Ok { .. }));
+}

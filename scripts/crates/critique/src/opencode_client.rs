@@ -118,6 +118,9 @@ pub struct OpenCodeStream {
     /// How many lines of stdout were JSON events; a stream with none is not one.
     pub events: usize,
     pub calls: Vec<OpenCodeCall>,
+    /// The message of the last `retry` or `error` event that names a provider rate limit: OpenCode keeps retrying a
+    /// limited model until the timer kills it, so this says why a run that timed out or exited did.
+    pub rate_limit: Option<String>,
 }
 
 /// A JSON object, or none for any other value or text that does not parse.
@@ -128,10 +131,16 @@ fn parse_object(text: &str) -> Option<Object> {
 /// Reads the stream line by line: each `tool_use` event is a call, with the state it ended in. A line that is not a JSON
 /// event is passed over, as OpenCode may print a notice before its events; it cannot be a tool call.
 pub fn read_stream(stdout: &str) -> OpenCodeStream {
-    let mut stream = OpenCodeStream { events: 0, calls: Vec::new() };
+    let mut stream = OpenCodeStream { events: 0, calls: Vec::new(), rate_limit: None };
     for event in stdout.split('\n').filter_map(parse_object) {
         stream.events += 1;
-        if event.get("type").and_then(Value::as_str) != Some("tool_use") {
+        let kind = event.get("type").and_then(Value::as_str);
+        if matches!(kind, Some("retry" | "error")) {
+            if let Some(message) = rate_limit_message(&event) {
+                stream.rate_limit = Some(message);
+            }
+        }
+        if kind != Some("tool_use") {
             continue;
         }
         let part = event.get("part").and_then(Value::as_object).cloned().unwrap_or_default();
@@ -141,6 +150,14 @@ pub fn read_stream(stdout: &str) -> OpenCodeStream {
         stream.calls.push(OpenCodeCall { tool: js_string(part.get("tool")), args: state.get("input").and_then(Value::as_object).cloned(), status, error });
     }
     stream
+}
+
+/// The message of a `retry` or `error` event whose error is a provider rate limit: its type says so, or its status is
+/// 429.
+fn rate_limit_message(event: &Object) -> Option<String> {
+    let error = event.get("error").and_then(Value::as_object)?;
+    let limited = error.get("type").and_then(Value::as_str) == Some("provider.rate-limit") || matches!(error.get("status"), Some(Value::Num(status)) if *status == 429.0);
+    limited.then(|| js_string(error.get("message")))
 }
 
 /// Every call that reached outside the packet, as `<tool> <argument>`, in order and once each: a path argument that
@@ -189,6 +206,11 @@ fn is_rate_limit(error: &model_gateway::run::ClientError) -> bool {
 pub fn classify_run(result: &ProcessResult, output: &ClientOutput, stream: &OpenCodeStream, packet_dir: &str, time_limit_s: f64, allowed: &[String]) -> CriticOutcome {
     let cost = output.charged;
     let failed = |failure: &str, detail: String| CriticOutcome::Failed { failure: failure.to_string(), detail, cost_usd: cost };
+    if result.timed_out || result.exit_code != 0 {
+        if let Some(message) = &stream.rate_limit {
+            return failed("rate-limited", format!("opencode was still retrying a rate-limited model when it stopped: {message}"));
+        }
+    }
     if result.timed_out {
         return failed("timeout", format!("opencode did not return within {}s, so the outer timer killed it", json::number_text(time_limit_s)));
     }
