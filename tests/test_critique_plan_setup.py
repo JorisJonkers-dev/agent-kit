@@ -129,10 +129,10 @@ def test_shipped_routing_follows_the_plan_roster() -> None:
     base = [(slot["client"], slot["role"], slot["lenses"]) for slot in stage["base"]]
     assert base == [
         ("opencode-paid-deepseek-flash", "plan-critic", ["incremental-safety"]),
-        ("opencode-paid-mistral-small", "plan-critic", ["evidence-anchoring"]),
+        ("opencode-paid-glm-flash", "plan-critic", ["evidence-anchoring"]),
     ]
     deep = [(slot["client"], slot["role"], slot["lenses"]) for slot in stage["deep"]]
-    assert deep == [("opencode-paid-glm-flash", "plan-critic", ["coupling", "test-seams"])]
+    assert deep == [("agy-gemini-flash-high", "plan-critic", ["coupling", "test-seams"])]
     assert stage["distinct_families"] is True
     assert stage["depth_signals"]["thresholds"] == {"steps": 8, "stored_data_steps": 0}
     spec = json.loads((CRITIQUE / "routing.json").read_text())["stages"]["spec"]

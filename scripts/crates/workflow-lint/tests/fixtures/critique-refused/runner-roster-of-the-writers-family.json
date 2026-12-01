@@ -64,8 +64,8 @@
     "bindings": [
       {
         "executionSlotId": "slot-spec-draft",
-        "agentId": "vibe",
-        "modelId": "mistral-large-4-0"
+        "agentId": "vibe-study",
+        "modelId": "deepseek-v4-1-flash-1017"
       },
       {
         "executionSlotId": "slot-gate-critique-spec-fan-out",

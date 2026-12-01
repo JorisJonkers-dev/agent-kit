@@ -57,7 +57,9 @@ pub struct PacketIndex {
     pub steps: Vec<String>,
 }
 
-/// Runs of white space count as one space, so a quote may cross a line break.
+/// Runs of white space count as one space, so a quote may cross a line break. Letters fold to lower case and
+/// typographic quotes, dashes and ellipses fold to their plain forms, so a quote that changed only a sentence's first
+/// capital or a curly apostrophe still matches the packet.
 fn normalise(text: &str) -> String {
     let mut folded = String::new();
     let mut in_space = false;
@@ -70,12 +72,42 @@ fn normalise(text: &str) -> String {
             folded.push(' ');
             in_space = false;
         }
-        folded.push(c);
+        match c {
+            '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{2032}' => folded.push('\''),
+            '\u{201C}' | '\u{201D}' | '\u{201E}' | '\u{2033}' => folded.push('"'),
+            '\u{2010}' | '\u{2011}' | '\u{2012}' | '\u{2013}' | '\u{2014}' | '\u{2212}' => folded.push('-'),
+            '\u{2026}' => folded.push_str("..."),
+            _ => folded.extend(c.to_lowercase()),
+        }
     }
     if in_space {
         folded.push(' ');
     }
     js_trim(&folded).to_string()
+}
+
+/// The marks a critic adds or drops around a quote: a closing full stop, the quotation marks it wrapped the quote in.
+fn trim_quote_marks(quote: &str) -> &str {
+    quote.trim_matches(|c: char| matches!(c, '.' | ',' | ';' | ':' | '"' | '\'' | '`') || c.is_whitespace())
+}
+
+/// Whether a packet file's folded text holds a quote. The quote is folded the same way, loses the marks around it,
+/// and may elide text with `...`: then every piece must occur in the file, in order.
+fn holds_quote(normalised: &str, quote: &str) -> bool {
+    let folded = normalise(quote);
+    let pieces: Vec<&str> = folded.split("...").map(trim_quote_marks).filter(|piece| !piece.is_empty()).collect();
+    // A quote of nothing but marks is matched as written, as it always was.
+    if pieces.is_empty() {
+        return normalised.contains(&folded);
+    }
+    let mut from = 0;
+    for piece in pieces {
+        match normalised[from..].find(piece) {
+            Some(at) => from += at + piece.len(),
+            None => return false,
+        }
+    }
+    true
 }
 
 pub fn index_packet(packet: &[PacketText], tickets: &[String]) -> PacketIndex {
@@ -219,8 +251,7 @@ pub fn evidence_found(finding: &FindingBody, packet: &PacketIndex) -> Result<Evi
             found.scenario = true;
             continue;
         }
-        let quote = normalise(&evidence.value);
-        let holders: Vec<&IndexedFile> = packet.files.iter().filter(|file| file.normalised.contains(&quote)).collect();
+        let holders: Vec<&IndexedFile> = packet.files.iter().filter(|file| holds_quote(&file.normalised, &evidence.value)).collect();
         if holders.is_empty() {
             return Err(index);
         }
@@ -438,8 +469,13 @@ fn spec_rule(category: &str, found: &EvidenceFound) -> Option<&'static str> {
 
 /// The decisions-stage rule: a gap is an unasked question or a contradiction, quotes the decisions under review or
 /// the decision docs beside them, and gives a concrete scenario.
+/// The categories a decisions-stage finding may carry. A gap critic's lenses (failure modes, integration) name their
+/// own categories, but at this stage each such finding is still a branch the owner never opened: an error, concurrent
+/// or integration case no decision settles. It is judged as an unasked question, by its quote and its scenario.
+const DECISION_GAP_CATEGORIES: &[&str] = &["unasked-question", "contradiction", "failure-mode", "integration"];
+
 fn decisions_rule(category: &str, found: &EvidenceFound) -> Option<&'static str> {
-    if !matches!(category, "unasked-question" | "contradiction") {
+    if !DECISION_GAP_CATEGORIES.contains(&category) {
         return Some("not-a-decision-gap");
     }
     if !found.spec && !found.decision {
@@ -470,10 +506,7 @@ fn quotes_two_files(evidence: &[Evidence], packet: &PacketIndex) -> bool {
     let holders: Vec<Vec<&str>> = evidence
         .iter()
         .filter(|item| item.kind == "quote")
-        .map(|item| {
-            let quote = normalise(&item.value);
-            documents.iter().filter(|file| file.normalised.contains(&quote)).map(|file| file.path.as_str()).collect()
-        })
+        .map(|item| documents.iter().filter(|file| holds_quote(&file.normalised, &item.value)).map(|file| file.path.as_str()).collect())
         .collect();
     let apart = |first: &[&str], second: &[&str]| first.iter().any(|path| !second.contains(path));
     holders.iter().enumerate().any(|(i, first)| holders.iter().enumerate().any(|(j, second)| i != j && apart(first, second) && apart(second, first)))

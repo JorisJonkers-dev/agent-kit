@@ -31,28 +31,53 @@ does not say is public.
 ## Reviewers are Flash-class or free
 
 Every review and critic slot names a Flash-class, small or free model (owner rule,
-2026-11-26): `deepseek-v4-1-flash-1017`, `zai-glm-5-3-flash`, `mistral-small-latest`,
-`gemini-3.8-flash-*`, and the `free` clients on public repositories. Full GLM 5.3,
-Mistral Large and Kimi are never picked for a review automatically. The paid
-frontier clients (`codex-work`, `claude-work`) stay only as the `work` pool, the
-orchestrator and deep tier, never a cheap review slot.
+2026-11-26): `deepseek-v4-1-flash-1017`, `zai-glm-5-3-flash`, `gemini-3.8-flash-*`,
+and the `free` clients on public repositories. Full GLM 5.3 and Kimi are never picked
+for a review. The paid frontier clients (`codex-work`, `claude-work`) stay only as the
+`work` pool, the orchestrator and deep tier, never a cheap review slot.
 `scripts/crates/critique/src/tests/review_routes.rs` fails on a review route, a Vibe critic
 agent, a review profile of the gateway or a `tier-review` step outside that class,
-unless the test lists the exception with its reason. `opencode-paid-mistral-large` and `opencode-paid-glm` stay in `routing.json` only so the Gold Band lint can read the family of a template binding such as `mistral-large-4-0`; no slot names them.
+unless the test lists the exception with its reason. `opencode-paid-glm` stays in
+`routing.json` only so the Gold Band lint can read the family of a template binding; no
+slot names it.
+
+## Choosing critics
+
+Which critics a stage runs is a preference, and it lives in routing (`routing.json` and
+the owner's override), never in the allowlist: the allowlist says which families may
+see a repository at all, and a public repository is not held to it.
+
+The preference, from measured runs (`docs/critique-model-measurements.md`) and the
+owner's decision of 2026-12-01:
+
+- **DeepSeek Flash and GLM Flash first.** Both raised almost only real gaps; two critics
+  of different families find more than one bigger critic, because each run finds a
+  different part of the gaps.
+- **Mistral Large as the substitute** for either, when the writer's family rules one out
+  (a reviewer never shares the writer's family) or its route is limited: it is each
+  Flash critic's fallback in `routing.json`, and the one exception to the Flash rule.
+- **Never Mistral Small** as a critic: its findings lacked scenarios or quoted text the
+  packet does not hold. `review_routes.rs` refuses it in any review route or profile.
+- **Free models** are usable only when the free limiter lets them through, so no stage
+  counts on one; a third critic is not needed.
+
+A critic whose route is rate-limited for long is stopped early and reported as
+`rate-limited`, so its fallback runs at once. An OpenCode critic whose final message
+holds no usable findings block gets one more turn, with its own reply, to write it.
 
 ## Stages
 
 | Stage | Skill | After / before | Base critics (role) | Deep adds | You get |
 |---|---|---|---|---|---|
-| `decisions` | `/review-grill` | `/grill-with-docs` or `/grill-me` / `/to-spec` | Mistral Small, Gemini Flash (`gap-critic`); with a decision record among the decisions, DeepSeek Flash (`adr-reviewer`, `adr-record`) too | GLM Flash | Up to seven questions about decision branches nobody opened |
-| `plan` | `/critique-plan` | `/improve-codebase-architecture` (a refactor) / `/to-spec`; takes the decisions stage's place | DeepSeek Flash (`plan-critic`, `incremental-safety`), Mistral Small (`plan-critic`, `evidence-anchoring`) | GLM Flash (`plan-critic`, `coupling` and `test-seams`) | Plan fixes that change only how, or in what order, the plan reaches its target; a question for any fix that changes the target, an ADR's standing or accepts an irreversible step; a second round after more than three accepted critical findings |
-| `spec` | `/review-spec` | `/to-spec` / `/to-tickets` | Mistral Small, Gemini Flash (`spec-redteam`) | GLM Flash, DeepSeek Flash | Spec fixes; a question for any fix that changes a decision; a second round after more than three accepted critical findings |
-| `tickets` | `/review-tickets` | `/to-tickets` / first `/implement` | DeepSeek Flash (`ticket-linter`) | Mistral Small | A script's check for cycles, dangling blockers and uncited stories, and structural fixes; scope changes become questions |
-| `ticket-review` | `/review-implementation` | `/code-review` / the commit | Gemini Flash (`diff-reviewer`, Spec axis) and GLM Flash (Standards axis) | Mistral Small | For a risky staged change: each bug proven by a failing test, fixed, and kept as a regression test |
-| `feature-review` | `/flow finish` | every ticket landed / the PR | Mistral Small, Gemini Flash (`feature-reviewer`) | GLM Flash, DeepSeek Flash | A follow-up ticket per accepted finding, and the gate line |
-| `adr-review` | `/critique-adrs` | on demand, outside any feature | Mistral Small with `adr-reviewer` and `adr-record`, Gemini Flash with `adr-reviewer` and `decision-log` | GLM Flash with `adr-reviewer`, both lenses | Editorial fixes to the records; a question for any fix that would change a decision, and a superseding record drafted from your answer; a second round after more than three accepted critical findings |
-| `decision-recovery` | `/recover-decisions` | on demand, outside any feature | DeepSeek Flash, Mistral Small (`decision-recoverer`) | none | Recovered decisions the code embodies and no record states, each traced to two sites of the code; a question for any that is significant and new, ten at most, and an ADR written from your answer |
-| `architecture-review` | `/review-architecture` | on demand, outside any feature | Gemini Flash (`architecture-critic`, `dependency-direction` and `coupling`), Mistral Small (`architecture-critic`, `domain-language` and `aggregates`) | GLM Flash (`architecture-critic`, `test-seams` and `quality-scenarios`), DeepSeek Flash (`decision-recoverer`) | Cited candidates for `/improve-codebase-architecture`, each with its lines, its facts and the observable that would show a fix worked; a question for any fix that would change a rule, ten at most across both kinds; no issue is filed |
+| `decisions` | `/review-grill` | `/grill-with-docs` or `/grill-me` / `/to-spec` | GLM Flash, Gemini Flash (`gap-critic`); with a decision record among the decisions, DeepSeek Flash (`adr-reviewer`, `adr-record`) too | DeepSeek Flash | Up to seven questions about decision branches nobody opened |
+| `plan` | `/critique-plan` | `/improve-codebase-architecture` (a refactor) / `/to-spec`; takes the decisions stage's place | DeepSeek Flash (`plan-critic`, `incremental-safety`), GLM Flash (`plan-critic`, `evidence-anchoring`) | Gemini Flash (`plan-critic`, `coupling` and `test-seams`) | Plan fixes that change only how, or in what order, the plan reaches its target; a question for any fix that changes the target, an ADR's standing or accepts an irreversible step; a second round after more than three accepted critical findings |
+| `spec` | `/review-spec` | `/to-spec` / `/to-tickets` | DeepSeek Flash, Gemini Flash (`spec-redteam`) | GLM Flash | Spec fixes; a question for any fix that changes a decision; a second round after more than three accepted critical findings |
+| `tickets` | `/review-tickets` | `/to-tickets` / first `/implement` | DeepSeek Flash (`ticket-linter`) | GLM Flash | A script's check for cycles, dangling blockers and uncited stories, and structural fixes; scope changes become questions |
+| `ticket-review` | `/review-implementation` | `/code-review` / the commit | Gemini Flash (`diff-reviewer`, Spec axis) and GLM Flash (Standards axis) | DeepSeek Flash | For a risky staged change: each bug proven by a failing test, fixed, and kept as a regression test |
+| `feature-review` | `/flow finish` | every ticket landed / the PR | DeepSeek Flash, Gemini Flash (`feature-reviewer`) | GLM Flash | A follow-up ticket per accepted finding, and the gate line |
+| `adr-review` | `/critique-adrs` | on demand, outside any feature | DeepSeek Flash with `adr-reviewer` and `adr-record`, Gemini Flash with `adr-reviewer` and `decision-log` | GLM Flash with `adr-reviewer`, both lenses | Editorial fixes to the records; a question for any fix that would change a decision, and a superseding record drafted from your answer; a second round after more than three accepted critical findings |
+| `decision-recovery` | `/recover-decisions` | on demand, outside any feature | DeepSeek Flash, GLM Flash (`decision-recoverer`) | none | Recovered decisions the code embodies and no record states, each traced to two sites of the code; a question for any that is significant and new, ten at most, and an ADR written from your answer |
+| `architecture-review` | `/review-architecture` | on demand, outside any feature | Gemini Flash (`architecture-critic`, `dependency-direction` and `coupling`), GLM Flash (`architecture-critic`, `domain-language`, `aggregates`, `test-seams` and `quality-scenarios`) | DeepSeek Flash (`decision-recoverer`) | Cited candidates for `/improve-codebase-architecture`, each with its lines, its facts and the observable that would show a fix worked; a question for any fix that would change a rule, ten at most across both kinds; no issue is filed |
 
 Planning is the first three stages; implementation is one `/implement` per
 ticket, each in a fresh session; finishing is the feature review.
@@ -245,8 +270,13 @@ short (over 2000 lines or 50 KB). A low-risk change skips the review, and the sk
 logged.
 
 **Evidence decides.** A quote found in no packet file rejects its finding as
-fabricated. A finding with no checkable evidence is a hint, reported and
-never acted on. At `adr-review` every finding quotes a record under review,
+fabricated. The match ignores runs of white space, letter case, curly against
+straight quotation marks and dashes, and the marks a critic wraps a quote in;
+a quote may elide text with `...` when every piece occurs in one file in
+order. A finding with no checkable evidence is a hint, reported and
+never acted on. At `decisions` a finding needs a decision quote and a
+concrete scenario, and a `failure-mode` or `integration` finding from a gap
+critic's lens counts as an unasked question. At `adr-review` every finding quotes a record under review,
 a contradiction quotes two distinct files (records or references, never a
 fact), and wording with two readings gives both as an input. At the code stages a finding is accepted only on a failing
 test the orchestrator ran or a trace it walked.
@@ -372,7 +402,8 @@ After you rule on the findings and before any fix or question, the runner's
 Critical is the severity that counts: your verdict's `severity` override
 when it gives one, else the severity fan-out set.
 It is the first routed client of the stage, base before deep (each slot's
-client, then its fallbacks), whose family neither raised the finding nor is
+client, then its fallbacks), or, when the stage names `refuters` (roster
+slots, like `base`), the first of those alone, whose family neither raised the finding nor is
 yours, that the allowlist permits and that can run now. It runs with the
 `refuter` role, no lens, on the run's own packet; the finding goes in its
 prompt, never in the packet, so a quote of the finding is no evidence.

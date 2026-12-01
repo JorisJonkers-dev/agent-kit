@@ -116,15 +116,28 @@ pub enum FindingsParse {
     Failed { failure: &'static str, detail: String },
 }
 
-/// Reads the last ```json block of a critic's final message and checks it against the output contract.
+/// Reads the last ```json block of a critic's final message and checks it against the output contract. A reply that
+/// ends in a bare findings object instead, unfenced, is read the same way: some models drop the fence.
 pub fn parse_findings(text: &str) -> FindingsParse {
-    let Some(block) = last_fenced_json(text) else {
+    let Some(block) = last_fenced_json(text).or_else(|| trailing_findings_object(text)) else {
         return FindingsParse::Failed { failure: "no-findings-block", detail: "the reply has no ```json block".to_string() };
     };
     match json::parse(block) {
         Ok(value) => read_findings(&value),
         Err(message) => FindingsParse::Failed { failure: "unparseable-findings", detail: format!("SyntaxError: {message}") },
     }
+}
+
+/// The object a reply ends with, when a line of it opens with `{` and the text from there to the end is a JSON object
+/// with a `findings` key. The latest such line wins, so prose before the object is passed over.
+fn trailing_findings_object(text: &str) -> Option<&str> {
+    let tail = js_trim(text);
+    if !tail.ends_with('}') {
+        return None;
+    }
+    let starts = tail.char_indices().filter(|(at, c)| *c == '{' && (*at == 0 || tail[..*at].ends_with('\n')));
+    let starts: Vec<usize> = starts.map(|(at, _)| at).collect();
+    starts.into_iter().rev().map(|at| &tail[at..]).find(|candidate| matches!(json::parse(candidate), Ok(Value::Obj(object)) if object.get("findings").is_some()))
 }
 
 /// Checks a findings object, already parsed from JSON, against the output contract.

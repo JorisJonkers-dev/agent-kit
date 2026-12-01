@@ -40,7 +40,7 @@ fn opencode_group(model: &str) -> Option<String> {
 pub fn routing_problems(catalogue: &LiteLlmCatalogue, routing: &Routing) -> Vec<String> {
     let mut named: Vec<&str> = Vec::new();
     for (_, stage) in &routing.stages {
-        for slot in stage.base.iter().chain(&stage.deep).chain(&stage.adr).chain(&stage.work).chain(&stage.free) {
+        for slot in stage.base.iter().chain(&stage.deep).chain(&stage.adr).chain(&stage.work).chain(&stage.free).chain(&stage.refuters) {
             named.push(&slot.client);
         }
     }

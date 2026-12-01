@@ -21,6 +21,7 @@ mod gh;
 mod js_regex;
 mod ledger_source;
 mod prompt_corpus;
+mod quote_matching;
 mod manifest;
 mod record_corpus;
 mod record_units;

@@ -19,10 +19,15 @@ const CHEAP: [&str; 6] = ["flash", "free", "-fast", "small", "mini", "lite"];
 
 /// Routing clients that may name a model outside the cheap class: the paid frontier orchestrator
 /// and deep tier (the `work` pool), never a cheap review slot.
-const ROUTING_EXCEPTIONS: [(&str, &str); 2] = [("codex-work", "paid frontier orchestrator tier"), ("claude-work", "paid frontier orchestrator tier")];
+const ROUTING_EXCEPTIONS: [(&str, &str); 3] = [
+    ("codex-work", "paid frontier orchestrator tier"),
+    ("claude-work", "paid frontier orchestrator tier"),
+    ("opencode-paid-mistral-large", "owner's substitute critic when the writer's family rules out DeepSeek and GLM Flash (2026-12-01)"),
+];
 
 /// Gateway `<client>:<model>` keys a review profile may list for the same reason.
-const PROFILE_EXCEPTIONS: [(&str, &str); 3] = [
+const PROFILE_EXCEPTIONS: [(&str, &str); 4] = [
+    ("opencode:litellm-paid/paid/mistral-large-4", "owner's substitute critic when the writer's family rules out DeepSeek and GLM Flash (2026-12-01)"),
     ("claude:claude-sonnet-5-5", "paid frontier orchestrator or deep tier"),
     ("claude:claude-haiku-5-5", "Haiku is Anthropic's small tier"),
     ("codex:gpt-5.5", "paid frontier orchestrator or deep tier"),
@@ -30,8 +35,12 @@ const PROFILE_EXCEPTIONS: [(&str, &str); 3] = [
 
 const REVIEW_PROFILES: [&str; 4] = ["cross-critic", "critique", "red-team", "refute"];
 
+/// Whether a model is in the cheap class: by its own name, or by a free route (`free/<model>`). The rest of the route
+/// does not count, or every `litellm-*` route would pass on its `lite`.
 fn cheap(model: &str) -> bool {
-    CHEAP.iter().any(|word| model.to_lowercase().contains(word))
+    let lower = model.to_lowercase();
+    let name = lower.rsplit('/').next().unwrap_or(&lower);
+    lower.split('/').any(|part| part == "free") || CHEAP.iter().any(|word| name.contains(word))
 }
 
 fn member<'a>(value: &'a Value, key: &str) -> &'a Value {
@@ -107,9 +116,26 @@ fn the_routing_exceptions_are_real_clients_that_are_not_cheap_with_a_reason() {
 }
 
 /// Clients that name a full-size model only so the Gold Band lint can read the family of a template
-/// binding (`mistral-large-4-0`, `glm-5.3`) from this file; no slot, fallback, triage or cold-read
-/// model may name them, so nothing picks them for a review.
-const FAMILY_ANCHORS: [&str; 2] = ["opencode-paid-mistral-large", "opencode-paid-glm"];
+/// binding (`glm-5.3`) from this file; no slot, fallback, triage or cold-read model may name them, so
+/// nothing picks them for a review.
+const FAMILY_ANCHORS: [&str; 1] = ["opencode-paid-glm"];
+
+/// Models measured as no use to a critic (docs/critique-model-measurements.md): small by name, so the
+/// cheap-class check lets them through, but no review route, profile or tier step may name them.
+const NOT_CRITICS: [&str; 1] = ["mistral-small"];
+
+#[test]
+fn no_review_route_profile_or_tier_names_a_model_measured_as_no_critic() {
+    let routing = parse(ROUTING).expect("routing");
+    let clients = member(&routing, "clients");
+    let mut offenders: Vec<String> = reviewer_clients(&routing).into_iter().filter(|name| NOT_CRITICS.iter().any(|bad| text(member(member(clients, name), "model")).contains(bad))).collect();
+    let defaults = parse(DEFAULTS).expect("defaults");
+    for profile in REVIEW_PROFILES {
+        let Value::Arr(models) = member(member(member(&defaults, "profiles"), profile), "models") else { panic!("models") };
+        offenders.extend(models.iter().map(text).filter(|key| NOT_CRITICS.iter().any(|bad| key.contains(bad))).map(|key| format!("{profile}: {key}")));
+    }
+    assert!(offenders.is_empty(), "measured as no critic: {offenders:?}");
+}
 
 #[test]
 fn the_full_model_clients_are_family_anchors_that_no_review_route_names() {

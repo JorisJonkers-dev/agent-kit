@@ -75,6 +75,10 @@ model. Read the tier names and chains in `registry/litellm-tiers.json`; the gate
 | Review, critique and `/code-review` | `tier-review` |
 | Open-weight work above `tier-go-cheap`; an escalation | `tier-strong-open` (refused with `tier-key-missing` until a key is provisioned) |
 
+When a review names its models instead of a tier (a critique stage, the `cross-critic` profile), take DeepSeek
+Flash and GLM Flash, and Mistral Large when the writer's family is one of those two; never Mistral Small, which
+measured as no use to a critic. The critique README's "Choosing critics" says why.
+
 Move up one tier only with a reason you can write down, and never to a costlier ceiling than the task needs. The
 free tiers are public-data only: the data policy keeps a repository's code off them, so a private task goes to
 `tier-vibe` or `tier-go-cheap`. The run writes its routing record on its ledger line (`$XDG_STATE_HOME/agent-kit/model-gateway/ledger.jsonl`, else `~/.local/state/agent-kit/model-gateway/ledger.jsonl`; the line whose `run_id` is the run's): `tier`, `harness`, `served_model`, `attempted_fallbacks`, `fallback_fired`, `cost_usd` and `routing_capture`. Read that line instead of guessing, and say in your report which tier ran, which model served it and whether a fallback fired. A `null` field is reported as unknown, with the `routing_capture` that explains it.
