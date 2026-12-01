@@ -69,7 +69,9 @@
 # Review profiles (cross-critic, critique, red-team, refute) list Flash-class, small and
 # free models, plus the frontier clients (agy Gemini Flash, claude, codex) that stay as the
 # orchestrator or deep tier; scripts/crates/critique/src/tests/review_routes.rs fails on any other
-# cheap-but-full model (glm-5.3, mistral-large, kimi).
+# full model (glm-5.3, kimi). Mistral Large is the one exception, the owner's substitute critic when the
+# writer's family rules out DeepSeek and GLM Flash; Mistral Small is never a critic
+# (docs/critique-model-measurements.md).
 #
 # No profile lists a `vibe:` model: the Vibe CLI spends the owner's Mistral account,
 # which is kept for work that asks for it, so a profile never picks it. A run that
@@ -96,12 +98,13 @@ profiles:
 
   cross-critic:
     description: >-
-      A second opinion from two model families other than the writer's. The
-      request names the writer's family as narrow.writer_family.
+      A second opinion from two model families other than the writer's:
+      DeepSeek Flash and GLM Flash, with Mistral Large when the writer is one of
+      those. The request names the writer's family as narrow.writer_family.
     models:
       - opencode:litellm-paid/paid/deepseek-v4.1-flash
       - opencode:litellm-paid/paid/glm-5.3-flash
-      - opencode:litellm-paid/paid/mistral-small
+      - opencode:litellm-paid/paid/mistral-large-4
       - opencode:litellm-paid/paid/qwen3.8-flash
     distinct_families: 2
     exclude_writer_family: true
@@ -207,17 +210,17 @@ profiles:
     models:
       - opencode:litellm-paid/paid/deepseek-v4.1-flash
       - opencode:litellm-paid/paid/glm-5.3-flash
-      - opencode:litellm-paid/paid/mistral-small
+      - opencode:litellm-paid/paid/mistral-large-4
       - opencode:litellm-paid/paid/qwen3.8-flash
       - agy:gemini-3.8-flash-high
       - claude:claude-sonnet-5-5
       - codex:gpt-5.5
-      - opencode:litellm-paid/paid/mimo-v2.6-flash
       - opencode:litellm-paid/paid/minimax-m3.1-flash
       - opencode:litellm-free/free/beam-1.0-501b-a23b
       - opencode:litellm-free/free/glm-5.3-flash
       - opencode:litellm-free/free/deepseek-v4.1-flash
       - opencode:litellm-free/free/nemotron-3.5-super-vl
+      - opencode:litellm-paid/paid/mimo-v2.6-flash
     distinct_families: 2
     exclude_writer_family: true
     unenforced_clients: [agy, codex]
@@ -233,19 +236,19 @@ profiles:
       the author's own blind spots. The request names the writer's family as
       narrow.writer_family.
     models:
-      - opencode:litellm-paid/paid/glm-5.3-flash
-      - opencode:litellm-paid/paid/mistral-small
       - opencode:litellm-paid/paid/deepseek-v4.1-flash
+      - opencode:litellm-paid/paid/glm-5.3-flash
+      - opencode:litellm-paid/paid/mistral-large-4
       - opencode:litellm-paid/paid/qwen3.8-flash
       - agy:gemini-3.8-flash-high
       - claude:claude-sonnet-5-5
       - codex:gpt-5.5
-      - opencode:litellm-paid/paid/mimo-v2.6-flash
       - opencode:litellm-paid/paid/minimax-m3.1-flash
       - opencode:litellm-free/free/beam-1.0-501b-a23b
       - opencode:litellm-free/free/glm-5.3-flash
       - opencode:litellm-free/free/deepseek-v4.1-flash
       - opencode:litellm-free/free/nemotron-3.5-super-vl
+      - opencode:litellm-paid/paid/mimo-v2.6-flash
     distinct_families: 2
     exclude_writer_family: true
     unenforced_clients: [agy, codex]
@@ -259,18 +262,18 @@ profiles:
       than the one that raised the claim. The request names it as
       narrow.writer_family.
     models:
+      - opencode:litellm-paid/paid/deepseek-v4.1-flash
       - opencode:litellm-paid/paid/glm-5.3-flash
-      - opencode:litellm-paid/paid/mistral-small
+      - opencode:litellm-paid/paid/mistral-large-4
       - opencode:litellm-paid/paid/qwen3.8-flash
       - agy:gemini-3.8-flash-medium
       - claude:claude-haiku-5-5
       - codex:gpt-5.5
-      - opencode:litellm-paid/paid/deepseek-v4.1-flash
-      - opencode:litellm-paid/paid/mimo-v2.6-flash
       - opencode:litellm-free/free/beam-1.0-501b-a23b
       - opencode:litellm-free/free/glm-5.3-flash
       - opencode:litellm-free/free/deepseek-v4.1-flash
       - opencode:litellm-free/free/nemotron-3.5-super-vl
+      - opencode:litellm-paid/paid/mimo-v2.6-flash
     distinct_families: 2
     exclude_writer_family: true
     unenforced_clients: [agy, codex]
