@@ -30,9 +30,9 @@ ROUTING = KIT_ROOT / "skills" / "workstation" / "critique" / "routing.json"
 
 #: The critic client of the stage's roster (``stages.spec.base``) names the
 #: Gold Band agent that runs it (registry/estate-tooling.yaml, ``gold_band.agents``):
-#: the Mistral critic (opencode-paid-mistral-small, on OpenCode; the template runs it through the
+#: the DeepSeek critic (opencode-paid-deepseek-flash, on OpenCode; the template runs it through the
 #: ``vibe`` agent) runs as ``vibe``, agy-gemini-flash-high as ``agy``.
-ROSTER_AGENT = {"opencode-paid-mistral-small": "vibe", "agy-gemini-flash-high": "agy"}
+ROSTER_AGENT = {"opencode-paid-deepseek-flash": "vibe", "agy-gemini-flash-high": "agy"}
 # ---------------------------------------------------------------------------
 # The template as a file: what no Gold Band binary is needed to see
 # ---------------------------------------------------------------------------

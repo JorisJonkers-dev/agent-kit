@@ -4,13 +4,13 @@
 use super::vibe_client::{runtime_with, FakeFiles};
 use crate::clients::{CriticLaunch, CriticOutcome, CriticTokens};
 use crate::critic_tools::{CriticToolset, SearchServerLaunch, READ_ONLY_TOOLSET};
-use crate::opencode_client::{allowed_tools, classify_run, opencode_readiness, opencode_review, opencode_sign_in, outside_calls, read_stream, sandbox_readiness, OpenCodeCall, OpenCodeStream};
+use crate::opencode_client::{allowed_tools, classify_run, continuation_prompt, opencode_readiness, opencode_review, opencode_sign_in, outside_calls, read_stream, sandbox_readiness, LimitWatch, OpenCodeCall, OpenCodeStream};
 use crate::packet_search::{default_search_limits, SearchToolName};
 use crate::roster::RosterCritic;
 use crate::routing::{CriticClient, OpenCodeCriticClient};
 use model_gateway::json::parse;
 use model_gateway::outputs::ClientOutput;
-use model_gateway::ports::{Files, Process, ProcessCommand, ProcessResult};
+use model_gateway::ports::{Ending, Files, LaunchWatch, Launched, Process, ProcessCommand, ProcessResult, Stream};
 use model_gateway::run::ClientError;
 use std::sync::{Arc, Mutex};
 
@@ -366,4 +366,158 @@ fn a_path_reaches_outside_the_packet_by_how_it_resolves_lexically() {
     for outside in ["..", "a/../../b", "@/etc/passwd", "~", "/runs/c1/packet/../secret", "/runs/c1/packetx", "/runs", "/../runs/c1/packet/a"] {
         assert!(outside_packet(outside, root), "{outside}");
     }
+}
+
+/// A process that records the signals it was asked to send.
+#[derive(Clone, Default)]
+struct Signals {
+    sent: Arc<Mutex<Vec<(u32, i32)>>>,
+}
+
+impl Process for Signals {
+    fn resolve(&self, _binary: &str) -> Option<String> {
+        None
+    }
+
+    fn exec(&self, _command: &str, _args: &[&str], _timeout_ms: Option<u64>) -> Result<ProcessResult, String> {
+        Ok(ok(""))
+    }
+
+    fn run(&self, _command: &ProcessCommand) -> Result<ProcessResult, String> {
+        Ok(ok(""))
+    }
+
+    fn signal_group(&self, pid: u32, signal: i32) -> bool {
+        self.sent.lock().unwrap().push((pid, signal));
+        true
+    }
+}
+
+fn limited(timestamp: f64, next: f64) -> String {
+    format!(r#"{{"type":"retry","timestamp":{timestamp},"nextRetryAt":{next},"error":{{"type":"provider.rate-limit","message":"limited","status":429}}}}"#)
+}
+
+#[test]
+fn a_critic_whose_model_stays_rate_limited_is_stopped_early() {
+    let signals = Signals::default();
+    // A long wait stops it at once; the line may arrive in pieces.
+    let watch = LimitWatch::new(&signals);
+    watch.spawned(7);
+    let line = format!("{}\n", limited(0.0, 900_000.0));
+    let (head, tail) = line.split_at(20);
+    watch.output(Stream::Stdout, head.as_bytes());
+    assert!(!watch.stopped());
+    watch.output(Stream::Stdout, tail.as_bytes());
+    assert!(watch.stopped());
+    watch.output(Stream::Stdout, line.as_bytes());
+    assert_eq!(signals.sent.lock().unwrap().clone(), [(7, 15)]);
+    // Short waits stop it on the third retry in a row; any other event starts the count again.
+    let signals = Signals::default();
+    let watch = LimitWatch::new(&signals);
+    watch.spawned(8);
+    let short = format!("{}\n", limited(0.0, 5_000.0));
+    watch.output(Stream::Stdout, format!("{short}{short}{{\"type\":\"text\"}}\n{short}{short}").as_bytes());
+    assert!(!watch.stopped());
+    watch.output(Stream::Stderr, short.as_bytes());
+    watch.note("anything");
+    assert!(!watch.stopped());
+    watch.output(Stream::Stdout, short.as_bytes());
+    assert!(watch.stopped());
+    // A watch that never learned the process id cannot stop it.
+    let signals = Signals::default();
+    let watch = LimitWatch::new(&signals);
+    watch.output(Stream::Stdout, line.as_bytes());
+    assert!(!watch.stopped());
+    assert!(signals.sent.lock().unwrap().is_empty());
+}
+
+/// `Scripted`, streaming each launch's stdout to its watch under a process id and sending the signals it is asked to.
+#[derive(Clone, Default)]
+struct Streaming {
+    inner: Scripted,
+    sent: Arc<Mutex<Vec<(u32, i32)>>>,
+}
+
+impl Process for Streaming {
+    fn resolve(&self, binary: &str) -> Option<String> {
+        self.inner.resolve(binary)
+    }
+
+    fn exec(&self, command: &str, args: &[&str], timeout_ms: Option<u64>) -> Result<ProcessResult, String> {
+        self.inner.exec(command, args, timeout_ms)
+    }
+
+    fn run(&self, command: &ProcessCommand) -> Result<ProcessResult, String> {
+        self.inner.run(command)
+    }
+
+    fn run_watched(&self, command: &ProcessCommand, watch: &dyn LaunchWatch) -> Result<Launched, String> {
+        let result = self.inner.run(command)?;
+        watch.spawned(9);
+        watch.output(Stream::Stdout, result.stdout.as_bytes());
+        Ok(Launched { result, ending: Ending::default() })
+    }
+
+    fn signal_group(&self, pid: u32, signal: i32) -> bool {
+        self.sent.lock().unwrap().push((pid, signal));
+        true
+    }
+}
+
+#[test]
+fn a_review_the_watch_stopped_is_a_rate_limit_and_fan_out_may_fall_back() {
+    let stdout = format!("{}\n", limited(0.0, 900_000.0));
+    let process = Streaming { inner: Scripted::default().on("sbx-plan grants", Ok(ended(143, "", &stdout))), ..Streaming::default() };
+    let files = FakeFiles::default();
+    files.put("/bin/opencode", "");
+    files.put("/c/prompt.md", "prompt");
+    files.put("/h/.config/opencode/opencode.json", PROVIDERS);
+    let fake = files.clone();
+    let streaming = process.clone();
+    let runtime = runtime_with(move || -> Box<dyn Files> { Box::new(fake.clone()) }, move || -> Box<dyn Process> { Box::new(streaming.clone()) }, &[("HOME", "/h"), ("PATH", "/bin"), ("AGENT_KIT_SANDBOX", "host")]);
+    let roster = roster_critic();
+    let report = opencode_review(&runtime, &launch(&roster, CriticToolset::OpenCode), &config()).unwrap();
+    assert_eq!(failure(report.outcome), ("rate-limited".to_string(), "the critic was stopped early: its model stayed rate-limited (limited)".to_string()));
+    assert_eq!(process.sent.lock().unwrap().clone(), [(9, 15)]);
+}
+
+#[test]
+fn a_critic_whose_reply_held_no_block_gets_one_turn_to_write_it() {
+    let block = "```json\\n{\\\"findings\\\":[],\\\"no_findings_reason\\\":\\\"fine\\\"}\\n```";
+    let process = Scripted::default()
+        .on("Your earlier reply", Ok(ok(&finished(block))))
+        .on("sbx-plan grants", Ok(ok(&finished("Now let me write the JSON:"))));
+    let (files, runtime) = machine(Some(PROVIDERS), process.clone(), &[]);
+    let roster = roster_critic();
+    let report = opencode_review(&runtime, &launch(&roster, CriticToolset::OpenCode), &config()).unwrap();
+    assert!(matches!(report.outcome, CriticOutcome::Ok { cost_usd: Some(cost), .. } if (cost - 0.004).abs() < 1e-9), "{:?}", report.outcome);
+    assert!((report.charged_usd - 0.004).abs() < 1e-9);
+    assert_eq!(report.tokens, Some(CriticTokens { cached: 80.0, input: 280.0, output: 30.0 }));
+    let asked = files.read_text("/c/continuation.md").unwrap();
+    assert!(asked.starts_with("prompt\n\n---\n\n# Your earlier reply"), "{asked}");
+    assert!(asked.contains("Now let me write the JSON:"), "{asked}");
+    let saved = parse(&files.read_text("/c/result.json").unwrap()).unwrap();
+    assert_eq!(saved.as_object().unwrap().get("turns"), Some(&model_gateway::json::Value::Num(2.0)));
+    // With no budget left after the first turn, there is no second one.
+    let mut poor = roster_critic();
+    poor.max_price_usd = 0.002;
+    let process = Scripted::default().on("sbx-plan grants", Ok(ok(&finished("Now let me write the JSON:"))));
+    let (files, runtime) = machine(Some(PROVIDERS), process, &[]);
+    let report = opencode_review(&runtime, &launch(&poor, CriticToolset::OpenCode), &config()).unwrap();
+    assert_eq!(failure(report.outcome).0, "no-findings-block");
+    assert!(files.read_text("/c/continuation.md").is_err());
+    // A failure the model's own reply did not cause is not continued.
+    let process = Scripted::default().on("sbx-plan grants", Ok(ProcessResult { timed_out: true, ..ok("") }));
+    let (files, runtime) = machine(Some(PROVIDERS), process, &[]);
+    assert_eq!(failure(opencode_review(&runtime, &launch(&roster, CriticToolset::OpenCode), &config()).unwrap().outcome).0, "timeout");
+    assert!(files.read_text("/c/continuation.md").is_err());
+}
+
+#[test]
+fn the_continuation_quotes_only_the_end_of_a_long_reply() {
+    let long = format!("{}END", "x".repeat(7000));
+    let asked = continuation_prompt(" prompt ", &long, "the reply has no ```json block");
+    assert!(asked.contains("refused (the reply has no ```json block)"));
+    assert!(asked.contains("END\n````"));
+    assert!(!asked.contains(&"x".repeat(6000)));
 }

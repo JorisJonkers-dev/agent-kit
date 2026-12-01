@@ -184,7 +184,9 @@
   "fallbacks": {
     "agy-gemini-flash-high": ["opencode-paid-glm-flash", "opencode-free-gemini-flash"],
     "opencode-free-nemotron-ultra": ["opencode-free-north-mini-code"],
-    "opencode-free-gemma": ["opencode-free-beam"]
+    "opencode-free-gemma": ["opencode-free-beam"],
+    "opencode-paid-deepseek-flash": ["opencode-paid-mistral-large"],
+    "opencode-paid-glm-flash": ["opencode-paid-mistral-large"]
   },
   "packet": {
     "cap_bytes": 153600,
@@ -323,7 +325,7 @@
       ],
       "base": [
         {
-          "client": "opencode-paid-mistral-small",
+          "client": "opencode-paid-deepseek-flash",
           "role": "spec-redteam",
           "lenses": ["fidelity", "testability"],
           "max_price_usd": 1.5,
@@ -341,14 +343,7 @@
         {
           "client": "opencode-paid-glm-flash",
           "role": "spec-redteam",
-          "lenses": ["integration", "operability"],
-          "max_price_usd": 1.5,
-          "time_limit_s": 900
-        },
-        {
-          "client": "opencode-paid-deepseek-flash",
-          "role": "spec-redteam",
-          "lenses": ["simplicity", "fidelity"],
+          "lenses": ["integration", "operability", "simplicity"],
           "max_price_usd": 1.5,
           "time_limit_s": 900
         }
@@ -412,7 +407,7 @@
       ],
       "deep": [
         {
-          "client": "opencode-paid-mistral-small",
+          "client": "opencode-paid-glm-flash",
           "role": "ticket-linter",
           "lenses": ["simplicity"],
           "max_price_usd": 3,
@@ -493,7 +488,7 @@
       ],
       "deep": [
         {
-          "client": "opencode-paid-mistral-small",
+          "client": "opencode-paid-deepseek-flash",
           "role": "diff-reviewer",
           "lenses": ["integration"],
           "max_price_usd": 1.5,
@@ -541,9 +536,9 @@
       ],
       "base": [
         {
-          "client": "opencode-paid-mistral-small",
+          "client": "opencode-paid-deepseek-flash",
           "role": "feature-reviewer",
-          "lenses": ["integration"],
+          "lenses": ["integration", "simplicity"],
           "max_price_usd": 3,
           "time_limit_s": 1080
         },
@@ -560,13 +555,6 @@
           "client": "opencode-paid-glm-flash",
           "role": "feature-reviewer",
           "lenses": ["operability"],
-          "max_price_usd": 3,
-          "time_limit_s": 1080
-        },
-        {
-          "client": "opencode-paid-deepseek-flash",
-          "role": "feature-reviewer",
-          "lenses": ["simplicity"],
           "max_price_usd": 3,
           "time_limit_s": 1080
         }
@@ -617,30 +605,23 @@
         {
           "client": "opencode-paid-deepseek-flash",
           "role": "plan-critic",
-          "lenses": [
-            "incremental-safety"
-          ],
+          "lenses": ["incremental-safety"],
           "max_price_usd": 1.5,
           "time_limit_s": 900
         },
         {
-          "client": "opencode-paid-mistral-small",
+          "client": "opencode-paid-glm-flash",
           "role": "plan-critic",
-          "lenses": [
-            "evidence-anchoring"
-          ],
+          "lenses": ["evidence-anchoring"],
           "max_price_usd": 1.5,
           "time_limit_s": 900
         }
       ],
       "deep": [
         {
-          "client": "opencode-paid-glm-flash",
+          "client": "agy-gemini-flash-high",
           "role": "plan-critic",
-          "lenses": [
-            "coupling",
-            "test-seams"
-          ],
+          "lenses": ["coupling", "test-seams"],
           "max_price_usd": 1.5,
           "time_limit_s": 900
         }
@@ -714,35 +695,19 @@
         {
           "client": "agy-gemini-flash-high",
           "role": "architecture-critic",
-          "lenses": [
-            "dependency-direction",
-            "coupling"
-          ],
+          "lenses": ["dependency-direction", "coupling"],
           "max_price_usd": 1.5,
           "time_limit_s": 900
         },
         {
-          "client": "opencode-paid-mistral-small",
+          "client": "opencode-paid-glm-flash",
           "role": "architecture-critic",
-          "lenses": [
-            "domain-language",
-            "aggregates"
-          ],
+          "lenses": ["domain-language", "aggregates", "test-seams", "quality-scenarios"],
           "max_price_usd": 1.5,
           "time_limit_s": 900
         }
       ],
       "deep": [
-        {
-          "client": "opencode-paid-glm-flash",
-          "role": "architecture-critic",
-          "lenses": [
-            "test-seams",
-            "quality-scenarios"
-          ],
-          "max_price_usd": 1.5,
-          "time_limit_s": 900
-        },
         {
           "client": "opencode-paid-deepseek-flash",
           "role": "decision-recoverer",
@@ -801,7 +766,7 @@
           "time_limit_s": 900
         },
         {
-          "client": "opencode-paid-mistral-small",
+          "client": "opencode-paid-glm-flash",
           "role": "decision-recoverer",
           "lenses": [],
           "max_price_usd": 1.5,
@@ -848,7 +813,7 @@
       ],
       "base": [
         {
-          "client": "opencode-paid-mistral-small",
+          "client": "opencode-paid-deepseek-flash",
           "role": "adr-reviewer",
           "lenses": ["adr-record"],
           "max_price_usd": 1.5,

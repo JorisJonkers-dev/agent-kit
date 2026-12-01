@@ -85,5 +85,13 @@ default branch's gate hash is read.
 - A refused or limited route used to look like a 600-second timeout; it is
   now reported as `rate-limited`.
 
-The decisions stage's shipped roster follows from this: `glm-5.3-flash` and
-`agy-gemini-flash-high` at base, `deepseek-v4.1-flash` added at deep.
+## What changed
+
+- Every stage's shipped roster names DeepSeek Flash and GLM Flash, with Mistral Large as
+  either one's fallback; no stage names Mistral Small, and `review_routes.rs` keeps it
+  out of review routes and profiles.
+- The gateway's `cross-critic`, `critique`, `red-team` and `refute` profiles list DeepSeek
+  Flash and GLM Flash first and Mistral Large in place of Mistral Small.
+- A critic rate-limited for more than a minute, or for three retries in a row, is stopped
+  and reported as `rate-limited`; an OpenCode critic that ended without its findings
+  block gets one turn to write it.

@@ -24,7 +24,9 @@ use model_gateway::extras::{AttachedServer, RunExtras};
 use model_gateway::json::{self, Object, Value};
 use model_gateway::launchers::LaunchRequest;
 use model_gateway::outputs::ClientOutput;
-use model_gateway::ports::ProcessResult;
+use model_gateway::ports::{LaunchWatch, Process, ProcessResult, Stream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use model_gateway::run::{RunClient, RunMode};
 use model_gateway::run_home::opencode_route_problem;
 use model_gateway::sandbox::SandboxBackend;
@@ -261,25 +263,204 @@ fn journal(stream: &OpenCodeStream, searching: bool) -> (Vec<ToolCall>, Option<S
     (calls, failure)
 }
 
-/// Runs one critic through OpenCode and keeps its answer, price and tokens beside the stream.
+/// How long a provider may ask OpenCode to wait before a retry before the critic stops waiting: past it, the route
+/// is limited for longer than a critic should sit idle, and fan-out's fallback runs instead.
+pub const LIMIT_WAIT_MS: f64 = 60_000.0;
+
+/// How many rate-limit retries in a row, with no model output between them, stop the critic.
+pub const LIMIT_RETRIES: u32 = 3;
+
+/// The signal a limited critic is stopped with.
+const SIGTERM: i32 = 15;
+
+/// Watches an OpenCode critic's stream while it runs and stops it when its model is rate-limited for long: OpenCode
+/// keeps retrying a limited model until the outer timer kills it, which costs a critic its whole time limit.
+pub struct LimitWatch<'a> {
+    process: &'a dyn Process,
+    pid: Mutex<Option<u32>>,
+    pending: Mutex<String>,
+    retries: Mutex<u32>,
+    stopped: AtomicBool,
+}
+
+impl<'a> LimitWatch<'a> {
+    pub fn new(process: &'a dyn Process) -> LimitWatch<'a> {
+        LimitWatch { process, pid: Mutex::new(None), pending: Mutex::new(String::new()), retries: Mutex::new(0), stopped: AtomicBool::new(false) }
+    }
+
+    /// Whether the watch stopped the critic.
+    pub fn stopped(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
+    }
+
+    /// One event of the stream: a rate-limit retry counts towards the stop, any other event resets the count.
+    fn event(&self, event: &Object) {
+        let mut retries = self.retries.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if event.get("type").and_then(Value::as_str) != Some("retry") || rate_limit_message(event).is_none() {
+            *retries = 0;
+            return;
+        }
+        *retries += 1;
+        let number = |key: &str| match event.get(key) {
+            Some(Value::Num(value)) => Some(*value),
+            _ => None,
+        };
+        let wait = number("nextRetryAt").zip(number("timestamp")).map(|(next, now)| next - now);
+        if *retries >= LIMIT_RETRIES || wait.is_some_and(|wait| wait > LIMIT_WAIT_MS) {
+            self.stop();
+        }
+    }
+
+    fn stop(&self) {
+        let pid = *self.pid.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(pid) = pid {
+            if !self.stopped.swap(true, Ordering::SeqCst) {
+                self.process.signal_group(pid, SIGTERM);
+            }
+        }
+    }
+}
+
+impl LaunchWatch for LimitWatch<'_> {
+    fn spawned(&self, pid: u32) {
+        *self.pid.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(pid);
+    }
+
+    fn output(&self, stream: Stream, chunk: &[u8]) {
+        if stream != Stream::Stdout {
+            return;
+        }
+        let lines: Vec<String> = {
+            let mut pending = self.pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            pending.push_str(&String::from_utf8_lossy(chunk));
+            let Some(end) = pending.rfind('\n') else { return };
+            let done: String = pending.drain(..=end).collect();
+            done.split('\n').map(str::to_string).collect()
+        };
+        for event in lines.iter().filter_map(|line| parse_object(line)) {
+            self.event(&event);
+        }
+    }
+
+    fn note(&self, _text: &str) {}
+}
+
+/// The failures a continuation turn may repair: the model reviewed, but its final message held no usable block.
+const CONTINUABLE: [&str; 4] = ["no-findings-block", "unparseable-findings", "invalid-findings", "missing-no-findings-reason"];
+
+/// How much of the refused reply the continuation turn quotes back.
+const REPLY_TAIL_CHARS: usize = 6000;
+
+/// The prompt of the continuation turn: the critic's own prompt, what it last said and why that was refused, and the
+/// instruction to write the block now without reviewing again.
+pub fn continuation_prompt(prompt: &str, answer: &str, detail: &str) -> String {
+    let chars: Vec<char> = answer.chars().collect();
+    let tail: String = chars[chars.len().saturating_sub(REPLY_TAIL_CHARS)..].iter().collect();
+    format!(
+        "{}\n\n---\n\n# Your earlier reply\n\nYou have already reviewed these files. Your reply was refused ({detail}). It ended like this:\n\n````text\n{}\n````\n\nDo not review again. End your reply now with the one ```json block the output contract asks for, holding the findings you reached. Re-read a file only to copy a quote exactly.\n",
+        js_trim(prompt),
+        js_trim(&tail)
+    )
+}
+
+/// One OpenCode launch and what came of it.
+struct Turn {
+    result: ProcessResult,
+    output: ClientOutput,
+    stream: OpenCodeStream,
+    outcome: CriticOutcome,
+}
+
+/// Runs one critic through OpenCode and keeps its answer, price and tokens beside the stream. A critic whose model is
+/// rate-limited for long is stopped early. A critic whose final message held no usable block is given one more turn
+/// with its own reply, to write the block; the report carries both turns' price and tokens.
 pub fn opencode_review(runtime: &Runtime, launch: &CriticLaunch<'_>, config: &OpenCodeCriticClient) -> Result<CriticReport, CritiqueError> {
     let prompt = runtime.files.read_text(&launch.prompt_path).map_err(CritiqueError::from_fs)?;
+    let searching = matches!(launch.toolset, CriticToolset::OpenCodeSearch { .. });
+    let first = match run_turn(runtime, launch, config, &prompt, launch.critic.max_price_usd)? {
+        Ok(turn) => turn,
+        Err(report) => return Ok(report),
+    };
+    let mut turns = vec![first];
+    let retry = match (&turns[0].outcome, &turns[0].output.answer) {
+        (CriticOutcome::Failed { failure, detail, .. }, Some(answer)) if CONTINUABLE.contains(&failure.as_str()) => Some(continuation_prompt(&prompt, answer, detail)),
+        _ => None,
+    };
+    if let Some(next) = retry {
+        let budget = launch.critic.max_price_usd - turns[0].output.charged.unwrap_or(0.0);
+        if budget > 0.0 {
+            runtime.files.write_text(&join(&[&launch.critic_dir, "continuation.md"]), &next).map_err(CritiqueError::from_fs)?;
+            if let Ok(turn) = run_turn(runtime, launch, config, &next, budget)? {
+                turns.push(turn);
+            }
+        }
+    }
+    let charged: f64 = turns.iter().filter_map(|turn| turn.output.charged).sum();
+    let priced = turns.iter().any(|turn| turn.output.charged.is_some());
+    let mut tokens: Option<CriticTokens> = None;
+    for turn in &turns {
+        let used = &turn.output.tokens;
+        if used.input > 0.0 || used.output > 0.0 {
+            let sum = tokens.get_or_insert(CriticTokens { cached: 0.0, input: 0.0, output: 0.0 });
+            sum.cached += used.cached;
+            sum.input += used.input;
+            sum.output += used.output;
+        }
+    }
+    let last = turns.last().expect("one turn ran");
+    let outcome = match last.outcome.clone() {
+        CriticOutcome::Ok { findings, no_findings_reason, .. } => CriticOutcome::Ok { findings, no_findings_reason, cost_usd: priced.then_some(charged) },
+        CriticOutcome::Failed { failure, detail, .. } => CriticOutcome::Failed { failure, detail, cost_usd: priced.then_some(charged) },
+    };
+    let export_path = join(&[&launch.critic_dir, "result.json"]);
+    let number = |value: f64| Value::Num(value);
+    let saved = json::object(vec![
+        ("answer", last.output.answer.as_ref().map_or(Value::Null, |answer| Value::str(answer))),
+        ("cost_usd", if priced { number(charged) } else { Value::Null }),
+        ("tokens", tokens.as_ref().map_or(Value::Null, |tokens| json::object(vec![("cached", number(tokens.cached)), ("input", number(tokens.input)), ("output", number(tokens.output))]))),
+        ("turns", number(turns.len() as f64)),
+    ]);
+    runtime.files.write_text(&export_path, &format!("{}\n", json::pretty(&saved))).map_err(CritiqueError::from_fs)?;
+    let mut calls = Vec::new();
+    let mut search_failure = None;
+    for turn in &turns {
+        let (turn_calls, failure) = journal(&turn.stream, searching);
+        calls.extend(turn_calls);
+        search_failure = search_failure.or(failure);
+    }
+    let joined = |pick: fn(&Turn) -> &str| turns.iter().map(pick).collect::<Vec<_>>().join("\n");
+    Ok(CriticReport {
+        exit_code: last.result.exit_code,
+        stdout: joined(|turn| &turn.result.stdout),
+        stderr: joined(|turn| &turn.result.stderr),
+        export_path,
+        outcome,
+        // OpenCode spends on its route's own account, never the flow's Vibe cap; the run's price is the cost.
+        charged_usd: charged,
+        vibe_cost_usd: None,
+        tokens,
+        search_failure,
+        tool_calls: calls,
+    })
+}
+
+/// One launch of the critic with `prompt`, watched for a long rate limit; a launch the gateway refused is the report.
+fn run_turn(runtime: &Runtime, launch: &CriticLaunch<'_>, config: &OpenCodeCriticClient, prompt: &str, max_price_usd: f64) -> Result<Result<Turn, CriticReport>, CritiqueError> {
     let paths = launch_paths(runtime, &launch.critic_dir, &launch.prompt_path, &launch.packet_dir)?;
     let in_sandbox = !SandboxBackend::select(&runtime.gateway.env).is_ok_and(SandboxBackend::is_host);
-    let searching = matches!(launch.toolset, CriticToolset::OpenCodeSearch { .. });
     let access = match search_access(launch, in_sandbox) {
         Ok(access) => access,
-        Err(detail) => return Ok(unconfined_report(launch, format!("opencode: the packet search server could not start on the host: {detail}"))),
+        Err(detail) => return Ok(Err(unconfined_report(launch, format!("opencode: the packet search server could not start on the host: {detail}")))),
     };
     let (attached, http) = match access {
         Some((access, http)) => (Some((access.server, access.allow)), http),
         None => (None, None),
     };
     let request = ClientRunRequest {
-        launch: LaunchRequest { model: config.model.clone(), time_limit_s: launch.critic.time_limit_s, max_price_usd: Some(launch.critic.max_price_usd), mode: Some(RunMode::ReadOnly), provider: None, effort: None },
+        launch: LaunchRequest { model: config.model.clone(), time_limit_s: launch.critic.time_limit_s, max_price_usd: Some(max_price_usd), mode: Some(RunMode::ReadOnly), provider: None, effort: None },
         binary: config.binary.clone(),
         client: RunClient::Opencode,
-        prompt,
+        prompt: prompt.to_string(),
         paths,
         extras: RunExtras {
             tools: Some(OPENCODE_TOOLS.iter().map(|tool| (*tool).to_string()).collect()),
@@ -289,37 +470,20 @@ pub fn opencode_review(runtime: &Runtime, launch: &CriticLaunch<'_>, config: &Op
         },
     };
     let gateway = ClientRun { process: runtime.gateway.process.as_ref(), files: runtime.gateway.files.as_ref(), clock: runtime.clock.as_ref(), env: &runtime.gateway.env };
-    let launched = gateway.launch(&request);
+    let watch = LimitWatch::new(runtime.gateway.process.as_ref());
+    let launched = gateway.launch_watched(&request, &watch);
     drop(http);
     let ran = match launched {
         Ok(ran) => ran,
-        Err(ClientRunError::Gateway(error)) => return Ok(unconfined_report(launch, error.message)),
+        Err(ClientRunError::Gateway(error)) => return Ok(Err(unconfined_report(launch, error.message))),
         Err(ClientRunError::Spawn(message)) => return Err(CritiqueError::unexpected(message)),
     };
     let (result, output) = (ran.result, ran.output);
     let stream = read_stream(&result.stdout);
-    let export_path = join(&[&launch.critic_dir, "result.json"]);
-    let number = |value: f64| Value::Num(value);
-    let tokens = (output.tokens.input > 0.0 || output.tokens.output > 0.0).then(|| CriticTokens { cached: output.tokens.cached, input: output.tokens.input, output: output.tokens.output });
-    let saved = json::object(vec![
-        ("answer", output.answer.as_ref().map_or(Value::Null, |answer| Value::str(answer))),
-        ("cost_usd", output.charged.map_or(Value::Null, number)),
-        ("tokens", tokens.as_ref().map_or(Value::Null, |tokens| json::object(vec![("cached", number(tokens.cached)), ("input", number(tokens.input)), ("output", number(tokens.output))]))),
-    ]);
-    runtime.files.write_text(&export_path, &format!("{}\n", json::pretty(&saved))).map_err(CritiqueError::from_fs)?;
-    let outcome = classify_run(&result, &output, &stream, &launch.packet_dir, launch.critic.time_limit_s, &allowed_tools(&launch.toolset));
-    let (tool_calls, search_failure) = journal(&stream, searching);
-    Ok(CriticReport {
-        exit_code: result.exit_code,
-        stdout: result.stdout,
-        stderr: result.stderr,
-        export_path,
-        outcome,
-        // OpenCode spends on its route's own account, never the flow's Vibe cap; the run's price is the cost.
-        charged_usd: output.charged.unwrap_or(0.0),
-        vibe_cost_usd: None,
-        tokens,
-        search_failure,
-        tool_calls,
-    })
+    let mut outcome = classify_run(&result, &output, &stream, &launch.packet_dir, launch.critic.time_limit_s, &allowed_tools(&launch.toolset));
+    if watch.stopped() {
+        let message = stream.rate_limit.clone().unwrap_or_default();
+        outcome = CriticOutcome::Failed { failure: "rate-limited".to_string(), detail: format!("the critic was stopped early: its model stayed rate-limited ({message})"), cost_usd: output.charged };
+    }
+    Ok(Ok(Turn { result, output, stream, outcome }))
 }

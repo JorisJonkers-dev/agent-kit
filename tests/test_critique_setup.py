@@ -199,7 +199,7 @@ def test_shipped_routing_defines_the_tickets_stage() -> None:
         ("opencode-paid-deepseek-flash", "ticket-linter", ["testability"], 3, 900)
     ]
     assert [(s["client"], s["role"], s["lenses"], s["max_price_usd"], s["time_limit_s"]) for s in tickets["deep"]] == [
-        ("opencode-paid-mistral-small", "ticket-linter", ["simplicity"], 3, 900)
+        ("opencode-paid-glm-flash", "ticket-linter", ["simplicity"], 3, 900)
     ]
     assert tickets["ticket_size"] == {"max_modules": 5, "max_criteria": 8}
     assert (KIT_ROOT / "skills" / "workstation" / "critique" / "roles" / "ticket-linter.md").is_file()
@@ -227,7 +227,8 @@ def test_shipped_routing_puts_opencode_critics_in_every_base_and_deep_slot() -> 
     # Only the routes an OpenCode critic may use: never a Vibe plan account (litellm-vibe, litellm-vibe-study).
     providers = {"litellm-opencode-go", "litellm-vibe-api", "litellm-free", "opencode"}
     assert all(c["model"].split("/")[0] in providers for c in opencode.values())
-    # The route tries its accounts in order itself, so a paid client has no fallback behind it.
+    # A paid Flash critic falls back to Mistral Large, another OpenCode client, when its family is barred or its
+    # route is limited.
     for name in ("opencode-paid-mistral-small", "opencode-paid-glm-flash", "opencode-paid-deepseek-flash"):
         behind = routing["fallbacks"].get(name, [])
         assert all(clients[c]["kind"] == "opencode" for c in behind), f"{name} falls back off OpenCode: {behind}"
@@ -282,7 +283,7 @@ def test_shipped_routing_defines_the_adr_review_stage_outside_the_antigravity_re
     routing = json.loads(ROUTING.read_text())
     review = routing["stages"]["adr-review"]
     assert [(s["client"], s["max_price_usd"]) for s in review["base"]] == [
-        ("opencode-paid-mistral-small", 1.5),
+        ("opencode-paid-deepseek-flash", 1.5),
         ("agy-gemini-flash-high", 1.5),
     ]
     assert [s["client"] for s in review["deep"]] == ["opencode-paid-glm-flash"]
@@ -536,7 +537,7 @@ def test_shipped_routing_defines_the_ticket_review_stage() -> None:
     ]
     for lens in ("spec-conformance", "standards"):
         assert (KIT_ROOT / "skills" / "workstation" / "critique" / "lenses" / f"{lens}.md").is_file()
-    assert [(s["client"], s["role"]) for s in review["deep"]] == [("opencode-paid-mistral-small", "diff-reviewer")]
+    assert [(s["client"], s["role"]) for s in review["deep"]] == [("opencode-paid-deepseek-flash", "diff-reviewer")]
     assert review["depth_signals"]["thresholds"] == {"changed_lines": 600, "risk_path_hits": 3}
     assert (KIT_ROOT / "skills" / "workstation" / "critique" / "roles" / "diff-reviewer.md").is_file()
 
