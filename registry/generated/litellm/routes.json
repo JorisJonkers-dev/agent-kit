@@ -3,36 +3,6 @@
   "base_url": "https://litellm.jorisjonkers.dev/v1",
   "routes": [
     {
-      "agent": "vibe",
-      "key_env": "LITELLM_VIBE_KEY",
-      "budget_eur": 255,
-      "budget_duration": "30d",
-      "data_scope": "any",
-      "models": [
-        "canonical"
-      ]
-    },
-    {
-      "agent": "vibe-study",
-      "key_env": "LITELLM_VIBE_STUDY_KEY",
-      "budget_eur": 127.5,
-      "budget_duration": "30d",
-      "data_scope": "any",
-      "models": [
-        "canonical"
-      ]
-    },
-    {
-      "agent": "opencode-go",
-      "key_env": "LITELLM_OPENCODE_GO_KEY",
-      "budget_eur": 60,
-      "budget_duration": "30d",
-      "data_scope": "any",
-      "models": [
-        "canonical"
-      ]
-    },
-    {
       "agent": "local",
       "key_env": "LITELLM_LOCAL_KEY",
       "budget_eur": null,
@@ -52,54 +22,6 @@
       "models": [
         "free",
         "tier-free"
-      ]
-    },
-    {
-      "agent": "tier-vibe",
-      "key_env": "LITELLM_TIER_VIBE_KEY",
-      "budget_eur": null,
-      "budget_duration": null,
-      "data_scope": "any",
-      "models": [
-        "tier-vibe",
-        "vibe-tier",
-        "opencode-go-tier",
-        "paid"
-      ]
-    },
-    {
-      "agent": "tier-go-cheap",
-      "key_env": "LITELLM_TIER_GO_CHEAP_KEY",
-      "budget_eur": null,
-      "budget_duration": null,
-      "data_scope": "any",
-      "models": [
-        "tier-go-cheap",
-        "opencode-go-tier",
-        "paid"
-      ]
-    },
-    {
-      "agent": "tier-review",
-      "key_env": "LITELLM_TIER_REVIEW_KEY",
-      "budget_eur": null,
-      "budget_duration": null,
-      "data_scope": "public",
-      "models": [
-        "free",
-        "tier-review",
-        "vibe-tier",
-        "opencode-go-tier"
-      ]
-    },
-    {
-      "agent": "paid",
-      "key_env": "LITELLM_PAID_KEY",
-      "budget_eur": null,
-      "budget_duration": null,
-      "data_scope": "any",
-      "models": [
-        "paid"
       ]
     },
     {
@@ -141,6 +63,10 @@
         {
           "name": "vibe-api",
           "step": "vibe-api"
+        },
+        {
+          "name": "paid",
+          "group": "paid"
         }
       ]
     },
