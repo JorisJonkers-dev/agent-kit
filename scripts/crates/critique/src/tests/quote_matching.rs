@@ -3,7 +3,7 @@
 use crate::evidence::{check_evidence, index_packet, PacketIndex, PacketText};
 use crate::findings::{Evidence, FindingBody};
 
-const SUMMARY: &str = "Each Contributor Token has a cap on active Claims (default 12, set per Project); a Claim with no renew or\nAttempt within 2 minutes expires. The owner's \"Done Rule\" decides when an item is done.";
+const SUMMARY: &str = "Leases last 15-20 minutes. Each Contributor Token has a cap on active Claims (default 12, set per Project); a Claim with no renew or\nAttempt within 2 minutes expires. The owner's \"Done Rule\" decides when an item is done.";
 
 fn packet() -> PacketIndex {
     let files = vec![
@@ -46,6 +46,12 @@ fn a_quote_that_capitalises_the_first_letter_of_a_sentence_is_found() {
 #[test]
 fn a_quote_with_curly_quotation_marks_matches_straight_ones() {
     let body = finding("unasked-question", vec![quote("The owner\u{2019}s \u{201C}Done Rule\u{201D} decides"), scenario()]);
+    assert_eq!(verdict_code(&body), None);
+}
+
+#[test]
+fn a_quote_with_a_typographic_dash_matches_a_hyphen() {
+    let body = finding("unasked-question", vec![quote("Leases last 15\u{2013}20 minutes"), scenario()]);
     assert_eq!(verdict_code(&body), None);
 }
 
