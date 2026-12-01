@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.1.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.0.0...v7.1.0) (2026-12-01)
+
+
+### Features
+
+* **critique:** keep real gaps, stop limited critics early and route reviews to the measured critics ([#1055](https://github.com/JorisJonkers-dev/agent-kit/issues/1055)) ([edd4885](https://github.com/JorisJonkers-dev/agent-kit/commit/edd488557345d870a89fd1339997b8d881847aa3))
+
 ## [7.0.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.26.0...v7.0.0) (2026-12-01)
 
 
