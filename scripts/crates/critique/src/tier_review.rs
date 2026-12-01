@@ -44,7 +44,7 @@ pub struct Step {
 }
 
 /// The model families by the name a step model starts with, once the LiteLLM group prefix is cut off.
-const FAMILIES: [(&str, &str); 12] = [
+const FAMILIES: [(&str, &str); 13] = [
     ("nemotron", "nvidia"),
     ("gemma", "google"),
     ("gemini", "google"),
@@ -57,6 +57,7 @@ const FAMILIES: [(&str, &str); 12] = [
     ("mimo", "xiaomi"),
     ("mistral", "mistral"),
     ("beam", "reflection"),
+    ("kimi", "moonshot"),
 ];
 
 /// The family of a step model, or none for a model no family is known for.

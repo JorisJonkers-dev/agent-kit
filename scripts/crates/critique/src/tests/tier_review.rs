@@ -52,6 +52,7 @@ fn a_step_model_has_the_family_of_the_name_it_starts_with_once_its_group_is_cut_
         assert_eq!(family_of(model), Some(family), "{model}");
     }
     assert_eq!(family_of("deepseek-v4"), Some("deepseek"));
+    assert_eq!(family_of("free/kimi-k3.1-pro"), Some("moonshot"));
     assert_eq!(family_of("free/unknown-model"), None);
 }
 

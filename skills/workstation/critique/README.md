@@ -689,8 +689,9 @@ of a family not yet in the review (every eligible step of another family is a fa
 When fewer than three families reviewed the command prints `status: failed` and exits 3;
 fewer than three resolvable families is the refusal `too-few-families`.
 `GLM-5.3`, `Kimi K3.1 Pro` and `GPT-6 Luna` are in `tier-strong-open` only. The
-families `openai`, `alibaba`, `minimax` and `xiaomi` join the ones a critic and an
-allowlist entry may name (the allowlist takes the last three).
+families `openai`, `alibaba`, `minimax`, `xiaomi` and `moonshot` (Kimi) join the ones a
+critic and an allowlist entry may name (the allowlist takes the last four). Naming a
+family makes its models eligible, not preferred: Kimi stays out of every review route.
 
 **Free-only roster.** A run costs nothing when its critics are free models.
 A free model is reached only as `litellm-free/free/<model>` (the `free` route's key,
