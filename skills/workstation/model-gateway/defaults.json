@@ -121,10 +121,11 @@
         {"tier": "tier-vibe"}
       ],
       "tier-review": [
-        {"step": "free-proxy", "model": "nemotron-3-ultra-550b-a55b"},
+        {"step": "free-proxy", "model": "deepseek-v4.1-flash"},
+        {"step": "free-proxy", "model": "glm-5.3-flash"},
         {"step": "free-proxy", "model": "gemma-4-31b-it"},
+        {"step": "free-proxy", "model": "nemotron-3-ultra-550b-a55b"},
         {"step": "free-proxy", "model": "glm-4.7-flash"},
-        {"step": "free-proxy", "model": "gpt-oss-120b"},
         {"step": "vibe-plan", "model": "deepseek-flash"},
         {"step": "vibe-plan", "model": "glm-flash"},
         {"step": "go", "model": "qwen3.8-flash"},
