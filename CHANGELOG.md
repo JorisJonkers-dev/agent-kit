@@ -1,5 +1,23 @@
 # Changelog
 
+## [7.0.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.26.0...v7.0.0) (2026-12-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* the per-route and tier LiteLLM keys and the litellm-vibe and litellm-vibe-study providers are gone; use the per-harness keys.
+* Pi pins and the pi-* clients stop working.
+
+### Features
+
+* delete Pi, its setup and its code ([#1053](https://github.com/JorisJonkers-dev/agent-kit/issues/1053)) ([5fc4cef](https://github.com/JorisJonkers-dev/agent-kit/commit/5fc4cefbdbe1bfca1b5b00ed491c9ab822a6935a))
+* retire the tier and route-level LiteLLM keys and the litellm-vibe provider ([#1054](https://github.com/JorisJonkers-dev/agent-kit/issues/1054)) ([3cad4f4](https://github.com/JorisJonkers-dev/agent-kit/commit/3cad4f431a71c93c3d255e29379e81c3585b9737))
+
+
+### Bug Fixes
+
+* **model-gateway:** launch the vibe-plan step on litellm-vibe-cli ([#1051](https://github.com/JorisJonkers-dev/agent-kit/issues/1051)) ([c20392f](https://github.com/JorisJonkers-dev/agent-kit/commit/c20392fb0b04e0b0d7c8dd930c2a170996f3ba41))
+
 ## [6.26.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v6.25.1...v6.26.0) (2026-11-30)
 
 
