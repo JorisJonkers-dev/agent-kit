@@ -238,7 +238,7 @@ fn a_review_profile_worker_is_a_critic_with_its_own_binding() {
 #[test]
 fn the_runner_fan_out_is_a_critic_with_the_stages_roster() {
     let nodes = [
-        worker("w", "vibe", "mistral-large-4-0", Some("spec-draft")),
+        worker("w", "vibe-study", "deepseek-v4-1-flash-1017", Some("spec-draft")),
         worker("gate-critique-spec-fan-out", "g", "stub-model", None),
         worker("gate-critique-spec-record", "g", "stub-model", None),
     ];
@@ -251,11 +251,11 @@ fn the_runner_fan_out_is_a_critic_with_the_stages_roster() {
     let found = run(&nodes, &edges, Instance::Personal);
     assert_eq!(rules(&found), ["gate-critique-spec-fan-out: critic-family"]);
     assert!(
-        found[0].contains("routing client opencode-paid-mistral-small is of family mistral"),
+        found[0].contains("routing client opencode-paid-deepseek-flash is of family deepseek"),
         "{}",
         found[0]
     );
-    // The work instance routes the stage to Codex and Claude: a Mistral writer is clear of it.
+    // The work instance routes the stage to Codex and Claude: a DeepSeek writer is clear of it.
     assert!(run(&nodes, &edges, Instance::Work).is_empty());
     // A stage the routing file does not know has no roster.
     let mut other = nodes.to_vec();
@@ -360,16 +360,14 @@ fn spec_review(writer: (&str, &str), orchestrator: Option<(&str, &str)>) -> (Vec
 
 #[test]
 fn the_runner_leaves_the_orchestrators_family_out_of_the_roster() {
-    // A Mistral writer meets the Mistral critic of the spec roster unless the orchestrator is Mistral too.
-    let (nodes, edges) = spec_review(("vibe", "mistral-large-4-0"), None);
+    // A DeepSeek writer meets the DeepSeek critic of the spec roster unless the orchestrator is DeepSeek too.
+    let deepseek = ("vibe-study", "deepseek-v4-1-flash-1017");
+    let (nodes, edges) = spec_review(deepseek, None);
     assert_eq!(rules(&run(&nodes, &edges, Instance::Personal)), ["gate-critique-spec-fan-out: critic-family"]);
-    let (nodes, edges) = spec_review(("vibe", "mistral-large-4-0"), Some(("vibe", "mistral-large-4-0")));
+    let (nodes, edges) = spec_review(deepseek, Some(deepseek));
     assert!(run(&nodes, &edges, Instance::Personal).is_empty());
     // An orchestrator of another family does not help.
-    let (nodes, edges) = spec_review(
-        ("vibe", "mistral-large-4-0"),
-        Some(("vibe-study", "deepseek-v4-1-flash-1017")),
-    );
+    let (nodes, edges) = spec_review(deepseek, Some(("vibe", "mistral-large-4-0")));
     assert_eq!(rules(&run(&nodes, &edges, Instance::Personal)), ["gate-critique-spec-fan-out: critic-family"]);
     // The work instance: a Codex writer and Codex orchestrator leave the Claude critic.
     let (nodes, edges) = spec_review(("codex", "gpt-5.5"), Some(("codex", "gpt-5.5")));
@@ -398,7 +396,7 @@ fn a_machine_override_changes_the_roster_the_check_runs_over() {
 
 #[test]
 fn the_critic_family_findings_leave_out_the_other_rules() {
-    let (nodes, mut edges) = spec_review(("vibe", "mistral-large-4-0"), None);
+    let (nodes, mut edges) = spec_review(("vibe-study", "deepseek-v4-1-flash-1017"), None);
     edges.retain(|e| e["to"] != "gate-critique-spec-record");
     edges.push(edge("gate-critique-spec-fan-out", "$end"));
     let root = json!({"nodes": nodes, "edges": edges});
