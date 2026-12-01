@@ -421,7 +421,8 @@ fn a_critic_whose_model_stays_rate_limited_is_stopped_early() {
     watch.output(Stream::Stderr, short.as_bytes());
     watch.note("anything");
     assert!(!watch.stopped());
-    watch.output(Stream::Stdout, short.as_bytes());
+    // A retry that names no wait counts all the same.
+    watch.output(Stream::Stdout, b"{\"type\":\"retry\",\"error\":{\"type\":\"provider.rate-limit\",\"message\":\"limited\"}}\n");
     assert!(watch.stopped());
     // A watch that never learned the process id cannot stop it.
     let signals = Signals::default();

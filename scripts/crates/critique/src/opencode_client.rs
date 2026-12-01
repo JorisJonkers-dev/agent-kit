@@ -390,9 +390,8 @@ pub fn opencode_review(runtime: &Runtime, launch: &CriticLaunch<'_>, config: &Op
         let budget = launch.critic.max_price_usd - turns[0].output.charged.unwrap_or(0.0);
         if budget > 0.0 {
             runtime.files.write_text(&join(&[&launch.critic_dir, "continuation.md"]), &next).map_err(CritiqueError::from_fs)?;
-            if let Ok(turn) = run_turn(runtime, launch, config, &next, budget)? {
-                turns.push(turn);
-            }
+            // A second launch the gateway refused leaves the first turn's report standing.
+            turns.extend(run_turn(runtime, launch, config, &next, budget)?.ok());
         }
     }
     let charged: f64 = turns.iter().filter_map(|turn| turn.output.charged).sum();
