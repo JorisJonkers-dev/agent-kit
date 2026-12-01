@@ -6759,18 +6759,33 @@ def _validate_route_providers(route: dict[str, Any], seen: set[str]) -> None:
         raise RegistryError(f"litellm route {agent}: providers must be a list")
     steps = gateway_defaults()["steps"]
     for provider in providers:
-        if not isinstance(provider, dict) or not {"name", "step"} <= set(provider) <= {"name", "step", "harnesses"}:
-            raise RegistryError(f"litellm route {agent}: each provider takes name, step and optionally harnesses")
+        if (
+            not isinstance(provider, dict)
+            or ("step" in provider) == ("group" in provider)
+            or not {"name"} <= set(provider) <= {"name", "step", "group", "harnesses"}
+        ):
+            raise RegistryError(
+                f"litellm route {agent}: each provider takes name, exactly one of step or group, "
+                "and optionally harnesses",
+            )
         harnesses = provider.get("harnesses", [])
         if not isinstance(harnesses, list) or not set(harnesses) <= LITELLM_PROVIDER_HARNESSES:
             raise RegistryError(
                 f"litellm route {agent}: provider {provider['name']} harnesses must be a list of "
                 f"{sorted(LITELLM_PROVIDER_HARNESSES)}",
             )
-        name, step_id = str(provider["name"]), str(provider["step"])
+        name = str(provider["name"])
         if not re.fullmatch(r"[a-z][a-z0-9-]*", name) or name in seen:
             raise RegistryError(f"litellm route {agent}: provider {name!r} must be a unique lower-case name")
         seen.add(name)
+        if "group" in provider:
+            if provider["group"] not in route.get("models", []):
+                raise RegistryError(
+                    f"litellm route {agent}: provider {name} names group {provider['group']!r}, "
+                    "which the key does not hold",
+                )
+            continue
+        step_id = str(provider["step"])
         step = steps.get(step_id)
         if step is None or not str(step.get("target", "")).endswith("{id}") or "key" not in step:
             raise RegistryError(
@@ -6992,6 +7007,9 @@ def _harness_provider_entries(route: dict[str, Any]) -> list[dict[str, Any]]:
     sizes = {model["id"]: model for model in litellm_route_models([litellm_catalogue.CANONICAL])}
     entries = []
     for provider in route["providers"]:
+        if "group" in provider:
+            entries.append(_harness_group_entry(route, provider))
+            continue
         step_id = provider["step"]
         group = defaults["steps"][step_id]["target"].replace("{id}", "")
         models = []
@@ -7020,6 +7038,20 @@ def _harness_provider_entries(route: dict[str, Any]) -> list[dict[str, Any]]:
             entry["harnesses"] = sorted(provider["harnesses"])
         entries.append(entry)
     return entries
+
+
+def _harness_group_entry(route: dict[str, Any], provider: dict[str, Any]) -> dict[str, Any]:
+    """The table entry for a provider that is an access group the key holds: that group's catalogue models."""
+    entry = {
+        "agent": provider["name"],
+        "provider": f"litellm-{provider['name']}",
+        "key_env": route["key_env"],
+        "data_scope": route["data_scope"],
+        "models": litellm_route_models([provider["group"]], route=route),
+    }
+    if provider.get("harnesses"):
+        entry["harnesses"] = sorted(provider["harnesses"])
+    return entry
 
 
 def _litellm_harness_block() -> list[str]:

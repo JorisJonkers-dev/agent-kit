@@ -134,9 +134,24 @@ fn group_names(group_name: &str, group: &CatalogueGroup) -> BTreeSet<String> {
     names
 }
 
+#[cfg(test)]
+thread_local! {
+    /// A `routes.json` text a test reads instead of the shipped one, for the capped keys the shipped registry no longer has.
+    pub(crate) static ROUTES_OVERRIDE: std::cell::RefCell<Option<&'static str>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The `routes.json` text the gateway reads: the shipped one, or a test's own.
+fn shipped_routes() -> &'static str {
+    #[cfg(test)]
+    if let Some(text) = ROUTES_OVERRIDE.with(|text| *text.borrow()) {
+        return text;
+    }
+    SHIPPED_ROUTES
+}
+
 /// The LiteLLM routes of the registry.
 fn registry_routes() -> Vec<RegistryRoute> {
-    parse_routes(SHIPPED_ROUTES)
+    parse_routes(shipped_routes())
 }
 
 /// One route of the registry: `(route, key variable, monthly cap, budget duration)`.
@@ -167,7 +182,7 @@ pub(crate) fn parse_routes(text: &str) -> Vec<RegistryRoute> {
 /// The key variable a LiteLLM provider name (`opencode-go` for `litellm-opencode-go`) reads: the key of the route that
 /// names the provider (a per-harness key serves several), else the key of the route of that name.
 pub(crate) fn provider_key(provider: &str) -> Option<String> {
-    provider_key_in(SHIPPED_ROUTES, provider).or_else(|| route_key(provider))
+    provider_key_in(shipped_routes(), provider).or_else(|| route_key(provider))
 }
 
 /// The key of the route in a `routes.json` text whose `providers` name `provider`.
@@ -232,7 +247,7 @@ fn deployment_rows(catalogue: &LiteLlmCatalogue, group: &CatalogueGroup) -> Vec<
                 upstream: deployment.upstream.clone(),
                 status: probe.map_or_else(|| UNPROBED.to_string(), |probe| probe.status.clone()),
                 reason: probe.map_or_else(|| "the catalogue holds no probe for it".to_string(), |probe| probe.reason.clone()),
-                pool: route_key(&deployment.route),
+                pool: provider_key(&deployment.route),
             }
         })
         .collect();
@@ -409,7 +424,7 @@ fn loose_rows(gathered: &Gathered, covered: &BTreeSet<String>) -> Vec<Row> {
                             upstream: text("upstream_id"),
                             status: UNPROBED.to_string(),
                             reason: String::new(),
-                            pool: route_key(&text("route")),
+                            pool: provider_key(&text("route")),
                         }
                     })
                     .collect(),

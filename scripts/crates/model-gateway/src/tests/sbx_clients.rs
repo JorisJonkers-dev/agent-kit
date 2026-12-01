@@ -261,7 +261,7 @@ fn a_codex_launch_without_a_login_is_refused_before_any_sandbox() {
     assert!(!sbx.calls().iter().any(|call| call.starts_with("sbx create")));
 }
 
-const HERMES_CONFIG: &str = "providers:\n  litellm-vibe:\n    base_url: http://localhost:4000/v1\n    key_env: LITELLM_VIBE_KEY\n    api_mode: chat_completions\n";
+const HERMES_CONFIG: &str = "providers:\n  litellm-opencode-go:\n    base_url: http://localhost:4000/v1\n    key_env: LITELLM_OPENCODE_KEY\n    api_mode: chat_completions\n";
 
 #[test]
 fn a_hermes_launch_on_a_litellm_route_passes_the_key_by_name_and_reaches_the_proxy_by_both_loopback_names() {
@@ -282,13 +282,13 @@ fn a_hermes_launch_on_a_litellm_route_passes_the_key_by_name_and_reaches_the_pro
     let reach = notes.0.lock().expect("notes").iter().find(|note| note.starts_with("network reach proxy-only")).cloned().expect("the reach is recorded");
     assert!(reach.contains("packages.jorisjonkers.dev:443"), "{reach}");
     let exec = call_with(&calls, "sbx exec ");
-    assert!(exec.contains(" sh -c ") && exec.contains("exec hermes \"$@\" hermes --usage-file ") && exec.contains("--provider litellm-vibe"), "{exec}");
+    assert!(exec.contains(" sh -c ") && exec.contains("exec hermes \"$@\" hermes --usage-file ") && exec.contains("--provider litellm-opencode-go"), "{exec}");
     assert!(!calls.iter().any(|call| call.starts_with("sbx") && call.contains("proxy-secret")), "{calls:?}");
     let file = env_file(&disk);
     assert!(file.lines().any(|line| line.ends_with("=proxy-secret") && line.starts_with("LITELLM_")), "{file}");
     let written = disk.files.lock().expect("files").get(&format!("{HOME}/.hermes/config.yaml")).cloned().expect("the run home's config");
     assert!(written.contains("base_url: http://host.docker.internal:4000/v1"), "{written}");
-    assert!(written.ends_with("model:\n  provider: litellm-vibe\n  default: glm-5.3\n"), "{written}");
+    assert!(written.ends_with("model:\n  provider: litellm-opencode-go\n  default: glm-5.3\n"), "{written}");
 }
 
 #[test]
@@ -343,12 +343,12 @@ fn the_fixed_hosts_belong_to_claude_and_codex_alone_and_the_hermes_route_is_read
 
 #[test]
 fn a_wrapped_hermes_command_is_unwrapped_like_opencodes_and_its_key_is_read_outside() {
-    let words = ["-c", crate::launchers::HERMES_KEYED, "hermes-keyed", "agent-kit-secret", "LITELLM_VIBE_KEY", "env", "HERMES_HOME=/run/home/.hermes", "sbx-plan", "grants", "--write", "/run/home", "--env", "LITELLM_VIBE_KEY", "--env", "HERMES_HOME", "--", "hermes", "-z", "say ok"];
+    let words = ["-c", crate::launchers::HERMES_KEYED, "hermes-keyed", "agent-kit-secret", "LITELLM_OPENCODE_KEY", "env", "HERMES_HOME=/run/home/.hermes", "sbx-plan", "grants", "--write", "/run/home", "--env", "LITELLM_OPENCODE_KEY", "--env", "HERMES_HOME", "--", "hermes", "-z", "say ok"];
     let command = ProcessCommand { cwd: Some("/run/work".to_string()), ..ProcessCommand::new("/bin/sh", &words) };
     let sbx = sbx_launch::translate(RunClient::Hermes, "mg-test", &command, "base_url: https://litellm.example.com/v1\n", &|key| Ok(format!("value-of-{key}"))).expect("a translation");
     assert_eq!(sbx.program, "hermes");
     assert_eq!(sbx.args, ["-z", "say ok"]);
-    assert_eq!(sbx.env, ["LITELLM_VIBE_KEY=value-of-LITELLM_VIBE_KEY", "HERMES_HOME=/run/home/.hermes"]);
+    assert_eq!(sbx.env, ["LITELLM_OPENCODE_KEY=value-of-LITELLM_OPENCODE_KEY", "HERMES_HOME=/run/home/.hermes"]);
     assert_eq!(sbx.allow, ["litellm.example.com:443"]);
     let _ = Notes::default();
     let _: &dyn Files = &Disk::default();

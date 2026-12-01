@@ -9,32 +9,37 @@ token numbers are never used; the proxy's refusal is the only budget signal.
 
 | Agent id | Virtual key (secret store) | Max budget, per 30 days | Access groups (`models`) | Reaches |
 |---|---|---|---|---|
-| `vibe` | `LITELLM_VIBE_KEY` | 255 EUR | `canonical` | every canonical model |
-| `vibe-study` | `LITELLM_VIBE_STUDY_KEY` | 127.50 EUR | `canonical` | every canonical model |
-| `opencode-go` | `LITELLM_OPENCODE_GO_KEY` | 60 EUR | `canonical` | every canonical model |
 | `free` | `LITELLM_FREE_KEY` | none | `free`, `tier-free` | every free model, only as `free/<model>` (each group every free copy of one model across the free providers), and the `tier-free` tier name; never `canonical`, so nothing paid is reachable and a refusal fails instead of billing; **public work only** |
 | `local` | `LITELLM_LOCAL_KEY` | none | `canonical`, `local/*` | every canonical model, and `local/<id>` for any id the GPU workstation's server (free) serves, such as `local/qwen3:32b`; the key has no cap, so use it for local models only |
-| `tier-vibe` | `LITELLM_TIER_VIBE_KEY` | none | `tier-vibe`, `vibe-tier`, `opencode-go-tier`, `paid` | the `tier-vibe` chain: Vibe's Flash models, then Go's cheap ones; and `paid/<model>` |
-| `tier-go-cheap` | `LITELLM_TIER_GO_CHEAP_KEY` | none | `tier-go-cheap`, `opencode-go-tier`, `paid` | the `tier-go-cheap` chain: Go's cheap models; and `paid/<model>` |
-| `tier-review` | `LITELLM_TIER_REVIEW_KEY` | none | `free`, `tier-review`, `vibe-tier`, `opencode-go-tier` | the `tier-review` chain: free models, then Vibe Flash, then Go Flash; **public work only** |
-| `paid` | `LITELLM_PAID_KEY` | none | `paid` | `paid/<model>` only (each a budgeted paid group, see the paid groups in AGENTS.md of litellm); a dedicated key for callers that name a paid model explicitly |
 | `auto` | `LITELLM_AUTO_KEY` | none | `public-repo`, `free`, `paid` | `auto/<model>` and its family aliases (`auto/glm-flash`): the free copies first, then `paid/<model>`; it can spend, so **public repositories and public inline content only** |
 
 ### The per-harness keys
 
 The accepted layout (`docs/model-gateway/routes.md`, sections 3 and 8) gives each harness its own key, so
 spend per harness shows in the key alias and a misused key can be told from the others. They are new
-names beside the keys above, not renames: a key minted earlier keeps the groups it was minted with, so
-the older keys stay declared until a later change retires them. None carries a budget: the account
+names, not renames: a key minted earlier keeps the groups it was minted with. None carries a budget: the account
 caps in LiteLLM are authoritative, and a team budget would count the proxy's own cost estimate a
 second time.
 
 | Agent id (team) | Virtual key | Access groups | Held by |
 |---|---|---|---|
 | `vibe-cli` | `LITELLM_VIBE_CLI_KEY` | `vibe-cli` | the Vibe CLI's home `vibe-litellm` only, which reaches `vibe/<model>` (the Vibe plan accounts) |
-| `opencode` | `LITELLM_OPENCODE_KEY` | `paid`, `vibe-api`, `opencode-go`, `local` | OpenCode: `litellm-opencode-go` (`opencode-go/<model>`), `litellm-vibe-api` (`vibe-api/<model>`); never a plan account |
+| `opencode` | `LITELLM_OPENCODE_KEY` | `paid`, `vibe-api`, `opencode-go`, `local` | OpenCode: `litellm-opencode-go` (`opencode-go/<model>`), `litellm-vibe-api` (`vibe-api/<model>`), `litellm-paid` (`paid/<model>`, a provider named by its access group rather than a gateway step); never a plan account |
 | `hermes` | `LITELLM_HERMES_KEY` | `vibe-api`, `local` | Hermes, named explicitly only; no provider is written for it yet, and it holds no `free` group because that group is public-only |
 | `free`, `auto`, `local` | unchanged | unchanged | `litellm-free`, `litellm-auto`, `litellm-local` |
+
+### Retired keys
+
+The per-route keys (`vibe`, `vibe-study`, `opencode-go`, `paid`) held `canonical`, which let any key
+reach a plan account under a neutral name, and the tier keys (`tier-vibe`, `tier-go-cheap`,
+`tier-review`) held tier groups the proxy no longer serves (litellm v2.0.0). Their variables
+(`LITELLM_VIBE_KEY`, `LITELLM_VIBE_STUDY_KEY`, `LITELLM_OPENCODE_GO_KEY`, `LITELLM_PAID_KEY`,
+`LITELLM_TIER_VIBE_KEY`, `LITELLM_TIER_GO_CHEAP_KEY`, `LITELLM_TIER_REVIEW_KEY`) are `retired: true`
+records in `workstation_secrets`: setup mints none of them and removes each from the keychain and
+`env.sh`. Their providers (`litellm-vibe`, `litellm-vibe-study`, `litellm-tier-*`) are no longer in
+`registry/generated/litellm/harnesses.json`, so the next `agent-kit-litellm configure` drops them from
+every harness config (it removes each `litellm-*` entry the table does not name). `litellm-paid` stays,
+on `LITELLM_OPENCODE_KEY`. A tier is a gateway chain (below), called with the harness key of each step.
 
 A route that names `providers` in the registry gets them written into the harnesses: provider
 `litellm-<name>` on the route's key, whose models are the ones the gateway's chain step of that group
@@ -88,14 +93,14 @@ free ids and the rest), in the access group `free` alone, never in `canonical`:
 
 | Public-only group | What is in it | Model names | Held by |
 |---|---|---|---|
-| `free` | every free copy of each model, one group per model, no paid deployment | `free/<model>` | `free`, `tier-review` |
+| `free` | every free copy of each model, one group per model, no paid deployment | `free/<model>` | `free`, `auto` |
 
 A name carries no free suffix (`free/beam-1.0-501b-a23b`, never `-free` or `:free`), and only chat
 models are deployed. The proxy checks each provider's limits before the call, skips a provider that
 is limited and lets it back in at its reset. A request every free copy refuses (quota, cooldown, a
 4xx) is a failure, never a paid retry. A model the account blocks, such as an OpenRouter free model
 behind the account's training-data setting, is not usable, so it is not deployed. The `free` and
-`tier-review` routes are `data_scope: public`.
+`auto` routes are `data_scope: public`.
 
 No other name reaches a free model. The old per-provider names and access groups
 (`openrouter/<x>` in `openrouter-free-public`, `public/<x>` in `google-free-public` with its paid
@@ -183,14 +188,10 @@ snapshot of that key, and `ci-helpers litellm-tiers --write` refreshes it.
 | `tier-strong-open` | go | `opencode-go-tier/qwen4-max`, `vibe-tier/zai-glm-5-3`, `opencode-go-tier/kimi-k3.1-pro`, `opencode-go-tier/gpt-6-luna`, then `tier-vibe` |
 | `tier-review` | go | `free/nemotron-3-ultra-550b-a55b`, `free/gemma-4-31b-it`, `free/glm-4.7-flash`, `free/gpt-oss-120b`, `vibe-tier/deepseek-v4-1-flash-1017`, `vibe-tier/zai-glm-5-3-flash`, `opencode-go-tier/qwen3.8-flash`, `opencode-go-tier/minimax-m3.1-flash`, `opencode-go-tier/mimo-v2.6-flash` |
 
-A key that calls a tier holds the tier's name beside the access groups its chain needs, and the
-render refuses a route whose `models` differ from the tier's `key_models`. `tier-free` is called
-with the `free` key. `tier-vibe`, `tier-go-cheap` and `tier-review` have a key each. `tier-review`
-starts on free models of several labs, whose providers may train on the prompt, so its key is
-`data_scope: public`. `tier-strong-open` has no workstation key: it is an escalation tier, and a run
-on it is refused with `tier-key-missing` until a key is provisioned. The paid steps are
-per-deployment budgeted copies (`vibe-tier`, `opencode-go-tier`), so a tier key carries no cap of
-its own; the proxy's per-deployment budgets bound the spend.
+The tier keys are retired (see Retired keys above): a tier is a gateway chain in `defaults.json`
+that the gateway walks with each step's own harness key, so no workstation key holds a tier name.
+`tier-free` is still named on the `free` key. The snapshot above is the proxy's historical tier
+policy.
 
 `model-gateway run --tier T` runs a delegation as a tier: the gateway walks the tier's chain
 (`tiers` in `defaults.json`), one step after another. The gateway drops to a cheaper tier when the plan
@@ -292,7 +293,7 @@ own, and the launcher and the merge both refuse `~/.vibe`, `~/.vibe-private` and
 name contains `private`. Plain `vibe`, `vibe-study` and `vibe-private` do not see the LiteLLM
 providers, and a LiteLLM run does not see Shared or Private Memory.
 
-Data scope: the `free` and `tier-review` routes (`data_scope: public`) are for public work only.
+Data scope: the `free` and `auto` routes (`data_scope: public`) are for public work only.
 Never start a harness on them in a private repository.
 
 ## A budget refusal fails the node
@@ -311,7 +312,7 @@ library's return value.
 
 ```bash
 litellm-gate check --node research-fetch --url https://litellm.jorisjonkers.dev/v1 \
-  --key-env LITELLM_VIBE_KEY --model glm-5.3-flash
+  --key-env LITELLM_OPENCODE_KEY --model glm-5.3-flash
 ```
 
 ## Making the keys (setup mints them)
@@ -366,18 +367,18 @@ the request with the key redacted. It reads the key from the
 environment or the secret store:
 
 ```bash
-measure-litellm-budget --agent vibe
+measure-litellm-budget --agent <route>
 ```
 
 `model-gateway catalog` shows the same pools: each deployment names the key whose pool it draws on
-(`pool LITELLM_VIBE_KEY`), and a `budget pool` line per key gives the monthly cap from
+(`pool LITELLM_OPENCODE_KEY`), and a `budget pool` line per key gives the monthly cap from
 `routes.json` and the spend so far. The spend is read by running `measure-litellm-budget --agent
 <route>` for a capped route, so it is a number only when that program is installed and the proxy
 answers; otherwise it prints `unknown` (`"spend_eur": "unknown"` in `--json`, beside
 `monthly_cap_eur`, which is `"none"` for an uncapped key).
 
 A minted key draws on its route's team, so the window and reset are the team's. Measured on the
-real proxy on 2026-11-14 at 12:45 UTC, with this host's `vibe@enschede-rx7900xtx-1` key:
+real proxy on 2026-11-14 at 12:45 UTC, with this host's `vibe@enschede-rx7900xtx-1` key (a per-route key since retired, so the output below is a record, not the current key set):
 
 ```text
 request:

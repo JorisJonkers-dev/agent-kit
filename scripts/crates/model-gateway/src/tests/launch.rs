@@ -194,14 +194,14 @@ fn request(client: RunClient, binary: &str, model: &str, extras: RunExtras) -> C
 }
 
 /// The owner's OpenCode config with one LiteLLM provider and an MCP server of the owner's own.
-const OWNER_OPENCODE: &str = r#"{"mcp":{"servers":{"memory-api":{"type":"remote","url":"https://example.invalid/mcp"}}},"provider":{"litellm-vibe":{"npm":"@ai-sdk/openai-compatible","options":{"apiKey":"{env:LITELLM_VIBE_KEY}","baseURL":"https://litellm.example/v1"},"models":{"glm-5.3":{"name":"glm"},"other":{}}},"litellm-free":{"options":{}}}}"#;
+const OWNER_OPENCODE: &str = r#"{"mcp":{"servers":{"memory-api":{"type":"remote","url":"https://example.invalid/mcp"}}},"provider":{"litellm-opencode-go":{"npm":"@ai-sdk/openai-compatible","options":{"apiKey":"{env:LITELLM_OPENCODE_KEY}","baseURL":"https://litellm.example/v1"},"models":{"glm-5.3":{"name":"glm"},"other":{}}},"litellm-free":{"options":{}}}}"#;
 
 fn opencode_home() -> Memory {
     Memory::default().with("/home/test/.config/opencode/opencode.json", OWNER_OPENCODE)
 }
 
 /// The owner's Hermes config: a LiteLLM provider and an MCP server of the owner's own.
-const OWNER_HERMES: &str = "model:\n  default: x\nmcp_servers:\n  olcli:\n    command: olcli-mcp\nproviders:\n  litellm-vibe:\n    name: litellm-vibe\n    base_url: https://litellm.example/v1\n    key_env: LITELLM_VIBE_KEY\n    models:\n      glm-5.3: {}\n  litellm-free:\n    name: litellm-free\n";
+const OWNER_HERMES: &str = "model:\n  default: x\nmcp_servers:\n  olcli:\n    command: olcli-mcp\nproviders:\n  litellm-opencode-go:\n    name: litellm-opencode-go\n    base_url: https://litellm.example/v1\n    key_env: LITELLM_OPENCODE_KEY\n    models:\n      glm-5.3: {}\n  litellm-free:\n    name: litellm-free\n";
 
 fn hermes_home() -> Memory {
     Memory::default().with("/home/test/.hermes/config.yaml", OWNER_HERMES)
@@ -706,14 +706,14 @@ fn runs_hermes_over_acp_with_its_provider_and_reads_the_usage_file_from_the_run_
 #[test]
 fn hermes_on_a_litellm_route_reads_the_route_key_from_the_secret_store_into_its_own_environment() {
     let mut routed = request(RunClient::Hermes, "hermes", "glm-5.3", RunExtras::default());
-    routed.launch.provider = Some("litellm-vibe".to_string());
+    routed.launch.provider = Some("litellm-opencode-go".to_string());
     let process = Fake::answering("an answer");
     launch(&hermes_home(), &process, &routed).expect("the launch");
     let command = process.first();
     assert_eq!(command.command, "/bin/sh");
     assert_eq!(
         command.args[..5],
-        strings(&["-c", crate::launchers::HERMES_KEYED, "hermes-keyed", "agent-kit-secret", "LITELLM_VIBE_KEY"])[..]
+        strings(&["-c", crate::launchers::HERMES_KEYED, "hermes-keyed", "agent-kit-secret", "LITELLM_OPENCODE_KEY"])[..]
     );
     // The key is read with the owner's own environment; the run home's variables reach Hermes after it, through `env`.
     assert_eq!(command.args[5], "env");
@@ -721,7 +721,7 @@ fn hermes_on_a_litellm_route_reads_the_route_key_from_the_secret_store_into_its_
     assert!(command.args.contains(&"HOME=/run/export.client-home".to_string()));
     assert!(!command.env.contains_key("HOME"));
     assert_eq!(command.args[command.args.len() - 2..], strings(&["--ignore-rules", "acp"])[..]);
-    assert_eq!(flag(&command, "--provider").as_deref(), Some("litellm-vibe"));
+    assert_eq!(flag(&command, "--provider").as_deref(), Some("litellm-opencode-go"));
     assert_eq!(crate::launchers::hermes_key("litellm-nowhere"), None);
     assert_eq!(crate::launchers::hermes_key("deepinfra"), None);
 }
@@ -955,12 +955,12 @@ fn names_the_platform_the_way_node_does() {
 fn runs_opencode_on_a_litellm_provider_with_the_routes_key_read_into_its_environment() {
     let process = Fake::answering("");
 
-    launch(&opencode_home(), &process, &request(RunClient::Opencode, "opencode", "litellm-vibe/glm-5.3", RunExtras::default())).expect("the launch");
+    launch(&opencode_home(), &process, &request(RunClient::Opencode, "opencode", "litellm-opencode-go/glm-5.3", RunExtras::default())).expect("the launch");
 
     let command = process.first();
     assert_eq!(command.command, "/bin/sh");
     let from_binary = command.args.iter().position(|arg| arg == "opencode").expect("the binary");
-    assert_eq!(command.args[..5], strings(&["-c", crate::launchers::OPENCODE_KEYED, "opencode-keyed", "agent-kit-secret", "LITELLM_VIBE_KEY"])[..]);
+    assert_eq!(command.args[..5], strings(&["-c", crate::launchers::OPENCODE_KEYED, "opencode-keyed", "agent-kit-secret", "LITELLM_OPENCODE_KEY"])[..]);
     assert_eq!(command.args[5], "env");
     assert!(command.args[6..from_binary].contains(&"XDG_CONFIG_HOME=/run/export.client-home/.config".to_string()));
     assert!(!command.env.contains_key("XDG_CONFIG_HOME"));
@@ -971,7 +971,7 @@ fn runs_opencode_on_a_litellm_provider_with_the_routes_key_read_into_its_environ
             "run",
             "--standalone",
             "--model",
-            "litellm-vibe/glm-5.3",
+            "litellm-opencode-go/glm-5.3",
             "--format",
             "json",
             "read this",

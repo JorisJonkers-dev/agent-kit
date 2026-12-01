@@ -135,10 +135,10 @@ fn env() -> HashMap<String, String> {
 
 /// The owner's OpenCode config: an MCP server of their own, a LiteLLM provider with two models, a second provider.
 const OWNER_OPENCODE: &str = r#"{"mcp":{"servers":{"memory-api":{"type":"remote","url":"https://example.invalid/mcp"},"outline":{"type":"local","command":["x"]}}},
-"provider":{"litellm-vibe":{"npm":"@ai-sdk/openai-compatible","options":{"apiKey":"{env:LITELLM_VIBE_KEY}","baseURL":"https://litellm.example/v1"},"models":{"glm-5.3":{"name":"glm"},"other":{}}},
+"provider":{"litellm-opencode-go":{"npm":"@ai-sdk/openai-compatible","options":{"apiKey":"{env:LITELLM_OPENCODE_KEY}","baseURL":"https://litellm.example/v1"},"models":{"glm-5.3":{"name":"glm"},"other":{}}},
 "litellm-list":{"models":["x"]},"litellm-free":{"options":{}}}}"#;
 
-const OWNER_HERMES: &str = "model:\n  default: x\nmcp_servers:\n  olcli:\n    command: olcli-mcp\nproviders:\n  litellm-vibe:\n    name: litellm-vibe\n    key_env: LITELLM_VIBE_KEY\n\n    models:\n      glm-5.3: {}\n  litellm-free:\n    name: litellm-free\nother: 1\n";
+const OWNER_HERMES: &str = "model:\n  default: x\nmcp_servers:\n  olcli:\n    command: olcli-mcp\nproviders:\n  litellm-opencode-go:\n    name: litellm-opencode-go\n    key_env: LITELLM_OPENCODE_KEY\n\n    models:\n      glm-5.3: {}\n  litellm-free:\n    name: litellm-free\nother: 1\n";
 
 fn owner() -> Disk {
     Disk::default().with("/home/me/.config/opencode/opencode.json", OWNER_OPENCODE).with("/home/me/.hermes/config.yaml", OWNER_HERMES).with("/home/me/.codex/auth.json", "{}")
@@ -212,14 +212,14 @@ fn the_deny_rules_come_last_so_the_last_match_that_wins_is_a_deny() {
 #[test]
 fn an_opencode_home_holds_the_one_provider_the_model_names_and_none_of_the_owners_mcp_servers() {
     let disk = owner();
-    let home = prepare_opencode(&disk, &env(), "litellm-vibe/glm-5.3", Some(RunMode::ReadOnly), "/run/h").expect("a home");
+    let home = prepare_opencode(&disk, &env(), "litellm-opencode-go/glm-5.3", Some(RunMode::ReadOnly), "/run/h").expect("a home");
     let config = json::parse(&disk.text("/run/h/opencode.json").expect("config")).expect("JSON");
     let providers = object(&config, "provider");
-    assert_eq!(providers.as_object().unwrap().entries().iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["litellm-vibe"]);
+    assert_eq!(providers.as_object().unwrap().entries().iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["litellm-opencode-go"]);
     // The model the run names is the only one kept, and the key stays a reference the wrapper fills.
-    let entry = object(providers, "litellm-vibe");
+    let entry = object(providers, "litellm-opencode-go");
     assert_eq!(object(entry, "models").as_object().unwrap().entries().iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["glm-5.3"]);
-    assert_eq!(object(object(entry, "options"), "apiKey"), &Value::str("{env:LITELLM_VIBE_KEY}"));
+    assert_eq!(object(object(entry, "options"), "apiKey"), &Value::str("{env:LITELLM_OPENCODE_KEY}"));
     let text = disk.text("/run/h/opencode.json").unwrap();
     assert!(!text.contains("memory-api") && !text.contains("outline") && !text.contains("example.invalid/mcp"), "{text}");
     // Nothing of the owner's other files is written, and no sign-in for a LiteLLM provider.
@@ -250,7 +250,7 @@ fn an_opencode_provider_of_its_own_uses_the_owners_database_because_its_sign_in_
     assert_eq!(disk.files.lock().unwrap().keys().filter(|path| path.starts_with("/run/h")).collect::<Vec<_>>(), ["/run/h/opencode.json"]);
     assert!(json::parse(&disk.text("/run/h/opencode.json").unwrap()).unwrap().as_object().unwrap().get("provider").is_none());
     // A LiteLLM provider has no database of the owner's to use: its key comes from the secret store.
-    let routed = prepare_opencode(&disk, &env(), "litellm-vibe/glm-5.3", None, "/run/h").expect("a home");
+    let routed = prepare_opencode(&disk, &env(), "litellm-opencode-go/glm-5.3", None, "/run/h").expect("a home");
     assert!(!routed.env.contains_key("OPENCODE_DB") && routed.writes.is_empty());
     // An owner with no data directory runs signed out, in the run's own. The network is not limited either way.
     let anonymous = prepare_opencode(&Disk::default(), &env(), "opencode/free-model", None, "/run/h").expect("a home");
@@ -262,39 +262,39 @@ fn an_opencode_provider_of_its_own_uses_the_owners_database_because_its_sign_in_
 fn an_opencode_home_follows_the_xdg_variables_of_the_owner_and_keeps_a_model_the_provider_does_not_list() {
     let xdg = HashMap::from([("XDG_CONFIG_HOME".to_string(), "/xdg/c".to_string()), ("XDG_DATA_HOME".to_string(), "/xdg/d".to_string()), ("HOME".to_string(), "/home/me".to_string())]);
     let disk = Disk::default().with("/xdg/c/opencode/opencode.json", OWNER_OPENCODE);
-    prepare_opencode(&disk, &xdg, "litellm-vibe/unlisted", None, "/run/h").expect("a home");
+    prepare_opencode(&disk, &xdg, "litellm-opencode-go/unlisted", None, "/run/h").expect("a home");
     let config = json::parse(&disk.text("/run/h/opencode.json").unwrap()).unwrap();
-    assert_eq!(object(object(object(&config, "provider"), "litellm-vibe"), "models").as_object().unwrap().entries().len(), 2);
+    assert_eq!(object(object(object(&config, "provider"), "litellm-opencode-go"), "models").as_object().unwrap().entries().len(), 2);
     // The owner's data directory is where `XDG_DATA_HOME` of the owner says.
     let signed_in = disk.with("/xdg/d/opencode", "");
     assert_eq!(prepare_opencode(&signed_in, &xdg, "opencode/free", None, "/run/h").expect("a home").writes, ["/xdg/d/opencode"]);
     // A provider whose models are not a table is kept as it is.
     prepare_opencode(&Disk::default().with("/xdg/c/opencode/opencode.json", OWNER_OPENCODE), &xdg, "litellm-list/x", None, "/run/h").expect("a home");
     let empty = HashMap::new();
-    let refused = prepare_opencode(&Disk::default(), &empty, "litellm-vibe/m", None, "/run/h").expect_err("no config");
+    let refused = prepare_opencode(&Disk::default(), &empty, "litellm-opencode-go/m", None, "/run/h").expect_err("no config");
     assert!(refused.contains("/.config/opencode/opencode.json cannot be read"), "{refused}");
 }
 
 #[test]
 fn an_opencode_launch_the_owners_home_cannot_serve_is_refused_not_started_bare() {
-    let missing = prepare_opencode(&Disk::default(), &env(), "litellm-vibe/glm-5.3", None, "/run/h").expect_err("no config");
+    let missing = prepare_opencode(&Disk::default(), &env(), "litellm-opencode-go/glm-5.3", None, "/run/h").expect_err("no config");
     assert!(missing.contains("/home/me/.config/opencode/opencode.json cannot be read; re-run agent-kit setup"), "{missing}");
     let broken = Disk::default().with("/home/me/.config/opencode/opencode.json", "{");
-    assert!(prepare_opencode(&broken, &env(), "litellm-vibe/glm-5.3", None, "/run/h").expect_err("broken").contains("cannot be read"));
+    assert!(prepare_opencode(&broken, &env(), "litellm-opencode-go/glm-5.3", None, "/run/h").expect_err("broken").contains("cannot be read"));
     let none = prepare_opencode(&owner(), &env(), "litellm-nowhere/m", None, "/run/h").expect_err("no provider");
     assert!(none.contains("has no litellm-nowhere provider"), "{none}");
     let denied = Disk { write_fails: Some("opencode.json"), ..owner() };
-    assert!(prepare_opencode(&denied, &env(), "litellm-vibe/glm-5.3", None, "/run/h").expect_err("denied").contains("cannot write the launch's home /run/h: EACCES"));
+    assert!(prepare_opencode(&denied, &env(), "litellm-opencode-go/glm-5.3", None, "/run/h").expect_err("denied").contains("cannot write the launch's home /run/h: EACCES"));
 }
 
 #[test]
 fn a_hermes_home_holds_the_one_provider_the_run_names_and_no_mcp_server() {
     let disk = owner();
-    let home = prepare_hermes(&disk, &env(), "litellm-vibe", "/run/h").expect("a home");
+    let home = prepare_hermes(&disk, &env(), "litellm-opencode-go", "/run/h").expect("a home");
     let config = disk.text("/run/h/.hermes/config.yaml").expect("config");
     assert_eq!(
         config,
-        "providers:\n  litellm-vibe:\n    name: litellm-vibe\n    key_env: LITELLM_VIBE_KEY\n\n    models:\n      glm-5.3: {}\nmcp_servers: {}\n"
+        "providers:\n  litellm-opencode-go:\n    name: litellm-opencode-go\n    key_env: LITELLM_OPENCODE_KEY\n\n    models:\n      glm-5.3: {}\nmcp_servers: {}\n"
     );
     assert!(!config.contains("olcli") && !config.contains("litellm-free"));
     assert_eq!(home.env["HERMES_HOME"], "/run/h/.hermes");
@@ -304,19 +304,19 @@ fn a_hermes_home_holds_the_one_provider_the_run_names_and_no_mcp_server() {
     assert_eq!(last.dir, "/run/h");
     // HERMES_HOME names the owner's home when it is set.
     let named = HashMap::from([("HERMES_HOME".to_string(), "/h".to_string())]);
-    prepare_hermes(&Disk::default().with("/h/config.yaml", OWNER_HERMES), &named, "litellm-vibe", "/run/h").expect("a home");
+    prepare_hermes(&Disk::default().with("/h/config.yaml", OWNER_HERMES), &named, "litellm-opencode-go", "/run/h").expect("a home");
 }
 
 #[test]
 fn a_hermes_launch_the_owners_home_cannot_serve_is_refused() {
-    let missing = prepare_hermes(&Disk::default(), &env(), "litellm-vibe", "/run/h").expect_err("none");
+    let missing = prepare_hermes(&Disk::default(), &env(), "litellm-opencode-go", "/run/h").expect_err("none");
     assert!(missing.contains("/home/me/.hermes/config.yaml cannot be read"), "{missing}");
-    let nothing = prepare_hermes(&owner(), &env(), "litellm-opencode-go", "/run/h").expect_err("none");
-    assert!(nothing.contains("has no litellm-opencode-go provider"), "{nothing}");
+    let nothing = prepare_hermes(&owner(), &env(), "litellm-paid", "/run/h").expect_err("none");
+    assert!(nothing.contains("has no litellm-paid provider"), "{nothing}");
     let without = Disk::default().with("/home/me/.hermes/config.yaml", "model:\n  default: x\n");
-    assert!(prepare_hermes(&without, &env(), "litellm-vibe", "/run/h").is_err());
+    assert!(prepare_hermes(&without, &env(), "litellm-opencode-go", "/run/h").is_err());
     let denied = Disk { write_fails: Some("config.yaml"), ..owner() };
-    assert!(prepare_hermes(&denied, &env(), "litellm-vibe", "/run/h").expect_err("denied").contains("cannot write the launch's home /run/h: EACCES"));
+    assert!(prepare_hermes(&denied, &env(), "litellm-opencode-go", "/run/h").expect_err("denied").contains("cannot write the launch's home /run/h: EACCES"));
 }
 
 fn request(client: RunClient, model: &str, provider: Option<&str>, mode: RunMode) -> ClientRunRequest {
@@ -339,8 +339,8 @@ fn every_launch_of_a_client_with_a_run_home_points_home_and_xdg_at_it_and_the_ot
     assert_eq!(run_home_dir(&request(RunClient::Opencode, "m", None, RunMode::ReadOnly).paths), "/run/client-home");
     let cases = [
         (RunClient::Opencode, "opencode-go/kimi", None, true),
-        (RunClient::Opencode, "litellm-vibe/glm-5.3", None, true),
-        (RunClient::Hermes, "glm-5.3", Some("litellm-vibe"), true),
+        (RunClient::Opencode, "litellm-opencode-go/glm-5.3", None, true),
+        (RunClient::Hermes, "glm-5.3", Some("litellm-opencode-go"), true),
         (RunClient::Hermes, "m", Some("deepinfra"), true),
         (RunClient::Claude, "m", None, false),
         (RunClient::Codex, "m", None, false),
@@ -387,7 +387,7 @@ fn every_client_denies_mcp_unless_the_profile_attaches_servers() {
 #[test]
 fn a_launch_whose_home_cannot_be_made_never_starts_and_a_spawn_failure_still_removes_the_home() {
     let programs = Programs::answering();
-    let refused = run(&Disk::default(), &programs, &request(RunClient::Opencode, "litellm-vibe/glm-5.3", None, RunMode::ReadOnly)).expect_err("refused");
+    let refused = run(&Disk::default(), &programs, &request(RunClient::Opencode, "litellm-opencode-go/glm-5.3", None, RunMode::ReadOnly)).expect_err("refused");
     assert!(matches!(&refused, ClientRunError::Gateway(error) if error.code == "unconfined" && error.message.contains("cannot be read")), "{refused:?}");
     assert!(programs.ran.lock().unwrap().is_empty());
 
@@ -412,11 +412,11 @@ fn a_caller_may_not_name_a_variable_the_run_home_sets() {
 fn a_keyed_launch_with_no_run_home_reads_its_key_and_adds_no_variable() {
     use crate::launchers::{launcher, LaunchExtras};
     let paths = LaunchPaths { export_dir: "/e".into(), prompt_path: "/p".into(), run_dir: None, work_dir: "/w".into(), git_writable: None, git_view: GitView::default() };
-    let input = LaunchRequest { model: "litellm-vibe/m".into(), time_limit_s: 30.0, max_price_usd: None, mode: None, provider: Some("litellm-vibe".into()), effort: None };
+    let input = LaunchRequest { model: "litellm-opencode-go/m".into(), time_limit_s: 30.0, max_price_usd: None, mode: None, provider: Some("litellm-opencode-go".into()), effort: None };
     for client in [RunClient::Opencode, RunClient::Hermes] {
         let command = (launcher(client).command)("bin", &input, &paths, "ask", Some(&LaunchExtras::default()));
         assert_eq!(command.command, "/bin/sh");
-        assert_eq!(command.args[4], "LITELLM_VIBE_KEY");
+        assert_eq!(command.args[4], "LITELLM_OPENCODE_KEY");
         assert_eq!(command.args[5], "bin", "no `env` words when there is no home");
     }
 }
@@ -467,9 +467,9 @@ fn every_tool_name_a_delegate_might_reach_for_is_denied_by_the_catch_all_in_read
 #[test]
 fn a_provider_copied_into_a_run_home_carries_no_secret_written_in_plain() {
     use crate::run_home::without_inline_secrets;
-    let owner = r#"{"provider":{"litellm-vibe":{"options":{"apiKey":"sk-literal","baseURL":"https://x/v1","headers":{"Authorization":"Bearer abc","X-Api-Key":"{env:K}","X-Team":"blue"}},"models":{"m":{}}},"litellm-free":{"options":{"apiKey":"{env:LITELLM_FREE_KEY}","token":"{file:/t}","secret":"s"}}}}"#;
+    let owner = r#"{"provider":{"litellm-opencode-go":{"options":{"apiKey":"sk-literal","baseURL":"https://x/v1","headers":{"Authorization":"Bearer abc","X-Api-Key":"{env:K}","X-Team":"blue"}},"models":{"m":{}}},"litellm-free":{"options":{"apiKey":"{env:LITELLM_FREE_KEY}","token":"{file:/t}","secret":"s"}}}}"#;
     let disk = Disk::default().with("/home/me/.config/opencode/opencode.json", owner);
-    prepare_opencode(&disk, &env(), "litellm-vibe/m", None, "/run/h").expect("a home");
+    prepare_opencode(&disk, &env(), "litellm-opencode-go/m", None, "/run/h").expect("a home");
     let written = disk.text("/run/h/opencode.json").unwrap();
     for leaked in ["sk-literal", "Bearer abc"] {
         assert!(!written.contains(leaked), "{leaked} in {written}");
@@ -484,11 +484,11 @@ fn a_provider_copied_into_a_run_home_carries_no_secret_written_in_plain() {
     assert_eq!(without_inline_secrets(&Value::Arr(vec![Value::Num(1.0), json::parse(r#"{"password":"p","name":"n"}"#).unwrap()])), json::parse(r#"[1,{"name":"n"}]"#).unwrap());
 
     // The same for a Hermes provider: `key_env` names the key, a literal `api_key` is not copied.
-    let hermes = "providers:\n  litellm-vibe:\n    name: v\n    key_env: LITELLM_VIBE_KEY\n    api_key: sk-literal\n    token:\n    models:\n      m: {}\n";
+    let hermes = "providers:\n  litellm-opencode-go:\n    name: v\n    key_env: LITELLM_OPENCODE_KEY\n    api_key: sk-literal\n    token:\n    models:\n      m: {}\n";
     let disk = Disk::default().with("/home/me/.hermes/config.yaml", hermes);
-    prepare_hermes(&disk, &env(), "litellm-vibe", "/run/h").expect("a home");
+    prepare_hermes(&disk, &env(), "litellm-opencode-go", "/run/h").expect("a home");
     let config = disk.text("/run/h/.hermes/config.yaml").unwrap();
-    assert!(config.contains("key_env: LITELLM_VIBE_KEY") && !config.contains("sk-literal") && config.contains("token:"), "{config}");
+    assert!(config.contains("key_env: LITELLM_OPENCODE_KEY") && !config.contains("sk-literal") && config.contains("token:"), "{config}");
 }
 
 #[test]
@@ -576,7 +576,7 @@ fn a_run_home_that_cannot_be_removed_is_reported_and_one_that_already_exists_is_
 fn hermes_has_the_web_tools_alone_when_read_only_and_the_file_tools_besides_when_writing() {
     for (mode, toolsets) in [(RunMode::ReadOnly, "web"), (RunMode::Write, "web,file")] {
         let programs = Programs::answering();
-        let _ = run(&owner(), &programs, &request(RunClient::Hermes, "glm-5.3", Some("litellm-vibe"), mode));
+        let _ = run(&owner(), &programs, &request(RunClient::Hermes, "glm-5.3", Some("litellm-opencode-go"), mode));
         let args = programs.first().args;
         let at = args.iter().position(|arg| arg == "-t").expect("toolsets");
         assert_eq!(args[at + 1], toolsets);
@@ -610,10 +610,10 @@ fn an_opencode_free_model_runs_in_a_bare_home_with_no_login_database_and_no_web_
     assert!(!text.contains("\"websearch\"") || text.contains("\"websearch\": \"deny\""), "{text}");
     // A run with the open web gets the search tool and its backend chosen, so OpenCode never asks which to use; any
     // other run is not offered the tool, whatever its provider or mode.
-    let web = prepare_opencode_with(&disk, &env(), "litellm-vibe/glm-5.3", Some(RunMode::ReadOnly), "/run/h2", true).expect("a home");
+    let web = prepare_opencode_with(&disk, &env(), "litellm-opencode-go/glm-5.3", Some(RunMode::ReadOnly), "/run/h2", true).expect("a home");
     let text = disk.text("/run/h2/opencode.json").unwrap();
     assert!(text.contains("\"websearch\": \"allow\"") && text.contains("\"provider\": \"random\""), "{text}");
-    let routed = prepare_opencode(&disk, &env(), "litellm-vibe/glm-5.3", Some(RunMode::ReadOnly), "/run/h3").expect("a home");
+    let routed = prepare_opencode(&disk, &env(), "litellm-opencode-go/glm-5.3", Some(RunMode::ReadOnly), "/run/h3").expect("a home");
     assert!(!disk.text("/run/h3/opencode.json").unwrap().contains("websearch"));
     assert!(web.login.is_none());
     assert!(routed.login.is_none());
@@ -622,7 +622,7 @@ fn an_opencode_free_model_runs_in_a_bare_home_with_no_login_database_and_no_web_
 #[test]
 fn a_run_that_names_its_tools_is_granted_those_read_actions_and_no_web_tool() {
     let disk = owner();
-    prepare_opencode_scoped(&disk, &env(), "litellm-vibe/glm-5.3", Some(RunMode::ReadOnly), "/run/h", (true, Some(&["read".to_string()]))).expect("a home");
+    prepare_opencode_scoped(&disk, &env(), "litellm-opencode-go/glm-5.3", Some(RunMode::ReadOnly), "/run/h", (true, Some(&["read".to_string()]))).expect("a home");
     let text = disk.text("/run/h/opencode.json").unwrap();
     assert!(text.contains("\"read\": \"allow\""), "{text}");
     for tool in ["webfetch", "websearch", "grep", "glob"] {
@@ -652,11 +652,11 @@ fn a_launch_writes_the_attached_servers_into_its_home_and_a_provider_without_a_c
     use crate::extras::AttachedServer;
     let disk = owner();
     let server = AttachedServer { name: "packet".into(), command: "/bin/rt".into(), args: vec![], url: None };
-    prepare_opencode_attached(&disk, &env(), "litellm-vibe/glm-5.3", Some(RunMode::ReadOnly), "/run/h", (false, Some(&["read".to_string()])), &[server]).expect("a home");
+    prepare_opencode_attached(&disk, &env(), "litellm-opencode-go/glm-5.3", Some(RunMode::ReadOnly), "/run/h", (false, Some(&["read".to_string()])), &[server]).expect("a home");
     assert!(disk.text("/run/h/opencode.json").unwrap().contains("\"packet\""));
-    assert_eq!(opencode_route_problem(&disk, &env(), "litellm-vibe/glm-5.3"), None);
+    assert_eq!(opencode_route_problem(&disk, &env(), "litellm-opencode-go/glm-5.3"), None);
     assert!(opencode_route_problem(&disk, &env(), "litellm-nowhere/x").unwrap().contains("has no litellm-nowhere provider"));
-    assert!(opencode_route_problem(&Disk::default(), &env(), "litellm-vibe/x").unwrap().contains("cannot be read"));
+    assert!(opencode_route_problem(&Disk::default(), &env(), "litellm-opencode-go/x").unwrap().contains("cannot be read"));
     // A model on a provider of OpenCode's own, or naming none, needs nothing of the owner's config.
     assert_eq!(opencode_route_problem(&Disk::default(), &env(), "opencode/hy4-flash-free"), None);
     assert_eq!(opencode_route_problem(&Disk::default(), &env(), "bare"), None);

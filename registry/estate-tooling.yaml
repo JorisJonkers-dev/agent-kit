@@ -111,21 +111,15 @@ workstation_secrets:
   # makes (registry/generated/litellm/make-admin-token.sh), it creates the route's team, which
   # holds the budget, and mints this host's key into it as `<agent>@<host>`. The check is
   # LiteLLM's own /key/info: a revoked or deleted key reads as invalid and is minted again.
+  # Retired with the proxy's bare canonical groups and tier groups (litellm v2.0.0): the per-route
+  # keys held `canonical`, which let any key reach a plan account under a neutral name. The
+  # per-harness keys below replace them. Removed from the keychain and env.sh.
   - env: LITELLM_VIBE_KEY
-    mint: litellm
-    check: "https://litellm.jorisjonkers.dev/key/info"
-    check_method: GET
-    export: false
+    retired: true
   - env: LITELLM_VIBE_STUDY_KEY
-    mint: litellm
-    check: "https://litellm.jorisjonkers.dev/key/info"
-    check_method: GET
-    export: false
+    retired: true
   - env: LITELLM_OPENCODE_GO_KEY
-    mint: litellm
-    check: "https://litellm.jorisjonkers.dev/key/info"
-    check_method: GET
-    export: false
+    retired: true
   # The old OpenRouter free-tier key (`openrouter-free-public`, `opencode-go-free-public`). Every
   # free model is reached as `free/<model>` with LITELLM_FREE_KEY now, and the proxy no longer
   # serves those groups. Removed from the secret store.
@@ -140,30 +134,18 @@ workstation_secrets:
     check: "https://litellm.jorisjonkers.dev/key/info"
     check_method: GET
     export: false
-  # The tier keys (see litellm.routes): one per tier a workstation calls.
+  # Retired: the tier keys. A tier is a gateway chain now (defaults.json), and the proxy no longer
+  # serves tier groups. Removed from the keychain and env.sh.
   - env: LITELLM_TIER_VIBE_KEY
-    mint: litellm
-    check: "https://litellm.jorisjonkers.dev/key/info"
-    check_method: GET
-    export: false
+    retired: true
   - env: LITELLM_TIER_GO_CHEAP_KEY
-    mint: litellm
-    check: "https://litellm.jorisjonkers.dev/key/info"
-    check_method: GET
-    export: false
+    retired: true
   - env: LITELLM_TIER_REVIEW_KEY
-    mint: litellm
-    check: "https://litellm.jorisjonkers.dev/key/info"
-    check_method: GET
-    export: false
-  # The dedicated paid key: holds the access group `paid` alone, so a caller names `paid/<model>`
-  # (one budgeted group per paid chat model, on the paid routes) and reaches nothing else. Only
-  # callers that name paid/<model> explicitly use it; no tier holds `paid` through this key.
+    retired: true
+  # Retired: the dedicated paid key. `paid/<model>` is reached with LITELLM_OPENCODE_KEY now (the
+  # `litellm-paid` provider), and `auto/<model>` with LITELLM_AUTO_KEY. Removed from the keychain and env.sh.
   - env: LITELLM_PAID_KEY
-    mint: litellm
-    check: "https://litellm.jorisjonkers.dev/key/info"
-    check_method: GET
-    export: false
+    retired: true
   # The auto key: holds `public-repo`, `free` and `paid`, so a caller names `auto/<model>` (the
   # free copies first, then `paid/<model>`) or a family alias (`auto/glm-flash`). It can spend, so
   # it is for public repositories and public inline content only. Minted like the others; until
@@ -174,9 +156,8 @@ workstation_secrets:
     check_method: GET
     export: false
   # The per-harness keys of the accepted layout (docs/model-gateway/routes.md, section 8). They are
-  # new names beside the older route keys, not renames: a key minted earlier keeps the groups it was
-  # minted with, so these are minted fresh when setup runs with a management key. The older keys
-  # stay declared until the later retirement change removes them.
+  # new names, not renames: a key minted earlier keeps the groups it was minted with, so these are
+  # minted fresh when setup runs with a management key.
   # The Vibe CLI's key: the `vibe/<model>` groups (the Vibe plan accounts), held by the Vibe home
   # `vibe-litellm` alone.
   - env: LITELLM_VIBE_CLI_KEY
@@ -255,24 +236,6 @@ litellm:
   # `30d` on every capped route, so a cap is a monthly allowance, not a lifetime one.
   # `budget_eur: null` is no cap, for a free route.
   routes:
-    - agent: vibe
-      key_env: LITELLM_VIBE_KEY
-      budget_eur: 255
-      budget_duration: 30d
-      data_scope: any
-      models: ["canonical"]
-    - agent: vibe-study
-      key_env: LITELLM_VIBE_STUDY_KEY
-      budget_eur: 127.5
-      budget_duration: 30d
-      data_scope: any
-      models: ["canonical"]
-    - agent: opencode-go
-      key_env: LITELLM_OPENCODE_GO_KEY
-      budget_eur: 60
-      budget_duration: 30d
-      data_scope: any
-      models: ["canonical"]
     # The OpenAI-compatible model server on the GPU workstation: free, so no cap. It also holds
     # its own wildcard, so local/<id> reaches whatever the server serves (qwen3:32b) before the
     # catalogue deploys it under its canonical name (agent-kit#569).
@@ -292,42 +255,7 @@ litellm:
       budget_duration: null
       data_scope: public
       models: ["free", "tier-free"]
-    # The tier keys. A tier is a callable model name on the proxy (litellm catalog/routing.json
-    # `tier_groups`, snapshotted in registry/litellm-tiers.json), and a key holds the tier's name
-    # beside the access groups its chain needs; render_registry.py refuses a route whose models
-    # differ from the tier's `key_models`. `tier-free` is called with the `free` key above, and
-    # `tier-strong-open` has no workstation key: it is an escalation key. The paid steps are
-    # per-deployment budgeted copies (`vibe-tier`, `opencode-go-tier`), so the key itself is not
-    # capped; the proxy's per-deployment budgets are what bound the spend.
-    - agent: tier-vibe
-      key_env: LITELLM_TIER_VIBE_KEY
-      budget_eur: null
-      budget_duration: null
-      data_scope: any
-      models: ["tier-vibe", "vibe-tier", "opencode-go-tier", "paid"]
-    - agent: tier-go-cheap
-      key_env: LITELLM_TIER_GO_CHEAP_KEY
-      budget_eur: null
-      budget_duration: null
-      data_scope: any
-      models: ["tier-go-cheap", "opencode-go-tier", "paid"]
-    # Its chain starts on free models of several labs, whose providers may train on the prompt,
-    # so this key is public work only.
-    - agent: tier-review
-      key_env: LITELLM_TIER_REVIEW_KEY
-      budget_eur: null
-      budget_duration: null
-      data_scope: public
-      models: ["free", "tier-review", "vibe-tier", "opencode-go-tier"]
-    # A dedicated key for paid/<model> only (the `paid` access group alone). A paid group is one
-    # budgeted deployment per paid route, so the key itself is not capped, as with the tier keys.
-    - agent: paid
-      key_env: LITELLM_PAID_KEY
-      budget_eur: null
-      budget_duration: null
-      data_scope: any
-      models: ["paid"]
-    # The per-harness keys (docs/model-gateway/routes.md, section 8), new names beside the keys above.
+    # The per-harness keys (docs/model-gateway/routes.md, section 8), the keys of the accepted layout.
     # Account caps in LiteLLM are authoritative (owner decision 7), so no key carries a budget, and
     # no team does: a cap here would count the proxy's own cost estimate a second time.
     # `providers` is what setup writes into the harnesses for the key: a provider `litellm-<name>`
@@ -336,6 +264,8 @@ litellm:
     # group, `opencode-go/<id>`. `harnesses` limits the harnesses that get the provider (the Vibe plan
     # accounts are for the Vibe CLI alone, so no other harness is written a provider for them). A
     # provider named here takes over the name of an older route's provider in the harness configs.
+    # A provider takes a `group` instead of a `step` for an access group the key holds that no gateway
+    # step serves on its own: its models are that group's catalogue models, named `<group>/<model>`.
     - agent: vibe-cli
       key_env: LITELLM_VIBE_CLI_KEY
       budget_eur: null
@@ -353,6 +283,7 @@ litellm:
       providers:
         - {name: opencode-go, step: go}
         - {name: vibe-api, step: vibe-api}
+        - {name: paid, group: paid}
     # Hermes is not a gateway step: it is named by hand, so no provider is written for it yet. It
     # holds no `free` group: that group is public-only, and this key serves private work too.
     - agent: hermes

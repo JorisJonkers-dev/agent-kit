@@ -1208,26 +1208,16 @@ def test_litellm_routes_carry_the_owner_caps_and_no_key() -> None:
     caps = {route["agent"]: route["budget_eur"] for route in table["routes"]}
     # The free routes (free, local) reach nothing paid: no cap.
     assert caps == {
-        "vibe": 255, "vibe-study": 127.5, "opencode-go": 60, "local": None,
-        "free": None, "tier-vibe": None, "tier-go-cheap": None, "tier-review": None, "paid": None, "auto": None,
+        "local": None, "free": None, "auto": None,
         # The per-harness keys carry no budget: the account caps in LiteLLM are authoritative.
         "vibe-cli": None, "opencode": None, "hermes": None,
     }
     # A key holds access groups of canonical models, not a provider wildcard each. The free local
     # route alone adds its own wildcard, so local/<id> answers before the catalogue deploys it.
     assert {route["agent"]: route["models"] for route in table["routes"]} == {
-        "vibe": ["canonical"],
-        "vibe-study": ["canonical"],
-        "opencode-go": ["canonical"],
         "local": ["canonical", "local/*"],
         # Every free model, only as free/<model>, no paid fallback: never canonical.
         "free": ["free", "tier-free"],
-        # The tier keys hold the tier's name beside the groups its chain needs (litellm key_models).
-        "tier-vibe": ["tier-vibe", "vibe-tier", "opencode-go-tier", "paid"],
-        "tier-go-cheap": ["tier-go-cheap", "opencode-go-tier", "paid"],
-        "tier-review": ["free", "tier-review", "vibe-tier", "opencode-go-tier"],
-        # The dedicated paid key: the paid access group alone, for paid/<model> named by a caller.
-        "paid": ["paid"],
         "auto": ["public-repo", "free", "paid"],
         # The per-harness keys: the Vibe CLI reaches the plan accounts alone, OpenCode the account groups, never the
         # plan ones, and Hermes the general Mistral API groups and the local server.
@@ -1268,15 +1258,14 @@ def test_only_public_keys_reach_the_free_groups_and_never_canonical() -> None:
     routes = _litellm_table()["routes"]
     # auto/<model> holds a free/<model> copy first, so the auto key is a public key too.
     reach_free = sorted(r["agent"] for r in routes if _can_reach(routes, r["agent"], {"free"}))
-    assert reach_free == ["auto", "free", "tier-review"]
+    assert reach_free == ["auto", "free"]
     assert not _can_reach(routes, "free", {"canonical"})
-    for agent in ("vibe", "vibe-study", "opencode-go", "local"):
+    for agent in ("opencode", "vibe-cli", "hermes", "local"):
         assert not _can_reach(routes, agent, {"free"}), agent
-        assert _can_reach(routes, agent, {"canonical"}), agent
     secrets = json.loads((KIT_ROOT / "registry" / "generated" / "workstation-secrets.json").read_text())
     teams = [e["litellm"]["team"] for e in secrets if e.get("mint") == "litellm"]
     free_teams = sorted(t["team_alias"] for t in teams if "free" in t["models"])
-    assert free_teams == ["auto", "free", "tier-review"]
+    assert free_teams == ["auto", "free"]
 
 
 def test_no_key_or_team_holds_a_retired_free_group() -> None:
@@ -1289,6 +1278,22 @@ def test_no_key_or_team_holds_a_retired_free_group() -> None:
     assert {"LITELLM_OPENROUTER_KEY", "LITELLM_PUBLIC_KEY"} <= retired
 
 
+def test_the_old_route_and_tier_keys_are_retired_and_no_route_or_provider_names_them() -> None:
+    """The keys the per-harness keys replace stay in the table only as retired records, so setup removes them."""
+    gone = {
+        "LITELLM_VIBE_KEY", "LITELLM_VIBE_STUDY_KEY", "LITELLM_OPENCODE_GO_KEY", "LITELLM_PAID_KEY",
+        "LITELLM_TIER_VIBE_KEY", "LITELLM_TIER_GO_CHEAP_KEY", "LITELLM_TIER_REVIEW_KEY",
+    }
+    secrets = json.loads((KIT_ROOT / "registry" / "generated" / "workstation-secrets.json").read_text())
+    assert {e["env"]: e for e in secrets if e["env"] in gone} == {env: {"env": env, "retired": True} for env in gone}
+    harnesses = json.loads((KIT_ROOT / "registry" / "generated" / "litellm" / "harnesses.json").read_text())
+    named = {r["key_env"] for r in _litellm_table()["routes"]} | {r["key_env"] for r in harnesses["routes"]}
+    assert not gone & named
+    providers = {r["provider"] for r in harnesses["routes"]}
+    assert not {"litellm-vibe", "litellm-vibe-study", "litellm-tier-vibe", "litellm-tier-go-cheap"} & providers
+    assert {"litellm-paid", "litellm-opencode-go", "litellm-vibe-api", "litellm-vibe-cli"} <= providers
+
+
 def test_every_public_only_group_is_held_by_public_keys_only() -> None:
     routes = _litellm_table()["routes"]
     assert render_registry.LITELLM_PUBLIC_GROUPS == ("free",)
@@ -1296,7 +1301,7 @@ def test_every_public_only_group_is_held_by_public_keys_only() -> None:
         holds_public = bool(set(route["models"]) & set(render_registry.LITELLM_PUBLIC_GROUPS))
         assert holds_public == (route["data_scope"] == "public"), route["agent"]
     public = sorted(r["agent"] for r in routes if r["data_scope"] == "public")
-    assert public == ["auto", "free", "tier-review"]
+    assert public == ["auto", "free"]
 
 
 @pytest.mark.parametrize(
@@ -1304,8 +1309,7 @@ def test_every_public_only_group_is_held_by_public_keys_only() -> None:
 )
 def test_a_retired_free_group_is_refused_on_any_route(group: str) -> None:
     data = copy.deepcopy(_registry())
-    vibe = next(r for r in data["litellm"]["routes"] if r["agent"] == "vibe")
-    vibe["models"] = ["canonical", group]
+    _route(data, "vibe-cli")["models"] = ["paid", group]
     with pytest.raises(render_registry.RegistryError, match="is retired: a free model is reached only as free/<model>"):
         render_registry.validate(data)
 
@@ -1342,32 +1346,32 @@ def test_the_admin_token_script_makes_a_one_hour_management_key_and_no_agent_key
 @pytest.mark.parametrize(
     ("mutate", "message"),
     [
-        (lambda d: d["litellm"]["routes"][0].update(budget_eur=0), "positive number"),
-        (lambda d: d["litellm"]["routes"][0].update(budget_eur="255"), "positive number"),
-        (lambda d: d["litellm"]["routes"][0].update(budget_eur=1.234), "positive number"),
-        (lambda d: d["litellm"]["routes"][0].update(budget_duration=None), "budget_duration must be 30d"),
-        (lambda d: d["litellm"]["routes"][0].update(budget_duration="7d"), "budget_duration must be 30d"),
-        (lambda d: d["litellm"]["routes"][3].update(budget_duration="30d"), "budget_duration must be 30d"),
-        (lambda d: d["litellm"]["routes"][0].update(models=["vibe/*"]), "access group names"),
+        (lambda d: _route(d, "opencode").update(budget_eur=0), "positive number"),
+        (lambda d: _route(d, "opencode").update(budget_eur="255"), "positive number"),
+        (lambda d: _route(d, "opencode").update(budget_eur=1.234), "positive number"),
+        (lambda d: _route(d, "opencode").update(budget_eur=255, budget_duration=None), "budget_duration must be 30d"),
+        (lambda d: _route(d, "opencode").update(budget_eur=255, budget_duration="7d"), "budget_duration must be 30d"),
+        (lambda d: _route(d, "local").update(budget_duration="30d"), "budget_duration must be 30d"),
+        (lambda d: _route(d, "vibe-cli").update(models=["vibe/*"]), "access group names"),
         # Only an uncapped route may hold a wildcard, only its own, and never alone.
-        (lambda d: d["litellm"]["routes"][0].update(models=["canonical", "vibe/*"]), "access group names"),
-        (lambda d: d["litellm"]["routes"][3].update(models=["canonical", "vibe/*"]), "access group names"),
-        (lambda d: d["litellm"]["routes"][3].update(models=["local/*"]), "access group names"),
-        (lambda d: d["litellm"]["routes"][3].update(models=["canonical", "local/*", "local/*"]), "must not repeat"),
-        (lambda d: d["litellm"]["routes"][0].update(models=["*"]), "access group names"),
-        (lambda d: d["litellm"]["routes"][0].update(models=[]), "access group names"),
-        (lambda d: d["litellm"]["routes"][0].update(models=["canonical", "canonical"]), "must not repeat"),
-        (lambda d: d["litellm"]["routes"][0].update(data_scope="private"), "data_scope must be"),
-        (lambda d: d["litellm"]["routes"][0].update(models=["canonical", "free"]), "only a data_scope: public key"),
-        (lambda d: d["litellm"]["routes"][1].update(models=["free"]), "only a data_scope: public key"),
-        (lambda d: d["litellm"]["routes"][4].update(models=["canonical"]), "must hold a public-only group"),
-        (lambda d: d["litellm"]["routes"][0].update(data_scope="public"), "must hold a public-only group"),
-        (lambda d: d["litellm"]["routes"][3].update(budget_eur=-1), "positive number"),
-        (lambda d: d["litellm"]["routes"][1].update(agent="vibe"), "unique lower-case agent id"),
-        (lambda d: d["litellm"]["routes"][1].update(key_env="LITELLM_VIBE_KEY"), "unique variable name"),
-        (lambda d: d["litellm"]["routes"][0].update(key_env="NOT_A_SECRET"), "workstation secret"),
+        (lambda d: _route(d, "local").update(budget_eur=255, budget_duration="30d"), "access group names"),
+        (lambda d: _route(d, "local").update(models=["canonical", "vibe/*"]), "access group names"),
+        (lambda d: _route(d, "local").update(models=["local/*"]), "access group names"),
+        (lambda d: _route(d, "local").update(models=["canonical", "local/*", "local/*"]), "must not repeat"),
+        (lambda d: _route(d, "vibe-cli").update(models=["*"]), "access group names"),
+        (lambda d: _route(d, "vibe-cli").update(models=[]), "access group names"),
+        (lambda d: _route(d, "vibe-cli").update(models=["paid", "paid"]), "must not repeat"),
+        (lambda d: _route(d, "opencode").update(data_scope="private"), "data_scope must be"),
+        (lambda d: _route(d, "vibe-cli").update(models=["paid", "free"]), "only a data_scope: public key"),
+        (lambda d: _route(d, "vibe-cli").update(models=["free"]), "only a data_scope: public key"),
+        (lambda d: _route(d, "free").update(models=["paid"]), "must hold a public-only group"),
+        (lambda d: _route(d, "opencode").update(data_scope="public"), "must hold a public-only group"),
+        (lambda d: _route(d, "local").update(budget_eur=-1), "positive number"),
+        (lambda d: _route(d, "free").update(agent="local"), "unique lower-case agent id"),
+        (lambda d: _route(d, "free").update(key_env="LITELLM_LOCAL_KEY"), "unique variable name"),
+        (lambda d: _route(d, "local").update(key_env="NOT_A_SECRET"), "workstation secret"),
         (
-            lambda d: next(e for e in d["workstation_secrets"] if e["env"] == "LITELLM_VIBE_KEY").update(
+            lambda d: next(e for e in d["workstation_secrets"] if e["env"] == "LITELLM_LOCAL_KEY").update(
                 check="https://elsewhere.example/key/info"
             ),
             "must be checked with GET",
@@ -1396,7 +1400,9 @@ def _route(data: dict, agent: str) -> dict:
     ("mutate", "message"),
     [
         (lambda r: r.update(providers="go"), "providers must be a list"),
-        (lambda r: r.update(providers=["go"]), "name, step and optionally harnesses"),
+        (lambda r: r.update(providers=["go"]), "exactly one of step or group"),
+        (lambda r: r.update(providers=[{"name": "x", "step": "go", "group": "paid"}]), "exactly one of step or group"),
+        (lambda r: r.update(providers=[{"name": "x", "group": "anthropic"}]), "which the key does not hold"),
         (lambda r: r.update(providers=[{"name": "Go", "step": "go"}]), "unique lower-case name"),
         (lambda r: r.update(providers=[{"name": "opencode-go", "step": "nowhere"}]), "no proxy step"),
         (lambda r: r.update(providers=[{"name": "opencode-go", "step": "free-zen"}]), "no proxy step"),
@@ -1439,9 +1445,12 @@ def test_a_per_harness_key_gives_the_harnesses_the_providers_the_gateway_launche
     for provider, prefix in group.items():
         assert routes[provider]["models"], provider
         assert all(m["upstream"] == prefix + m["id"] for m in routes[provider]["models"]), provider
-    # A name taken over is written once, and the older keys' own providers stay.
+    # A name taken over is written once, and the providers of the other keys stay. The paid provider is an access
+    # group the OpenCode key holds, not a gateway step, so it is that key's and lists the paid/<model> groups.
     assert len(routes) == len(table["routes"])
-    assert {"litellm-vibe-study", "litellm-paid", "litellm-auto", "litellm-free", "litellm-local"} <= set(routes)
+    assert {"litellm-paid", "litellm-auto", "litellm-free", "litellm-local"} <= set(routes)
+    assert routes["litellm-paid"]["key_env"] == "LITELLM_OPENCODE_KEY"
+    assert all(m["id"].startswith("paid/") for m in routes["litellm-paid"]["models"])
     # Hermes names no provider yet.
     assert not [r for r in table["routes"] if r["key_env"] == "LITELLM_HERMES_KEY"]
 

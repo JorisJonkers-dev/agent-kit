@@ -356,7 +356,7 @@ impl LaunchWatch for Notes {
     }
 }
 
-const OPENCODE_ROUTE: &str = r#"{"provider":{"litellm-vibe":{"options":{"baseURL":"BASE"}}}}"#;
+const OPENCODE_ROUTE: &str = r#"{"provider":{"litellm-opencode-go":{"options":{"baseURL":"BASE"}}}}"#;
 
 /// The owner's OpenCode config path.
 const OWNER_CONFIG: &str = "/home/me/.config/opencode/opencode.json";
@@ -377,7 +377,7 @@ pub(super) fn sbx_env() -> HashMap<String, String> {
 
 pub(super) fn launch_request(client: RunClient, mode: Option<RunMode>) -> ClientRunRequest {
     let paths = LaunchPaths { export_dir: "/run/export".to_string(), prompt_path: "/run/prompt.md".to_string(), work_dir: "/run/work".to_string(), ..LaunchPaths::default() };
-    let launch = LaunchRequest { model: "glm-5.3".to_string(), time_limit_s: 900.0, max_price_usd: None, mode, provider: Some("litellm-vibe".to_string()), effort: None };
+    let launch = LaunchRequest { model: "glm-5.3".to_string(), time_limit_s: 900.0, max_price_usd: None, mode, provider: Some("litellm-opencode-go".to_string()), effort: None };
     ClientRunRequest { launch, binary: "pi".to_string(), client, prompt: "say ok".to_string(), paths, extras: RunExtras::default() }
 }
 
@@ -385,7 +385,7 @@ pub(super) fn launch_request(client: RunClient, mode: Option<RunMode>) -> Client
 pub(super) fn opencode_request(mode: Option<RunMode>) -> ClientRunRequest {
     let mut request = launch_request(RunClient::Opencode, mode);
     request.binary = "opencode".to_string();
-    request.launch.model = "litellm-vibe/glm-5.3".to_string();
+    request.launch.model = "litellm-opencode-go/glm-5.3".to_string();
     request.launch.provider = None;
     request
 }
@@ -455,7 +455,7 @@ fn a_read_only_opencode_run_creates_allows_execs_and_removes_its_sandbox_in_that
     assert!(calls[3].starts_with("curl -fsS https://hub.docker.com/v2/repositories/sbx/opencode-image/tags"), "{}", calls[3]);
     assert_eq!(calls[4], "sbx template ls --all --digests --json");
     // The key is read from the secret store outside the sandbox, and only its value goes in the env file.
-    assert_eq!(calls[5], "agent-kit-secret get LITELLM_VIBE_KEY");
+    assert_eq!(calls[5], "agent-kit-secret get LITELLM_OPENCODE_KEY");
     assert_eq!(calls[6], "sbx policy ls --json");
     assert!(calls[7].starts_with(&format!("sbx create --name {name} --no-input --pull missing -t {OPENCODE_IMAGE} shell /run/export /run/export.client-home /run/work:ro")), "{}", calls[7]);
     assert_eq!(calls[8], format!("sbx policy allow network --sandbox {name} host.docker.internal:4000,localhost:4000,packages.jorisjonkers.dev:443"));
@@ -463,7 +463,7 @@ fn a_read_only_opencode_run_creates_allows_execs_and_removes_its_sandbox_in_that
     // The client runs with its stdin open (the prompt), in the workdir; its variables come from the env file, never the arguments.
     let exec = format!("sbx exec -i -w /run/work --env-file /run/export.client-home/sbx.env {name} opencode ");
     assert!(calls[10].starts_with(&exec), "{}", calls[10]);
-    assert!(calls[10].contains("--model litellm-vibe/glm-5.3"), "{}", calls[10]);
+    assert!(calls[10].contains("--model litellm-opencode-go/glm-5.3"), "{}", calls[10]);
     assert!(!calls[10].contains("HOME") && !calls[10].contains("PATH=") && !calls[10].contains("value"), "{}", calls[10]);
     assert_eq!(calls[11], format!("sbx rm --force {name}"));
     let env_file = disk.files.lock().expect("files").get("/run/export.client-home/sbx.env").cloned().expect("the env file was written");
@@ -772,16 +772,16 @@ fn a_client_the_backend_does_not_run_and_an_sbx_call_that_did_not_run_are_named(
 #[test]
 fn an_opencode_keyed_run_reads_its_key_from_the_secret_store_and_allows_the_remote_route() {
     let disk = Disk::default();
-    disk.files.lock().expect("files").insert("/home/me/.config/opencode/opencode.json".to_string(), ROUTE_REMOTE.replace("litellm-x", "litellm-vibe"));
+    disk.files.lock().expect("files").insert("/home/me/.config/opencode/opencode.json".to_string(), ROUTE_REMOTE.replace("litellm-x", "litellm-opencode-go"));
     let sbx = Sbx::new(|args| if args.first() == Some(&"get") { answer("value\n", "", 0) } else { healthy(args) });
     let env = sbx_env();
     let mut request = launch_request(RunClient::Opencode, Some(RunMode::ReadOnly));
-    request.launch.model = "litellm-vibe/glm-5.3".to_string();
+    request.launch.model = "litellm-opencode-go/glm-5.3".to_string();
     request.launch.provider = None;
     let outcome = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&request).expect("a run");
     assert_eq!(outcome.result.stdout, "ok\n");
     let calls = sbx.calls();
-    assert!(calls.contains(&"agent-kit-secret get LITELLM_VIBE_KEY".to_string()), "{calls:?}");
+    assert!(calls.contains(&"agent-kit-secret get LITELLM_OPENCODE_KEY".to_string()), "{calls:?}");
     assert!(calls.iter().any(|call| call.starts_with("sbx policy allow network ") && call.ends_with(" litellm.example.com:443,packages.jorisjonkers.dev:443")), "{calls:?}");
 }
 
@@ -900,9 +900,9 @@ api_key_env_var = "MISTRAL_API_KEY"
 backend = "mistral"
 
 [[providers]]
-name = "litellm-vibe"
+name = "litellm-opencode-go"
 api_base = "http://localhost:4000/v1"
-api_key_env_var = "LITELLM_VIBE_KEY"
+api_key_env_var = "LITELLM_OPENCODE_KEY"
 backend = "generic"
 
 [[models]]
@@ -912,8 +912,8 @@ alias = "devstral-small"
 
 [[models]]
 name = "glm-5.3"
-provider = "litellm-vibe"
-alias = "litellm-vibe/glm-5.3"
+provider = "litellm-opencode-go"
+alias = "litellm-opencode-go/glm-5.3"
 "#;
 
 /// A Vibe launch as `launchers` builds it for a confined run: no wrapper, the key named by `--env`.
@@ -942,7 +942,7 @@ fn a_direct_mistral_vibe_launch_allows_api_mistral_ai_and_passes_its_key_by_name
 
 #[test]
 fn a_litellm_routed_vibe_launch_allows_the_proxy_by_both_loopback_names_and_a_config_without_models_goes_direct() {
-    let sbx = sbx_launch::translate(RunClient::Vibe, "mg-test", &confined_vibe("litellm-vibe/glm-5.3"), VIBE_CONFIG, &|_| Ok(String::new())).expect("a translation");
+    let sbx = sbx_launch::translate(RunClient::Vibe, "mg-test", &confined_vibe("litellm-opencode-go/glm-5.3"), VIBE_CONFIG, &|_| Ok(String::new())).expect("a translation");
     assert_eq!(sbx.allow, ["host.docker.internal:4000", "localhost:4000"]);
     let rewritten = sbx_launch::rewritten_config(RunClient::Vibe, VIBE_CONFIG).expect("a rewrite");
     assert!(rewritten.contains("api_base = \"http://host.docker.internal:4000/v1\"") && rewritten.contains("https://api.mistral.ai/v1"), "{rewritten}");
@@ -1132,8 +1132,8 @@ fn readiness_asks_sbx_only_when_sbx_is_the_backend() {
 #[test]
 fn a_litellm_routed_vibe_launch_gets_the_proxy_and_the_package_proxy_in_one_rule() {
     let mut request = launch_request(RunClient::Vibe, Some(RunMode::ReadOnly));
-    request.launch.model = "litellm-vibe/glm-5.3".to_string();
-    request.launch.provider = Some("litellm-vibe".to_string());
+    request.launch.model = "litellm-opencode-go/glm-5.3".to_string();
+    request.launch.provider = Some("litellm-opencode-go".to_string());
     request.paths.run_dir = Some("/run".to_string());
     let disk = Disk::default();
     disk.files.lock().expect("files").insert("/home/me/.vibe/config.toml".to_string(), VIBE_CONFIG.to_string());

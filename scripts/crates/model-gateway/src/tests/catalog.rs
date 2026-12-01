@@ -32,6 +32,14 @@ const CATALOGUE: &str = r#"{"updated_at":"2026-11-03T11:17:01Z","providers":{
   "claude-opus-5-5":{"modality":"chat","deployments":[{"route":"anthropic","upstream_id":"claude-opus-5-5","order":1}]},
   "claude-sonnet-5-5":{"modality":"chat","deployments":[{"route":"anthropic","upstream_id":"claude-sonnet-5-5","order":1}]}}}"#;
 
+/// The keys of the retired per-route layout, with the caps the budget pool lines read: the shipped registry holds no
+/// capped key now, so the tests that print a cap give the catalog this table instead.
+const CAPPED_ROUTES: &str = r#"{"routes":[{"agent":"vibe","key_env":"LITELLM_VIBE_KEY","budget_eur":255,"budget_duration":"30d"},{"agent":"opencode-go","key_env":"LITELLM_OPENCODE_GO_KEY","budget_eur":60,"budget_duration":"30d"}]}"#;
+
+fn use_capped_routes() {
+    crate::catalog::ROUTES_OVERRIDE.with(|text| *text.borrow_mut() = Some(CAPPED_ROUTES));
+}
+
 fn config() -> crate::config::GatewayConfig {
     let runtime = runtime(StubFiles::new(), StubGit::new(None, &[]), super::config::home_env("/home/someone"));
     crate::config_parse::load_config(&runtime).expect("the shipped defaults load")
@@ -209,6 +217,7 @@ fn a_route_is_named_by_the_provider_it_reaches() {
 
 #[test]
 fn the_table_has_a_line_per_model_then_its_deployments_clients_and_reason() {
+    use_capped_routes();
     let table = build(&gathered(Some(CATALOGUE), profiles()), &Filter::default()).to_table();
     assert!(table.starts_with("MODEL  "), "{table}");
     for expected in [
@@ -335,6 +344,7 @@ fn with_process(sandbox: &Sandbox, process: Budget) -> Runtime {
 
 #[test]
 fn a_deployment_names_the_pool_of_its_routes_key_and_the_pool_has_its_monthly_cap() {
+    use_capped_routes();
     let view = build(&gathered(Some(CATALOGUE), profiles()), &Filter::default());
     let glm = row(&view, "glm-5.3");
     assert_eq!(glm.deployments.iter().map(|d| d.pool.as_deref()).collect::<Vec<_>>(), [Some("LITELLM_VIBE_KEY"), Some("LITELLM_OPENCODE_GO_KEY")]);
@@ -379,6 +389,7 @@ fn spend_is_what_the_proxy_reports_and_unknown_when_it_cannot_be_asked() {
 
 #[test]
 fn the_command_reads_the_spend_of_a_capped_pool_only_and_prints_unknown_otherwise() {
+    use_capped_routes();
     let sandbox = Sandbox::new();
     let known = with_process(&sandbox, Budget { installed: true, reply: answered("  spend: 12.5\n", 0, false) });
     let table = cli(&known, &["catalog", "--route", "vibe"]);
@@ -431,7 +442,8 @@ fn a_provider_a_per_harness_key_names_reads_that_key_and_any_other_reads_its_rou
     // the shipped registry: a provider no route names falls back to the route of that name
     assert_eq!(crate::catalog::provider_key("opencode-go").as_deref(), Some("LITELLM_OPENCODE_KEY"));
     assert_eq!(crate::catalog::provider_key("vibe-cli").as_deref(), Some("LITELLM_VIBE_CLI_KEY"));
-    assert_eq!(crate::catalog::provider_key("vibe").as_deref(), Some("LITELLM_VIBE_KEY"));
-    assert_eq!(crate::catalog::provider_key("vibe-study").as_deref(), Some("LITELLM_VIBE_STUDY_KEY"));
+    assert_eq!(crate::catalog::provider_key("paid").as_deref(), Some("LITELLM_OPENCODE_KEY"));
+    assert_eq!(crate::catalog::provider_key("vibe"), None);
+    assert_eq!(crate::catalog::provider_key("vibe-study"), None);
     assert_eq!(crate::catalog::provider_key("nowhere"), None);
 }
