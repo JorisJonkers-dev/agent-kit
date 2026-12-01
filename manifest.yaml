@@ -227,7 +227,7 @@ critique:
       sha256: 33d8c9150eea9fb8d149a311577ba22cb7e51d5903fcd7e920e83d9af02437d2
       mode: "0644"
     - path: skills/workstation/critique/prompts/output-contract.md
-      sha256: 83742b2b571d74dd128adfa0f9abe8e22f8194c815f8582457e2bca59f64d5f1
+      sha256: 5a5e3240f8152b895a0161e4ee2ccc0a26ca271c378794ba354fe6c6e9cd6f56
       mode: "0644"
     - path: skills/workstation/critique/prompts/preamble.md
       sha256: f7da57e294e7012cb20088f2d18f7dda7398396d55119537bd0e56ca5d81aa19
@@ -257,7 +257,7 @@ critique:
       sha256: bc122179538ec40bf62d92d62d1ae8dd3df1506356c5055eb08d33df33bde8cf
       mode: "0644"
     - path: skills/workstation/critique/roles/gap-critic.md
-      sha256: 5dc713f70151c4aceec0b43b8a20e53c0085eb20915a8d1fb0ff5b5795410f65
+      sha256: a7d271582e8511925d98827824712efc80a3864e3064a9a04a285251c08c82c0
       mode: "0644"
     - path: skills/workstation/critique/roles/plan-critic.md
       sha256: 2039187bc9a82e3a98d8ba41dafb66c5ee29649119595a575928ed439ce4df5b
@@ -272,7 +272,7 @@ critique:
       sha256: fa4dceabc2764d7d2fcf4638b376f9444553764b674ce42aec3c295012dfd20a
       mode: "0644"
     - path: skills/workstation/critique/README.md
-      sha256: 88177fbf25d261710ad6b6a399e957ccdc297f212d749621749600530bf386f4
+      sha256: 8733bb4dbe821a1ef108703843040be5bd183613a80fbb6546217d39c0bdcbdb
       mode: "0644"
     - path: skills/workstation/critique/routing.json
       sha256: eb6efd5024485943173327a90f60ed5d8387ea065b440e5f34e8f2d87d4c466e
