@@ -202,3 +202,23 @@ fn render_issue_normalises_line_endings_in_comments() {
     };
     assert_eq!(render_issue(&issue), "# Bug\n\n## Comments\n\n### ann, now\n\na\nb\nc\n");
 }
+
+fn resolved(key: &str) -> crate::repository::Resolved {
+    crate::repository::Resolved { root: "/r".to_string(), common_dir: "/r/.git".to_string(), key: key.to_string() }
+}
+
+#[test]
+fn a_ticket_of_the_spec_repository_keeps_the_plain_packet_name() {
+    let issue = IssueReference { repository: "github.com/o/foundry".to_string(), number: 5.0 };
+    assert_eq!(crate::tracker_resolver::ticket_file_name(&resolved("github.com/o/foundry"), &issue), "issue-5.md");
+}
+
+#[test]
+fn tickets_of_other_repositories_with_one_number_get_distinct_packet_names() {
+    let here = resolved("github.com/o/foundry");
+    let own = IssueReference { repository: "github.com/o/foundry".to_string(), number: 5.0 };
+    let other = IssueReference { repository: "github.com/o/template-rust-vue".to_string(), number: 5.0 };
+    let name = crate::tracker_resolver::ticket_file_name(&here, &other);
+    assert_eq!(name, "o__template-rust-vue__issue-5.md");
+    assert_ne!(name, crate::tracker_resolver::ticket_file_name(&here, &own));
+}
