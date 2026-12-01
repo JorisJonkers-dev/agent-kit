@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.1.1](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.1.0...v7.1.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **critique:** lead tier-review with the measured critics and accept the moonshot family ([#1062](https://github.com/JorisJonkers-dev/agent-kit/issues/1062)) ([b3cfb7c](https://github.com/JorisJonkers-dev/agent-kit/commit/b3cfb7c0e7dccc0b219dca5f1b570c21ab3b0671))
+* **critique:** name cross-repository tickets apart in the packet and read suffixed story ids ([#1060](https://github.com/JorisJonkers-dev/agent-kit/issues/1060)) ([b60d9b2](https://github.com/JorisJonkers-dev/agent-kit/commit/b60d9b2ddd82937b41ebfa0bfaae3cf58c679fb2)), closes [#1058](https://github.com/JorisJonkers-dev/agent-kit/issues/1058)
+
 ## [7.1.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.0.0...v7.1.0) (2026-12-01)
 
 
