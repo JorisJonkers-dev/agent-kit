@@ -26,13 +26,16 @@ pub struct RefuterCandidate {
 /// run's depth, each slot's client followed by its fallbacks. A client named twice keeps its first place. A `nedap`
 /// repository's run (`work`) has only the stage's work slots, which have no fallbacks: no other client may see its
 /// code. A free-only run (`free`) has only the stage's free slots and their fallbacks, which routing holds to free
-/// clients: a refuter of a free run costs nothing either.
+/// clients: a refuter of a free run costs nothing either. Any other run takes the stage's `refuters` when it names
+/// some, and only those.
 pub fn refuter_candidates(routing: &Routing, stage: &str, work: bool, free: bool) -> Result<Vec<RefuterCandidate>, CritiqueError> {
     let routes = stage_routing(routing, stage)?;
     let slots: Vec<&RosterSlot> = if work {
         routes.work.iter().collect()
     } else if free {
         routes.free.iter().collect()
+    } else if !routes.refuters.is_empty() {
+        routes.refuters.iter().collect()
     } else {
         routes.base.iter().chain(routes.deep.iter()).collect()
     };

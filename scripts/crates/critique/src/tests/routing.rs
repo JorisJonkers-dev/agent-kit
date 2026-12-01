@@ -96,6 +96,23 @@ fn a_free_runs_refuters_are_its_free_slots_and_their_fallbacks_only() {
     assert_eq!(names(false), ["oc-paid"]);
 }
 
+#[test]
+fn a_stage_that_names_refuters_refutes_with_those_alone() {
+    let slot = |client: &str| format!(r#"{{"client":"{client}","role":"gap-critic","lenses":[],"max_price_usd":0.05,"time_limit_s":240}}"#);
+    let clients = r#""weak":{"kind":"opencode","model":"litellm-vibe-api/a","family":"mistral","data_scope":"any"},"strong":{"kind":"opencode","model":"litellm-opencode-go/b","family":"google","data_scope":"any"}"#;
+    let routing = |refuters: &str| {
+        let text = format!(r#"{{"version":1,"clients":{{{clients}}},"stages":{{"decisions":{{"distinct_families":true,"base":[{}]{refuters}}}}}}}"#, slot("weak"));
+        crate::routing::parse_routing(&parse(&text).expect("json")).map_err(|error| error.0)
+    };
+    let names = |routing: &crate::routing::Routing| {
+        crate::refute_round::refuter_candidates(routing, "decisions", false, false).expect("candidates").into_iter().map(|candidate| candidate.client).collect::<Vec<_>>()
+    };
+    assert_eq!(names(&routing("").expect("routing")), ["weak"]);
+    assert_eq!(names(&routing(&format!(r#","refuters":[{}]"#, slot("strong"))).expect("routing")), ["strong"]);
+    let unknown = routing(&format!(r#","refuters":[{}]"#, slot("nobody"))).expect("routing");
+    assert!(crate::refute_round::refuter_candidates(&unknown, "decisions", false, false).is_err());
+}
+
 const OPENCODE_GO: &str = r#"{"kind":"opencode","model":"litellm-opencode-go/glm-5.3-flash","family":"zhipu","data_scope":"any"}"#;
 const OPENCODE_FREE: &str = r#"{"kind":"opencode","model":"litellm-free/free/gemma-4-31b-it","family":"google","data_scope":"public","free":true}"#;
 const OPENCODE_ZEN: &str = r#"{"kind":"opencode","binary":"/bin/oc","model":"opencode/beam-free","family":"reflection","data_scope":"public","free":true}"#;

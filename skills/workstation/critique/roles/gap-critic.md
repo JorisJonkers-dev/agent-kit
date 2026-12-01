@@ -17,7 +17,16 @@ would have asked first, keeping to the decisions that bear on it. Find:
 - `contradiction`: two recorded decisions that cannot both hold for this
   feature.
 
-The check id is the category.
+The check id is the category. A lens below adds places to look, not new
+kinds of finding: whatever its bullet, a finding here is still an
+`unasked-question` or a `contradiction`, and its `check` names the lens
+bullet it came from.
+
+Work scenario first. For each candidate, write the `input` before the
+claim: the actors, the values and the order of events, then the point where
+the feature has to act and the decisions do not say how. If you cannot name
+that point, you have a worry, not a gap: drop it. A scenario that only
+restates the quote ("the decisions do not say X") is not a scenario.
 
 Write each `claim` as one question to the owner, answerable in a sentence or
 two ("When two widgets share a window, which one wins?"). Give two kinds of
@@ -39,6 +48,18 @@ Rate severity by what a wrong guess costs:
 - **major**: a builder would have to guess, and a reasonable guess could be
   wrong.
 - **minor**: any reasonable guess works, but the owner may care.
+
+Before you answer, check each finding once more: is the quote copied from
+the file, character for character (use the packet search tool rather than
+retyping it)? Does the scenario reach a moment the decisions leave open?
+Would the owner's one-sentence answer change what gets built? Drop any
+finding that fails one of these.
+
+Not gaps at this stage, unless the feature statement makes them something a
+user sees: API or event versioning, retry and dead-letter policy, signing or
+transport security, monitoring and alerting, schema migration, rate limits
+of third-party services. A builder settles those in the spec. Two findings
+that one answer would settle are one finding.
 
 Your scope is the branches that were never opened. A decision already
 recorded stands as made: when you disagree with one, leave it, and when its

@@ -250,6 +250,9 @@ pub struct StageRouting {
     pub free: Vec<RosterSlot>,
     /// The critics added at either depth when the artifact holds a decision record; only the decisions stage reads it.
     pub adr: Vec<RosterSlot>,
+    /// The clients a run that is neither work nor free refutes findings with, in order. Empty: the base slots, then the
+    /// deep slots, as they come. Named to keep a cheap critic that raises findings well from judging them.
+    pub refuters: Vec<RosterSlot>,
     /// What makes the stage go deep when the caller names no depth.
     pub depth_signals: DepthSignalsConfig,
     /// When a ticket is likely too big for one `/implement` context; only the tickets stage reads it.
@@ -319,10 +322,11 @@ fn read_stage_routing(stage: &Fields<'_>, name: &str, clients: &[(String, Critic
     let deep = only_open_clients(&optional_slots(stage, "deep")?, clients, &format!("stages.{name}.deep"))?;
     let work = only_work_clients(&optional_slots(stage, "work")?, clients, &format!("stages.{name}.work"))?;
     let free = only_free_clients(&optional_slots(stage, "free")?, clients, &format!("stages.{name}.free"))?;
+    let refuters = only_open_clients(&optional_slots(stage, "refuters")?, clients, &format!("stages.{name}.refuters"))?;
     let depth_signals = if stage.has("depth_signals") { read_depth_signals_config(&stage.object("depth_signals")?, name)? } else { no_depth_signals() };
     let distinct_families = stage.boolean("distinct_families")?;
     let ticket_size = if stage.has("ticket_size") { read_ticket_size(&stage.object("ticket_size")?)? } else { default_ticket_size() };
-    Ok(StageRouting { distinct_families, base, deep, work, free, adr, depth_signals, ticket_size })
+    Ok(StageRouting { distinct_families, base, deep, work, free, adr, refuters, depth_signals, ticket_size })
 }
 
 /// A stage's optional roster: the slots it names, or none when it names none.

@@ -24,7 +24,9 @@ Each finding has:
 - `claim`: the defect, in one or two sentences.
 - `evidence`: a list of items, each with a `kind` and a `value`. A `quote` is
   copied verbatim from one of the listed files and names that file in
-  `file`. An `input` is a concrete scenario, a `failing-test` a test that
+  `file`: copy it from the file or from a search result, never from memory,
+  and keep it short (one clause is enough). A quote the packet does not hold
+  rejects the whole finding. An `input` is a concrete scenario, a `failing-test` a test that
   would fail, a `trace` a step-by-step walk through the artifact.
 - `suggestion` (optional): the smallest change that fixes it.
 

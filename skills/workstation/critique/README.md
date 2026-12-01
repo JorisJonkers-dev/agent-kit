@@ -245,8 +245,13 @@ short (over 2000 lines or 50 KB). A low-risk change skips the review, and the sk
 logged.
 
 **Evidence decides.** A quote found in no packet file rejects its finding as
-fabricated. A finding with no checkable evidence is a hint, reported and
-never acted on. At `adr-review` every finding quotes a record under review,
+fabricated. The match ignores runs of white space, letter case, curly against
+straight quotation marks and dashes, and the marks a critic wraps a quote in;
+a quote may elide text with `...` when every piece occurs in one file in
+order. A finding with no checkable evidence is a hint, reported and
+never acted on. At `decisions` a finding needs a decision quote and a
+concrete scenario, and a `failure-mode` or `integration` finding from a gap
+critic's lens counts as an unasked question. At `adr-review` every finding quotes a record under review,
 a contradiction quotes two distinct files (records or references, never a
 fact), and wording with two readings gives both as an input. At the code stages a finding is accepted only on a failing
 test the orchestrator ran or a trace it walked.
@@ -372,7 +377,8 @@ After you rule on the findings and before any fix or question, the runner's
 Critical is the severity that counts: your verdict's `severity` override
 when it gives one, else the severity fan-out set.
 It is the first routed client of the stage, base before deep (each slot's
-client, then its fallbacks), whose family neither raised the finding nor is
+client, then its fallbacks), or, when the stage names `refuters` (roster
+slots, like `base`), the first of those alone, whose family neither raised the finding nor is
 yours, that the allowlist permits and that can run now. It runs with the
 `refuter` role, no lens, on the run's own packet; the finding goes in its
 prompt, never in the packet, so a quote of the finding is no evidence.
