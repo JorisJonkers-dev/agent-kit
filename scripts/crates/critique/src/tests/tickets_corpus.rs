@@ -96,3 +96,18 @@ fn tickets_corpus() {
         replay(index, case);
     }
 }
+
+#[test]
+fn a_story_id_with_a_letter_suffix_does_not_end_the_cited_list() {
+    let spec = "# Spec\n\n## User Stories\n\n31. one\n32. two\n34. three\n35. four\n";
+    let ticket = Ticket {
+        blocked_by: Vec::new(),
+        id: "#8".to_string(),
+        reference: "github.com/o/r#8".to_string(),
+        text: "Covers user stories 31, 31a, 32, 34 and 35.\n".to_string(),
+        title: "Claims".to_string(),
+    };
+    let check = check_tickets(spec, &[ticket]);
+    let summary = json::compact(&summarise_check(&check));
+    assert!(summary.contains("\"uncited_stories\":[]"), "{summary}");
+}

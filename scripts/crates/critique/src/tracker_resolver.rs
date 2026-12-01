@@ -120,10 +120,21 @@ fn github_ticket(runtime: &Runtime, repository: &Resolved, spec: &IssueReference
     let blocked_by = blockers.iter().map(|blocker| ticket_id(repository, &issue_at(repository, &blocker.url, blocker.number, &ticket.repository))).collect();
     let text = render_issue(&IssueText { body: read.body.clone(), comments: Vec::new(), title: read.title.clone() });
     Ok(TrackedTicket {
-        name: format!("issue-{}.md", number_text(ticket.number)),
+        name: ticket_file_name(repository, &ticket),
         open: read.state.as_deref() != Some("closed"),
         ticket: Ticket { blocked_by, id: ticket_id(repository, &ticket), reference: issue_reference(&ticket), text, title: read.title.clone() },
     })
+}
+
+/// The packet file of a ticket: `issue-<number>.md` for an issue of this repository, and the issue's repository
+/// before its number for any other, so sub-issues of several repositories with one number never share a file.
+pub(crate) fn ticket_file_name(repository: &Resolved, issue: &IssueReference) -> String {
+    if issue.repository == repository.key {
+        format!("issue-{}.md", number_text(issue.number))
+    } else {
+        let owner_repo = issue.repository.split_once('/').map_or(issue.repository.as_str(), |(_, rest)| rest);
+        format!("{}__issue-{}.md", owner_repo.replace('/', "__"), number_text(issue.number))
+    }
 }
 
 /// The issue a URL from gh names; one with no readable URL is taken to be in `repository`.

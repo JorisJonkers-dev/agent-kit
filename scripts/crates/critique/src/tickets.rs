@@ -366,7 +366,7 @@ const MAX_RANGE: f64 = 1000.0;
 /// story #3", outside code blocks. A range is expanded a story at a time from its low end; node's loop never ends
 /// where numbers above 2^53 make adding one change nothing, and this one ends.
 fn cited_stories(text: &str) -> Vec<f64> {
-    let story = r"#?\d+(?:\s*[-–]\s*#?\d+)?";
+    let story = r"#?\d+[a-z]?(?:\s*[-–]\s*#?\d+[a-z]?)?";
     let citation = pattern(&format!(r"\buser\s+stor(?:y|ies)\b[\s:*_]*({story}(?:\s*(?:,\s*(?:and\s+|or\s+)?|and\s+|or\s+|&\s*){story})*)"), "gi");
     let separator = pattern(r",|\band\b|\bor\b|&", "g");
     let joined: Vec<char> = prose(text).join("\n").chars().collect();
@@ -386,6 +386,10 @@ fn cited_stories(text: &str) -> Vec<f64> {
         }
         parts.push(list[from..].iter().collect());
         for part in parts {
+            // A story id with a letter suffix, such as "31a", names no numbered story: skip it, keep reading the list.
+            if part.trim().chars().last().is_some_and(|last| last.is_ascii_alphabetic()) {
+                continue;
+            }
             let numbers = digit_runs(&part);
             let Some(&low) = numbers.first() else { continue };
             let high = numbers.get(1).copied().unwrap_or(low);
