@@ -361,6 +361,7 @@ fn view_with(state: &str) -> RunView {
         retry: false,
         effort: None,
         chain: None,
+        batch: None,
     }
 }
 

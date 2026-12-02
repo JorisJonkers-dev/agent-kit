@@ -30,6 +30,13 @@
       ],
       "timeoutSeconds": 60
     },
+    "model-gateway": {
+      "command": "model-gateway",
+      "args": [
+        "mcp"
+      ],
+      "timeoutSeconds": 60
+    },
     "grimoire": {
       "command": "/bin/sh",
       "args": [

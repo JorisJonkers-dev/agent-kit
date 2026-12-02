@@ -102,6 +102,7 @@ pub fn require_supported_extras(client: RunClient, extras: &RunExtras) -> Result
     } else {
         None
     };
+    crate::gateway_mcp::refuse_attached(extras.mcp_servers.as_deref().unwrap_or_default())?;
     if let Some(web_tool) = web_tool {
         return Err(GatewayError::new(
             "extras-not-supported",
@@ -175,6 +176,10 @@ impl ClientRun<'_> {
         let discard = || home.iter().map(|home| home.dir.clone()).for_each(|dir| {
             let _ = self.files.remove(&dir);
         });
+        if let Err(error) = crate::gateway_mcp::refuse_env(&command.env) {
+            discard();
+            return Err(error.into());
+        }
         if backend == SandboxBackend::SbxDryRun {
             discard();
             return Err(dry_run(request.client.as_str(), &command).into());
@@ -433,7 +438,13 @@ impl ClientRun<'_> {
             (RunClient::Opencode, Some(command)) => self.allow_inner_check_in_opencode(&dir, command).map(|()| home),
             _ => Ok(home),
         });
-        made.map(Some).map_err(|message| GatewayError::new("unconfined", message))
+        let made = made.map_err(|message| GatewayError::new("unconfined", message))?;
+        // The gateway's own MCP server is never in a delegate's config: stripped from the copy, and the run refused if it is still named.
+        if let Err(error) = crate::gateway_mcp::prepare_home(self.files, &dir) {
+            let _ = self.files.remove(&dir);
+            return Err(error);
+        }
+        Ok(Some(made))
     }
 
     /// Lets an OpenCode run's config run the one inner check command.
@@ -448,7 +459,12 @@ impl ClientRun<'_> {
     /// The caller's extras as the launcher applies them, with the client's home servers resolved.
     fn extras_of(&self, request: &ClientRunRequest) -> Result<LaunchExtras, GatewayError> {
         let extras = &request.extras;
-        let home_servers = if extras.disable_home_mcp == Some(true) { home_mcp_servers(self.files, self.env)? } else { Vec::new() };
+        // The gateway's own server is already out of the run's copy of the home, so there is nothing to switch off for it.
+        let home_servers = if extras.disable_home_mcp == Some(true) {
+            home_mcp_servers(self.files, self.env)?.into_iter().filter(|name| !crate::gateway_mcp::names_gateway(name, "", &[])).collect()
+        } else {
+            Vec::new()
+        };
         Ok(LaunchExtras {
             agent: extras.agent.clone(),
             env: extras.env.clone().unwrap_or_default(),

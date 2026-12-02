@@ -253,8 +253,9 @@ watches a batch for what needs a person), --run and --workflow only those runs; 
 finishes, with --exit-when-done when every followed run has, else never. Event types: run.started,
 process.started, sandbox.started, diagnostic, heartbeat (every 15 s), stall, cancel, run.finished.
 
-mcp serves ps, status, logs and tail as a read-only MCP server on stdin and stdout, from the same run index
-and logs; setup registers it only when asked (AGENT_KIT_RUN_STATE_MCP=1). export sends the event logs as
+mcp serves the gateway as an MCP server on stdin and stdout (models, catalog, usage, run, batch, result, answer,
+cancel, workflow, worktrees_clean, ps, status, logs, tail); setup registers it for the owner's clients, never for
+a delegate. export sends the event logs as
 OpenTelemetry traces (OTLP over HTTP, JSON) to --endpoint, OTEL_EXPORTER_OTLP_TRACES_ENDPOINT or
 OTEL_EXPORTER_OTLP_ENDPOINT (with OTEL_EXPORTER_OTLP_HEADERS as headers), and appends the same request as one
 line to --file; the gen_ai.* attributes go out as the log holds them, message and tool text never does. It does

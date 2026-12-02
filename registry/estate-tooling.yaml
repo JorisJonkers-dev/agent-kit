@@ -2386,23 +2386,33 @@ mcp_servers:
       instances.gold-band.mcp_servers.code-nav and never in this file;
       setup appends them to the Claude and Codex registrations there.
 
-  - name: run-state
+  - name: model-gateway
     transport: stdio
-    purpose: Read-only state of the model gateway's runs (ps, status, logs, tail), from the same run index as the command line.
+    purpose: The model gateway as tools (models, catalog, usage, run, batch, result, answer, cancel, ps, status, logs, tail, workflow, worktrees_clean); runs start asynchronously and return ids.
     command: model-gateway
     args: ["mcp"]
     timeout: 60
-    # Opt-in: registered with Claude Code and Codex only on a setup run that sets AGENT_KIT_RUN_STATE_MCP=1, and
-    # taken away again by a run that does not. Never on Vibe, OpenCode, Antigravity or local Hermes, and never
-    # in a cloud session; the command line (`model-gateway ps`) is the default way to ask.
-    opt_in_env: AGENT_KIT_RUN_STATE_MCP
+    # Installed for the owner's interactive clients on the host, converged on every setup run and removed when
+    # retired. Never inside a delegate: the gateway strips this entry from every client config it prepares for a
+    # run (sbx and host-side) and refuses a run whose prepared config still names it (`gateway-mcp-in-sandbox`).
     surfaces: [workstation]
     cloud: false
     trust: local
     requires_binary: model-gateway
     note: >-
-      Writes nothing and opens no socket: it lists and reads the run index and event logs. Off by default so
-      that no tool definition costs tokens until a person wants agents to ask about runs themselves.
+      Starts and cancels runs, so it is for the owner's own clients only: a delegate that could call the gateway
+      could start runs of its own, escape the data policy and caps, and recurse. The model-gateway skill tells
+      agents to use these tools first and the command line as the fallback.
+
+  # Retired: the read-only server this replaced. Setup removes its registration from every surface.
+  - name: run-state
+    transport: stdio
+    purpose: Replaced by the model-gateway server.
+    command: model-gateway
+    args: ["mcp"]
+    surfaces: []
+    cloud: false
+    trust: local
 
   - name: github
     instances: [gold-band-personal]

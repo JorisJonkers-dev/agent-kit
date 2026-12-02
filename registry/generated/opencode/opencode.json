@@ -39,6 +39,14 @@
         ],
         "timeout": 60000
       },
+      "model-gateway": {
+        "type": "local",
+        "command": [
+          "model-gateway",
+          "mcp"
+        ],
+        "timeout": 60000
+      },
       "grimoire": {
         "type": "remote",
         "url": "https://grimoire.jorisjonkers.dev/mcp",

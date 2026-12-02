@@ -95,12 +95,27 @@ model-gateway gc [--days N] [--dry-run] [--json]
 session: the batch in the background, a filtered `tail -f` under Monitor, and
 what to read when a line needs a look.
 
-`mcp` serves `ps`, `status`, `logs` and `tail` as a read-only MCP server (newline-delimited
-JSON-RPC on stdin and stdout, no socket). It answers from the same run index and event logs, so
-its `ps` is the table `model-gateway ps` prints; `logs` and `tail` return at most the newest 200
-lines, and it has no tool that starts, changes or cancels a run. It is off unless setup registers
-it: `AGENT_KIT_RUN_STATE_MCP=1 installer/setup-workstation.sh` adds `run-state` to Claude Code and
-Codex, and a setup run without the variable removes it again.
+`mcp` serves the gateway as an MCP server (newline-delimited JSON-RPC on stdin and stdout, no socket),
+and is what an agent uses first. Its tools: `models`, `catalog` and `usage` (the documents of the
+commands of those names); `run` and `batch`, which start a detached gateway and return the run id or
+batch id within a second (the run is the command line's own run, in the same run index and event
+log; a refusal in its first moment, such as `policy-refused` or `cap-exceeded`, comes back as the
+error); `result`, the run's final `result.json` with its state (`starting`, `running`, `stalled`, `ok`,
+`failed`, `cancelled`, `lost`, or `refused` with the refusal), and for a batch id the batch's result
+once it ends and its runs while it goes; `answer`, only the final answer text, taken from the client's
+own output stream (Vibe, Claude Code, Codex, Antigravity, OpenCode, Hermes) and null while the run
+goes; `cancel`; `workflow` (`action` start, end or list); `worktrees_clean`; and the run state:
+`ps` and `status` filter by `workflow`, `state` and `batch` (a `status` with no run and a filter
+returns the matching runs and their count by state), and `logs` and `tail` return at most the newest
+200 lines. Every tool declares an input and an output schema and returns `structuredContent` beside
+its text. A run that belongs to a batch carries a `batch` event, which is what the `batch` filter reads.
+
+Setup installs the server: the `model-gateway` entry of `registry/estate-tooling.yaml` registers it with
+Claude Code and Codex and writes it into the other clients' generated files, every setup run converges
+it, and retiring the entry removes it. It is never inside a delegate: the gateway strips the entry from
+every client config it prepares for a run (an `sbx` sandbox or the host) and refuses the run with
+`gateway-mcp-in-sandbox` when a prepared config, an attached server or the environment still names it.
+`mcp` itself refuses to start where `AGENT_KIT_DELEGATION` is set.
 
 `export [--endpoint URL] [--file PATH] [--run RUN] [--workflow NAME]` sends the event logs as
 OpenTelemetry traces: one trace per run (the trace id is the run id's SHA-256, so exporting twice

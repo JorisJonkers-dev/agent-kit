@@ -420,7 +420,15 @@ impl RunCommand<'_> {
     }
 
     /// A fresh run id, and the run directory that run keeps its prompt, output and result in.
+    /// A caller that started this gateway to run one delegation names the id of the first run in `MODEL_GATEWAY_RUN_ID`
+    /// (the MCP server does, so it can answer with the id at once); a later attempt, whose directory is not free, takes a fresh one.
     pub fn allot(&self, root: Option<&str>, at_ms: i64) -> Result<(String, String), GatewayError> {
+        if let Some(named) = self.runtime.env.get(crate::mcp_spawn::RUN_ID_VARIABLE).filter(|id| crate::mcp_spawn::plain_id(id)) {
+            let run_dir = self.run_dir(root, named)?;
+            if !self.runtime.files.exists(&run_dir).unwrap_or(true) {
+                return Ok((run_dir, named.clone()));
+            }
+        }
         let id = run_id(at_ms, &crate::commands::random_suffix());
         let run_dir = self.run_dir(root, &id)?;
         Ok((run_dir, id))
@@ -536,6 +544,9 @@ impl RunCommand<'_> {
         }
         if let Some(effort) = input.effort.as_deref() {
             events.record("effort", Requested::of(&input.client, effort).to_json());
+        }
+        if let Some(tag) = &options.tag {
+            events.record("batch", json::object(vec![("batch_id", Value::str(&tag.batch_id)), ("delegation", Value::str(&tag.delegation))]));
         }
         if let Some(link) = &options.chain {
             for (kind, data) in &link.before {

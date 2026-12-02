@@ -25,6 +25,11 @@ mcp_servers:
     args: ["--root", "~/Projects/JorisJonkers-dev"]
     timeout: 60
 
+  model-gateway:
+    command: "model-gateway"
+    args: ["mcp"]
+    timeout: 60
+
   grimoire:
     url: "https://grimoire.jorisjonkers.dev/mcp"
     headers:

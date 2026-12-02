@@ -55,6 +55,7 @@ mod stall;
 mod tail;
 mod run_cancel;
 mod status_cli;
+mod gateway_mcp;
 mod mcp;
 mod otlp;
 mod chain;

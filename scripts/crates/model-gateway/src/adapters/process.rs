@@ -88,6 +88,25 @@ impl Process for SystemProcess {
         self.watch_with_grace(command, KILL_GRACE_MS, watch)
     }
 
+    fn spawn_detached(&self, command: &ProcessCommand, stdout: &str, stderr: &str) -> Result<u32, String> {
+        let open = |path: &str| std::fs::OpenOptions::new().create(true).append(true).open(path).map_err(|error| format!("open {path} {}", error_words(&error)));
+        let (sink, twin) = (open(stdout)?, open(stderr)?);
+        let mut launch = Command::new(&command.command);
+        launch.args(&command.args).env_clear().envs(&self.env).envs(&command.env).process_group(0);
+        if let Some(cwd) = &command.cwd {
+            launch.current_dir(cwd);
+        }
+        let child = launch.stdin(Stdio::null()).stdout(sink).stderr(twin).spawn().map_err(|error| format!("spawn {} {}", command.command, error_words(&error)))?;
+        let pid = child.id();
+        // The child is reaped by a thread of its own so it never lingers as a zombie while this server lives; it runs on
+        // if this server ends first.
+        std::thread::spawn(move || {
+            let mut child = child;
+            let _ = child.wait();
+        });
+        Ok(pid)
+    }
+
     fn is_alive(&self, pid: u32) -> bool {
         // SAFETY: signal 0 sends nothing; it only asks whether the process is there.
         unsafe { kill(pid as i32, 0) == 0 }
