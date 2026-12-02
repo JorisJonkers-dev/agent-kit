@@ -176,6 +176,7 @@ fn run_record(object: &Object) -> LedgerRecord {
         allowance_usd: number_member(object, "allowance_usd"),
         litellm_cost_usd: number_member(object, "litellm_cost_usd"),
         litellm_model_id: string_member(object, "litellm_model_id"),
+        detail: string_member(object, "detail"),
     }
 }
 

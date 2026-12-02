@@ -17,8 +17,8 @@
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"profile-refused\",\"message\":\"opencode:litellm-vibe/glm-5.3 is not allowed by profile cheap-research here: the profile and the data policy leave opencode:litellm-paid/paid/ministral-8b, opencode:litellm-paid/paid/mistral-small, opencode:litellm-paid/paid/glm-5.3-flash, opencode:litellm-paid/paid/qwen3.8-flash\"}\n",
-      "stderr": "model-gateway run: opencode:litellm-vibe/glm-5.3 is not allowed by profile cheap-research here: the profile and the data policy leave opencode:litellm-paid/paid/ministral-8b, opencode:litellm-paid/paid/mistral-small, opencode:litellm-paid/paid/glm-5.3-flash, opencode:litellm-paid/paid/qwen3.8-flash\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"profile-refused\",\"message\":\"opencode:litellm-vibe/glm-5.3 is not allowed by profile cheap-research here (it is not one of the profile's models). Refused: none. Would be allowed: opencode:litellm-paid/paid/ministral-8b, opencode:litellm-paid/paid/mistral-small, opencode:litellm-paid/paid/glm-5.3-flash, opencode:litellm-paid/paid/qwen3.8-flash\"}\n",
+      "stderr": "model-gateway run: opencode:litellm-vibe/glm-5.3 is not allowed by profile cheap-research here (it is not one of the profile's models). Refused: none. Would be allowed: opencode:litellm-paid/paid/ministral-8b, opencode:litellm-paid/paid/mistral-small, opencode:litellm-paid/paid/glm-5.3-flash, opencode:litellm-paid/paid/qwen3.8-flash\n",
       "files": {
         "home/": null,
         "work/": null,

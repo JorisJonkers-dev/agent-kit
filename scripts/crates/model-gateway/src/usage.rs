@@ -96,6 +96,9 @@ pub struct StandingRefusal {
     pub model: String,
     /// One line naming what the answer said, and when it said it ends.
     pub reason: String,
+    /// Whether the answer was a provider's refusal to serve the model until billing is set up: the run's line says so
+    /// (it keeps the plain-words detail only then), whatever its words are.
+    pub provider_refused: bool,
 }
 
 impl StandingRefusal {
@@ -351,6 +354,10 @@ fn state_of(ratio: f64, warning_ratio: f64) -> PlanState {
 /// the reset it named when it named one.
 pub fn refusal_reason(record: &LedgerRecord) -> String {
     let said = format!("{} at {}", record.reason.as_deref().unwrap_or("failed"), record.at);
+    let said = match &record.detail {
+        Some(detail) => format!("{said}: {detail}"),
+        None => said,
+    };
     match &record.unavailable_until {
         None => said,
         Some(until) => format!("{said}: unavailable until {until}"),
@@ -389,6 +396,7 @@ pub fn standing_refusals(records: &[&LedgerRecord], now_ms: i64) -> Vec<Standing
             client: record.client.clone(),
             model: record.model.clone(),
             reason: refusal_reason(record),
+            provider_refused: record.detail.is_some(),
         })
         .collect();
     refusals.sort_by_key(|refusal| timestamps::parse(&refusal.at).unwrap_or(i64::MIN));

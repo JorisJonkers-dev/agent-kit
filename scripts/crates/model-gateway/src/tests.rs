@@ -12,6 +12,7 @@ mod toml;
 mod usage;
 mod stores;
 mod commands;
+mod git_tamper;
 mod worktrees;
 mod run;
 mod effort;

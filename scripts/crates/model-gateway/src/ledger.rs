@@ -37,6 +37,9 @@ pub struct LedgerRecord {
     pub litellm_cost_usd: Option<f64>,
     /// The LiteLLM deployment that served the run (`<account>/<model>`).
     pub litellm_model_id: Option<String>,
+    /// What a refused run's client said, in plain words, when it is worth keeping beside the reason: a provider's own
+    /// refusal of a model (`model-unavailable`).
+    pub detail: Option<String>,
 }
 
 /// A metered run's estimate, held against the caps while it runs.

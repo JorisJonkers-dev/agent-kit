@@ -218,17 +218,31 @@ pub trait Git: Send + Sync {
     fn common_dir(&self, path: &str) -> Result<String, String>;
     /// A detached worktree of the repository's HEAD at `path`, which may be an empty directory already.
     fn add_worktree(&self, repo: &str, path: &str) -> Result<(), String>;
-    /// The git directory of `path`'s worktree as an absolute path, which sits outside the worktree itself.
+    /// The git directory of `path`'s worktree as its own `.git` names it, an absolute path outside the worktree. It is
+    /// the one a delegate's sandbox is given; the gateway's own git never runs against it.
     fn git_dir(&self, path: &str) -> Result<String, String>;
-    /// A worktree of `repo` at `path`, on a branch of its own named `branch`, created off `base`.
+    /// A worktree of `repo` at `path`, on a branch of its own named `branch`, created off `base`, which is resolved
+    /// to a commit once, before the delegate runs.
     fn create_worktree(&self, repo: &str, path: &str, branch: &str, base: &str) -> Result<(), String>;
     /// `git add -A`: everything in the worktree, staged.
     fn stage_all(&self, path: &str) -> Result<(), String>;
-    /// The files staged in `path`, against `base` when one is named, so a change committed on the worktree's
-    /// branch is listed too.
+    /// The files staged in `path`, against the commit the run's base named when the worktree was made (a worktree
+    /// the gateway did not make takes `base` as it is given), and the files its branch committed since.
     fn staged_files(&self, path: &str, base: Option<&str>) -> Result<Vec<String>, String>;
     /// Every worktree of `repo`, without the blocks git marks `prunable`: a worktree whose directory is gone.
     fn list_worktrees(&self, repo: &str) -> Result<Vec<String>, String>;
+    /// Records a checkout of `repo` the gateway only watches, as the repository's own registry of worktrees has
+    /// it, before a delegate runs; a `.git` that disagrees with the registry is refused. Every later `status` of
+    /// it runs against that record. The default does nothing, for the test doubles.
+    fn seal(&self, _repo: &str, _path: &str) -> Result<(), String> {
+        Ok(())
+    }
+    /// `Err` (starting `worktree-git-tampered`) when a worktree made by `create_worktree` or `add_worktree`, or
+    /// sealed by `seal`, no longer is what was recorded, and `Err` (`worktree-git-unrecorded`) for a path with no
+    /// record. It runs no git. The default passes, for the test doubles; the real git overrides it.
+    fn verify_worktree(&self, _path: &str) -> Result<(), String> {
+        Ok(())
+    }
     /// `git status --porcelain`, as git printed it.
     fn status(&self, path: &str) -> Result<String, String>;
     /// `git --exec-path`: where the `git` on `PATH` keeps its programs, which tells its install. A git that cannot
