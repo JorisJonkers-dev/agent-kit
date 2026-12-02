@@ -119,7 +119,7 @@ pub struct Check {
 /// The oldest client version the primary source says takes the declared levels of a model, where it names one.
 /// Claude Code's model configuration page: Opus 5.5 needs v2.1.280, Sonnet 5.5 v2.1.284 and Haiku 5.5 v2.1.293.
 pub fn min_version(client: &str, model: &str) -> Option<&'static str> {
-    match (client, model) {
+    match (crate::run::harness_of(client), model) {
         ("claude", "claude-opus-5-5") => Some("2.1.280"),
         ("claude", "claude-sonnet-5-5") => Some("2.1.284"),
         ("claude", "claude-haiku-5-5") => Some("2.1.293"),

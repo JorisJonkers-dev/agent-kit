@@ -141,6 +141,10 @@ impl ClientRun<'_> {
     /// `launch`, with what the client does reported to `watch` as it happens (a run's event log).
     pub fn launch_watched(&self, request: &ClientRunRequest, watch: &dyn LaunchWatch) -> Result<ClientRunOutcome, ClientRunError> {
         require_supported_extras(request.client, &request.extras)?;
+        // The kept state is removed and rewritten by the gateway: it is only ever the run's own `kept-home`.
+        if let Some(kept) = &request.extras.keep_home {
+            crate::kept_home::require_own(kept, request.paths.run_dir.as_deref())?;
+        }
         let mut image_warnings = Vec::new();
         let backend = SandboxBackend::select(self.env)?;
         if !backend.is_host() {
@@ -188,7 +192,7 @@ impl ClientRun<'_> {
             match self.sandboxed(request.client, Some(&request.launch), &command, &dir, &request.extras.network.clone().unwrap_or_default(), request.extras.network_allow.as_deref().unwrap_or_default()) {
                 Ok((mut sandboxed, warnings)) => {
                     image_warnings.extend(warnings);
-                    if request.client == RunClient::Claude && request.extras.keep_home.is_some() {
+                    if request.client.is_claude() && request.extras.keep_home.is_some() {
                         sandboxed.state = Some(join(&[&dir, crate::kept_home::CLAUDE_STATE]));
                     }
                     Some(sandboxed)
@@ -304,8 +308,11 @@ impl ClientRun<'_> {
     /// a log. A login whose `expiresAt` has passed is refused rather than handed in. `Ok(None)` where nothing is
     /// found: the launch then gets `--keychain` and the client asks for itself.
     fn credential_of(&self, request: &ClientRunRequest) -> Result<Option<(String, String)>, GatewayError> {
+        if request.client == RunClient::ClaudePersonal {
+            return self.personal_credential().map(Some);
+        }
         let (service, account, variable) = match request.client {
-            RunClient::Claude => ("Claude Code-credentials", self.env.get("USER").map_or("", String::as_str), "CLAUDE_CODE_OAUTH_TOKEN"),
+            RunClient::Claude => (crate::claude_accounts::WORK_SERVICE, self.env.get("USER").map_or("", String::as_str), "CLAUDE_CODE_OAUTH_TOKEN"),
             RunClient::Vibe => ("ai.mistral.vibe", "MISTRAL_API_KEY", "MISTRAL_API_KEY"),
             _ => return Ok(None),
         };
@@ -314,12 +321,13 @@ impl ClientRun<'_> {
             return Ok(keychain.map(|text| (variable.to_string(), text)));
         }
         if let Some(text) = keychain {
-            return Ok(self.claude_login(&text, "the keychain item")?.map(|token| (variable.to_string(), token)));
+            return Ok(self.claude_login(&text, "the keychain item", "claude")?.map(|token| (variable.to_string(), token)));
         }
         if let Some(token) = self.env.get(variable).filter(|token| !token.trim().is_empty()) {
             return Ok(Some((variable.to_string(), token.trim().to_string())));
         }
-        let config_dir = match self.env.get("CLAUDE_CONFIG_DIR").filter(|dir| !dir.is_empty()) {
+        // A config directory that is the personal profile's is not the work account's: it is never read for `claude`.
+        let config_dir = match self.env.get("CLAUDE_CONFIG_DIR").filter(|dir| !dir.is_empty() && !crate::claude_accounts::is_personal_dir(self.env, dir)) {
             Some(dir) => dir.clone(),
             None => match self.env.get("HOME").filter(|home| !home.is_empty()) {
                 Some(home) => join(&[home, ".claude"]),
@@ -329,7 +337,35 @@ impl ClientRun<'_> {
         let Ok(text) = self.files.read_text(&join(&[&config_dir, ".credentials.json"])) else {
             return Ok(None);
         };
-        Ok(self.claude_login(&text, "the credentials file")?.map(|token| (variable.to_string(), token)))
+        Ok(self.claude_login(&text, "the credentials file", "claude")?.map(|token| (variable.to_string(), token)))
+    }
+
+    /// The personal account's login, from its own profile only: the keychain item named after `~/.claude-personal`,
+    /// else `~/.claude-personal/.credentials.json`. The work account's keychain item, `CLAUDE_CODE_OAUTH_TOKEN` and
+    /// `~/.claude` are never read for it, and with no login of its own the launch is refused: the client would
+    /// otherwise ask the keychain itself and find the work account's.
+    fn personal_credential(&self) -> Result<(String, String), GatewayError> {
+        let variable = "CLAUDE_CODE_OAUTH_TOKEN";
+        let Some(dir) = crate::claude_accounts::personal_dir(self.env) else {
+            return Err(GatewayError::new("credential-missing", "claude-personal: HOME is not set, so the personal profile's login cannot be found"));
+        };
+        let user = self.env.get("USER").map_or("", String::as_str);
+        if !user.is_empty() {
+            if let Some(text) = self.keychain_item(&crate::claude_accounts::keychain_service(&dir), user) {
+                if let Some(token) = self.claude_login(&text, "the personal profile's keychain item", "claude-personal")? {
+                    return Ok((variable.to_string(), token));
+                }
+            }
+        }
+        if let Ok(text) = self.files.read_text(&join(&[&dir, ".credentials.json"])) {
+            if let Some(token) = self.claude_login(&text, "the personal profile's credentials file", "claude-personal")? {
+                return Ok((variable.to_string(), token));
+            }
+        }
+        Err(GatewayError::new(
+            "credential-missing",
+            "claude-personal: the personal profile has no login of its own (sign in with `claude-personal`); the work account's login is never used for it",
+        ))
     }
 
     /// The text of one keychain item, or `None` where `security` has none or cannot be run.
@@ -341,7 +377,7 @@ impl ClientRun<'_> {
 
     /// The access token of a Claude Code login (`{"claudeAiOauth":{"accessToken":..,"expiresAt":ms}}`): `None` when the
     /// text holds none, a refusal when its `expiresAt` has passed. The message never holds the token.
-    fn claude_login(&self, text: &str, source: &str) -> Result<Option<String>, GatewayError> {
+    fn claude_login(&self, text: &str, source: &str, client: &str) -> Result<Option<String>, GatewayError> {
         let Some(login) = json::parse(text).ok().and_then(|value| value.as_object()?.get("claudeAiOauth")?.as_object().cloned()) else {
             return Ok(None);
         };
@@ -356,7 +392,7 @@ impl ClientRun<'_> {
         match expired {
             Some(why) => Err(GatewayError::new(
                 "credential-expired",
-                format!("claude: the subscription login in {source} {why}; sign in again with `claude` (or set CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`) before a claude launch"),
+                format!("{client}: the subscription login in {source} {why}; sign in again with `{client}`{} before a {client} launch", if client == "claude" { " (or set CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`)" } else { "" }),
             )),
             None => Ok(Some(token.to_string())),
         }
@@ -371,7 +407,7 @@ impl ClientRun<'_> {
         let gemini = |name: &str| join(&[owner_home, ".gemini", name]);
         let (keychain, preferences, own, env) = match client {
             // Its subscription login is in the keychain, which a `security` call under `USER` finds.
-            RunClient::Claude => (true, false, Vec::new(), vec!["USER".to_string(), "LOGNAME".to_string()]),
+            RunClient::Claude | RunClient::ClaudePersonal => (true, false, Vec::new(), vec!["USER".to_string(), "LOGNAME".to_string()]),
             // Its login is in the keychain, and its state in two directories of the owner's `~/.gemini`.
             RunClient::Agy => (true, false, vec![gemini("antigravity-cli"), gemini("config")], Vec::new()),
             RunClient::Codex => (true, true, Vec::new(), Vec::new()),
@@ -431,7 +467,7 @@ impl ClientRun<'_> {
             RunClient::Hermes => prepare_hermes(self.files, self.env, request.launch.provider.as_deref().unwrap_or("undefined"), &dir),
             RunClient::Codex => prepare_codex(self.files, self.env, &dir),
             RunClient::Vibe => prepare_vibe(self.files, self.env, &dir),
-            RunClient::Claude => prepare_tmp(self.files, "claude", &dir, Some("CLAUDE_CODE_TMPDIR")),
+            RunClient::Claude | RunClient::ClaudePersonal => prepare_tmp(self.files, "claude", &dir, Some("CLAUDE_CODE_TMPDIR")),
             _ => prepare_tmp(self.files, request.client.as_str(), &dir, None),
         };
         made.map(Some).map_err(|message| GatewayError::new("unconfined", message))

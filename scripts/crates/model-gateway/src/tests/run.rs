@@ -99,9 +99,9 @@ fn refuses_a_call_that_names_no_workflow() {
 #[test]
 fn refuses_a_client_or_a_mode_a_later_ticket_builds() {
     assert_eq!(code(r#"{"client":"gemini"}"#), "not-supported-yet");
-    assert_eq!(message(r#"{"client":"gemini"}"#), "only vibe, agy, claude, opencode, hermes, codex can run a delegation, not \"gemini\"");
-    assert_eq!(message(r#"{"client":null}"#), "only vibe, agy, claude, opencode, hermes, codex can run a delegation, not missing");
-    assert_eq!(message(r#"{"client":{"a":[1]}}"#), "only vibe, agy, claude, opencode, hermes, codex can run a delegation, not {\"a\":[1]}");
+    assert_eq!(message(r#"{"client":"gemini"}"#), "only vibe, agy, claude, opencode, hermes, codex, claude-personal can run a delegation, not \"gemini\"");
+    assert_eq!(message(r#"{"client":null}"#), "only vibe, agy, claude, opencode, hermes, codex, claude-personal can run a delegation, not missing");
+    assert_eq!(message(r#"{"client":{"a":[1]}}"#), "only vibe, agy, claude, opencode, hermes, codex, claude-personal can run a delegation, not {\"a\":[1]}");
     assert_eq!(code(r#"{"mode":"writing"}"#), "not-supported-yet");
     assert_eq!(message(r#"{"mode":null}"#), "only read-only and write runs are supported, not missing");
     assert_eq!(message(r#"{"mode":7}"#), "only read-only and write runs are supported, not 7");

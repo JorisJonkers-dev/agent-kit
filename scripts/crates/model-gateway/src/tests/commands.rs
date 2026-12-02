@@ -139,3 +139,19 @@ fn models_with_no_arguments_is_models_with_an_empty_object_and_free_alone_filter
     assert_eq!(refused.exit_code, 1);
     assert!(refused.stdout.contains("models takes one of --json '<object>' or --input <file>, or no arguments"), "{}", refused.stdout);
 }
+
+#[test]
+fn claude_personal_is_available_only_when_claude_is_installed_and_the_personal_profile_has_a_login_of_its_own() {
+    use crate::claude_accounts::{available, personal_dir};
+    let machine = super::machine::Machine::new(crate::SHIPPED_DEFAULTS);
+    machine.process.install("claude");
+    let (process, files, env) = (machine.runtime.process.as_ref(), machine.runtime.files.as_ref(), &machine.runtime.env);
+    assert!(available(process, files, env, "claude", "claude"));
+    // No login of the personal profile: the work account's login does not make the personal client available.
+    machine.write_at(&format!("{}/.claude/.credentials.json", env["HOME"]), r#"{"claudeAiOauth":{"accessToken":"work"}}"#);
+    assert!(!available(process, files, env, "claude-personal", "claude"));
+    machine.write_at(&format!("{}/.credentials.json", personal_dir(env).expect("a home")), r#"{"claudeAiOauth":{"accessToken":"personal"}}"#);
+    assert!(available(process, files, env, "claude-personal", "claude"));
+    // Not installed: neither.
+    assert!(!available(process, files, env, "claude-personal", "claude-not-here"));
+}

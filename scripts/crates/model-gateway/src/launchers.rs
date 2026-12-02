@@ -214,7 +214,7 @@ pub fn launcher(client: RunClient) -> &'static ClientLauncher {
     match client {
         RunClient::Vibe => &VIBE,
         RunClient::Agy => &AGY,
-        RunClient::Claude => &CLAUDE,
+        RunClient::Claude | RunClient::ClaudePersonal => &CLAUDE,
         RunClient::Opencode => &OPENCODE,
         RunClient::Hermes => &HERMES,
         RunClient::Codex => &CODEX,

@@ -176,7 +176,7 @@ pub fn gather(input: &Object, runtime: &Runtime, free_only: bool, read_catalogue
     let config = load_config(runtime)?;
     let mut installed = BTreeSet::new();
     for (id, client) in &config.clients {
-        if runtime.process.resolve(&client.binary).is_some() {
+        if crate::claude_accounts::available(runtime.process.as_ref(), runtime.files.as_ref(), &runtime.env, id, &client.binary) {
             installed.insert(id.clone());
         }
     }

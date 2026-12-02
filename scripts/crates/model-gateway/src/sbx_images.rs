@@ -45,7 +45,7 @@ pub const IMAGES: [Image; 5] = [
 
 /// The image of a client the gateway knows, enabled or not.
 pub fn image_of(client: &str) -> Option<&'static Image> {
-    IMAGES.iter().find(|image| image.client == client)
+    IMAGES.iter().find(|image| image.client == crate::run::harness_of(client))
 }
 
 /// The tag a client runs, with the digest it is pinned by and the moment the registry was asked.

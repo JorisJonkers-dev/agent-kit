@@ -128,7 +128,7 @@ impl Repair {
 /// Whether a client can continue the session of an earlier launch (`claude --resume`, `codex exec resume`,
 /// `opencode run --session`). Vibe, Antigravity and Hermes cannot: a repair on them is a new session.
 pub fn can_resume(client: RunClient) -> bool {
-    matches!(client, RunClient::Claude | RunClient::Codex | RunClient::Opencode)
+    matches!(client, RunClient::Claude | RunClient::ClaudePersonal | RunClient::Codex | RunClient::Opencode)
 }
 
 /// What a client prints when it is asked to continue a session it does not have.

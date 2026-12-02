@@ -120,11 +120,22 @@ included. Kept are Claude Code's `~/.claude/projects` (copied out of the
 sandbox before it is removed and back in after the next is made), Codex's
 `sessions`, OpenCode's data directory and Vibe's session log. Credentials
 (`.credentials.json`, `auth.json`, anything named a token, a key or a secret)
-are never kept: they come from the normal launch path every round. Keeping
-and restoring never follow a symlink: a link inside a client's session
-directory is skipped (copied as nothing), and a path that leads out of the
-home or the kept directory is refused with a warning, so a planted link cannot
-pull a file from outside into the kept state or write one through it. The kept
+are never kept: they come from the normal launch path every round. Each
+step of a ladder keeps its own sessions in its own run directory, never shared
+with another step, so nothing one model or account wrote is restored for
+another. Keeping and restoring copy only regular files and directories: they
+never follow a symlink. A link, device or fifo inside a client's
+session directory is skipped (copied as nothing), a tree of more than 20,000
+files or 512 MiB is refused, and a path that leads out of the home or the kept
+directory is refused with a warning, so a planted link cannot pull a file from
+outside into the kept state (a link to `/dev/zero` fills nothing) or write one
+through it. On the sbx backend Claude Code's sessions are copied with `cp -RP`
+and everything that is not a file or directory is deleted after the copy, and
+nothing is copied out of a sandbox whose client never started. The kept directory
+must be the run's own `kept-home` (anything else is refused), credentials are
+recognised by name (`.credentials.json`, `auth.json`, `.netrc`, `id_rsa*`,
+`id_ed25519*`, `id_ecdsa*`, `.env`, `.env.*`, `*.p12`, `*.pem`, `*.key`, anything
+named token, secret or credential) and removing one is a `warnings` entry. The kept
 state is deleted when the run ends, whatever it came to; only a run that can
 go on after a round (a repair) keeps any. A gateway that died leaves it behind:
 `workflow end` and `worktrees clean` remove the `kept-home` of the workflow's
@@ -163,8 +174,10 @@ ignored.
   refused up front, before any step is checked or launched
   (`claude-account-required`). `account` on the run names one account for every
   Claude step that names none; the gateway never picks one. A client this
-  machine's gateway does not know (`claude-personal` where no such client is
-  set up) refuses its step like any other.
+  machine's gateway does not know, or whose login is missing (`claude-personal`
+  lists only while the personal profile has a login of its own: sandbox.md),
+  refuses its step like any other. Each account's steps use only that account's
+  login, and nothing moves a step from one to the other.
 - **Start point.** `start_at` and `stop_at` name a step by its place (from 1),
   its `client:model` or its model id. Without `start_at` the gateway starts at
   the first step the run may use whose catalogue tier is at least the task's

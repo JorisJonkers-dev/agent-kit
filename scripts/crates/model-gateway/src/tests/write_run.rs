@@ -1793,3 +1793,55 @@ fn a_session_the_client_refused_is_not_offered_again_and_a_new_session_round_nam
     let log = events_of(&write, &result);
     assert!(log.contains(r#""via":"new-session""#) && !log.contains(r#""via":"new-session","session_id":"S1""#) && !log.contains(r#""session_id":"S1","via":"new-session""#), "{log}");
 }
+
+/// The shipped `claude-personal` client and its models, which this machine's test defaults do not state.
+fn personal_client(write: &WriteMachine) {
+    write.machine.write_override(r#"{"clients":{"claude-personal":{"binary":"claude","cost_class":"subsidised","model_source":"declared"}},"models":[{"client":"claude-personal","family":"anthropic","model":"claude-sonnet-5-5","notes":"n","tier":"hard"}]}"#);
+}
+
+const PERSONAL_STEPS: &str = r#"["claude:claude-haiku-5-5","claude-personal:claude-sonnet-5-5"]"#;
+
+#[test]
+fn a_claude_personal_step_runs_with_the_personal_login_and_the_work_step_before_it_does_not_get_it() {
+    let write = machine();
+    personal_client(&write);
+    let home = format!("{}/home/.claude-personal", write.machine.sandbox.text());
+    std::fs::create_dir_all(&home).expect("the personal profile");
+    std::fs::write(format!("{home}/.credentials.json"), r#"{"claudeAiOauth":{"accessToken":"personal-token-for-the-test"}}"#).expect("its login");
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(1, "error: broken\n", ""));
+    write.process.queue("sh", exited(0, "ok\n", ""));
+
+    let result = write.run(&laddered(PERSONAL_STEPS, "")).expect("a result");
+
+    assert_eq!((text(&result, "status"), member(&result, "reason")), ("ok", None), "{}", crate::json::compact(&result));
+    let steps = steps_of(&result);
+    assert_eq!((text(steps[0], "client"), text(steps[0], "account")), ("claude", "claude"));
+    assert_eq!((text(steps[1], "client"), text(steps[1], "account"), text(steps[1], "status")), ("claude-personal", "claude-personal", "passed"));
+    let launches = write.process.launches();
+    assert_eq!(launches.len(), 2);
+    assert_eq!(launches[1].env.get("CLAUDE_CODE_OAUTH_TOKEN").map(String::as_str), Some("personal-token-for-the-test"));
+    assert_eq!(launches[0].env.get("CLAUDE_CODE_OAUTH_TOKEN"), None);
+    // The result's tokens use the same names as every other result.
+    let tokens = member(&result, "tokens").expect("tokens");
+    assert!(member(tokens, "cached").is_some() && member(tokens, "cached_input").is_none());
+}
+
+#[test]
+fn a_claude_personal_step_with_no_login_of_its_own_fails_with_its_reason_and_is_never_run_as_the_work_account() {
+    let write = machine();
+    personal_client(&write);
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(1, "error: broken\n", ""));
+
+    let result = write.run(&laddered(PERSONAL_STEPS, "")).expect("a result");
+
+    assert_eq!(text(&result, "status"), "failed");
+    let steps = steps_of(&result);
+    assert_eq!(text(steps[1], "client"), "claude-personal");
+    assert_ne!(text(steps[1], "status"), "skipped");
+    assert!(format!("{:?}", member(steps[1], "reason")).contains("claude-personal"), "{:?}", steps[1]);
+    // Only the work step launched a client.
+    assert_eq!(write.process.launches().len(), 1);
+}

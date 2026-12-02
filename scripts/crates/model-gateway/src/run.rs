@@ -28,8 +28,21 @@ impl RunMode {
     }
 }
 
-/// The clients a delegation can be handed to: Vibe, Antigravity, Claude Code, OpenCode, Hermes and Codex.
-pub const RUN_CLIENTS: [&str; 6] = ["vibe", "agy", "claude", "opencode", "hermes", "codex"];
+/// The clients a delegation can be handed to: Vibe, Antigravity, Claude Code, OpenCode, Hermes, Codex, and
+/// `claude-personal`, which is Claude Code billed to the personal account (its own login, never the work account's).
+pub const RUN_CLIENTS: [&str; 7] = ["vibe", "agy", "claude", "opencode", "hermes", "codex", "claude-personal"];
+
+/// The client id of Claude Code on the personal account: the same harness as `claude`, another account.
+pub const CLAUDE_PERSONAL: &str = "claude-personal";
+
+/// The harness a client id runs through: `claude-personal` is Claude Code like `claude`; every other id is its own.
+pub fn harness_of(client: &str) -> &str {
+    if client == CLAUDE_PERSONAL {
+        "claude"
+    } else {
+        client
+    }
+}
 
 /// The launcher a client id runs through: one of `RUN_CLIENTS`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,14 +53,30 @@ pub enum RunClient {
     Opencode,
     Hermes,
     Codex,
+    /// Claude Code on the personal account.
+    ClaudePersonal,
 }
 
 impl RunClient {
     /// Every client a run can be handed to.
-    pub const ALL: [RunClient; 6] = [RunClient::Vibe, RunClient::Agy, RunClient::Claude, RunClient::Opencode, RunClient::Hermes, RunClient::Codex];
+    pub const ALL: [RunClient; 7] = [RunClient::Vibe, RunClient::Agy, RunClient::Claude, RunClient::Opencode, RunClient::Hermes, RunClient::Codex, RunClient::ClaudePersonal];
 
     pub fn as_str(self) -> &'static str {
         RUN_CLIENTS[self as usize]
+    }
+
+    /// The client whose launcher, recipe and image this one uses: `claude-personal` runs as `claude`.
+    pub fn harness(self) -> RunClient {
+        if self == RunClient::ClaudePersonal {
+            RunClient::Claude
+        } else {
+            self
+        }
+    }
+
+    /// Whether this is Claude Code, on either account.
+    pub fn is_claude(self) -> bool {
+        self.harness() == RunClient::Claude
     }
 
     /// The launcher a client id runs through; `None` when no run can launch it.

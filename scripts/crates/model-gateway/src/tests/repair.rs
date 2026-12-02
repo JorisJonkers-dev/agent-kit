@@ -46,9 +46,9 @@ fn the_backoff_doubles_up_to_its_longest() {
 #[test]
 fn only_the_clients_that_can_continue_a_session_resume() {
     let resumable: Vec<&str> = RunClient::ALL.into_iter().filter(|client| can_resume(*client)).map(RunClient::as_str).collect();
-    assert_eq!(resumable, vec!["claude", "opencode", "codex"]);
+    assert_eq!(resumable, vec!["claude", "opencode", "codex", "claude-personal"]);
     assert!(!can_resume(RunClient::Vibe) && !can_resume(RunClient::Agy) && !can_resume(RunClient::Hermes));
-    assert_eq!(resumable.len(), 3);
+    assert_eq!(resumable.len(), 4);
 }
 
 #[test]
