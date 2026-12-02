@@ -47,6 +47,8 @@ struct GitState {
     /// The staged diff the fake git prints.
     diff: Option<Result<String, String>>,
     stage: Option<Result<(), String>>,
+    /// The answers of the first stagings, before the steady one.
+    stage_first: VecDeque<Result<(), String>>,
     staged: Option<Result<Vec<String>, String>>,
     remove: Option<Result<(), String>>,
     branch: Option<Result<(), String>>,
@@ -133,6 +135,9 @@ impl Git for FakeGit {
     fn stage_all(&self, path: &str) -> Result<(), String> {
         let mut state = self.state.lock().expect("the git state");
         state.calls.push(format!("stage {path}"));
+        if let Some(first) = state.stage_first.pop_front() {
+            return first;
+        }
         state.stage.clone().unwrap_or(Ok(()))
     }
 
@@ -338,6 +343,9 @@ impl Files for RefusingFiles {
     }
     fn copy_tree(&self, from: &str, to: &str) -> Result<(), FsError> {
         self.inner.copy_tree(from, to)
+    }
+    fn copy_tree_confined(&self, from: &str, from_root: &str, to: &str, to_root: &str) -> Result<(), FsError> {
+        self.inner.copy_tree_confined(from, from_root, to, to_root)
     }
     fn list_dir(&self, path: &str) -> Result<Vec<String>, FsError> {
         self.inner.list_dir(path)
@@ -1671,4 +1679,117 @@ fn the_warnings_of_every_round_reach_the_result() {
         other => panic!("{other:?}"),
     };
     assert_eq!(warnings.iter().filter(|line| line.contains("client-home") && line.contains("was not removed")).count(), 2, "{warnings:?}");
+}
+
+// The loop's limits and the wording of a refused session.
+
+#[test]
+fn the_rounds_of_an_attempt_stop_when_their_total_time_is_used_up() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(1, "error: still broken\n", ""));
+    // The first round takes all but half a second of the one hour the rounds have in all.
+    write.process.jump_to(now_ms() + 3_599_500);
+
+    let result = write.run(&repairing(3)).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    assert_eq!(write.process.launches().len(), 1);
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "time-budget");
+}
+
+#[test]
+fn every_round_and_the_check_are_held_to_the_total_budget() {
+    let write = machine();
+    write.machine.write_override(r#"{"settings":{"repair":{"total_budget_s":100}}}"#);
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+
+    let result = write.run(&repairing(1)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    // The run's own limit is 900 seconds; the launch (with the grace the outer timer adds) and the check get 100.
+    let launch = write.process.launch().timeout_ms.expect("a timer");
+    assert!(launch <= 100_000 + 60_000, "{launch}");
+    assert_eq!(write.process.check().timeout_ms, Some(100_000));
+}
+
+#[test]
+fn a_run_whose_rounds_have_spent_its_price_stops_with_price_limit() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(1, "error: broken\n", ""));
+
+    let result = write.run(&repairing(3).replace(r#""escalate":false"#, r#""escalate":false,"max_price_usd":0.2"#)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "failed");
+    assert_eq!(write.process.launches().len(), 1);
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "price-limit");
+}
+
+#[test]
+fn a_grant_with_a_second_left_stops_the_repair_with_grant_expired() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("codex", answer(CODEX_SESSION_ANSWER));
+    write.process.answer("sh", exited(1, "error: broken\n", ""));
+    write.process.jump_to(now_ms() + 599_500);
+
+    let result = write.run(&codex_write(r#","repair":{"max_rounds":3}"#)).expect("a result");
+
+    assert_eq!(write.process.launches().len(), 1);
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "grant-expired");
+}
+
+#[test]
+fn a_fallback_prompt_says_when_the_worktree_could_not_be_staged_for_it() {
+    let write = machine();
+    let vibe = r#"[{"type":"message","role":"assistant","content":[{"text":"done\nSUMMARY: ok"}]}]"#;
+    write.process.queue("vibe", answer(vibe));
+    write.process.queue("vibe", answer(vibe));
+    write.process.queue("sh", exited(1, "error: the test failed\n", ""));
+    write.process.queue("sh", exited(0, "", ""));
+    // The first staging (after the delegate) works; the one for the new session's diff does not.
+    write.git.set(|state| state.stage_first = VecDeque::from([Ok(()), Err("index.lock exists".to_string())]));
+    let input = r#"{"workflow":"w","client":"vibe","mode":"write","model":"zai-glm-5-3","prompt":"the task","repo":"/repo","base":"main","check":"make test","escalate":false,"repair":{"max_rounds":1}}"#;
+
+    let result = write.run(input).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let warnings = format!("{:?}", member(&result, "warnings"));
+    assert!(warnings.contains("index.lock exists"), "{warnings}");
+}
+
+#[test]
+fn a_resume_that_the_client_refuses_is_recognised_in_each_clients_own_words() {
+    use crate::repair::session_missing;
+    // Claude Code, Codex and OpenCode, as each prints it.
+    assert!(session_missing("No conversation found with session ID: 7bbf\n"));
+    assert!(session_missing("Error: thread/resume failed: no rollout found for thread id T1\n"));
+    assert!(session_missing("Error: Session not found: ses_1\n"));
+    assert!(!session_missing("API Error: 502 Bad Gateway\n"));
+    assert!(!session_missing("error[E0308]: mismatched types\n"));
+}
+
+#[test]
+fn a_session_the_client_refused_is_not_offered_again_and_a_new_session_round_names_no_session() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", exited(1, "", "No conversation found with session ID: S1\n"));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(1, "error: broken\n", ""));
+    write.process.queue("sh", exited(1, "error: still broken\n", ""));
+    write.process.queue("sh", exited(0, "", ""));
+
+    let result = write.run(&repairing(2)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let launches = write.process.launches();
+    assert_eq!(launches.len(), 4);
+    let resumed: Vec<bool> = launches.iter().map(|launch| launch.args.contains(&"--resume".to_string())).collect();
+    // Only the first repair tried the session; the next round goes straight to a new session.
+    assert_eq!(resumed, vec![false, true, false, false]);
+    let log = events_of(&write, &result);
+    assert!(log.contains(r#""via":"new-session""#) && !log.contains(r#""via":"new-session","session_id":"S1""#) && !log.contains(r#""session_id":"S1","via":"new-session""#), "{log}");
 }
