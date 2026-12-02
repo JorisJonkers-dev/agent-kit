@@ -1044,4 +1044,8 @@ fn a_resumed_codex_round_in_a_worktree_with_a_git_directory_outside_it_may_write
     let codex = (crate::launchers::launcher(RunClient::Codex).command)("bin", &write, &paths, "p", Some(&extras)).args;
     assert!(codex.contains(&r#"sandbox_workspace_write.writable_roots=["/repo/.git/worktrees/w"]"#.to_string()), "{codex:?}");
     assert!(!codex.contains(&"--add-dir".to_string()), "{codex:?}");
+    // A read-only round has nothing to write, so it is given no roots.
+    let read = LaunchRequest { mode: Some(crate::run::RunMode::ReadOnly), ..launch_request("m") };
+    let codex = (crate::launchers::launcher(RunClient::Codex).command)("bin", &read, &paths, "p", Some(&extras)).args;
+    assert!(codex.contains(&"sandbox_mode=\"read-only\"".to_string()) && !codex.iter().any(|arg| arg.contains("writable_roots")), "{codex:?}");
 }
