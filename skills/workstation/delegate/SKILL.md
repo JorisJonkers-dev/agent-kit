@@ -23,6 +23,10 @@ repeat them; read that file for anything not shown here.
 
 ## Plan first: `models` and `usage`
 
+A campaign (more than one writing run, any batch, any ladder, or any run that may reach Claude) starts with the
+owner interview and ends its planning with the plan grill, both in
+[`interview-and-grill.md`](interview-and-grill.md); a single read-only run skips them.
+
 The first step of every plan is to read what is available today. Do this before
 rating anything.
 
@@ -119,4 +123,5 @@ falling back.
 The rest of this skill is split into part files in this folder. Open the one you need; the rules in them are part of this skill.
 
 - [`rating-and-splitting.md`](rating-and-splitting.md): Rate each task; Splitting tasks
+- [`interview-and-grill.md`](interview-and-grill.md): Interview the owner first; Grill the plan
 - [`after-choosing-the-model.md`](after-choosing-the-model.md): When nothing covers a tier; Send one batch; Verify results; Claude subagents and the Workflow tool; Money rules
