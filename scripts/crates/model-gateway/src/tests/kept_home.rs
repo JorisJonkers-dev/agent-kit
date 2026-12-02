@@ -92,6 +92,75 @@ impl Files for Tree {
     }
 }
 
+/// The same files, but a copy of anything under `copy_fails` is refused halfway, after one file is written.
+struct Refusing {
+    inner: Tree,
+    copy_fails: &'static str,
+}
+
+impl Files for Refusing {
+    fn read_text(&self, path: &str) -> Result<String, FsError> {
+        self.inner.read_text(path)
+    }
+    fn write_atomic(&self, path: &str, content: &str) -> Result<(), FsError> {
+        self.inner.write_atomic(path, content)
+    }
+    fn mkdir_all(&self, path: &str) -> Result<(), FsError> {
+        self.inner.mkdir_all(path)
+    }
+    fn create_exclusive(&self, path: &str) -> Result<bool, FsError> {
+        self.inner.create_exclusive(path)
+    }
+    fn remove_file(&self, path: &str) -> Result<(), FsError> {
+        self.inner.remove_file(path)
+    }
+    fn modified_ms(&self, path: &str) -> Option<i64> {
+        self.inner.modified_ms(path)
+    }
+    fn exists(&self, path: &str) -> Result<bool, FsError> {
+        self.inner.exists(path)
+    }
+    fn append(&self, path: &str, content: &str) -> Result<(), FsError> {
+        self.inner.append(path, content)
+    }
+    fn stamp(&self, path: &str) -> Option<crate::ports::FileStamp> {
+        self.inner.stamp(path)
+    }
+    fn write_private(&self, path: &str, content: &str) -> Result<(), FsError> {
+        self.inner.write_private(path, content)
+    }
+    fn write_text(&self, path: &str, content: &str) -> Result<(), FsError> {
+        self.inner.write_text(path, content)
+    }
+    fn temp_dir(&self, parent: &str, prefix: &str) -> Result<String, FsError> {
+        self.inner.temp_dir(parent, prefix)
+    }
+    fn remove(&self, path: &str) -> Result<(), FsError> {
+        self.inner.remove(path)
+    }
+    fn copy_tree(&self, from: &str, to: &str) -> Result<(), FsError> {
+        if from.starts_with(self.copy_fails) {
+            self.inner.write_private(&format!("{to}/half.json"), "half")?;
+            return Err(FsError { code: "EIO".into(), message: "disk full".into() });
+        }
+        self.inner.copy_tree(from, to)
+    }
+    fn list_dir(&self, path: &str) -> Result<Vec<String>, FsError> {
+        self.inner.list_dir(path)
+    }
+}
+
+#[test]
+fn a_copy_that_fails_is_a_warning_and_a_half_kept_state_is_not_left_behind() {
+    let home = Refusing { inner: Tree::default().with("/h/sessions/s1.jsonl", "x"), copy_fails: "/h" };
+    let warnings = keep(&home, RunClient::Codex, "/h", "/k");
+    assert_eq!(warnings, ["the codex state sessions could not be kept for the next round: disk full"]);
+    assert!(!home.inner.paths().iter().any(|path| path.starts_with("/k")), "{:?}", home.inner.paths());
+    let kept = Refusing { inner: Tree::default().with("/k/sessions/s1.jsonl", "x"), copy_fails: "/k" };
+    let warnings = restore(&kept, RunClient::Codex, "/k", "/h");
+    assert_eq!(warnings, ["the kept codex state sessions could not be restored: disk full"]);
+}
+
 #[test]
 fn only_sessions_are_kept_and_a_credential_under_them_is_not() {
     let home = Tree::default().with("/run/client-home/sessions/2026/s1.jsonl", "round 1").with("/run/client-home/sessions/2026/auth.json", "token").with("/run/client-home/auth.json", "tokens").with("/run/client-home/.credentials.json", "secret");

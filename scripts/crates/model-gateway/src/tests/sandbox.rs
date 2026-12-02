@@ -1192,3 +1192,16 @@ fn a_claude_launch_copies_its_kept_sessions_into_the_new_sandbox_and_out_again_b
     let _ = sbx_launch::run(&plain, &disk, &keyed_launch(), &keyed_opencode(true), &Notes::default());
     assert!(!plain.calls().iter().any(|call| call.contains("sh -c")), "{:?}", plain.calls());
 }
+
+#[test]
+fn a_kept_session_state_the_sandbox_cannot_take_in_is_said_and_the_client_still_starts() {
+    let state = "/run/client-home/claude-state";
+    let launch = SbxLaunch { state: Some(state.to_string()), ..keyed_launch() };
+    let disk = Disk::default();
+    disk.files.lock().expect("files").insert(format!("{state}/proj/s1.jsonl"), "{}".to_string());
+    let process = Sbx { exec: Box::new(|args| if args.iter().any(|arg| arg.contains("mkdir -p \"$HOME/.claude/projects\"")) { Err("no copy".to_string()) } else { healthy(args) }), ..Sbx::new(healthy) };
+    let notes = Notes::default();
+    let run = sbx_launch::run(&process, &disk, &launch, &keyed_opencode(true), &notes);
+    assert!(run.ran.is_ok(), "{:?}", run.ran.err());
+    assert!(notes.0.lock().expect("notes").iter().any(|note| note.starts_with("the kept session state could not be copied into the sandbox: ")));
+}
