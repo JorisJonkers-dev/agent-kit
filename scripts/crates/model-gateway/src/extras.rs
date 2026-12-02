@@ -50,4 +50,7 @@ pub struct RunExtras {
     pub schema: Option<String>,
     /// The tools the run may use; a client enables these and denies the rest.
     pub tools: Option<Vec<String>>,
+    /// The one command a writing delegate may run besides its edit tools (a writing run's inner check, as the
+    /// shell command that reaches the gateway's bridge); set by the run itself, never a caller's extra.
+    pub inner_check: Option<String>,
 }

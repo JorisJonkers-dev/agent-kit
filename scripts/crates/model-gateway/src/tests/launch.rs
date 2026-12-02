@@ -69,6 +69,9 @@ impl Files for Memory {
         if self.read_fails.iter().any(|failing| failing == path) {
             return Err(denied(path));
         }
+        if let Some(written) = self.written.lock().expect("written").get(path) {
+            return Ok(written.clone());
+        }
         self.files.get(path).cloned().ok_or(FsError { code: "ENOENT".to_string(), message: format!("ENOENT: no such file or directory, open '{path}'") })
     }
 
@@ -556,6 +559,7 @@ fn checks_every_extra_name_against_the_client() {
         sandbox: Some(SandboxProfile::ReadOnly),
         schema: Some("s".to_string()),
         tools: Some(Vec::new()),
+        inner_check: None,
     };
     // Each client's first refusal is the first extra it cannot apply, in the order the names are listed.
     for (client, first) in [
@@ -1005,4 +1009,61 @@ fn vibe_cannot_reach_a_server_by_url_but_opencode_takes_an_attached_server() {
     assert_eq!(process.count(), 0);
     let attached = RunExtras { mcp_servers: Some(vec![remote]), ..RunExtras::default() };
     crate::client_run::require_supported_extras(RunClient::Opencode, &attached).expect("OpenCode declares attached servers in its run home");
+}
+
+const CHECK: &str = "sh /run/inner-check/inner-check.sh";
+
+fn with_inner_check(mut request: ClientRunRequest) -> ClientRunRequest {
+    request.launch.mode = Some(RunMode::Write);
+    request.extras.inner_check = Some(CHECK.to_string());
+    request
+}
+
+#[test]
+fn a_claude_writing_run_may_run_the_inner_check_through_one_exact_bash_pattern() {
+    let process = Fake::answering("");
+    launch(&Memory::default(), &process, &with_inner_check(request(RunClient::Claude, "claude", "sonnet", RunExtras::default()))).expect("the launch");
+    assert_eq!(flag(&process.first(), "--allowedTools").as_deref(), Some("Read,Grep,Glob,Edit,Write,Bash(sh /run/inner-check/inner-check.sh)"));
+    // A read-only run never gets it, whatever the extras say.
+    let read = Fake::answering("");
+    let mut reading = request(RunClient::Claude, "claude", "sonnet", RunExtras::default());
+    reading.extras.inner_check = Some(CHECK.to_string());
+    launch(&Memory::default(), &read, &reading).expect("the launch");
+    assert_eq!(flag(&read.first(), "--allowedTools").as_deref(), Some("Read,Grep,Glob"));
+}
+
+#[test]
+fn a_vibe_writing_run_with_an_inner_check_runs_through_an_agent_of_its_own_home_with_one_allowed_command() {
+    let process = Fake::answering("");
+    let files = Memory::default();
+    launch(&files, &process, &with_inner_check(vibe(RunExtras::default()))).expect("the launch");
+    assert_eq!(flag(&process.first(), "--agent").as_deref(), Some("delegate-write-check"));
+    let written = files.written.lock().expect("written");
+    let agent = written.get("/run/export.client-home/vibe/agents/delegate-write-check.toml").expect("the agent file");
+    assert!(agent.contains(&format!("allowlist = [\"{CHECK}\"]")), "{agent}");
+    // No MCP server is attached beside it.
+    assert!(!process.first().env.contains_key("VIBE_MCP_SERVERS"));
+    assert_eq!(process.first().env.get("VIBE_ENABLE_MCP").map(String::as_str), Some("false"));
+}
+
+#[test]
+fn an_opencode_writing_run_with_an_inner_check_gets_one_allowed_command_in_its_config_and_no_server() {
+    let process = Fake::answering("");
+    let files = opencode_home();
+    launch(&files, &process, &with_inner_check(request(RunClient::Opencode, "opencode", "litellm-opencode-go/glm-5.3", RunExtras::default()))).expect("the launch");
+    let written = files.written.lock().expect("written");
+    let config = written.get("/run/export.client-home/opencode.json").expect("the config");
+    assert!(config.contains(CHECK) && config.contains("\"bash\": true"), "{config}");
+    assert!(!config.contains("\"mcp\""), "{config}");
+}
+
+#[test]
+fn an_opencode_config_that_cannot_be_read_back_or_parsed_fails_the_launch_before_anything_runs() {
+    let process = Fake::answering("");
+    let unreadable = with_inner_check(request(RunClient::Opencode, "opencode", "litellm-opencode-go/glm-5.3", RunExtras::default()));
+    let files = opencode_home().unreadable("/run/export.client-home/opencode.json");
+    let error = gateway(launch(&files, &process, &unreadable).expect_err("refused"));
+    assert_eq!(error.code, "unconfined");
+    assert!(error.message.contains("cannot read"), "{}", error.message);
+    assert_eq!(process.count(), 0);
 }

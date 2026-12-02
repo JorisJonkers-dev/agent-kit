@@ -429,6 +429,9 @@ impl RunCommand<'_> {
     /// One attempt: a single run of one client model, which the escalation wraps.
     pub(crate) fn run_once(&self, asked: &RunInput, options: &RunOptions) -> Result<RunResult, AttemptError> {
         self.refuse_nested()?;
+        if asked.inner_check.is_some() {
+            crate::inner_check::refuse_unsupported(&asked.client)?;
+        }
         // OpenCode's direct Go provider is run through LiteLLM's copy of the model, and the run says so.
         let rerouted = reroute(self.runtime, asked)?;
         let given = rerouted.as_ref().map_or(asked, |(routed, _)| routed);
@@ -832,14 +835,37 @@ impl RunCommand<'_> {
             git_writable: codex.git_writable,
         };
         let brief = self.write_brief(run);
-        let prompt = wrapped_prompt(&input.prompt, run.config.settings.summary_max_chars, input.mode, codex.worker.as_ref(), brief.as_ref().map(|brief| brief.text.as_str()));
+        let bridge = input.inner_check.as_deref().map(|command| crate::inner_check::Bridge {
+            files,
+            process: self.runtime.process.as_ref(),
+            clock: self.runtime.clock.as_ref(),
+            command,
+            run_dir: run.run_dir,
+            work_dir: run.work_dir,
+            time_limit_s: input.time_limit_s,
+        });
+        if let Some(bridge) = &bridge {
+            bridge.prepare()?;
+        }
+        let asked = match &bridge {
+            Some(_) => format!("{}\n\n{}", input.prompt, crate::inner_check::note(&crate::inner_check::command_of(run.run_dir))),
+            None => input.prompt.clone(),
+        };
+        let prompt = wrapped_prompt(&asked, run.config.settings.summary_max_chars, input.mode, codex.worker.as_ref(), brief.as_ref().map(|brief| brief.text.as_str()));
         files.write_text(&paths.prompt_path, &prompt).map_err(GatewayError::from_fs)?;
         let input_text = format!("{}\n", json::pretty(&input_json(input)));
         files.write_text(&join(&[run.run_dir, "input.json"]), &input_text).map_err(GatewayError::from_fs)?;
         let network = self.network_scope(run);
         // A client the gateway drives over ACP is told what to ask it.
         run.events.drive(&prompt, &paths.work_dir);
-        let (launched, output, failure, launch_warnings, routing) = run.events.beating(|| self.launch(run.binary, input, &paths, &prompt, network.clone(), run.events));
+        let launch = || run.events.beating(|| self.launch(run.binary, input, &paths, &prompt, network.clone(), run.events));
+        let ((launched, output, failure, launch_warnings, routing), inner_check) = match &bridge {
+            Some(bridge) => {
+                let (launched, report) = bridge.serving(launch);
+                (launched, Some(report))
+            }
+            None => (launch(), None),
+        };
         let (result, ending) = launched;
         let exit = LaunchExit { exit_code: result.exit_code, timed_out: result.timed_out, stderr: crate::event_adapters::error_channel(&input.client, &result.stderr) };
         let report = ClientReport { failure: output.failure.clone(), error: output.error.clone() };
@@ -849,6 +875,7 @@ impl RunCommand<'_> {
         let finished: Option<FinishedWrite> = writing(input).map(|write| self.finish_write(run, &write, delegate_reason.as_deref()));
         let finished = finished.map(|mut finished| {
             finished.report.brief = brief.as_ref().map(Brief::report);
+            finished.report.inner_check = inner_check.clone();
             finished
         });
         let reason = match &finished {
@@ -939,7 +966,12 @@ impl RunCommand<'_> {
                     client,
                     prompt: prompt.to_string(),
                     paths: paths.clone(),
-                    extras: RunExtras { env: Some(BTreeMap::from([(DELEGATION_MARK.to_string(), "1".to_string())])), network: Some(network.clone()), ..RunExtras::default() },
+                    extras: RunExtras {
+                        env: Some(BTreeMap::from([(DELEGATION_MARK.to_string(), "1".to_string())])),
+                        network: Some(network.clone()),
+                        inner_check: input.inner_check.as_ref().zip(paths.run_dir.as_deref()).map(|(_, run_dir)| crate::inner_check::command_of(run_dir)),
+                        ..RunExtras::default()
+                    },
                 }, watch)
             })
         };

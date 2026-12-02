@@ -405,6 +405,7 @@ impl ClientRun<'_> {
         if self.files.exists(&dir).unwrap_or(false) {
             return Err(GatewayError::new("unconfined", format!("the launch's home {dir} already exists; a run home is made for one launch and never reused")));
         }
+        let inner_check = request.extras.inner_check.as_deref();
         let made = match request.client {
             RunClient::Opencode => prepare_opencode_attached(
                 self.files,
@@ -417,11 +418,31 @@ impl ClientRun<'_> {
             ),
             RunClient::Hermes => prepare_hermes(self.files, self.env, request.launch.provider.as_deref().unwrap_or("undefined"), &dir),
             RunClient::Codex => prepare_codex(self.files, self.env, &dir),
-            RunClient::Vibe => prepare_vibe(self.files, self.env, &dir),
+            RunClient::Vibe => prepare_vibe(self.files, self.env, &dir).and_then(|home| match inner_check {
+                Some(command) => self
+                    .files
+                    .write_private(&join(&[&dir, "vibe", "agents", &format!("{}.toml", crate::inner_check::VIBE_AGENT)]), &crate::inner_check::vibe_agent(command))
+                    .map(|()| home)
+                    .map_err(|error| format!("vibe: cannot write the inner check's agent into the launch's home {dir}: {}", error.message)),
+                None => Ok(home),
+            }),
             RunClient::Claude => prepare_tmp(self.files, "claude", &dir, Some("CLAUDE_CODE_TMPDIR")),
             _ => prepare_tmp(self.files, request.client.as_str(), &dir, None),
         };
+        let made = made.and_then(|home| match (request.client, inner_check) {
+            (RunClient::Opencode, Some(command)) => self.allow_inner_check_in_opencode(&dir, command).map(|()| home),
+            _ => Ok(home),
+        });
         made.map(Some).map_err(|message| GatewayError::new("unconfined", message))
+    }
+
+    /// Lets an OpenCode run's config run the one inner check command.
+    fn allow_inner_check_in_opencode(&self, dir: &str, command: &str) -> Result<(), String> {
+        let path = join(&[dir, "opencode.json"]);
+        let text = self.files.read_text(&path).map_err(|error| format!("opencode: cannot read {path}: {}", error.message))?;
+        let config = json::parse(&text).map_err(|error| format!("opencode: {path} does not parse: {error}"))?;
+        let changed = crate::run_home::opencode_with_inner_check(&config, command);
+        self.files.write_private(&path, &format!("{}\n", json::pretty(&changed))).map_err(|error| format!("opencode: cannot write {path}: {}", error.message))
     }
 
     /// The caller's extras as the launcher applies them, with the client's home servers resolved.
@@ -436,6 +457,7 @@ impl ClientRun<'_> {
             sandbox: extras.sandbox,
             schema: extras.schema.clone(),
             tools: extras.tools.clone().unwrap_or_default(),
+            inner_check: extras.inner_check.clone(),
             home: None,
             confinement: None,
         })

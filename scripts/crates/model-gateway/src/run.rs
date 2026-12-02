@@ -120,6 +120,8 @@ pub struct RunInput {
     pub base: Option<String>,
     /// A writing run's check: a command the gateway runs with `sh -c` in the worktree once the delegate ends.
     pub check: Option<String>,
+    /// A writing run's inner check: one command the delegate may run itself, through one allowlisted tool.
+    pub inner_check: Option<String>,
     /// The provider a client that runs on one must use; the machine file decides which are allowed.
     pub provider: Option<String>,
     /// `false` turns off the retry, the climb and the fall-through; they are on unless the caller says so.
@@ -211,6 +213,7 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
         value => Some(required_number_above_0(value, "max_price_usd")?),
     };
     let (base, check) = read_writing(raw, mode, repo.as_deref())?;
+    let inner_check = read_inner_check(raw, mode)?;
     let provider = read_optional_string(raw.get("provider"), "provider")?;
     let Escalation { escalate, family_binding, max_attempts } = read_escalation(raw)?;
     let headless = match raw.get("headless") {
@@ -239,6 +242,7 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
         max_price_usd,
         base,
         check,
+        inner_check,
         provider,
         escalate,
         family_binding,
@@ -278,6 +282,7 @@ pub fn input_json(input: &RunInput) -> Value {
             optional("max_attempts", input.max_attempts.map(Value::Num)),
             optional("base", input.base.as_deref().map(Value::str)),
             optional("check", input.check.as_deref().map(Value::str)),
+            optional("inner_check", input.inner_check.as_deref().map(Value::str)),
             optional("headless", input.headless.map(Value::Bool)),
             optional("profile", input.profile.as_deref().map(Value::str)),
             optional("narrow", input.narrow.as_ref().map(Narrowing::to_json)),
@@ -344,6 +349,21 @@ fn read_writing(raw: &Object, mode: RunMode, repo: Option<&str>) -> Result<(Opti
         return Err(GatewayError::invalid_input("a writing run must name its check, a command that tests the change"));
     };
     Ok((Some(base.clone()), Some(check.clone())))
+}
+
+/// A writing run's inner check: a non-empty command string. A read-only run has no worktree to run it in, and one
+/// that names it is refused rather than having it ignored.
+fn read_inner_check(raw: &Object, mode: RunMode) -> Result<Option<String>, GatewayError> {
+    let Some(value) = raw.get("inner_check") else {
+        return Ok(None);
+    };
+    if mode != RunMode::Write {
+        return Err(GatewayError::invalid_input("inner_check is for writing runs only"));
+    }
+    match value {
+        Value::Str(command) if !command.trim().is_empty() => Ok(Some(command.clone())),
+        _ => Err(GatewayError::invalid_input("inner_check must be a non-empty command string")),
+    }
 }
 
 fn read_optional_string(value: Option<&Value>, name: &str) -> Result<Option<String>, GatewayError> {

@@ -126,6 +126,8 @@ pub struct WriteReport {
     pub worktree_error: Option<String>,
     /// The repository's brief the prompt started with; absent when the worktree keeps none.
     pub brief: Option<BriefReport>,
+    /// How the delegate's own runs of the inner check went; absent when the run had none.
+    pub inner_check: Option<crate::inner_check::InnerCheckReport>,
 }
 
 impl WriteReport {
@@ -150,6 +152,9 @@ impl WriteReport {
         }
         if let Some(brief) = &self.brief {
             members.push(("brief", brief.to_json()));
+        }
+        if let Some(inner) = &self.inner_check {
+            members.push(("inner_check", inner.to_json()));
         }
         members
     }
@@ -324,13 +329,14 @@ impl RunCommand<'_> {
                     staged_files: staged.as_ref().map_or(Some(Vec::new()), |staged| staged.files.clone()),
                     worktree_error: staged.and_then(|staged| staged.error),
                     brief: None,
+                inner_check: None,
                 },
             };
         }
         let Some(staged) = staged else {
             return FinishedWrite {
                 reason: delegate_reason.map(str::to_string),
-                report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: Some(Vec::new()), worktree_error: None, brief: None },
+                report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: Some(Vec::new()), worktree_error: None, brief: None, inner_check: None },
             };
         };
         let Some(check) = self.run_check(run, write) else {
@@ -344,6 +350,7 @@ impl RunCommand<'_> {
                     staged_files: staged.files,
                     worktree_error: staged.error,
                     brief: None,
+                inner_check: None,
                 },
             };
         };
@@ -363,6 +370,7 @@ impl RunCommand<'_> {
                 staged_files: staged.files,
                 worktree_error: failure,
                 brief: None,
+                inner_check: None,
             },
         }
     }
