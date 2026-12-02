@@ -210,6 +210,9 @@ pub struct RunInput {
     /// against the levels the client model lists before anything starts, and passed to the client as it was
     /// asked: never rounded, mapped, dropped or changed, by a retry, a climb or a swap.
     pub effort: Option<String>,
+    /// `"public"` declares that the prompt holds only public material, which a read-only run with no repository may do
+    /// to reach the public-only (free) routes. It never overrules a repository: one that is not public refuses it.
+    pub data_scope: Option<String>,
     /// The members that sit last in the object the node runner holds, in order: an attempt on a candidate moves
     /// `provider` there, and a reservation adds `max_price_usd` there when the caller named none.
     pub tail: Vec<&'static str>,
@@ -287,6 +290,10 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
     let free_fallback = read_flag(raw.get("free_fallback"), "free_fallback")?;
     let client_pinned = read_flag(raw.get("client_pinned"), "client_pinned")?.or_else(|| addressed.is_some().then_some(true));
     let effort = read_optional_string(raw.get("effort"), "effort")?;
+    let data_scope = crate::policy::read_data_scope(raw.get("data_scope"))?;
+    if data_scope.is_some() && mode != RunMode::ReadOnly {
+        return Err(GatewayError::invalid_input("data_scope public is for read-only runs: a run that writes names its repository"));
+    }
     Ok(RunInput {
         workflow,
         client,
@@ -310,6 +317,7 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
         free_fallback,
         client_pinned,
         effort,
+        data_scope,
         tail: Vec::new(),
     })
 }
@@ -345,6 +353,7 @@ pub fn input_json(input: &RunInput) -> Value {
             optional("free_fallback", input.free_fallback.map(Value::Bool)),
             optional("client_pinned", input.client_pinned.map(Value::Bool)),
             optional("effort", input.effort.as_deref().map(Value::str)),
+            optional("data_scope", input.data_scope.as_deref().map(Value::str)),
         ]
         .into_iter()
         .flatten(),
@@ -806,6 +815,11 @@ fn refusal_of(launch: &LaunchExit, error: Option<&ClientError>) -> Option<&'stat
     let said = said_by(launch, error);
     let status = error.and_then(|error| error.status);
     if is_model_unavailable(&said) {
+        return Some("model-unavailable");
+    }
+    // A provider that will not serve the model until billing is set up has refused the model, not the login. A refusal
+    // that also names a limit or a reset is a quota answer, and keeps the reset it named.
+    if (crate::health::PHRASES.iter().any(|(needle, _)| contains(&said, needle)) || status == Some(402.0) || launch.exit_code == 402) && !is_rate_limited(&said) {
         return Some("model-unavailable");
     }
     if is_rate_limited(&said) || status == Some(429.0) || launch.exit_code == 429 {

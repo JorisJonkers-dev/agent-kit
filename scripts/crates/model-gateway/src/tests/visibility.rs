@@ -5,7 +5,7 @@ use super::scenarios::{FixedClock, Sandbox};
 use crate::adapters::fs::SystemFiles;
 use crate::git_remote::RemoteLocation;
 use crate::ports::{Git, GitRemote, LockTimings, Process, ProcessCommand, ProcessResult, Runtime};
-use crate::policy::{resolve_scope, DataScope};
+use crate::policy::{resolve_declared_scope, resolve_scope, DataScope};
 use crate::visibility::{parse_visibility, repository_visibility, visibility_cache_path, Visibility, CACHE_TTL_MS};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -249,4 +249,15 @@ fn a_repository_with_no_remote_asks_github_nothing() {
     let runtime = machine_with_origin(&sandbox, &gh, 1_000, None);
     assert_eq!(resolve_scope(&runtime, Some("/work/repo")), Ok(DataScope::NoRemote));
     assert!(gh.calls().is_empty());
+}
+
+#[test]
+fn a_public_repository_with_a_declaration_stays_the_public_repository() {
+    let sandbox = Sandbox::new();
+    let gh = Gh::says("public\n", 0);
+    let runtime = machine_with_origin(&sandbox, &gh, 1_000, Some("git@github.com:Acme/Widgets.git"));
+    assert_eq!(
+        resolve_declared_scope(&runtime, Some("/work/repo"), Some("public")),
+        Ok(DataScope::Public { key: "github.com/acme/widgets".to_string() })
+    );
 }

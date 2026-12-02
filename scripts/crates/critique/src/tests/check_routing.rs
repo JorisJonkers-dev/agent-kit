@@ -3,7 +3,7 @@
 
 use super::cli::runtime;
 use super::scenarios::Sandbox;
-use crate::check_routing::{check, routing_problems, run};
+use crate::check_routing::{check, profile_problems, routing_problems, run};
 use crate::error::CritiqueError;
 use crate::routing::parse_routing;
 use model_gateway::json::{parse, Value};
@@ -112,8 +112,9 @@ fn check_routing_refuses_input_it_cannot_read() {
 #[test]
 fn a_shipped_file_that_is_not_what_it_should_be_is_named() {
     let found = catalogue(&[("good", "usable")]);
-    assert_eq!(check(&found, "{").expect_err("bad routing").code, "unexpected");
-    assert_eq!(check(&found, "{}").expect_err("incomplete routing").code, "invalid-routing");
+    assert_eq!(check(&found, "{", "{}").expect_err("bad routing").code, "unexpected");
+    assert_eq!(check(&found, "{}", "{}").expect_err("incomplete routing").code, "invalid-routing");
+    assert_eq!(check(&found, model_gateway::SHIPPED_ROUTING, "{").expect_err("bad defaults").code, "unexpected");
 }
 
 /// A catalogue with one route, `openrouter`, probing each model with its free flag, and one `free/<model>` group per
@@ -215,4 +216,73 @@ fn an_opencode_client_is_judged_by_the_proxy_group_its_model_comes_from_and_a_ze
             "routing client oc-free: litellm-free/free/bad on opencode is marked free but the LiteLLM catalogue does not mark every deployment of it free".to_string(),
         ]
     );
+}
+
+/// Defaults with one profile `p` naming the given models.
+fn profile_of(models: &[&str]) -> Value {
+    let listed: Vec<String> = models.iter().map(|model| format!("\"{model}\"")).collect();
+    json(&format!("{{\"profiles\":{{\"p\":{{\"models\":[{}]}}}}}}", listed.join(",")))
+}
+
+#[test]
+fn the_shipped_profiles_name_no_model_the_snapshot_lacks_or_refuses() {
+    let defaults = json(model_gateway::SHIPPED_DEFAULTS);
+    assert_eq!(profile_problems(&snapshot(), &defaults), Vec::<String>::new());
+    let checked = check(&snapshot(), model_gateway::SHIPPED_ROUTING, model_gateway::SHIPPED_DEFAULTS).expect("a result");
+    assert_eq!(checked, json("{\"problems\":[],\"status\":\"passed\"}"));
+}
+
+#[test]
+fn a_profile_model_the_catalogue_lacks_refuses_or_does_not_call_free_is_reported_with_its_profile() {
+    let found = free_catalogue(&[("here", Some(true)), ("billed", Some(false)), ("unprobed", None)]);
+    let problems = profile_problems(
+        &found,
+        &profile_of(&[
+            "opencode:litellm-free/free/here",
+            "opencode:litellm-free/free/gone",
+            "opencode:litellm-free/free/billed",
+            "opencode:litellm-free/free/unprobed",
+            // Not proxy groups, or not on a proxy route: never judged.
+            "claude:claude-haiku-5-5",
+            "opencode:opencode-go/glm-5.3",
+            "opencode:litellm-free/paid/mixed",
+            "opencode:litellm-other/free/x",
+            "opencode:bare",
+        ]),
+    );
+    assert_eq!(
+        problems,
+        vec![
+            "profile p: opencode:litellm-free/free/gone is not in the catalogue".to_string(),
+            "profile p: opencode:litellm-free/free/billed is on the free route but the LiteLLM catalogue does not mark every deployment of it free".to_string(),
+            "profile p: opencode:litellm-free/free/unprobed is on the free route but the LiteLLM catalogue has no probe of it, so nothing says it is free".to_string(),
+        ]
+    );
+}
+
+#[test]
+fn a_paid_profile_model_is_judged_by_its_paid_group_or_the_canonical_group_beneath_it() {
+    let found = catalogue(&[("good", "usable"), ("bad", "error")]);
+    // `catalogue` serves `paid/<id>` groups; the canonical id alone is not a group of it.
+    let problems = profile_problems(&found, &profile_of(&["opencode:litellm-paid/paid/good", "opencode:litellm-paid/paid/bad", "opencode:litellm-paid/paid/none"]));
+    assert_eq!(
+        problems,
+        vec![
+            "profile p: opencode:litellm-paid/paid/bad cannot run: the LiteLLM catalogue marks it error on route google".to_string(),
+            "profile p: opencode:litellm-paid/paid/none is not in the catalogue".to_string(),
+        ]
+    );
+    let canonical = json("{\"updated_at\":\"2026-11-15T21:17:08Z\",\"providers\":{\"google\":{\"models\":[]}},\"groups\":{\"kimi\":{\"public\":true,\"deployments\":[{\"route\":\"google\",\"upstream_id\":\"kimi\",\"order\":1}]}}}");
+    let canonical = parse_catalogue(&canonical).expect("a catalogue");
+    assert_eq!(profile_problems(&canonical, &profile_of(&["opencode:litellm-paid/paid/kimi"])), Vec::<String>::new());
+}
+
+#[test]
+fn a_catalogue_with_no_groups_is_the_problem_not_a_pass_and_odd_defaults_name_nothing() {
+    let empty = parse_catalogue(&json("{\"updated_at\":\"2026-11-15T21:17:08Z\",\"providers\":{\"google\":{\"models\":[]}}}")).expect("a catalogue");
+    assert_eq!(profile_problems(&empty, &profile_of(&["opencode:litellm-free/free/x"])), vec!["the catalogue lists no groups, so no profile model can be judged".to_string()]);
+    let found = free_catalogue(&[("here", Some(true))]);
+    for defaults in ["[]", "{}", "{\"profiles\":{\"p\":{}}}", "{\"profiles\":{\"p\":{\"models\":5}}}", "{\"profiles\":{\"p\":{\"models\":[1]}}}", "{\"profiles\":{\"p\":5}}"] {
+        assert_eq!(profile_problems(&found, &json(defaults)), Vec::<String>::new(), "{defaults}");
+    }
 }

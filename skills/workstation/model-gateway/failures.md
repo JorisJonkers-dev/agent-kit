@@ -90,6 +90,26 @@ make in all.
   the free `{client, model}` pairs the policy still allows. Only an explicit
   `"escalate": true` lifts this; `auto/<model>` is not free-only.
 
+- **A free model its provider refuses.** A free model the catalogue marks free
+  can still be refused upstream: the provider will not serve its free credit
+  until billing is set up (`To use free AI Gateway credit, add a credit card in
+  the Vercel dashboard`, a 402 or "payment required"). The client reports it as an
+  auth failure, but retrying cannot help, so the run's `reason` is
+  `model-unavailable`, not `auth` (unless the same answer names a limit or a
+  reset, which makes it `rate-limited` with that reset), its `failure.reason`
+  (kind `provider-refused`) and the ledger line's `detail` say it in one short
+  fixed sentence and the HTTP status (`the provider refused free use: the
+  provider requires a payment method for free use (HTTP 402)`), never the
+  provider's own line, which can carry paths, hosts, ids and keys. Any 402, or a
+  recognised billing phrase, stands for one hour (`unavailable_until`, a record
+  that lapses by itself). Until then `models`
+  leaves it out, naming it under `skipped` and `model_status` as `provider-refused`
+  with those words, a run held to a profile (`run --profile`, `plan`, a batch
+  delegation) leaves it out the same way, the next delegation moves to another model of its profile, and
+  a profile that has none left says so in its `profile-refused` or `unavailable`
+  message (one line per model, with the reason). A plain refused login or key is
+  still `auth`.
+
 The result of a delegation is the last run's result plus `attempts`, a short
 list of `{run_id, client, model, status, reason?}` in order (one entry when
 nothing went wrong, or with `escalate: false`); `skipped`, the client models
