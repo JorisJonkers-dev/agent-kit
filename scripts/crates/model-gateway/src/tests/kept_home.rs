@@ -12,11 +12,16 @@ use std::sync::{Arc, Mutex};
 
 /// Files in memory with real directories: a path lists what is under it, a copy and a removal take the whole tree.
 #[derive(Default, Clone)]
-struct Tree(Arc<Mutex<BTreeMap<String, String>>>);
+struct Tree(Arc<Mutex<BTreeMap<String, String>>>, Arc<Mutex<Vec<String>>>);
 
 impl Tree {
     fn with(self, path: &str, text: &str) -> Tree {
         self.0.lock().unwrap().insert(path.to_string(), text.to_string());
+        self
+    }
+    /// A path that is a symlink: a copy that follows it would read what it points at.
+    fn link(self, path: &str) -> Tree {
+        self.1.lock().unwrap().push(path.to_string());
         self
     }
     fn paths(&self) -> Vec<String> {
@@ -74,9 +79,16 @@ impl Files for Tree {
         self.0.lock().unwrap().retain(|key, _| key != path && !key.starts_with(&format!("{path}/")));
         Ok(())
     }
-    fn copy_tree(&self, from: &str, to: &str) -> Result<(), FsError> {
+    /// Confines as the real file system does: a path outside its root is refused, a link is skipped.
+    fn copy_tree_confined(&self, from: &str, from_root: &str, to: &str, to_root: &str) -> Result<(), FsError> {
+        let inside = |path: &str, root: &str| !path.split('/').any(|part| part == "..") && (path == root || path.starts_with(&format!("{root}/")));
+        if !inside(from, from_root) || !inside(to, to_root) {
+            return Err(FsError { code: "EPERM".into(), message: format!("EPERM: {from} or {to} leaves its root") });
+        }
+        let links = self.1.lock().unwrap().clone();
         let mut files = self.0.lock().unwrap();
-        let copied: Vec<(String, String)> = files.iter().filter(|(key, _)| key.as_str() == from || key.starts_with(&format!("{from}/"))).map(|(key, text)| (format!("{to}{}", &key[from.len()..]), text.clone())).collect();
+        let under = |key: &str, path: &str| key == path || key.starts_with(&format!("{path}/"));
+        let copied: Vec<(String, String)> = files.iter().filter(|(key, _)| under(key, from) && !links.iter().any(|link| under(key, link))).map(|(key, text)| (format!("{to}{}", &key[from.len()..]), text.clone())).collect();
         files.extend(copied);
         Ok(())
     }
@@ -120,6 +132,84 @@ fn what_the_next_round_gets_is_what_the_last_kept_and_the_kept_state_goes_with_t
     assert!(disk.has("/run/kept-home/sessions/s1.jsonl") && disk.has("/run/kept-home/sessions/s2.jsonl"));
     assert_eq!(discard(&disk, "/run/kept-home"), None);
     assert!(disk.paths().iter().all(|path| !path.starts_with("/run/kept-home")));
+}
+
+#[test]
+fn a_link_in_the_state_is_never_kept_or_restored_and_a_path_outside_its_root_is_refused() {
+    let home = Tree::default().with("/run/home/sessions/s1.jsonl", "round 1").with("/run/home/sessions/planted/key", "stolen").link("/run/home/sessions/planted");
+    assert!(keep(&home, RunClient::Codex, "/run/home", "/run/kept-home").is_empty());
+    assert!(home.has("/run/kept-home/sessions/s1.jsonl") && !home.has("/run/kept-home/sessions/planted/key"));
+    let kept = Tree::default().with("/run/kept-home/sessions/s1.jsonl", "round 1").with("/run/kept-home/sessions/planted/key", "stolen").link("/run/kept-home/sessions/planted");
+    assert!(restore(&kept, RunClient::Codex, "/run/kept-home", "/run/next").is_empty());
+    assert!(kept.has("/run/next/sessions/s1.jsonl") && !kept.has("/run/next/sessions/planted/key"));
+    // A source or target outside its root, or climbing out with `..`, is refused with a warning and nothing is copied.
+    let outside = Tree::default().with("/elsewhere/sessions/s1.jsonl", "x");
+    assert_eq!(keep(&outside, RunClient::Codex, "/elsewhere/../run/home", "/run/kept-home").len(), 0);
+    assert!(outside.copy_tree_confined("/elsewhere/sessions", "/run/home", "/run/kept-home/sessions", "/run/kept-home").is_err());
+    assert!(outside.copy_tree_confined("/run/home/sessions", "/run/home", "/run/kept-home/../x", "/run/kept-home").is_err());
+    assert!(!outside.has("/run/kept-home/sessions/s1.jsonl"));
+    // A file system that cannot confine a copy does not fall back to one that follows links.
+    struct NoLinks;
+    impl Files for NoLinks {
+        fn read_text(&self, _: &str) -> Result<String, FsError> {
+            Err(missing("x"))
+        }
+        fn write_atomic(&self, _: &str, _: &str) -> Result<(), FsError> {
+            Ok(())
+        }
+        fn mkdir_all(&self, _: &str) -> Result<(), FsError> {
+            Ok(())
+        }
+        fn create_exclusive(&self, _: &str) -> Result<bool, FsError> {
+            Ok(true)
+        }
+        fn remove_file(&self, _: &str) -> Result<(), FsError> {
+            Ok(())
+        }
+        fn modified_ms(&self, _: &str) -> Option<i64> {
+            None
+        }
+        fn exists(&self, _: &str) -> Result<bool, FsError> {
+            Ok(true)
+        }
+        fn append(&self, _: &str, _: &str) -> Result<(), FsError> {
+            Ok(())
+        }
+        fn stamp(&self, _: &str) -> Option<crate::ports::FileStamp> {
+            None
+        }
+        fn write_private(&self, _: &str, _: &str) -> Result<(), FsError> {
+            Ok(())
+        }
+        fn write_text(&self, _: &str, _: &str) -> Result<(), FsError> {
+            Ok(())
+        }
+        fn temp_dir(&self, parent: &str, _: &str) -> Result<String, FsError> {
+            Ok(parent.to_string())
+        }
+        fn remove(&self, _: &str) -> Result<(), FsError> {
+            Ok(())
+        }
+        fn copy_tree(&self, _: &str, _: &str) -> Result<(), FsError> {
+            panic!("kept state is never copied by the link-following copy")
+        }
+    }
+    let warnings = keep(&NoLinks, RunClient::Codex, "/h", "/k");
+    assert!(warnings.len() == 1 && warnings[0].contains("ENOSYS"), "{warnings:?}");
+}
+
+#[test]
+fn a_directory_named_like_a_credential_is_searched_and_not_removed() {
+    let home = Tree::default().with("/h/sessions/-Users-x-auth-service/s1.jsonl", "round 1").with("/h/sessions/-Users-x-auth-service/auth.json", "token");
+    assert_eq!(keep(&home, RunClient::Codex, "/h", "/k").len(), 1);
+    assert!(home.has("/k/sessions/-Users-x-auth-service/s1.jsonl") && !home.has("/k/sessions/-Users-x-auth-service/auth.json"));
+}
+
+#[test]
+fn a_state_the_client_removed_during_the_round_is_not_kept_from_the_round_before() {
+    let disk = Tree::default().with("/run/kept-home/sessions/old.jsonl", "round 1").with("/run/home/other", "x");
+    assert!(keep(&disk, RunClient::Codex, "/run/home", "/run/kept-home").is_empty());
+    assert!(!disk.has("/run/kept-home/sessions/old.jsonl"));
 }
 
 /// A client that, in round one, writes a session and a credential into its home, and in later rounds records what

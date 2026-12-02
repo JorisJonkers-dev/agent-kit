@@ -76,7 +76,9 @@ fn scrub(files: &dyn Files, path: &str) -> Result<usize, String> {
     let mut removed = 0;
     for name in names {
         let child = join(&[path, &name]);
-        if is_credential(&name) {
+        // A directory is never removed on its name (Claude Code names a project's directory after its path, which may
+        // say `auth` or `token`): only what is in it is judged. A file lists as an error.
+        if is_credential(&name) && files.list_dir(&child).is_err() {
             files.remove(&child).map_err(|error| error.message)?;
             removed += 1;
         } else {

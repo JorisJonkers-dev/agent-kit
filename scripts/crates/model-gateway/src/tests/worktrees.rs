@@ -372,7 +372,7 @@ fn a_kept_list_that_cannot_be_read_is_a_warning_and_not_a_silent_nothing() {
 fn run_ids_are_exactly_the_shape_the_gateway_makes() {
     let made = crate::run::run_id(1_793_786_400_123, "0a1b2c");
     assert!(crate::run::is_run_id(&made), "{made}");
-    for bad in ["", "a", "..", "../x", "20261104T100000Z-00000a/x", "20261104T100000Z-00000G", "20261104T100000Z-00000a ", "/20261104T100000Z-00000a"] {
+    for bad in ["", ".", "..", "../x", "a/b", "20261104T100000Z-00000a/x", "-rf", ".hidden", "a b", "a\n", "/20261104T100000Z-00000a", "a..b", &"x".repeat(65)] {
         assert!(!crate::run::is_run_id(bad), "{bad:?}");
     }
 }

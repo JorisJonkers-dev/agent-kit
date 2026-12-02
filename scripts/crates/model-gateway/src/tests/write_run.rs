@@ -341,9 +341,6 @@ impl Files for RefusingFiles {
         }
         Ok(())
     }
-    fn copy_tree(&self, from: &str, to: &str) -> Result<(), FsError> {
-        self.inner.copy_tree(from, to)
-    }
     fn copy_tree_confined(&self, from: &str, from_root: &str, to: &str, to_root: &str) -> Result<(), FsError> {
         self.inner.copy_tree_confined(from, from_root, to, to_root)
     }

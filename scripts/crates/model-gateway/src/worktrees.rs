@@ -70,15 +70,17 @@ pub fn discard_kept_homes(runtime: &Runtime, selection: &Selection) -> (Vec<Stri
             Selection::Workflow(name) => text(&entry, "workflow") == Some(name.as_str()),
         };
         let (Some(repo), Some(run_id)) = (text(&entry, "repo"), text(&entry, "run_id")) else { continue };
+        // Asked for every entry, wanted or not, as the node runner did.
+        let common = runtime.git.common_dir(repo);
         if !wanted {
             continue;
         }
-        // The gateway never made a run directory under any other name, so no kept home can be there; and a path
-        // built from such an id could climb out of the runs directory.
+        // Only one safe path component names a run directory; a path built from any other id could climb out of
+        // the runs directory.
         if !crate::run::is_run_id(run_id) {
             continue;
         }
-        if let Ok(common) = runtime.git.common_dir(repo) {
+        if let Ok(common) = common {
             run_dirs.push(crate::text::join(&[&common, "model-gateway", "runs", run_id]));
         }
     }

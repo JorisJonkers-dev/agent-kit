@@ -903,16 +903,13 @@ pub fn run_id(at_ms: i64, suffix: &str) -> String {
     format!("{}-{suffix}", compact_timestamp(at_ms))
 }
 
-/// Whether `id` has the shape `run_id` makes (`20260101T120000Z-0a1b2c`): the only text that may name a run's directory.
+/// Whether `id` may name a run's directory: one path component of letters, digits, `.`, `_` and `-` that starts with a
+/// letter or digit (what `run_id` makes, `20260101T120000Z-0a1b2c`, and nothing that climbs out or names another path).
 pub fn is_run_id(id: &str) -> bool {
-    let bytes = id.as_bytes();
-    bytes.len() == 23
-        && bytes[..8].iter().all(u8::is_ascii_digit)
-        && bytes[8] == b'T'
-        && bytes[9..15].iter().all(u8::is_ascii_digit)
-        && bytes[15] == b'Z'
-        && bytes[16] == b'-'
-        && bytes[17..].iter().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
+    (1..=64).contains(&id.len())
+        && id.bytes().next().is_some_and(|byte| byte.is_ascii_alphanumeric())
+        && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        && !id.contains("..")
 }
 
 /// Whether a client model has a read-only proof that passed on this machine.
