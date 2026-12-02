@@ -187,11 +187,30 @@ struct FakeProcess {
     grants: Arc<Mutex<Vec<Vec<String>>>>,
     clock: Arc<AtomicI64>,
     jump: Arc<Mutex<Option<i64>>>,
+    /// What one check command (the text given to `sh -c`) answers, over the answer for `sh` as a whole.
+    checks: Arc<Mutex<HashMap<String, Result<ProcessResult, String>>>>,
     /// What the delegate does to its working directory when it runs, as a client that writes files would.
     delegate: Arc<Mutex<Option<DelegateAct>>>,
+    /// Where the clock stands once a check command has run, by the command's text.
+    after_check: Arc<Mutex<HashMap<String, i64>>>,
 }
 
 impl FakeProcess {
+    /// Makes the check command `command` answer `result`.
+    fn answer_check(&self, command: &str, result: Result<ProcessResult, String>) {
+        self.checks.lock().expect("the checks").insert(command.to_string(), result);
+    }
+
+    /// Moves the clock to `at` once the check command `command` has run.
+    fn clock_after_check(&self, command: &str, at: i64) {
+        self.after_check.lock().expect("the clock").insert(command.to_string(), at);
+    }
+
+    /// The check commands the gateway ran, in order.
+    fn checks_run(&self) -> Vec<String> {
+        self.commands().into_iter().filter(|command| command.command == "sh").map(|command| command.args[1].clone()).collect()
+    }
+
     fn answer(&self, command: &str, result: Result<ProcessResult, String>) {
         self.answers.lock().expect("the answers").insert(command.to_string(), result);
     }
@@ -245,6 +264,14 @@ impl Process for FakeProcess {
             if let Some(at) = jump {
                 self.clock.store(at, Ordering::SeqCst);
                 *self.jump.lock().expect("the jump") = None;
+            }
+        }
+        if command.command == "sh" {
+            if let Some(at) = command.args.get(1).and_then(|text| self.after_check.lock().expect("the clock").get(text).copied()) {
+                self.clock.store(at, Ordering::SeqCst);
+            }
+            if let Some(answer) = command.args.get(1).and_then(|text| self.checks.lock().expect("the checks").get(text).cloned()) {
+                return answer;
             }
         }
         self.exec(&command.command, &[], command.timeout_ms)
@@ -845,6 +872,160 @@ fn a_check_that_fails_fails_the_run_with_check_failed() {
     assert_eq!(std::fs::read_to_string(output).expect("the check's output"), "one failure\n");
 }
 
+/// A writing run whose check is the two stages `compile` and `test`.
+fn staged_write() -> String {
+    claude_write(r#","check":[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}]"#).replace(r#""check":"make test","#, "")
+}
+
+fn stage_member<'a>(result: &'a Value, index: usize, key: &str) -> Option<&'a Value> {
+    match member(check(result), "stages") {
+        Some(Value::Arr(stages)) => stages.get(index).and_then(|stage| member(stage, key)),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_staged_check_that_fails_in_its_first_stage_runs_no_later_stage() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer_check("cargo check", exited(101, "", "error[E0308]: mismatched types\n"));
+    write.process.answer_check("cargo test", exited(0, "tests pass\n", ""));
+
+    let result = write.run(&staged_write()).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    assert_eq!(write.process.checks_run(), vec!["cargo check".to_string()]);
+    let report = check(&result);
+    assert_eq!(text(report, "failed_stage"), "compile");
+    assert_eq!(member(report, "exit_code"), Some(&Value::Num(101.0)));
+    assert_eq!(member(report, "stages").and_then(|stages| if let Value::Arr(items) = stages { Some(items.len()) } else { None }), Some(1));
+    assert_eq!(stage_member(&result, 0, "name"), Some(&Value::str("compile")));
+    assert_eq!(stage_member(&result, 0, "exit_code"), Some(&Value::Num(101.0)));
+    let runs = format!("{}/model-gateway/runs/{}", write.common(), text(&result, "run_id"));
+    assert_eq!(text(report, "output_path"), format!("{runs}/check-output.txt"));
+    assert_eq!(stage_member(&result, 0, "output_path"), Some(&Value::str(&format!("{runs}/check-output-compile.txt"))));
+    assert_eq!(std::fs::read_to_string(format!("{runs}/check-output-compile.txt")).expect("the stage's output"), "error[E0308]: mismatched types\n");
+    assert_eq!(std::fs::read_to_string(format!("{runs}/check-output.txt")).expect("the failing stage's output"), "error[E0308]: mismatched types\n");
+    assert!(!std::path::Path::new(&format!("{runs}/check-output-test.txt")).exists());
+}
+
+#[test]
+fn a_staged_check_whose_stages_all_pass_is_ok_and_keeps_each_stages_output() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer_check("cargo check", exited(0, "compiled\n", ""));
+    write.process.answer_check("cargo test", exited(0, "tests pass\n", ""));
+
+    let result = write.run(&staged_write()).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    assert_eq!(member(&result, "reason"), None);
+    assert_eq!(write.process.checks_run(), vec!["cargo check".to_string(), "cargo test".to_string()]);
+    let report = check(&result);
+    assert_eq!(member(report, "failed_stage"), None);
+    assert_eq!(member(report, "exit_code"), Some(&Value::Num(0.0)));
+    assert_eq!(text(report, "command"), "cargo check && cargo test");
+    assert_eq!(stage_member(&result, 0, "name"), Some(&Value::str("compile")));
+    assert_eq!(stage_member(&result, 1, "name"), Some(&Value::str("test")));
+    assert_eq!(stage_member(&result, 1, "exit_code"), Some(&Value::Num(0.0)));
+    let runs = format!("{}/model-gateway/runs/{}", write.common(), text(&result, "run_id"));
+    assert_eq!(std::fs::read_to_string(format!("{runs}/check-output-compile.txt")).expect("compile"), "compiled\n");
+    assert_eq!(std::fs::read_to_string(format!("{runs}/check-output-test.txt")).expect("test"), "tests pass\n");
+    // The run's own check output is the last stage's.
+    assert_eq!(std::fs::read_to_string(format!("{runs}/check-output.txt")).expect("the check's output"), "tests pass\n");
+    // The input as the run kept it still holds the stages.
+    let input = std::fs::read_to_string(format!("{runs}/input.json")).expect("input.json");
+    assert!(input.contains(r#""name": "compile""#), "{input}");
+}
+
+#[test]
+fn a_staged_check_that_fails_in_a_later_stage_names_that_stage() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer_check("cargo check", exited(0, "compiled\n", ""));
+    write.process.answer_check("cargo test", exited(1, "1 failed\n", ""));
+
+    let result = write.run(&staged_write()).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    assert_eq!(write.process.checks_run().len(), 2);
+    assert_eq!(text(check(&result), "failed_stage"), "test");
+    assert_eq!(member(check(&result), "exit_code"), Some(&Value::Num(1.0)));
+}
+
+#[test]
+fn a_grant_that_lapses_between_stages_ends_the_check_there_with_the_stages_that_ran() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("codex", answer(CODEX_ANSWER));
+    write.process.answer_check("cargo check", exited(0, "compiled\n", ""));
+    write.process.answer_check("cargo test", exited(0, "tests pass\n", ""));
+    // The first stage runs the grant out.
+    write.process.clock_after_check("cargo check", now_ms() + 700_000);
+
+    let result = write.run(&codex_write("").replace(r#""check":"make test""#, r#""check":[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}]"#)).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "grant-expired"));
+    assert_eq!(write.process.checks_run(), vec!["cargo check".to_string()]);
+    let report = check(&result);
+    assert_eq!(member(report, "failed_stage"), None);
+    assert_eq!(member(report, "exit_code"), Some(&Value::Num(0.0)));
+    assert_eq!(member(report, "stages").and_then(|stages| if let Value::Arr(items) = stages { Some(items.len()) } else { None }), Some(1));
+    let runs = format!("{}/model-gateway/runs/{}", write.common(), text(&result, "run_id"));
+    assert_eq!(std::fs::read_to_string(format!("{runs}/check-output.txt")).expect("the check's output"), "compiled\n");
+    assert!(!std::path::Path::new(&format!("{runs}/check-output-test.txt")).exists());
+}
+
+#[test]
+fn the_stages_share_one_time_limit_and_a_stage_that_finds_it_spent_fails_unstarted() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer_check("cargo check", exited(0, "compiled\n", ""));
+    write.process.answer_check("cargo test", exited(0, "tests pass\n", ""));
+    write.process.answer_check("cargo doc", exited(0, "documented\n", ""));
+    // The first stage takes 400 of the 600 seconds, the second all that is left.
+    write.process.clock_after_check("cargo check", now_ms() + 400_000);
+    write.process.clock_after_check("cargo test", now_ms() + 800_000);
+    let input = claude_write(r#","time_limit_s":600,"check":[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"},{"name":"doc","command":"cargo doc"}]"#).replace(r#""check":"make test","#, "");
+
+    let result = write.run(&input).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    let timeouts: Vec<Option<u64>> = write.process.commands().iter().filter(|command| command.command == "sh").map(|command| command.timeout_ms).collect();
+    assert_eq!(timeouts.len(), 2);
+    assert_eq!(timeouts[0], Some(600_000));
+    assert!(timeouts[1].expect("a limit") <= 200_000, "{timeouts:?}");
+    assert_eq!(write.process.checks_run(), vec!["cargo check".to_string(), "cargo test".to_string()]);
+    assert_eq!(text(check(&result), "failed_stage"), "doc");
+    assert_eq!(stage_member(&result, 2, "exit_code"), Some(&Value::Num(124.0)));
+    let runs = format!("{}/model-gateway/runs/{}", write.common(), text(&result, "run_id"));
+    assert!(std::fs::read_to_string(format!("{runs}/check-output-doc.txt")).expect("the stage's output").contains("time limit was spent"));
+}
+
+#[test]
+fn a_staged_stage_that_cannot_start_fails_with_127_and_names_the_stage() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer_check("cargo check", Err("spawn sh ENOENT".to_string()));
+
+    let result = write.run(&staged_write()).expect("a result");
+
+    assert_eq!(text(check(&result), "failed_stage"), "compile");
+    assert_eq!(stage_member(&result, 0, "exit_code"), Some(&Value::Num(127.0)));
+}
+
+#[test]
+fn a_string_check_has_no_stages_in_its_result() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+
+    let result = write.run(&claude_write("")).expect("a result");
+
+    assert_eq!(member(check(&result), "stages"), None);
+    assert_eq!(member(check(&result), "failed_stage"), None);
+}
+
 #[test]
 fn a_check_that_cannot_start_reports_127_and_the_platforms_words() {
     let write = machine();
@@ -873,6 +1054,21 @@ fn a_check_whose_output_cannot_be_kept_still_reports_its_exit_code() {
     assert_eq!(member(check(&result), "exit_code"), Some(&Value::Num(0.0)));
     let output = format!("{}/model-gateway/runs/{}/check-output.txt", write.common(), text(&result, "run_id"));
     assert_eq!(text(&result, "worktree_error"), format!("EACCES: permission denied, open '{output}'"));
+}
+
+#[test]
+fn a_staged_check_whose_run_output_cannot_be_kept_still_reports_its_stages() {
+    let mut write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer_check("cargo check", exited(0, "compiled\n", ""));
+    write.process.answer_check("cargo test", exited(0, "tests pass\n", ""));
+    let root = write.machine.sandbox.text();
+    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output.txt".to_string() });
+
+    let result = write.run(&staged_write()).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-output-failed"));
+    assert_eq!(stage_member(&result, 1, "exit_code"), Some(&Value::Num(0.0)));
 }
 
 #[test]
@@ -968,7 +1164,7 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
             branch: "gateway/r".into(),
             worktree: "/w".into(),
             foreign_worktree: Some("/other".into()),
-            check: Some(CheckReport { command: "make test".into(), exit_code: 1, output_path: "/run/check-output.txt".into() }),
+            check: Some(CheckReport { command: "make test".into(), exit_code: 1, output_path: "/run/check-output.txt".into(), stages: None, failed_stage: None }),
             staged_files: None,
             worktree_error: Some("bad".into()),
         }),

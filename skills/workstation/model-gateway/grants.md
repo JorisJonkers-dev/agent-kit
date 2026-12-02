@@ -106,7 +106,7 @@ reserves nothing and starts no workflow. The order is always `requireWorkflowOpe
 
 ## The check runs the delegate's code
 
-The gateway runs the caller's `check` with `sh -c` inside the worktree the
+The gateway runs the caller's `check` (every stage of a staged one) with `sh -c` inside the worktree the
 delegate has just written, so the check is only as trustworthy as the delegate:
 a delegate that edits the project's test entry point (the `test` script in
 `package.json`, a `Makefile` target, a test runner's config) can make the check

@@ -101,6 +101,65 @@ pub struct Carries {
     pub history: bool,
 }
 
+/// A writing run's check: one command, or stages run in order that stop at the first to fail.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Check {
+    /// A command string, exactly as callers have always sent it.
+    Command(String),
+    /// Named stages, `[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}]`.
+    Stages(Vec<CheckStage>),
+}
+
+/// One stage of a staged check.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckStage {
+    pub name: String,
+    pub command: String,
+}
+
+impl Check {
+    pub fn to_json(&self) -> Value {
+        match self {
+            Check::Command(command) => Value::str(command),
+            Check::Stages(stages) => Value::Arr(stages.iter().map(|stage| json::object(vec![("command", Value::str(&stage.command)), ("name", Value::str(&stage.name))])).collect()),
+        }
+    }
+}
+
+/// What a check that is a malformed list of stages is refused with.
+const CHECK_STAGES_SHAPE: &str = "a staged check is a list of 1 to 16 {name, command} stages with distinct names (compared without regard to case) of 1 to 40 letters, digits, '-', '_' or '.'";
+
+/// The most stages one check may have, and the longest a stage's name may be (it names a file in the run directory).
+const MAX_CHECK_STAGES: usize = 16;
+const MAX_STAGE_NAME: usize = 40;
+
+/// Reads a check: a non-empty string, or a non-empty list of `{name, command}` stages.
+fn read_check(value: &Value) -> Result<Check, GatewayError> {
+    match value {
+        Value::Str(check) if !check.is_empty() => Ok(Check::Command(check.clone())),
+        Value::Arr(items) if items.is_empty() || items.len() > MAX_CHECK_STAGES => Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE)),
+        Value::Arr(items) => {
+            let mut stages: Vec<CheckStage> = Vec::new();
+            for item in items {
+                let stage = item.as_object().ok_or_else(|| GatewayError::invalid_input(CHECK_STAGES_SHAPE))?;
+                if stage.entries().into_iter().any(|(key, _)| key != "name" && key != "command") {
+                    return Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE));
+                }
+                let (Some(Value::Str(name)), Some(Value::Str(command))) = (stage.get("name"), stage.get("command")) else {
+                    return Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE));
+                };
+                let plain = !name.is_empty() && name.len() <= MAX_STAGE_NAME && name.chars().all(|letter| letter.is_ascii_alphanumeric() || matches!(letter, '-' | '_' | '.')) && !name.starts_with('.');
+                if !plain || command.is_empty() || stages.iter().any(|seen| seen.name.eq_ignore_ascii_case(name)) {
+                    return Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE));
+                }
+                stages.push(CheckStage { name: name.clone(), command: command.clone() });
+            }
+            Ok(Check::Stages(stages))
+        }
+        _ => Err(GatewayError::invalid_input("a writing run must name its check, a command that tests the change")),
+    }
+}
+
 /// One delegation: a named workflow's task handed to one client model. The
 /// input is exactly what the caller sends; everything optional has a default
 /// the run applies, never a second way to say the same thing. The numbers stay
@@ -118,8 +177,9 @@ pub struct RunInput {
     pub max_price_usd: Option<f64>,
     /// A writing run's starting point: the ref its worktree is created off.
     pub base: Option<String>,
-    /// A writing run's check: a command the gateway runs with `sh -c` in the worktree once the delegate ends.
-    pub check: Option<String>,
+    /// A writing run's check: a command, or a list of named stages, the gateway runs with `sh -c` in the
+    /// worktree once the delegate ends.
+    pub check: Option<Check>,
     /// The provider a client that runs on one must use; the machine file decides which are allowed.
     pub provider: Option<String>,
     /// `false` turns off the retry, the climb and the fall-through; they are on unless the caller says so.
@@ -277,7 +337,7 @@ pub fn input_json(input: &RunInput) -> Value {
             optional("family_binding", input.family_binding.map(Value::Bool)),
             optional("max_attempts", input.max_attempts.map(Value::Num)),
             optional("base", input.base.as_deref().map(Value::str)),
-            optional("check", input.check.as_deref().map(Value::str)),
+            optional("check", input.check.as_ref().map(Check::to_json)),
             optional("headless", input.headless.map(Value::Bool)),
             optional("profile", input.profile.as_deref().map(Value::str)),
             optional("narrow", input.narrow.as_ref().map(Narrowing::to_json)),
@@ -327,7 +387,7 @@ fn read_escalation(raw: &Object) -> Result<Escalation, GatewayError> {
 /// What a writing run adds to the input: its base and its check, and a
 /// repository to work in. A read-only run has neither, and one that names
 /// them is refused rather than having them ignored.
-fn read_writing(raw: &Object, mode: RunMode, repo: Option<&str>) -> Result<(Option<String>, Option<String>), GatewayError> {
+fn read_writing(raw: &Object, mode: RunMode, repo: Option<&str>) -> Result<(Option<String>, Option<Check>), GatewayError> {
     if mode != RunMode::Write {
         if raw.get("base").is_some() || raw.get("check").is_some() {
             return Err(GatewayError::invalid_input("base and check are for writing runs only"));
@@ -340,10 +400,10 @@ fn read_writing(raw: &Object, mode: RunMode, repo: Option<&str>) -> Result<(Opti
     let Some(Value::Str(base)) = raw.get("base").filter(|value| value.as_str() != Some("")) else {
         return Err(GatewayError::invalid_input("a writing run must name its base, a ref the worktree starts from"));
     };
-    let Some(Value::Str(check)) = raw.get("check").filter(|value| value.as_str() != Some("")) else {
+    let Some(check) = raw.get("check") else {
         return Err(GatewayError::invalid_input("a writing run must name its check, a command that tests the change"));
     };
-    Ok((Some(base.clone()), Some(check.clone())))
+    Ok((Some(base.clone()), Some(read_check(check)?)))
 }
 
 fn read_optional_string(value: Option<&Value>, name: &str) -> Result<Option<String>, GatewayError> {

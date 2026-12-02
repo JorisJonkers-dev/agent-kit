@@ -27,7 +27,7 @@ make in all.
 - **Retry.** The first failure is retried once on the same client model. The
   retry's prompt is the caller's prompt plus `A previous attempt failed:
   <reason>; <the last 1,000 characters of the check's output for a failed
-  check, else of the client's stderr, else of its output>`. A writing run's
+  check (the stage that failed, for a staged check), else of the client's stderr, else of its output>`. A writing run's
   retry gets a fresh worktree; the failed one is kept like any other until the
   workflow ends.
 - **Climb.** A second failure moves to the next stronger subsidised model: a

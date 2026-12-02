@@ -16,7 +16,7 @@ model-gateway batch --input <plan.json>
 The input is `workflow` (the batch is one workflow) and `delegations`, a
 non-empty list. Each delegation has a unique `id` (`[A-Za-z0-9._-]{1,40}`), an
 optional `depends_on` (a list of ids), and the fields of a `run`: `client`,
-`model`, `mode`, `prompt`, and optionally `repo`, `base`, `check`, `carries`,
+`model`, `mode`, `prompt`, and optionally `repo`, `base`, `check` (a string or a list of stages), `carries`,
 `time_limit_s`, `escalate`, `max_attempts` and `effort`. A delegation names no `workflow`
 of its own, and it cannot carry `delegations`: a batch never nests. A plan
 with a shape problem (a missing `id`, two delegations with one id, a bad field)

@@ -172,7 +172,45 @@ fn refuses_a_repo_a_carries_mark_a_time_limit_or_a_price_that_is_not_what_it_say
 #[test]
 fn reads_a_writing_run_with_its_base_and_check() {
     let read = read_run_input(&input(r#"{"base":"main","check":"npm test","mode":"write","repo":"/work/agent-kit"}"#)).expect("writing");
-    assert_eq!((read.mode, read.base.as_deref(), read.check.as_deref(), read.repo.as_deref()), (RunMode::Write, Some("main"), Some("npm test"), Some("/work/agent-kit")));
+    assert_eq!((read.mode, read.base.as_deref(), read.check, read.repo.as_deref()), (RunMode::Write, Some("main"), Some(Check::Command("npm test".to_string())), Some("/work/agent-kit")));
+}
+
+#[test]
+fn reads_a_staged_check_and_refuses_a_malformed_one() {
+    let writing = |check: &str| format!(r#"{{"base":"main","check":{check},"mode":"write","repo":"/work/agent-kit"}}"#);
+    let read = read_run_input(&input(&writing(r#"[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}]"#))).expect("staged");
+    assert_eq!(
+        read.check,
+        Some(Check::Stages(vec![
+            CheckStage { name: "compile".to_string(), command: "cargo check".to_string() },
+            CheckStage { name: "test".to_string(), command: "cargo test".to_string() },
+        ]))
+    );
+    let seventeen = format!("[{}]", (0..17).map(|n| format!(r#"{{"name":"s{n}","command":"x"}}"#)).collect::<Vec<_>>().join(","));
+    let long_name = format!(r#"[{{"name":"{}","command":"x"}}]"#, "n".repeat(41));
+    for bad in [
+        "[]",
+        seventeen.as_str(),
+        long_name.as_str(),
+        r#"[{"name":"Build","command":"x"},{"name":"build","command":"y"}]"#,
+        r#"["cargo check"]"#,
+        r#"[{"name":"a"}]"#,
+        r#"[{"command":"x"}]"#,
+        r#"[{"name":"","command":"x"}]"#,
+        r#"[{"name":"a b","command":"x"}]"#,
+        r#"[{"name":"../x","command":"x"}]"#,
+        r#"[{"name":"a","command":""}]"#,
+        r#"[{"name":"a","command":"x","extra":1}]"#,
+        r#"[{"name":"a","command":"x"},{"name":"a","command":"y"}]"#,
+    ] {
+        assert_eq!(code(&writing(bad)), "invalid-input", "{bad}");
+        assert!(message(&writing(bad)).starts_with("a staged check is a list of 1 to 16"), "{bad}");
+    }
+    // Sixteen stages and a name of forty characters are the most that is taken.
+    let sixteen = format!("[{}]", (0..16).map(|n| format!(r#"{{"name":"{}{n}","command":"x"}}"#, "n".repeat(38))).collect::<Vec<_>>().join(","));
+    assert!(read_run_input(&input(&writing(&sixteen))).is_ok());
+    // The staged check is written back the way it was sent.
+    assert_eq!(crate::json::compact(&read.check.expect("a check").to_json()), r#"[{"command":"cargo check","name":"compile"},{"command":"cargo test","name":"test"}]"#);
 }
 
 #[test]
