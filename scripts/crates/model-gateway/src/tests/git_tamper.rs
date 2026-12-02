@@ -863,3 +863,75 @@ fn a_path_below_a_file_and_a_symlink_are_not_files_to_read() {
     assert_eq!(read_state(&text(&link)), FileState::Other("a symlink".to_string()));
     assert_eq!(read_state(&text(&file)), FileState::Text("text".to_string()));
 }
+
+#[test]
+fn a_common_directory_git_names_that_is_not_there_leaves_no_worktree() {
+    let rig = Rig::new();
+    let git = racing_with(&rig, "ghost-common", "case \"$*\" in *--git-common-dir*) echo /nowhere/at/all; exit 0;; esac");
+    let second = beside(&rig, "second");
+
+    let error = git.create_worktree(&text(&rig.repo), &text(&second), "gateway/second", "main").expect_err("no such directory");
+    assert!(error.starts_with("/nowhere/at/all: "), "{error}");
+    assert!(!second.exists());
+    assert!(!listed(&rig).contains("second"));
+}
+
+#[test]
+fn a_directory_that_is_no_checkout_is_not_sealed_whatever_it_holds() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    let nothing = rig.sandbox.path.join("not-there");
+    let error = git.seal(&text(&rig.repo), &text(&nothing)).expect_err("no such directory");
+    assert!(error.starts_with(&format!("{}: ", text(&nothing))), "{error}");
+
+    let bare = rig.sandbox.path.join("no-pointer");
+    std::fs::create_dir_all(&bare).expect("a directory");
+    let error = git.seal(&text(&rig.repo), &text(&bare)).expect_err("no .git at all");
+    assert!(error.starts_with(&format!("{}/.git: ", text(&bare))), "{error}");
+
+    std::fs::write(bare.join(".git"), "not a pointer\n").expect("junk");
+    let error = git.seal(&text(&rig.repo), &text(&bare)).expect_err("a pointer that names nothing");
+    assert!(error.contains("does not name a git directory"), "{error}");
+}
+
+#[test]
+fn a_worktree_whose_pointer_is_gone_since_it_was_recorded_is_tampered() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    std::fs::remove_file(rig.worktree.join(".git")).expect("removed");
+
+    let error = git.verify_worktree(&text(&rig.worktree)).expect_err("no pointer any more");
+    assert!(error.starts_with("worktree-git-tampered") && error.contains("changed"), "{error}");
+}
+
+#[test]
+fn a_path_below_a_file_is_an_error_to_look_at_and_a_missing_one_is_not_there() {
+    let rig = Rig::new();
+    let file = rig.sandbox.path.join("plain");
+    std::fs::write(&file, "text").expect("a file");
+
+    assert!(crate::adapters::git::present(&text(&file.join("below"))).expect_err("not a directory").starts_with(&format!("{}: ", text(&file.join("below")))));
+    assert!(crate::adapters::git::present(&text(&rig.sandbox.path.join("missing"))).expect("fine").is_none());
+    assert!(crate::adapters::git::present(&text(&file)).expect("fine").is_some_and(|kind| kind.is_file()));
+}
+
+/// Where the gateway may not make its own directory, the worktree git made is taken away again.
+#[cfg(unix)]
+#[test]
+fn a_repository_the_gateway_may_not_write_its_directory_in_gets_no_worktree() {
+    use std::os::unix::fs::PermissionsExt;
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    let common = PathBuf::from(git.common_dir(&text(&rig.worktree)).expect("common"));
+    std::fs::remove_dir_all(common.join("model-gateway")).expect("the seals");
+    let second = beside(&rig, "second");
+    std::fs::set_permissions(&common, std::fs::Permissions::from_mode(0o555)).expect("read-only");
+
+    let result = git.create_worktree(&text(&rig.repo), &text(&second), "gateway/second", "main");
+    std::fs::set_permissions(&common, std::fs::Permissions::from_mode(0o755)).expect("writable again");
+
+    let error = result.expect_err("no directory can be made");
+    assert!(error.contains("model-gateway"), "{error}");
+    assert!(!second.exists());
+    assert!(!listed(&rig).contains("second"));
+}

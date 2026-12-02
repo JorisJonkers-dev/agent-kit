@@ -362,25 +362,38 @@ fn registered_git_dir(common: &str, path: &str) -> Result<String, String> {
 fn copy_git_dir(real: &str, common: &str, copy: &str) -> Result<(), String> {
     remove_tree(copy)?;
     let seals = format!("{common}/model-gateway/git-seals");
-    std::fs::create_dir_all(&seals).map_err(|error| format!("{seals}: {error}"))?;
+    at(&seals, std::fs::create_dir_all(&seals))?;
     private(&seals)?;
-    std::fs::create_dir(copy).map_err(|error| format!("{copy}: {error}"))?;
+    at(copy, std::fs::create_dir(copy))?;
     private(copy)?;
     let head = match git_seal::read_state(&format!("{real}/HEAD")) {
         git_seal::FileState::Text(text) => text,
         _ => return Err(format!("{real}/HEAD cannot be read")),
     };
-    std::fs::write(format!("{copy}/HEAD"), head).map_err(|error| format!("{copy}/HEAD: {error}"))?;
+    at(&format!("{copy}/HEAD"), std::fs::write(format!("{copy}/HEAD"), head))?;
     // The index is binary: a regular file is copied as it is, anything else there is refused.
-    let index = std::fs::symlink_metadata(format!("{real}/index")).map(Some).or_else(|error| if error.kind() == std::io::ErrorKind::NotFound { Ok(None) } else { Err(error) }).map_err(|error| format!("{real}/index: {error}"))?;
-    match index {
-        Some(kind) if kind.is_file() => {
-            std::fs::copy(format!("{real}/index"), format!("{copy}/index")).map_err(|error| format!("{real}/index: {error}"))?;
-        }
-        Some(_) => return Err(format!("{real}/index is not a regular file")),
+    let index = format!("{real}/index");
+    match present(&index)? {
+        Some(kind) if kind.is_file() => at(&index, std::fs::copy(&index, format!("{copy}/index")).map(drop))?,
+        Some(_) => return Err(format!("{index} is not a regular file")),
         None => {}
     }
-    std::fs::write(format!("{copy}/commondir"), format!("{common}\n")).map_err(|error| format!("{copy}/commondir: {error}"))
+    at(&format!("{copy}/commondir"), std::fs::write(format!("{copy}/commondir"), format!("{common}\n")))
+}
+
+/// An I/O failure with the path it concerns named.
+pub(crate) fn at(path: &str, result: std::io::Result<()>) -> Result<(), String> {
+    result.map_err(|error| format!("{path}: {error}"))
+}
+
+/// What `path` is, without following a symlink, or `None` for a path that is not there; any other failure to look is
+/// an error.
+pub(crate) fn present(path: &str) -> Result<Option<std::fs::Metadata>, String> {
+    match std::fs::symlink_metadata(path) {
+        Ok(kind) => Ok(Some(kind)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("{path}: {error}")),
+    }
 }
 
 /// A directory only the gateway's user may enter.
@@ -388,7 +401,7 @@ fn private(dir: &str) -> Result<(), String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).map_err(|error| format!("{dir}: {error}"))?;
+        at(dir, std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)))?;
     }
     Ok(())
 }

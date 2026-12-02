@@ -175,7 +175,7 @@ pub fn record(path: &str, parts: Parts) -> Result<Sealed, String> {
         pointer,
         watched,
     };
-    let mut all = records().lock().map_err(|_| "the record of worktrees is poisoned".to_string())?;
+    let mut all = records().lock().ok().ok_or("the record of worktrees is poisoned".to_string())?;
     all.insert(path.to_string(), sealed.clone());
     Ok(sealed)
 }
