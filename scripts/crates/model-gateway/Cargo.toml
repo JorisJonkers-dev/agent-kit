@@ -5,10 +5,13 @@ edition = "2021"
 publish = false
 description = "The model gateway: one JSON object in, one JSON object out, ported from the node runner command by command."
 
-# std only: the ordered JSON the state files need is written here (src/json.rs)
+# std only apart from libc: the ordered JSON the state files need is written here (src/json.rs)
 # rather than pulled from a registry, so nothing in the lockfile has an age to
-# question (docs/RUST.md).
+# question (docs/RUST.md). libc is the one crate, the version agent-launcher already pins, and is there for the
+# descriptor calls std has no spelling for (`openat`, `unlinkat`, `renameat`, `O_NOFOLLOW`) that keep the
+# gateway's writes in a directory a delegate can write from following a link it planted.
 [dependencies]
+libc = "=0.2.191"
 
 # A build that can start a client on the host with no sandbox, for the tests of crates that drive the gateway's
 # launch path with a fake process. No shipped binary enables it: a gateway worker runs in a sandbox (ADR-0019).

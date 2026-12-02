@@ -132,8 +132,17 @@ mock) and for an internet host (`curl`, Node `fetch` and `nscurl` to
 
 ### No network at all
 
-`--no-network` is an empty port list: no connect, no bind, and on macOS not even the mDNSResponder socket, since a
-name looked up is a message sent. It excludes `--net-connect` and `--net-loopback`. The gateway runs a writing
+`--no-network` is an empty port list: no TCP connect or bind, no UDP, no connect to a pathname Unix socket, no signal
+to another process, and on macOS not even the mDNSResponder socket, since a name looked up is a message sent. On
+Linux Landlock holds all of that only from ABI 10 (UDP at ABI 10, pathname Unix sockets at 9, signal scoping at 6), so
+below it the launcher refuses the confinement instead of starting one that leaves UDP, the Docker socket or `kill`
+open, and it grants no DNS port even where it can (a datagram to port 53 of any host is a channel out).
+`tests/confine.rs` probes UDP and a Unix-socket connect (a listener of its own, the SSH agent and the Docker socket
+where they exist) and proves the refusal. It excludes `--net-connect` and `--net-loopback`.
+
+`--deny-write PATH` keeps a path unwritable inside a writable directory (the worktree's `.git` pointer): a Seatbelt
+denial on macOS, refused on Linux, where Landlock only grants. `--home PATH` is the directory `--run-from` narrows
+against, for a command that is given another `HOME`. The gateway runs a writing
 delegate's inner check with it (`check_confine`), because that check executes what the delegate wrote and returns
 its output to the delegate.
 

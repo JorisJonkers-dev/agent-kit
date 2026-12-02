@@ -1077,3 +1077,118 @@ fn clearing_stale_worktree_entries_reports_what_git_could_not_do() {
         Err(format!("fatal: -C {} worktree prune", text(&repo)))
     );
 }
+
+fn scratch_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("gw-fs-{name}-{}-{}", std::process::id(), crate::commands::random_suffix()));
+    std::fs::create_dir_all(&dir).expect("a scratch directory");
+    std::fs::canonicalize(dir).expect("its real path")
+}
+
+#[test]
+fn appends_and_whole_writes_never_go_through_a_link_at_the_files_name() {
+    let dir = scratch_dir("links");
+    let files = SystemFiles { cwd: "/".to_string() };
+    let victim = dir.join("victim.txt");
+    std::fs::write(&victim, "kept").expect("a victim");
+    for name in ["events.jsonl", "output.json", "stderr.txt", "result.json"] {
+        std::os::unix::fs::symlink(&victim, dir.join(name)).expect("a planted link");
+    }
+    let path = |name: &str| dir.join(name).to_string_lossy().into_owned();
+    assert!(files.append(&path("events.jsonl"), "x\n").is_err());
+    assert!(files.open_append(&path("output.json")).is_err());
+    assert!(files.write_text(&path("result.json"), "x").is_err());
+    assert!(files.write_text(&path("stderr.txt"), "x").is_err());
+    assert_eq!(std::fs::read_to_string(&victim).expect("the victim"), "kept");
+    // A plain name is created and appended to through one handle, and a link made at its name afterwards is not followed.
+    let mut sink = files.open_append(&path("log.txt")).expect("a handle");
+    sink.append("one\n").expect("append");
+    std::fs::remove_file(dir.join("log.txt")).expect("removed");
+    std::os::unix::fs::symlink(&victim, dir.join("log.txt")).expect("a link at the name");
+    sink.append("two\n").expect("append through the handle");
+    assert_eq!(std::fs::read_to_string(&victim).expect("the victim"), "kept", "the handle does not follow the name");
+    // Neither does a handle open anything but a regular file.
+    assert!(files.open_append(&dir.to_string_lossy()).is_err());
+    std::fs::remove_dir_all(&dir).expect("clean up");
+}
+
+#[test]
+fn an_atomic_write_makes_its_temporary_file_new_and_replaces_a_link_at_the_target() {
+    let dir = scratch_dir("atomic");
+    let victim = dir.join("victim.txt");
+    std::fs::write(&victim, "kept").expect("a victim");
+    let target = dir.join("res.out");
+    std::os::unix::fs::symlink(&victim, &target).expect("a link at the target");
+    let files = SystemFiles { cwd: "/".to_string() };
+    files.write_atomic(&target.to_string_lossy(), "answer").expect("write");
+    assert_eq!(std::fs::read_to_string(&target).expect("the answer"), "answer");
+    assert_eq!(std::fs::read_to_string(&victim).expect("the victim"), "kept");
+    // A temporary name that is already taken is an error, never an overwrite or a write through it.
+    let taken = dir.join("taken.tmp");
+    std::os::unix::fs::symlink(&victim, &taken).expect("a link at the temporary name");
+    let refused = crate::adapters::fs::write_then_rename(&taken.to_string_lossy(), &dir.join("x").to_string_lossy(), "x").expect_err("refused");
+    assert_eq!(refused.code, "EEXIST");
+    assert_eq!(std::fs::read_to_string(&victim).expect("the victim"), "kept");
+    std::fs::remove_dir_all(&dir).expect("clean up");
+}
+
+#[test]
+fn a_directory_handle_works_on_the_directory_it_opened_whatever_its_name_becomes() {
+    let dir = scratch_dir("dirfd");
+    let held = dir.join("channel");
+    std::fs::create_dir_all(&held).expect("the channel");
+    let files = SystemFiles { cwd: "/".to_string() };
+    let handle = files.open_dir(&held.to_string_lossy()).expect("open");
+    assert!(handle.intact());
+    handle.write_atomic("res-a.code", "0").expect("write");
+    std::fs::write(held.join("req-a"), "").expect("a request");
+    assert_eq!(handle.names(), ["req-a", "res-a.code"]);
+    handle.remove_file("req-a").expect("remove");
+    handle.remove_file("req-a").expect("removing what is not there says nothing");
+    assert_eq!(handle.names(), ["res-a.code"]);
+    for bad in ["../x", "a/b", "", ".", ".."] {
+        assert!(handle.write_atomic(bad, "x").is_err() && handle.remove_file(bad).is_err(), "{bad:?}");
+    }
+    // The delegate moves the directory and puts a link to another place at its name.
+    let elsewhere = scratch_dir("elsewhere");
+    std::fs::write(elsewhere.join("req-b"), "").expect("a file there");
+    std::fs::rename(&held, dir.join("moved")).expect("move");
+    std::os::unix::fs::symlink(&elsewhere, &held).expect("link");
+    assert!(!handle.intact());
+    handle.write_atomic("res-b.code", "7").expect("write into the directory it opened");
+    handle.remove_file("req-b").expect("removing a name the opened directory does not hold says nothing");
+    assert!(dir.join("moved/res-b.code").exists() && !elsewhere.join("res-b.code").exists());
+    assert!(elsewhere.join("req-b").exists(), "nothing was removed where the link leads");
+    // A link at the name of an entry is removed as the link it is, never what it points at.
+    let victim = elsewhere.join("victim.txt");
+    std::fs::write(&victim, "kept").expect("a victim");
+    std::os::unix::fs::symlink(&victim, dir.join("moved/res-c.out")).expect("a link entry");
+    handle.remove_file("res-c.out").expect("remove the link");
+    assert!(victim.exists());
+    // A link at the name cannot be opened at all.
+    assert!(files.open_dir(&held.to_string_lossy()).is_err());
+    std::fs::remove_dir_all(&dir).expect("clean up");
+    std::fs::remove_dir_all(&elsewhere).expect("clean up");
+}
+
+#[test]
+fn a_file_system_that_cannot_tell_does_not_say_a_link_is_a_regular_file_or_read_a_file_whole() {
+    struct Bare;
+    impl Files for Bare {
+        fn read_text(&self, _: &str) -> Result<String, crate::ports::FsError> { Ok("x".repeat(1_000_000)) }
+        fn write_atomic(&self, _: &str, _: &str) -> Result<(), crate::ports::FsError> { Ok(()) }
+        fn mkdir_all(&self, _: &str) -> Result<(), crate::ports::FsError> { Ok(()) }
+        fn create_exclusive(&self, _: &str) -> Result<bool, crate::ports::FsError> { Ok(true) }
+        fn remove_file(&self, _: &str) -> Result<(), crate::ports::FsError> { Ok(()) }
+        fn modified_ms(&self, _: &str) -> Option<i64> { None }
+        fn exists(&self, _: &str) -> Result<bool, crate::ports::FsError> { Ok(true) }
+        fn append(&self, _: &str, _: &str) -> Result<(), crate::ports::FsError> { Ok(()) }
+        fn stamp(&self, _: &str) -> Option<crate::ports::FileStamp> { None }
+        fn write_private(&self, _: &str, _: &str) -> Result<(), crate::ports::FsError> { Ok(()) }
+        fn write_text(&self, _: &str, _: &str) -> Result<(), crate::ports::FsError> { Ok(()) }
+        fn temp_dir(&self, _: &str, _: &str) -> Result<String, crate::ports::FsError> { Ok(String::new()) }
+        fn remove(&self, _: &str) -> Result<(), crate::ports::FsError> { Ok(()) }
+    }
+    for refused in [Bare.kind("/p").map(drop), Bare.canonical("/p").map(drop), Bare.read_prefix("/p", 10).map(drop), Bare.mkdir_private("/p"), Bare.open_append("/p").map(drop), Bare.open_dir("/p").map(drop)] {
+        assert_eq!(refused.expect_err("refused").code, "ENOSYS");
+    }
+}

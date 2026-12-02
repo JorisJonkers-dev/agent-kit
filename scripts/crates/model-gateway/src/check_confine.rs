@@ -6,28 +6,39 @@
 //! macOS, Landlock on Linux), and runs with no more than this module grants:
 //!
 //! - **Read and run**: the worktree; the system runtime the launcher always grants (`/usr`, `/bin`, `/System`, ...);
-//!   the programs the command names (`--run-from`, which grants each program's own install and no shared prefix);
+//!   the programs the command names, looked through `env X=1 prog`, `exec`, `command` and `sh -c '...'` to the
+//!   real program (`--run-from`, which grants each program's own install and no shared prefix: a program in
+//!   `~/.local/bin`, `~/bin` or `$HOME` is the file alone, because the launcher is told the real home with
+//!   `--home` while the check itself gets a private one);
 //!   the rustup home, the Xcode command line tools (a linker), and the caller's registry and git caches of cargo,
 //!   read only. A caller adds more with `AGENT_KIT_CHECK_RUN` (programs' install directories) and
 //!   `AGENT_KIT_CHECK_READ`, each a `:`-separated list of paths that must exist.
 //! - **Write**: the worktree (its `target` directory is inside it) and one private temporary directory, made for
-//!   the check and removed after it, which is also its `HOME`, `TMPDIR` and `CARGO_HOME`.
-//! - **Network**: none (`--no-network`): no connect, no bind, and on macOS no name lookup either.
+//!   the check and removed after it, which is also its `HOME`, `TMPDIR` and `CARGO_HOME`. The worktree's `.git`
+//!   pointer file is not writable by the check on macOS (`--deny-write`, a Seatbelt denial); Landlock cannot carve
+//!   one file out of a directory grant, so on Linux the pointer is read before the check and, if the check changed,
+//!   replaced or removed it, put back after, and the check's output says so.
+//! - **Network**: none (`--no-network`): no TCP connect or bind, no UDP (DNS included), no connect to a pathname Unix
+//!   socket (the Docker socket, the SSH agent, D-Bus, launchd) and no signal to another process. On Linux the
+//!   launcher holds that only on a kernel whose Landlock ABI limits all four (ABI 10, Linux 6.12) and refuses below
+//!   it; on macOS the Seatbelt profile denies each.
 //! - **Environment**: `PATH`, locale and terminal variables, and the few this module sets; no token or key of the
 //!   gateway's environment is passed on.
 //! - **Not reachable**: the rest of `$HOME` (`~/.ssh`, `~/.config`, `~/.cargo/credentials.toml`), the gateway's
 //!   state and every run directory (the answer channel is the gateway's to read and write, never the check's), the
 //!   repository's own git directory beside the worktree, the login keychain.
 //!
-//! A machine that cannot hold this (no `agent-launcher`, no Seatbelt, a Landlock kernel older than ABI 4) refuses
-//! the check with `inner-check-unconfined` and runs nothing: it never runs it with less.
+//! A machine that cannot hold this (no `agent-launcher`, no Seatbelt, a Landlock kernel older than ABI 10) refuses
+//! the check with `inner-check-unconfined` and runs nothing: it never runs it with less. The refusal is the launcher's
+//! own `confine --check` of the exact grants, asked before the check starts (never a guess from the check's own exit
+//! code and output, which the check could forge); what the launcher then says when the check runs is the check's.
 //!
 //! A check whose output is not shown to a model (a plain `check` with no repair or ladder) is run as it always
 //! was, on the host, by passing `confine: false`.
 
 use crate::error::GatewayError;
 use crate::launchers::DELEGATION_MARK;
-use crate::ports::{Files, Process, ProcessCommand, ProcessResult};
+use crate::ports::{FileKind, Files, Process, ProcessCommand, ProcessResult};
 use crate::text::join;
 use std::collections::{BTreeMap, HashMap};
 
@@ -91,18 +102,31 @@ fn launcher(process: &dyn Process) -> Result<String, GatewayError> {
     process.resolve(LAUNCHER).ok_or_else(|| unconfined(format!("{LAUNCHER} is not on PATH, so the check cannot be confined; it is not run unconfined (install the agent-kit tools)")))
 }
 
-/// Whether this machine can hold the confinement a check needs, for the worktree: the launcher is there and says
-/// it can apply the profile. Asked before a run starts, so a machine that cannot is told before anything is spent.
-pub fn probe(process: &dyn Process, work_dir: &str) -> Result<(), GatewayError> {
+/// Whether this machine can hold the confinement a check needs: the launcher is there and says it can apply a
+/// profile of its kind (no network, one writable directory). Asked before anything of a run is taken, so a machine
+/// that cannot is told before a reservation, a workflow or a worktree is spent on it. `scratch` is any directory
+/// that exists; it is only named, nothing runs.
+pub fn probe(process: &dyn Process, scratch: &str) -> Result<(), GatewayError> {
     let launcher = launcher(process)?;
-    let command = ProcessCommand {
-        command: launcher,
-        args: ["confine", "--check", "--write", work_dir, "--no-network"].iter().map(|word| (*word).to_string()).collect(),
-        cwd: Some(work_dir.to_string()),
-        env: BTreeMap::new(),
-        timeout_ms: Some(30_000),
-        stdin: None,
-    };
+    let args: Vec<String> = ["confine", "--check", "--write", scratch, "--no-network"].iter().map(|word| (*word).to_string()).collect();
+    verify(process, &launcher, args, scratch, BTreeMap::new())
+}
+
+/// Whether this machine can hold the confinement of this very check: the launcher's `confine --check` of every
+/// grant the check would get (the worktree, the toolchain, each program its command names), so a grant that cannot
+/// be made is a refusal now and not a failure on the delegate's first request.
+pub fn probe_check(run: &CheckRun) -> Result<(), GatewayError> {
+    let launcher = launcher(run.process)?;
+    let private = run.files.temp_dir(run.temp, "model-gateway-check-").map_err(|error| unconfined(format!("cannot make the check's private directory in {}: {}", run.temp, error.message)))?;
+    let outcome = plan(run, &private).and_then(|plan| verify(run.process, &launcher, plan.arguments(true), run.work_dir, plan.env));
+    let _ = run.files.remove(&private);
+    outcome
+}
+
+/// Runs the launcher's `confine --check` with `args` (which name `--check`) and turns anything but success into
+/// `inner-check-unconfined`.
+fn verify(process: &dyn Process, launcher: &str, args: Vec<String>, work_dir: &str, env: BTreeMap<String, String>) -> Result<(), GatewayError> {
+    let command = ProcessCommand { command: launcher.to_string(), args, cwd: Some(work_dir.to_string()), env, timeout_ms: Some(30_000), stdin: None };
     match process.run(&command) {
         Ok(result) if result.exit_code == 0 => Ok(()),
         Ok(result) => Err(unconfined(format!("this machine cannot confine the check: {}", first_line(&format!("{}{}", result.stderr, result.stdout))))),
@@ -114,20 +138,52 @@ fn first_line(text: &str) -> String {
     text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("no reason given").to_string()
 }
 
-fn confined(run: &CheckRun, launcher: &str, private: &str) -> Result<ProcessResult, GatewayError> {
+/// What the launcher is given for one check: its grants and the environment it starts with.
+struct Plan {
+    grants: Vec<String>,
+    env: BTreeMap<String, String>,
+    command: String,
+}
+
+impl Plan {
+    /// The launcher's arguments: `confine`, then (for `--check`) that flag, the grants, and (to run) the command.
+    fn arguments(&self, check: bool) -> Vec<String> {
+        let mut args = vec!["confine".to_string()];
+        if check {
+            args.push("--check".to_string());
+        }
+        args.extend(self.grants.iter().cloned());
+        if !check {
+            args.extend(["--".to_string(), "/bin/sh".to_string(), "-c".to_string(), self.command.clone()]);
+        }
+        args
+    }
+}
+
+fn plan(run: &CheckRun, private: &str) -> Result<Plan, GatewayError> {
     let home = join(&[private, "home"]);
     let tmp = join(&[private, "tmp"]);
     let cargo_home = join(&[private, "cargo-home"]);
     for dir in [&home, &tmp, &cargo_home] {
         run.files.mkdir_all(dir).map_err(|error| unconfined(format!("cannot make {dir}: {}", error.message)))?;
     }
-    let mut args = vec!["confine".to_string()];
+    let mut args: Vec<String> = Vec::new();
     let mut grant = |flag: &str, path: &str| args.extend([flag.to_string(), path.to_string()]);
     grant("--write", run.work_dir);
     // A build script, a test and a procedural macro are programs the worktree holds.
     grant("--run", run.work_dir);
     grant("--write", private);
+    // The worktree's `.git` pointer is the gateway's, not the check's: where the launcher can deny it, it does.
+    let pointer = join(&[run.work_dir, ".git"]);
+    if cfg!(target_os = "macos") && run.files.kind(&pointer).is_ok_and(|kind| kind == FileKind::File) {
+        grant("--deny-write", &pointer);
+    }
     let user_home = run.env.get("HOME").filter(|home| !home.is_empty());
+    // The check's own HOME is the private directory, so the launcher is told the real one: it is what a program's
+    // grant is narrowed against (never `~/.local`, `~/bin` or `$HOME` whole).
+    if let Some(real) = user_home {
+        grant("--home", real);
+    }
     let from_home = |name: &str, dir: &str| run.env.get(name).filter(|path| !path.is_empty()).cloned().or_else(|| user_home.map(|home| join(&[home, dir])));
     let rustup_home = from_home("RUSTUP_HOME", ".rustup").filter(|path| is_dir(path));
     if let Some(rustup) = &rustup_home {
@@ -166,12 +222,50 @@ fn confined(run: &CheckRun, launcher: &str, private: &str) -> Result<ProcessResu
     for name in env.keys().filter(|name| !matches!(name.as_str(), "HOME" | "TMPDIR")) {
         args.extend(["--env".to_string(), name.clone()]);
     }
-    args.extend(["--".to_string(), "/bin/sh".to_string(), "-c".to_string(), run.command.to_string()]);
-    let command = ProcessCommand { command: launcher.to_string(), args, cwd: Some(run.work_dir.to_string()), env, timeout_ms: Some(run.timeout_ms), stdin: None };
-    let result = run.process.run(&command).map_err(|message| GatewayError::new("check-cannot-start", message))?;
-    // The launcher's own refusal (exit 125, said in its name): nothing started, and nothing ran unconfined.
-    if result.exit_code == 125 && result.stderr.starts_with(&format!("{LAUNCHER}:")) {
-        return Err(unconfined(format!("the check was not started: {}", first_line(&result.stderr))));
+    Ok(Plan { grants: args, env, command: run.command.to_string() })
+}
+
+/// The worktree's `.git` pointer as it was before the check, to be put back if the check changed it.
+struct Pointer {
+    path: String,
+    content: Option<String>,
+}
+
+impl Pointer {
+    /// The pointer of a linked worktree (a regular file); a `.git` that is a directory or is not there is not guarded.
+    fn take(files: &dyn Files, work_dir: &str) -> Pointer {
+        let path = join(&[work_dir, ".git"]);
+        let content = match files.kind(&path) {
+            Ok(FileKind::File) => files.read_text(&path).ok(),
+            _ => None,
+        };
+        Pointer { path, content }
+    }
+
+    /// Puts the pointer back when the check changed, replaced or removed it, and says so.
+    fn restore(&self, files: &dyn Files) -> Option<String> {
+        let content = self.content.as_deref()?;
+        if files.kind(&self.path) == Ok(FileKind::File) && files.read_text(&self.path).as_deref() == Ok(content) {
+            return None;
+        }
+        let put_back = files.remove(&self.path).and_then(|()| files.write_text(&self.path, content));
+        Some(match put_back {
+            Ok(()) => "inner check: the check changed the worktree's .git pointer; it was put back".to_string(),
+            Err(error) => format!("inner check: the check changed the worktree's .git pointer and it could NOT be put back: {}", error.message),
+        })
+    }
+}
+
+fn confined(run: &CheckRun, launcher: &str, private: &str) -> Result<ProcessResult, GatewayError> {
+    let plan = plan(run, private)?;
+    // The launcher's own word on these exact grants, before the check starts: a refusal is then the launcher's and
+    // not something the check could have printed. What the launcher says once the check runs is the check's output.
+    verify(run.process, launcher, plan.arguments(true), run.work_dir, plan.env.clone())?;
+    let pointer = Pointer::take(run.files, run.work_dir);
+    let command = ProcessCommand { command: launcher.to_string(), args: plan.arguments(false), cwd: Some(run.work_dir.to_string()), env: plan.env, timeout_ms: Some(run.timeout_ms), stdin: None };
+    let mut result = run.process.run(&command).map_err(|message| GatewayError::new("check-cannot-start", message))?;
+    if let Some(note) = pointer.restore(run.files) {
+        result.stderr = format!("{}\n{note}\n", result.stderr.trim_end());
     }
     Ok(result)
 }
@@ -180,18 +274,116 @@ fn is_dir(path: &str) -> bool {
     std::fs::metadata(path).is_ok_and(|meta| meta.is_dir())
 }
 
-/// The programs a command line starts, as far as its words say: the first word of each simple command, when it names
-/// an executable file the machine has (a shell builtin, a path in the worktree or an unknown name is left out).
-fn programs(command: &str, process: &dyn Process) -> Vec<String> {
+/// The programs a command line starts, as far as its words say: the first word of each simple command, looking
+/// through assignments (`X=1 cargo`), `env X=1 cargo`, `exec`, `command`, `nohup` and `time`, and into the script of
+/// `sh -c '...'` (also `bash`, `dash`, `zsh`, `ksh`), when it names an executable file the machine has (a shell
+/// builtin, a path in the worktree or an unknown name is left out).
+pub(crate) fn programs(command: &str, process: &dyn Process) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
-    for segment in command.split([';', '&', '|', '\n', '(', ')', '`']) {
-        let Some(word) = segment.split_whitespace().find(|word| !word.contains('=')) else { continue };
-        let word = word.trim_matches(|c| c == '"' || c == '\'');
-        let named = !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-')) && process.resolve(word).is_some();
-        let absolute = word.starts_with('/') && std::fs::metadata(word).is_ok_and(|meta| meta.is_file());
-        if (named || absolute) && !found.iter().any(|known| known == word) {
-            found.push(word.to_string());
+    collect(command, process, &mut found, 0);
+    found
+}
+
+/// How deep `sh -c` inside `sh -c` is followed.
+const SHELL_DEPTH: u8 = 3;
+
+fn collect(command: &str, process: &dyn Process, found: &mut Vec<String>, depth: u8) {
+    for words in simple_commands(command) {
+        let mut rest: &[String] = &words;
+        loop {
+            while rest.first().is_some_and(|word| is_assignment(word)) {
+                rest = &rest[1..];
+            }
+            let Some(first) = rest.first() else { break };
+            match first.rsplit('/').next().unwrap_or(first) {
+                "env" | "command" | "exec" | "nohup" | "time" => {
+                    add(first, process, found);
+                    rest = &rest[1..];
+                    while rest.first().is_some_and(|word| word.starts_with('-') || is_assignment(word)) {
+                        rest = &rest[1..];
+                    }
+                }
+                "sh" | "bash" | "dash" | "zsh" | "ksh" => {
+                    add(first, process, found);
+                    let flag = rest.iter().position(|word| word.starts_with('-') && !word.starts_with("--") && word.contains('c'));
+                    if let (Some(at), true) = (flag, depth < SHELL_DEPTH) {
+                        if let Some(script) = rest.get(at + 1) {
+                            collect(script, process, found, depth + 1);
+                        }
+                    }
+                    break;
+                }
+                _ => {
+                    add(first, process, found);
+                    break;
+                }
+            }
         }
     }
-    found
+}
+
+/// Adds `word` to `found` when it names an executable file the machine has.
+fn add(word: &str, process: &dyn Process, found: &mut Vec<String>) {
+    let named = !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-')) && process.resolve(word).is_some();
+    let absolute = word.starts_with('/') && std::fs::metadata(word).is_ok_and(|meta| meta.is_file());
+    if (named || absolute) && !found.iter().any(|known| known == word) {
+        found.push(word.to_string());
+    }
+}
+
+/// `NAME=value`: a variable set for the command that follows.
+fn is_assignment(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, _)| !name.is_empty() && !name.starts_with(|c: char| c.is_ascii_digit()) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+}
+
+/// The simple commands of a command line, each as its words with the quotes taken off: the line is cut at `;`, `&`,
+/// `|`, a newline, a parenthesis and a backquote outside quotes, and a quoted string stays one word.
+fn simple_commands(line: &str) -> Vec<Vec<String>> {
+    let mut commands: Vec<Vec<String>> = Vec::new();
+    let mut words: Vec<String> = Vec::new();
+    let mut word = String::new();
+    let mut open = false;
+    let mut quote: Option<char> = None;
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some('"'), '\\') => word.extend(chars.next()),
+            (Some(_), c) => word.push(c),
+            (None, '\'' | '"') => {
+                quote = Some(c);
+                open = true;
+            }
+            (None, '\\') => {
+                word.extend(chars.next());
+                open = true;
+            }
+            (None, ';' | '&' | '|' | '\n' | '(' | ')' | '`') => {
+                if open {
+                    words.push(std::mem::take(&mut word));
+                    open = false;
+                }
+                if !words.is_empty() {
+                    commands.push(std::mem::take(&mut words));
+                }
+            }
+            (None, c) if c.is_whitespace() => {
+                if open {
+                    words.push(std::mem::take(&mut word));
+                    open = false;
+                }
+            }
+            (None, c) => {
+                word.push(c);
+                open = true;
+            }
+        }
+    }
+    if open {
+        words.push(word);
+    }
+    if !words.is_empty() {
+        commands.push(words);
+    }
+    commands
 }

@@ -137,7 +137,7 @@ fn ask(run_dir: &str, id: &str) -> (String, String) {
 fn bridge<'a>(files: &'a dyn Files, process: &'a dyn Process, run_dir: &'a str) -> Bridge<'a> {
     static TEMP: OnceLock<String> = OnceLock::new();
     let temp = TEMP.get_or_init(no_temp);
-    Bridge { files, process, clock: &SystemClock, env: no_env(), temp, command: "cargo check", run_dir, work_dir: "/work", time_limit_s: 600.0, activity: None }
+    Bridge { files, process, clock: &SystemClock, env: no_env(), temp, command: "cargo check", run_dir, work_dir: "/work", time_limit_s: 600.0, activity: None, channel: Default::default() }
 }
 
 #[test]
@@ -245,7 +245,10 @@ fn a_check_that_runs_out_of_time_or_cannot_start_ends_with_the_code_a_shell_give
     assert_eq!(report.last_exit_code, Some(TIMED_OUT_EXIT));
 
     let broken = Answers::new(Err("no sh".to_string()));
-    let (answer, _) = bridge(&files, &broken, &run_dir).serving(|| ask(&run_dir, "u"));
+    let broken_bridge = bridge(&files, &broken, &run_dir);
+    broken_bridge.prepare().expect("the shim");
+    let (answer, report) = broken_bridge.serving(|| ask(&run_dir, "u"));
+    assert_eq!(report.runs, 0, "a check that could not start is no run");
     assert!(answer.0.contains("cannot start: no sh"), "{}", answer.0);
     assert_eq!(answer.1, CANNOT_START_EXIT.to_string());
 }
@@ -388,16 +391,54 @@ fn a_machine_that_cannot_confine_refuses_the_run_before_it_starts_with_a_code() 
     assert!(refused.message.contains("Landlock ABI 3"), "{}", refused.message);
 }
 
+/// A launcher that confines the run's own grants when asked once (`prepare`), then refuses each `--check` after it.
+struct RefusesLater {
+    checks: AtomicU32,
+    ran: AtomicU32,
+}
+
+impl Process for RefusesLater {
+    fn resolve(&self, binary: &str) -> Option<String> {
+        (binary == "agent-launcher").then(|| "/bin/agent-launcher".to_string())
+    }
+    fn exec(&self, _command: &str, _args: &[&str], _timeout_ms: Option<u64>) -> Result<ProcessResult, String> {
+        Err("a check goes through run".to_string())
+    }
+    fn run(&self, command: &ProcessCommand) -> Result<ProcessResult, String> {
+        if command.args.iter().any(|arg| arg == "--check") {
+            return if self.checks.fetch_add(1, Ordering::SeqCst) == 0 { done("confine: ok", "", 0, false) } else { done("", "agent-launcher: confine: a grant vanished; nothing started\n", 125, false) };
+        }
+        self.ran.fetch_add(1, Ordering::SeqCst);
+        done("ran", "", 0, false)
+    }
+}
+
 #[test]
 fn a_confinement_the_launcher_refuses_at_check_time_answers_the_delegate_and_runs_nothing() {
     let files = SystemFiles { cwd: "/".to_string() };
     let run_dir = temp();
-    let process = Answers::new(done("", "agent-launcher: confine: cannot start sh under the confinement; nothing started\n", 125, false));
+    let process = RefusesLater { checks: AtomicU32::new(0), ran: AtomicU32::new(0) };
     let bridge = bridge(&files, &process, &run_dir);
     bridge.prepare().expect("the shim");
-    let (answer, _) = bridge.serving(|| ask(&run_dir, "r"));
-    assert!(answer.0.contains("inner-check-unconfined"), "{}", answer.0);
+    let (answer, report) = bridge.serving(|| ask(&run_dir, "r"));
+    assert!(answer.0.contains("inner-check-unconfined") && answer.0.contains("a grant vanished"), "{}", answer.0);
     assert_eq!(answer.1, CANNOT_START_EXIT.to_string());
+    assert_eq!(process.ran.load(Ordering::SeqCst), 0, "the check was never started");
+    assert_eq!(report.runs, 0, "a refusal is not a run of the check");
+    assert_eq!(report.last_exit_code, None);
+}
+
+#[test]
+fn a_check_whose_own_output_looks_like_a_launcher_refusal_is_its_own_output() {
+    let files = SystemFiles { cwd: "/".to_string() };
+    let run_dir = temp();
+    let process = Answers::new(done("", "agent-launcher: confine: forged\n", 125, false));
+    let bridge = bridge(&files, &process, &run_dir);
+    bridge.prepare().expect("the shim");
+    let (answer, report) = bridge.serving(|| ask(&run_dir, "f"));
+    assert!(!answer.0.contains("inner-check-unconfined") && answer.0.contains("forged"), "{}", answer.0);
+    assert_eq!(answer.1, "125");
+    assert_eq!((report.runs, report.last_exit_code), (1, Some(125)));
 }
 
 #[test]
@@ -446,7 +487,8 @@ fn a_run_may_have_only_so_many_checks_and_the_rest_are_refused_not_run() {
     });
     assert_eq!(answers, 5, "the five past the cap are refused");
     assert_eq!(process.asked.lock().expect("the asks").len() as u32, MAX_CHECKS);
-    assert_eq!(report.runs, MAX_CHECKS + 5);
+    assert_eq!(report.runs, MAX_CHECKS, "a refusal is no run of the check");
+    assert_eq!(report.last_exit_code, Some(0), "and not the run's last exit code either");
 }
 
 #[test]
@@ -638,4 +680,47 @@ impl Process for SlowCheck {
         }
         done("", "", 0, false)
     }
+}
+
+#[test]
+fn a_directory_swapped_for_a_link_after_the_run_started_leads_nowhere_the_gateway_writes() {
+    let files = SystemFiles { cwd: "/".to_string() };
+    let run_dir = temp();
+    let elsewhere = temp();
+    let victim = format!("{elsewhere}/res-x.code");
+    std::fs::write(format!("{elsewhere}/req-planted"), "").expect("a request the gateway must not touch");
+    let process = Answers::new(done("ran", "", 0, false));
+    let bridge = bridge(&files, &process, &run_dir);
+    bridge.prepare().expect("the shim");
+    let dir = format!("{run_dir}/inner-check");
+    let (_, report) = bridge.serving(|| {
+        // The delegate moves the directory away and puts a link to another place where it was.
+        std::fs::rename(&dir, format!("{run_dir}/moved")).expect("move the directory");
+        std::os::unix::fs::symlink(&elsewhere, &dir).expect("a link in its place");
+        std::fs::write(format!("{dir}/req-x"), "").expect("a request through the link");
+        std::thread::sleep(std::time::Duration::from_millis(600));
+    });
+    assert_eq!(report.runs, 0, "nothing is answered once the name leads elsewhere");
+    assert!(process.asked.lock().expect("the asks").is_empty());
+    assert!(!std::path::Path::new(&victim).exists(), "no answer was written where the link leads");
+    assert!(std::path::Path::new(&format!("{elsewhere}/req-x")).exists() && std::path::Path::new(&format!("{elsewhere}/req-planted")).exists(), "and nothing there was removed");
+}
+
+#[test]
+fn the_shim_names_each_request_with_a_random_id_and_an_answer_file_is_made_new() {
+    let text = shim(60.0);
+    assert!(text.contains("/dev/urandom"), "{text}");
+    // An answer file that is already there (placed by the delegate) is replaced by the gateway's, never written through.
+    let files = SystemFiles { cwd: "/".to_string() };
+    let run_dir = temp();
+    let process = Answers::new(done("real", "", 0, false));
+    let bridge = bridge(&files, &process, &run_dir);
+    bridge.prepare().expect("the shim");
+    let dir = format!("{run_dir}/inner-check");
+    let target = format!("{run_dir}/target.txt");
+    std::fs::write(&target, "untouched").expect("a file");
+    std::os::unix::fs::symlink(&target, format!("{dir}/res-p.out")).expect("a planted link at the answer's name");
+    let (answer, _) = bridge.serving(|| ask(&run_dir, "p"));
+    assert_eq!(answer.0, "real");
+    assert_eq!(std::fs::read_to_string(&target).expect("the target"), "untouched");
 }

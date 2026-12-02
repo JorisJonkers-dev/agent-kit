@@ -92,26 +92,41 @@ on Linux) and can reach only this:
 - it writes the worktree (its `target` directory is in it) and one private
   temporary directory made for the check, which is its `HOME`, `TMPDIR` and
   `CARGO_HOME` and is removed after it;
-- it has no network (no connect, no bind, no name lookup on macOS), so cargo runs
-  with `CARGO_NET_OFFLINE`: dependencies must be vendored or already in cargo's
-  cache;
+- it has no network: no TCP connect or bind, no UDP (DNS included), no connect to a
+  pathname Unix socket (the Docker socket, the SSH agent, D-Bus) and no signal to
+  another process, so cargo runs with `CARGO_NET_OFFLINE`: dependencies must be
+  vendored or already in cargo's cache; on Linux this needs a kernel whose Landlock
+  ABI limits all of them (ABI 10, Linux 6.12);
 - it gets `PATH`, the locale and a few variables of its own, not the gateway's
   environment; it cannot read the rest of `$HOME` (`~/.ssh`, `~/.config`,
   `~/.cargo/credentials.toml`), the gateway's state or any run directory (the
   answer channel is the gateway's to write, never the check's), the repository's
   git directory beside the worktree (so no `git` command works in it), or the
-  keychain.
+  keychain. The worktree's `.git` pointer file is read only to it on macOS; on Linux
+  Landlock cannot carve one file out of the worktree grant, so the gateway reads the
+  pointer before each check and puts it back, saying so in the output, if the check
+  changed it. A program in `~/.local/bin`, `~/bin` or `$HOME` is granted as the file
+  alone, and the launcher is told the real home (`--home`) for that, since the check's
+  own `HOME` is a private directory.
 
 A machine that cannot hold this (no `agent-launcher` on `PATH`, no Seatbelt or
-Landlock, a Linux kernel older than Landlock ABI 4) refuses the run before it starts
-with `inner-check-unconfined`; the check is never run unconfined. The delegate
+Landlock, a Linux kernel older than Landlock ABI 10) refuses the run before it starts
+(before any estimate is reserved, workflow joined or worktree made) with
+`inner-check-unconfined`; the check is never run unconfined. The refusal is the
+launcher's own `confine --check` of the exact grants, asked before each check; the
+check's exit code and output are never read as one. The delegate
 reaches the gateway through its run directory, which the sandbox mounts written: the
 tool is `sh <run dir>/inner-check/inner-check.sh`, which leaves a request file and
 waits for the answer; it gives up with exit 124 at `time_limit_s`. The gateway
 answers while the client runs and not after it, runs at most 100 checks per run
 (later requests are refused with exit 75), starts none once `time_limit_s` is
-spent, writes each answer to a fresh file renamed into place (never through a link
-the delegate left), removes the request and answer files when the run ends, and
+spent, counts only the checks that ran (a refusal is not a run), opens the answer
+directory once, before the client starts, as a directory descriptor that follows no
+link and does every listing, removal and answer with `*at` calls on it (a directory
+the delegate moves away and replaces with a link is answered no more), writes each
+answer to a new file renamed into place (never through a link the delegate left),
+opens the run's event log, output and stderr files once, before the client starts,
+without following a link, removes the request and answer files when the run ends, and
 tells the stall policy the client is not silent while a check runs, so a long
 check does not cancel the run. The tool's output is the command's output cut to its
 last 16000 characters, and its exit code is the command's (124 for a command that

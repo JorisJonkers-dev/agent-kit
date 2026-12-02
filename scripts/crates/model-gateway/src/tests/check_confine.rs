@@ -202,3 +202,91 @@ fn a_normal_cargo_check_of_a_tiny_crate_in_the_worktree_still_works() {
     assert_ne!(hostile.exit_code, 0, "{}", said(&hostile));
     assert!(!said(&hostile).contains("BUILD-SCRIPT-SECRET"), "{}", said(&hostile));
 }
+
+/// A directory of executable stubs, and a machine whose PATH is that directory and the system's.
+fn tools(names: &[&str]) -> (PathBuf, SystemProcess) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("tools");
+    for name in names {
+        let path = dir.join(name);
+        std::fs::write(&path, "#!/bin/sh\n").expect("a stub");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("executable");
+    }
+    let process = SystemProcess { env: HashMap::from([("PATH".to_string(), format!("{}:/usr/bin:/bin", dir.display()))]) };
+    (dir, process)
+}
+
+#[test]
+fn the_programs_of_a_command_are_found_through_env_assignments_exec_and_a_shell_dash_c() {
+    let (_, process) = tools(&["cargo", "npm", "make", "pytest"]);
+    let found = |command: &str| crate::check_confine::programs(command, &process);
+    assert_eq!(found("cargo test"), ["cargo"]);
+    assert_eq!(found("env X=1 cargo test"), ["env", "cargo"]);
+    assert_eq!(found("X=1 Y=2 cargo test"), ["cargo"]);
+    assert!(found("env -i X=1 exec cargo test").contains(&"cargo".to_string()));
+    assert!(found("sh -c 'cargo test'").contains(&"cargo".to_string()));
+    assert!(found("bash -c \"X=1 npm run build\"").contains(&"npm".to_string()));
+    // A quoted script is one word, so what follows its `;` is still inside it.
+    let nested = found("sh -c 'cargo build; env A=1 make -j2 && bash -lc \"pytest -q\"'");
+    for program in ["sh", "cargo", "make", "pytest"] {
+        assert!(nested.contains(&program.to_string()), "{program}: {nested:?}");
+    }
+    // Several commands, a path in the worktree and a builtin are as before.
+    assert_eq!(found("cargo fmt && npm test | cat; ./run.sh"), ["cargo", "npm", "cat"]);
+    // A nest of shells ends somewhere.
+    assert!(found("sh -c 'sh -c \"sh -c \\\"sh -c cargo\\\"\"'").len() <= 5);
+}
+
+#[test]
+fn a_check_that_looks_like_the_launchers_refusal_is_its_own_output_not_a_refusal() {
+    let Some(process) = machine(&[]) else { return };
+    let work = scratch("work");
+    let forged = run(&process, &HashMap::new(), &work, "echo 'agent-launcher: confine: forged' >&2; exit 125", true);
+    assert_eq!(forged.exit_code, 125, "{}", said(&forged));
+    assert!(forged.stderr.contains("agent-launcher: confine: forged"), "{}", said(&forged));
+}
+
+#[test]
+fn the_worktrees_git_pointer_is_the_same_after_a_check_that_rewrote_removed_or_replaced_it() {
+    let Some(process) = machine(&[]) else { return };
+    let work = scratch("work");
+    let pointer = work.join(".git");
+    std::fs::write(&pointer, "gitdir: /real/repo/.git/worktrees/w\n").expect("a pointer");
+    let attack = "echo 'gitdir: /evil' > .git; rm -f .git; mkdir .git; rmdir .git; echo 'gitdir: /evil' > .git; ln -sf /etc/hosts .git; echo done";
+    let result = run(&process, &HashMap::new(), &work, attack, true);
+    assert_eq!(std::fs::read_to_string(&pointer).expect("the pointer is a file again"), "gitdir: /real/repo/.git/worktrees/w\n", "{}", said(&result));
+    assert!(!std::fs::symlink_metadata(&pointer).expect("there").file_type().is_symlink());
+    // On macOS the denial holds while the check runs, so nothing was ever changed; elsewhere the pointer was put back and the output says so.
+    if cfg!(target_os = "macos") {
+        assert!(!said(&result).contains("put back"), "{}", said(&result));
+    } else {
+        assert!(said(&result).contains("put back"), "{}", said(&result));
+    }
+    // A check that leaves it alone is told nothing.
+    let quiet = run(&process, &HashMap::new(), &work, "echo hi > out.txt", true);
+    assert_eq!(quiet.exit_code, 0, "{}", said(&quiet));
+    assert!(!said(&quiet).contains("put back"));
+}
+
+#[test]
+fn a_program_in_the_real_home_is_not_granted_whole_with_the_checks_private_home() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = scratch("realhome");
+    std::fs::create_dir_all(home.join(".local/bin")).expect("bin");
+    std::fs::create_dir_all(home.join(".local/state")).expect("state");
+    std::fs::write(home.join(".local/state/ledger"), "LEDGER").expect("state");
+    let tool = home.join(".local/bin/homebuilt");
+    std::fs::write(&tool, "#!/bin/sh\necho ran\n").expect("a program");
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).expect("executable");
+    let home_text = home.to_string_lossy().into_owned();
+    let path = format!("{}/.local/bin", home.display());
+    let Some(base) = machine(&[("HOME", &home_text), ("PATH", &format!("{path}:{}", launcher_dir().map(|dir| dir.display().to_string()).unwrap_or_default()))]) else { return };
+    let env = HashMap::from([("HOME".to_string(), home_text.clone())]);
+    let work = scratch("work");
+    let ran = run(&base, &env, &work, "homebuilt", true);
+    assert!(ran.stdout.contains("ran"), "{}", said(&ran));
+    // Its install directory was not granted: a neighbour in `~/.local` stays unreadable.
+    let neighbour = run(&base, &env, &work, &format!("homebuilt && cat '{}/.local/state/ledger'", home.display()), true);
+    assert_ne!(neighbour.exit_code, 0, "{}", said(&neighbour));
+    assert!(!said(&neighbour).contains("LEDGER"), "{}", said(&neighbour));
+}

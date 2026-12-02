@@ -431,6 +431,10 @@ impl RunCommand<'_> {
         self.refuse_nested()?;
         if asked.inner_check.is_some() {
             crate::inner_check::refuse_unsupported(&asked.client)?;
+            // A machine that cannot confine the check is told now, before the caps hold an estimate, a workflow is
+            // joined or a worktree is made: nothing of the run exists yet to settle. (`prepare` asks again, of the
+            // run's own grants, once the worktree is there.)
+            crate::check_confine::probe(self.runtime.process.as_ref(), &temp_root(&self.runtime.env))?;
         }
         // OpenCode's direct Go provider is run through LiteLLM's copy of the model, and the run says so.
         let rerouted = reroute(self.runtime, asked)?;
@@ -561,7 +565,15 @@ impl RunCommand<'_> {
             events: &events,
         });
         let warning = self.release(&workplace);
-        let mut result = delegated?;
+        // A run that ends in an error of the gateway's own (the machine could not confine the inner check once the
+        // worktree was there, a file it needed could not be written) settles what it reserved, at no cost.
+        let mut result = match delegated {
+            Ok(result) => result,
+            Err(error) => {
+                let released = caps.release(reservation.as_ref(), self.runtime.clock.now_ms());
+                return Err(with_release_note(error, released).into());
+            }
+        };
         result.rewrite = rerouted.map(|(_, rewrite)| rewrite);
         result.fallback = options.fallback.clone();
         result.retry = options.retry.clone();
@@ -848,6 +860,7 @@ impl RunCommand<'_> {
             work_dir: run.work_dir,
             time_limit_s: input.time_limit_s,
             activity: Some(&activity),
+            channel: Default::default(),
         });
         if let Some(bridge) = &bridge {
             bridge.prepare()?;
