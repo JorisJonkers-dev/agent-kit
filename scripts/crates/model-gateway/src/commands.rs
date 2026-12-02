@@ -175,9 +175,15 @@ pub fn gather(input: &Object, runtime: &Runtime, free_only: bool, read_catalogue
     let repo = read_repo(input)?;
     let config = load_config(runtime)?;
     let mut installed = BTreeSet::new();
+    let mut why_not: BTreeMap<String, String> = BTreeMap::new();
     for (id, client) in &config.clients {
-        if crate::claude_accounts::available(runtime.process.as_ref(), runtime.files.as_ref(), &runtime.env, id, &client.binary) {
-            installed.insert(id.clone());
+        match crate::claude_accounts::unavailable_reason(runtime.process.as_ref(), runtime.files.as_ref(), &runtime.env, runtime.clock.now_ms(), id, &client.binary) {
+            None => {
+                installed.insert(id.clone());
+            }
+            Some(reason) => {
+                why_not.insert(id.clone(), reason);
+            }
         }
     }
     // The installed clients that list their own models, each with the listing the gateway has a source for.
@@ -191,7 +197,14 @@ pub fn gather(input: &Object, runtime: &Runtime, free_only: bool, read_catalogue
     let unavailable = standing_refusals(runtime, now);
     let judges = config.clients.iter().any(|(id, client)| installed.contains(id) && client.litellm_route.is_some());
     let reading = if judges || read_catalogue { crate::litellm_catalogue::read_catalogue(runtime) } else { Default::default() };
-    let judged = crate::litellm_catalogue::judge_listing(&config, models::list_models(&config, &installed, &listings, &unavailable), reading.catalogue.as_ref());
+    let mut listed = models::list_models(&config, &installed, &listings, &unavailable);
+    // A client that is on PATH but cannot start (the personal login has expired) says so, not "not installed".
+    for missing in &mut listed.missing {
+        if let Some(reason) = why_not.get(&missing.client) {
+            missing.reason = reason.clone();
+        }
+    }
+    let judged = crate::litellm_catalogue::judge_listing(&config, listed, reading.catalogue.as_ref());
     let mut listing = sources::hold_to_free(sources::mark_free(&config, reading.catalogue.as_ref(), judged));
     if free_only {
         listing.models.retain(|model| model.free);

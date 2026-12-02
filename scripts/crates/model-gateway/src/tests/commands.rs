@@ -146,12 +146,33 @@ fn claude_personal_is_available_only_when_claude_is_installed_and_the_personal_p
     let machine = super::machine::Machine::new(crate::SHIPPED_DEFAULTS);
     machine.process.install("claude");
     let (process, files, env) = (machine.runtime.process.as_ref(), machine.runtime.files.as_ref(), &machine.runtime.env);
-    assert!(available(process, files, env, "claude", "claude"));
+    assert!(available(process, files, env, 0, "claude", "claude"));
     // No login of the personal profile: the work account's login does not make the personal client available.
     machine.write_at(&format!("{}/.claude/.credentials.json", env["HOME"]), r#"{"claudeAiOauth":{"accessToken":"work"}}"#);
-    assert!(!available(process, files, env, "claude-personal", "claude"));
+    assert!(!available(process, files, env, 0, "claude-personal", "claude"));
     machine.write_at(&format!("{}/.credentials.json", personal_dir(env).expect("a home")), r#"{"claudeAiOauth":{"accessToken":"personal"}}"#);
-    assert!(available(process, files, env, "claude-personal", "claude"));
+    assert!(available(process, files, env, 0, "claude-personal", "claude"));
     // Not installed: neither.
-    assert!(!available(process, files, env, "claude-personal", "claude-not-here"));
+    assert!(!available(process, files, env, 0, "claude-personal", "claude-not-here"));
+}
+
+#[test]
+fn claude_personal_with_an_expired_login_is_unavailable_and_says_why() {
+    use crate::claude_accounts::{available, personal_dir, unavailable_reason};
+    let machine = super::machine::Machine::new(crate::SHIPPED_DEFAULTS);
+    machine.process.install("claude");
+    let (process, files, env) = (machine.runtime.process.as_ref(), machine.runtime.files.as_ref(), &machine.runtime.env);
+    let login = |expires: &str| format!(r#"{{"claudeAiOauth":{{"accessToken":"personal","expiresAt":{expires}}}}}"#);
+    let file = format!("{}/.credentials.json", personal_dir(env).expect("a home"));
+    machine.write_at(&file, &login("1000"));
+    assert!(!available(process, files, env, 2000, "claude-personal", "claude"));
+    let reason = unavailable_reason(process, files, env, 2000, "claude-personal", "claude").expect("a reason");
+    assert!(reason.contains("expired"), "{reason}");
+    // The work account is untouched by it, and a login that has not lapsed is available.
+    assert!(available(process, files, env, 2000, "claude", "claude"));
+    assert!(available(process, files, env, 500, "claude-personal", "claude"));
+    machine.write_at(&file, &login("\"soon\""));
+    assert!(!available(process, files, env, 500, "claude-personal", "claude"));
+    machine.write_at(&file, &login("9999999999999"));
+    assert!(available(process, files, env, 2000, "claude-personal", "claude"));
 }

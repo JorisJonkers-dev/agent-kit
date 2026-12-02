@@ -81,6 +81,9 @@ pub struct ClientStatusReading {
 pub struct ClientReading {
     pub client: String,
     pub installed: bool,
+    /// Why it cannot start when it is not `installed` (a personal login that has expired); `None` for the default
+    /// "not on PATH".
+    pub reason: Option<String>,
     /// What the client's own status command said; `None` when it has none.
     pub status: Option<ClientStatusReading>,
 }
@@ -426,7 +429,7 @@ pub fn availability_of(
             status: "unavailable",
             installed: false,
             signed_in: SignedIn::Unknown,
-            reason: format!("not installed: {binary} is not on PATH"),
+            reason: reading.and_then(|reading| reading.reason.clone()).unwrap_or_else(|| format!("not installed: {binary} is not on PATH")),
         };
     }
     let status = reading.and_then(|reading| reading.status.as_ref());

@@ -326,9 +326,20 @@ impl ClientRun<'_> {
         if let Some(token) = self.env.get(variable).filter(|token| !token.trim().is_empty()) {
             return Ok(Some((variable.to_string(), token.trim().to_string())));
         }
-        // A config directory that is the personal profile's is not the work account's: it is never read for `claude`.
-        let config_dir = match self.env.get("CLAUDE_CONFIG_DIR").filter(|dir| !dir.is_empty() && !crate::claude_accounts::is_personal_dir(self.env, dir)) {
-            Some(dir) => dir.clone(),
+        // A config directory that is the personal profile's is not the work account's: it is never read for `claude`,
+        // however it is spelled. One that cannot be resolved is not read either.
+        let config_dir = match self.env.get("CLAUDE_CONFIG_DIR").filter(|dir| !dir.is_empty()) {
+            Some(dir) => match crate::claude_accounts::names_personal_dir(self.files, self.env, dir) {
+                Ok(false) => self.files.canonical(dir),
+                Ok(true) => None,
+                Err(()) => {
+                    return Err(GatewayError::new("credential-missing", format!("claude: CLAUDE_CONFIG_DIR ({dir}) cannot be resolved, so it is not read for a login; unset it or point it at the work profile's directory")));
+                }
+            },
+            None => None,
+        };
+        let config_dir = match config_dir {
+            Some(dir) => dir,
             None => match self.env.get("HOME").filter(|home| !home.is_empty()) {
                 Some(home) => join(&[home, ".claude"]),
                 None => return Ok(None),

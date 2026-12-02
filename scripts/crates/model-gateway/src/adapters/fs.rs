@@ -202,6 +202,10 @@ impl Files for SystemFiles {
         confined_copy(std::path::Path::new(&from), std::path::Path::new(&from_root), std::path::Path::new(&to), std::path::Path::new(&to_root)).map_err(|error| fail(&error, "cp", Some(&from)))
     }
 
+    fn canonical(&self, path: &str) -> Option<String> {
+        std::fs::canonicalize(resolve(&self.cwd, path)).ok().map(|real| real.to_string_lossy().into_owned())
+    }
+
     fn list_dir(&self, path: &str) -> Result<Vec<String>, FsError> {
         let entries = std::fs::read_dir(resolve(&self.cwd, path)).map_err(|error| fail(&error, "scandir", Some(path)))?;
         let mut names: Vec<String> = entries.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();

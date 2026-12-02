@@ -232,6 +232,26 @@ fn the_work_account_never_reads_the_personal_profiles_config_directory() {
 }
 
 #[test]
+fn the_work_account_never_reads_the_personal_profile_through_a_spelling_of_its_directory() {
+    for spelled in ["/home/me/.claude/../.claude-personal", "/home/me/./.claude-personal", "/home/me/.claude-personal/", "/home/me//.claude-personal", "/home/me/x/../.claude-personal/"] {
+        let disk = Disk::default();
+        disk.files.lock().expect("files").insert(format!("{PERSONAL_DIR}/.credentials.json"), r#"{"claudeAiOauth":{"accessToken":"personal-secret"}}"#.to_string());
+        let mut env = claude_env();
+        env.insert("CLAUDE_CONFIG_DIR".to_string(), spelled.to_string());
+        let (code, _) = linux_launch(&disk, &env, &[]).expect_err("the work account has no login of its own here");
+        assert_eq!(code, "sandbox-unsupported", "{spelled}");
+    }
+    // A config directory that cannot be resolved (relative, here) is refused by name and nothing is read.
+    let disk = Disk::default();
+    disk.files.lock().expect("files").insert("/home/me/.claude/.credentials.json".to_string(), login(super::sandbox::SBX_NOW + 60_000));
+    let mut env = claude_env();
+    env.insert("CLAUDE_CONFIG_DIR".to_string(), "../.claude-personal".to_string());
+    let (code, message) = linux_launch(&disk, &env, &[]).expect_err("refused");
+    assert_eq!(code, "credential-missing");
+    assert!(message.contains("cannot be resolved") && !message.contains("linux-secret"), "{message}");
+}
+
+#[test]
 fn an_expired_claude_login_is_refused_with_a_message_that_holds_no_token() {
     let disk = Disk::default();
     disk.files.lock().expect("files").insert("/home/me/.claude/.credentials.json".to_string(), login(super::sandbox::SBX_NOW - 1));

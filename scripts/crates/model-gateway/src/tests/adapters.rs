@@ -1077,3 +1077,37 @@ fn clearing_stale_worktree_entries_reports_what_git_could_not_do() {
         Err(format!("fatal: -C {} worktree prune", text(&repo)))
     );
 }
+
+#[test]
+fn the_personal_profiles_directory_is_recognised_however_it_is_written() {
+    use crate::claude_accounts::names_personal_dir;
+    let sandbox = Sandbox::new();
+    let root = sandbox.text();
+    let files = SystemFiles { cwd: format!("{root}/home") };
+    std::fs::create_dir_all(format!("{root}/home/.claude-personal")).expect("personal");
+    std::fs::create_dir_all(format!("{root}/home/.claude")).expect("work");
+    std::os::unix::fs::symlink(format!("{root}/home/.claude-personal"), format!("{root}/link-to-personal")).expect("link");
+    std::os::unix::fs::symlink(format!("{root}/home"), format!("{root}/link-to-home")).expect("link to home");
+    let env: HashMap<String, String> = [("HOME".to_string(), format!("{root}/home"))].into_iter().collect();
+    for spelled in [
+        format!("{root}/home/.claude-personal"),
+        format!("{root}/home/.claude-personal/"),
+        format!("{root}/home//.claude-personal//"),
+        format!("{root}/home/./.claude-personal"),
+        format!("{root}/home/.claude/../.claude-personal"),
+        format!("{root}/home/../home/.claude-personal"),
+        format!("{root}/link-to-personal"),
+        format!("{root}/link-to-home/.claude-personal"),
+        ".claude-personal".to_string(),
+        "./.claude-personal/".to_string(),
+        ".claude/../.claude-personal".to_string(),
+    ] {
+        assert_eq!(names_personal_dir(&files, &env, &spelled), Ok(true), "{spelled}");
+    }
+    for other in [format!("{root}/home/.claude"), format!("{root}/home/.claude/"), ".claude".to_string(), format!("{root}/link-to-home/.claude")] {
+        assert_eq!(names_personal_dir(&files, &env, &other), Ok(false), "{other}");
+    }
+    // A directory that is not there cannot be resolved: suspicious, never read.
+    assert_eq!(names_personal_dir(&files, &env, &format!("{root}/home/.claude-gone")), Err(()));
+    assert_eq!(names_personal_dir(&files, &env, "nowhere"), Err(()));
+}

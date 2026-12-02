@@ -104,7 +104,7 @@ fn failed_of(at: &str, client: &str, model: &str, reason: &str, unavailable_unti
 }
 
 fn reading(client: &str, installed: bool, status: Option<ClientStatusReading>) -> ClientReading {
-    ClientReading { client: client.to_string(), installed, status }
+    ClientReading { client: client.to_string(), installed, reason: None, status }
 }
 
 fn status(command: &str, signed_in: SignedIn, detail: &str) -> Option<ClientStatusReading> {
