@@ -14,6 +14,16 @@ make in all.
   errors before anything is launched and are never retried. The raw or partial output stays in
   the run directory (`output.json`, `stderr.txt` and `events.jsonl`) beside the
   `reason` and `failure` in `result.json`.
+- **`worktree-git-tampered`** is a writing run whose delegate rewrote its
+  worktree's `.git` pointer, a file of the worktree's git directory that names
+  another directory, the object store's `objects/info/alternates`, or its own
+  branch (deleted, or no longer descending from the run's base commit). Whichever
+  git call noticed it, it is never retried or climbed: nothing was staged, no
+  check ran, and the worktree is kept for inspection (`worktree_error` says what
+  changed). Remove it with `worktrees clean`; do not run `git` inside it.
+  **`worktree-git-unrecorded`** is the same refusal for a path the gateway
+  recorded nothing for. **`git-too-old`** is a refusal before the worktree is
+  made: the git on `PATH` is older than 2.40.
 - **Retry.** The first failure is retried once on the same client model. The
   retry's prompt is the caller's prompt plus `A previous attempt failed:
   <reason>; <the last 1,000 characters of the check's output for a failed
