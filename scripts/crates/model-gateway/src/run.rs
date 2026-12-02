@@ -401,22 +401,20 @@ pub const WRITE_RULE: &str = "Edit only files inside the working directory. Do n
 pub const CODEX_WRITE_RULE: &str =
     "Edit only files inside the working directory. When the change is done, commit it on the branch you are on with a Conventional Commits message. Never push.";
 
-/// A client that commits its own change: its rule says so, and the brief the
-/// repository keeps for it, when there is one, comes first.
+/// A client that commits its own change: its rule says so.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Worker {
-    pub brief: Option<String>,
-}
+pub struct Worker;
 
 /// The prompt the delegate receives: the caller's prompt, for a writing run
 /// the rule about where it edits, and the instruction that ends its answer
 /// with a SUMMARY line the gateway can cut to the summary's limit. A `worker`
-/// is a client that commits its own change: its rule says so, and the brief
-/// the repository keeps for it comes first, above the caller's prompt.
-pub fn wrapped_prompt(prompt: &str, summary_max_chars: f64, mode: RunMode, worker: Option<&Worker>) -> String {
+/// is a client that commits its own change: its rule says so. The `brief` the
+/// repository keeps for its writing runs, when there is one, comes first,
+/// above the caller's prompt; a read-only run never carries it.
+pub fn wrapped_prompt(prompt: &str, summary_max_chars: f64, mode: RunMode, worker: Option<&Worker>, brief: Option<&str>) -> String {
     let writing = mode == RunMode::Write;
     let rule = if writing { format!("\n\n{}", if worker.is_none() { WRITE_RULE } else { CODEX_WRITE_RULE }) } else { String::new() };
-    let brief = if writing { worker.and_then(|worker| worker.brief.as_deref()) } else { None };
+    let brief = if writing { brief } else { None };
     let body = match brief {
         None | Some("") => prompt.to_string(),
         Some(brief) => format!("{brief}\n\n---\n\n{prompt}"),

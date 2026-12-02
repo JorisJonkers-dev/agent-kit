@@ -47,7 +47,7 @@ use crate::adapters::process::signal_name;
 use crate::ports::{Ending, LaunchWatch};
 use crate::run_events::{finished_data, recover_lost, RunEvents, RunIdentity, RunStart};
 use crate::run_failure::{failure_of, tail, Failure, FailureKind, TAIL_BYTES};
-use crate::write_run::{writing, FinishedWrite, WatchedWorktree, WriteReport};
+use crate::write_run::{writing, Brief, FinishedWrite, WatchedWorktree, WriteReport};
 use std::collections::BTreeMap;
 
 /// What one delegation came to: a short result, with the full output left in its run directory.
@@ -831,7 +831,8 @@ impl RunCommand<'_> {
             git_view: crate::launchers::git_view(self.runtime.git.as_ref(), files, run.work_dir, codex.git_writable.as_deref().unwrap_or_default()),
             git_writable: codex.git_writable,
         };
-        let prompt = wrapped_prompt(&input.prompt, run.config.settings.summary_max_chars, input.mode, codex.worker.as_ref());
+        let brief = self.write_brief(run);
+        let prompt = wrapped_prompt(&input.prompt, run.config.settings.summary_max_chars, input.mode, codex.worker.as_ref(), brief.as_ref().map(|brief| brief.text.as_str()));
         files.write_text(&paths.prompt_path, &prompt).map_err(GatewayError::from_fs)?;
         let input_text = format!("{}\n", json::pretty(&input_json(input)));
         files.write_text(&join(&[run.run_dir, "input.json"]), &input_text).map_err(GatewayError::from_fs)?;
@@ -846,6 +847,10 @@ impl RunCommand<'_> {
         let cancelled = crate::stall::cancel_reason(files, run.run_dir);
         let delegate_reason = if cancelled.is_some() { Some("cancelled".to_string()) } else { failure.or_else(|| run_failure_reason(&exit, output.answer.as_deref(), Some(&report))) };
         let finished: Option<FinishedWrite> = writing(input).map(|write| self.finish_write(run, &write, delegate_reason.as_deref()));
+        let finished = finished.map(|mut finished| {
+            finished.report.brief = brief.as_ref().map(Brief::report);
+            finished
+        });
         let reason = match &finished {
             Some(finished) => finished.reason.clone(),
             None => delegate_reason.clone(),
