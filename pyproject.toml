@@ -4,9 +4,9 @@ dynamic = ["version"]
 requires-python = ">=3.11"
 license = "LicenseRef-JorisJonkers-Proprietary-1.0"
 dependencies = [
-  "PyYAML==6.0.3",
+  "PyYAML==6.0.4",
   "requests==2.34.2",
-  "tomlkit==0.15.2",
+  "tomlkit==0.15.3",
 ]
 
 [dependency-groups]
@@ -15,7 +15,7 @@ dev = [
   "pytest==8.4.2",
   "pytest-xdist==3.8.0",
   "ruff==0.17.6",
-  "types-PyYAML==6.0.12.20261113",
+  "types-PyYAML==6.0.12.20261122",
 ]
 
 [tool.uv]
