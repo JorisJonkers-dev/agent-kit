@@ -188,6 +188,8 @@ pub struct LaunchExtras {
     /// What every client is granted in its sandbox: the grants its plan command carries. A launch without
     /// them has no sandbox, which only a test builds.
     pub confinement: Option<Confinement>,
+    /// The session this launch continues (a repair round); a client that cannot resume ignores it.
+    pub resume: Option<String>,
 }
 
 /// How the gateway starts one client and reads what it printed.
@@ -462,6 +464,10 @@ fn claude_command(binary: &str, input: &LaunchRequest, paths: &LaunchPaths, prom
     ]);
     let mut args = args;
     args.extend(effort_args(input));
+    // A repair round continues the session of the launch before it.
+    if let Some(session) = extras.and_then(|extras| extras.resume.as_deref()) {
+        args.extend(strings(&["--resume", session]));
+    }
     let mut env = caller_env(extras);
     // A Claude launch signs in with the subscription login alone: an API key, which bills per token, never reaches it.
     for variable in CLAUDE_API_KEY_ENV {
@@ -512,7 +518,12 @@ static CLAUDE: ClientLauncher = ClientLauncher {
 /// gateway does not export: the wrapper reads it from the secret store into OpenCode's own environment, as for
 /// Hermes, so it is in no argument and no file.
 fn opencode_command(binary: &str, input: &LaunchRequest, paths: &LaunchPaths, prompt: &str, extras: Option<&LaunchExtras>) -> ProcessCommand {
-    let args = strings(&["run", "--standalone", "--model", &input.model, "--format", "json", prompt]);
+    let mut args = strings(&["run", "--standalone", "--model", &input.model, "--format", "json"]);
+    // A repair round continues the session of the launch before it.
+    if let Some(session) = extras.and_then(|extras| extras.resume.as_deref()) {
+        args.extend(strings(&["--session", session]));
+    }
+    args.push(prompt.to_string());
     let (command, args, env) = keyed(crate::models::open_code_provider(&input.model).as_deref().and_then(hermes_key), OPENCODE_KEYED, "opencode-keyed", (input, paths, binary), args, extras);
     ProcessCommand { command, args, cwd: Some(paths.work_dir.clone()), env, timeout_ms: limit_ms(input), stdin: None }
 }
@@ -644,21 +655,24 @@ fn codex_command(binary: &str, input: &LaunchRequest, paths: &LaunchPaths, promp
         (false, false) => "read-only",
     };
     let effort = format!("model_reasoning_effort=\"{}\"", effort_of(&input.model));
-    let mut args = strings(&[
-        "exec",
-        "--json",
-        "--skip-git-repo-check",
-        "--ignore-user-config",
-        "-m",
-        &input.model,
-        "-c",
-        &effort,
-        "-s",
-        sandbox,
-        "-C",
-        &paths.work_dir,
-    ]);
-    if write && !confined {
+    let resume = extras.and_then(|extras| extras.resume.as_deref());
+    let mut args = match resume {
+        // `codex exec resume` takes neither `-s`, `-C` nor `--add-dir`: the sandbox goes in as configuration, the
+        // directory is the process's own, and the prompt is read from stdin (`-`).
+        Some(session) => {
+            let mut args = strings(&["exec", "resume", session, "--json", "--skip-git-repo-check", "--ignore-user-config", "-m", &input.model, "-c", &effort, "-c", &format!("sandbox_mode=\"{sandbox}\"")]);
+            if write && !confined {
+                let roots: Vec<String> = paths.git_writable.as_deref().unwrap_or_default().iter().map(|dir| format!("\"{dir}\"")).collect();
+                if !roots.is_empty() {
+                    args.extend(strings(&["-c", &format!("sandbox_workspace_write.writable_roots=[{}]", roots.join(","))]));
+                }
+            }
+            args.push("-".to_string());
+            args
+        }
+        None => strings(&["exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "-m", &input.model, "-c", &effort, "-s", sandbox, "-C", &paths.work_dir]),
+    };
+    if write && !confined && resume.is_none() {
         for dir in paths.git_writable.as_deref().unwrap_or_default() {
             args.extend(strings(&["--add-dir", dir]));
         }

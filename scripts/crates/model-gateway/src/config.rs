@@ -205,6 +205,8 @@ pub struct Settings {
     pub stall: crate::stall::StallSettings,
     /// How long a run waits for a free model the proxy says is back in seconds, and how often it retries.
     pub retry_wait: crate::retry_wait::RetryWaitSettings,
+    /// How many repair rounds a writing run may ask for, and how long it backs off after a dropped run.
+    pub repair: crate::repair::RepairSettings,
 }
 
 impl Settings {

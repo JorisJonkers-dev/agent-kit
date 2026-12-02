@@ -176,6 +176,8 @@ pub struct RunInput {
     /// A writing run's check: a command, or a list of named stages, the gateway runs with `sh -c` in the
     /// worktree once the delegate ends.
     pub check: Option<Check>,
+    /// A writing run's repair loop: resume the session with the check's errors, and after a dropped run; off unless asked.
+    pub repair: Option<crate::repair::Repair>,
     /// The provider a client that runs on one must use; the machine file decides which are allowed.
     pub provider: Option<String>,
     /// `false` turns off the retry, the climb and the fall-through; they are on unless the caller says so.
@@ -267,6 +269,13 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
         value => Some(required_number_above_0(value, "max_price_usd")?),
     };
     let (base, check) = read_writing(raw, mode, repo.as_deref())?;
+    let repair = if mode == RunMode::Write {
+        crate::repair::read_repair(raw)?
+    } else if raw.get("repair").is_some() {
+        return Err(GatewayError::invalid_input("repair is for writing runs only"));
+    } else {
+        None
+    };
     let provider = read_optional_string(raw.get("provider"), "provider")?;
     let Escalation { escalate, family_binding, max_attempts } = read_escalation(raw)?;
     let headless = match raw.get("headless") {
@@ -295,6 +304,7 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
         max_price_usd,
         base,
         check,
+        repair,
         provider,
         escalate,
         family_binding,
@@ -334,6 +344,7 @@ pub fn input_json(input: &RunInput) -> Value {
             optional("max_attempts", input.max_attempts.map(Value::Num)),
             optional("base", input.base.as_deref().map(Value::str)),
             optional("check", input.check.as_ref().map(Check::to_json)),
+            optional("repair", input.repair.as_ref().map(crate::repair::Repair::to_json)),
             optional("headless", input.headless.map(Value::Bool)),
             optional("profile", input.profile.as_deref().map(Value::str)),
             optional("narrow", input.narrow.as_ref().map(Narrowing::to_json)),

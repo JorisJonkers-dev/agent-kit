@@ -556,6 +556,7 @@ fn checks_every_extra_name_against_the_client() {
         sandbox: Some(SandboxProfile::ReadOnly),
         schema: Some("s".to_string()),
         tools: Some(Vec::new()),
+        resume: None,
     };
     // Each client's first refusal is the first extra it cannot apply, in the order the names are listed.
     for (client, first) in [
@@ -1005,4 +1006,32 @@ fn vibe_cannot_reach_a_server_by_url_but_opencode_takes_an_attached_server() {
     assert_eq!(process.count(), 0);
     let attached = RunExtras { mcp_servers: Some(vec![remote]), ..RunExtras::default() };
     crate::client_run::require_supported_extras(RunClient::Opencode, &attached).expect("OpenCode declares attached servers in its run home");
+}
+
+#[test]
+fn a_repair_round_continues_the_session_of_a_client_that_can_resume_and_no_other() {
+    let extras = crate::launchers::LaunchExtras { resume: Some("S-1".to_string()), ..crate::launchers::LaunchExtras::default() };
+    let write = LaunchRequest { mode: Some(crate::run::RunMode::Write), ..launch_request("m") };
+    let args = |client: RunClient, extras: Option<&crate::launchers::LaunchExtras>| (crate::launchers::launcher(client).command)("bin", &write, &paths(), "p", extras).args;
+    // Claude Code: `--resume <id>`; the prompt stays on stdin.
+    let claude = args(RunClient::Claude, Some(&extras));
+    let at = claude.iter().position(|arg| arg == "--resume").expect("--resume");
+    assert_eq!(claude[at + 1], "S-1");
+    // OpenCode: `--session <id>` before the message.
+    let opencode = args(RunClient::Opencode, Some(&extras));
+    let at = opencode.iter().position(|arg| arg == "--session").expect("--session");
+    assert_eq!((opencode[at + 1].as_str(), opencode.last().map(String::as_str)), ("S-1", Some("p")));
+    // Codex: `exec resume <id>`, which takes no `-s` or `-C`: the sandbox is configuration and the prompt is stdin.
+    let codex = args(RunClient::Codex, Some(&extras));
+    assert_eq!(&codex[..3], ["exec", "resume", "S-1"]);
+    assert!(codex.contains(&"sandbox_mode=\"workspace-write\"".to_string()) && !codex.contains(&"-s".to_string()) && !codex.contains(&"-C".to_string()), "{codex:?}");
+    assert_eq!(codex.last().map(String::as_str), Some("-"));
+    // A launch that is not a resume is what it always was; a client that cannot resume ignores the session.
+    for client in [RunClient::Claude, RunClient::Opencode, RunClient::Codex] {
+        let plain = args(client, None);
+        assert!(!plain.iter().any(|arg| arg == "--resume" || arg == "--session" || arg == "resume"), "{plain:?}");
+    }
+    for client in [RunClient::Vibe, RunClient::Agy, RunClient::Hermes] {
+        assert_eq!(args(client, Some(&extras)), args(client, None), "{}", client.as_str());
+    }
 }

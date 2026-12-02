@@ -568,6 +568,16 @@
             "margin_s": { "type": "number", "minimum": 0 }
           }
         },
+        "repair": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The limits of a writing run's repair loop (`repair` on a run): no run gets more than max_rounds_cap repair rounds, whatever it asks for, and a repair after a dropped run waits backoff_s seconds, doubled each time up to backoff_max_s.",
+          "properties": {
+            "max_rounds_cap": { "type": "integer", "minimum": 0 },
+            "backoff_s": { "type": "number", "minimum": 0 },
+            "backoff_max_s": { "type": "number", "minimum": 0 }
+          }
+        },
         "metered_personal_caps": {
           "type": "object",
           "required": ["per_workflow_usd", "per_day_usd"],

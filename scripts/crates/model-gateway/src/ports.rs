@@ -227,6 +227,10 @@ pub trait Git: Send + Sync {
     /// The files staged in `path`, against `base` when one is named, so a change committed on the worktree's
     /// branch is listed too.
     fn staged_files(&self, path: &str, base: Option<&str>) -> Result<Vec<String>, String>;
+    /// The staged change in `path` as a diff against `base`, as git prints it; a git that cannot print one says so.
+    fn staged_diff(&self, _path: &str, _base: &str) -> Result<String, String> {
+        Err("this git cannot print a diff".to_string())
+    }
     /// Every worktree of `repo`, without the blocks git marks `prunable`: a worktree whose directory is gone.
     fn list_worktrees(&self, repo: &str) -> Result<Vec<String>, String>;
     /// `git status --porcelain`, as git printed it.

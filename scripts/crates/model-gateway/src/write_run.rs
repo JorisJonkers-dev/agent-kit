@@ -164,10 +164,10 @@ pub struct CodexWorker {
 
 /// What staging a worktree came to: the files it staged (`None` when git could not list them), and the reason
 /// and words of a git that could not stage or list.
-struct Staged {
-    files: Option<Vec<String>>,
-    reason: Option<String>,
-    error: Option<String>,
+pub(crate) struct Staged {
+    pub(crate) files: Option<Vec<String>>,
+    pub(crate) reason: Option<String>,
+    pub(crate) error: Option<String>,
 }
 
 /// What one check came to: its report, and what the file system said when the output could not be kept.
@@ -289,7 +289,7 @@ impl RunCommand<'_> {
     /// and the name of the worktree goes out beside the result. A change of another checkout is checked before
     /// the delegate's own failure: whatever went wrong inside the run, a checkout of the repository beside it
     /// changed, and that is what the result says first.
-    pub(crate) fn finish_write(&self, run: &Delegated, write: &Writing, delegate_reason: Option<&str>) -> FinishedWrite {
+    pub(crate) fn finish_write(&self, run: &Delegated, write: &Writing, delegate_reason: Option<&str>, round: Option<usize>) -> FinishedWrite {
         let branch = run.branch.unwrap_or_default().to_string();
         let worktree = run.work_dir.to_string();
         // A provider's refusal (a 429, a 5xx) is what the run failed of, whatever else changed beside it.
@@ -315,7 +315,7 @@ impl RunCommand<'_> {
                 report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: Some(Vec::new()), worktree_error: None },
             };
         };
-        let Some(check) = self.run_check(run, write) else {
+        let Some(check) = self.run_check(run, write, round) else {
             return FinishedWrite {
                 reason: Some("grant-expired".to_string()),
                 report: WriteReport {
@@ -353,7 +353,7 @@ impl RunCommand<'_> {
     /// the worktree's branch is listed too. A git that cannot stage leaves nothing staged; one that cannot list
     /// leaves the worktree staged but unlisted, which the result says with `null` rather than an empty list that
     /// would read as a delegate that changed nothing.
-    fn stage(&self, work_dir: &str, base: &str) -> Staged {
+    pub(crate) fn stage(&self, work_dir: &str, base: &str) -> Staged {
         if let Err(message) = self.runtime.git.stage_all(work_dir) {
             return Staged { files: Some(Vec::new()), reason: Some("stage-failed".to_string()), error: Some(message) };
         }
@@ -380,7 +380,11 @@ impl RunCommand<'_> {
     /// time left when it starts, and keeps its own output in `check-output-<name>.txt`. `check-output.txt` is
     /// the output of the stage that failed (the last stage's when all passed). A grant that lapses between
     /// two stages ends the check there, as `expired`.
-    fn run_check(&self, run: &Delegated, write: &Writing) -> Option<CheckOutcome> {
+    ///
+    /// A repairing run tags each round (`round`): the stage files and a copy of the check's output are kept per
+    /// round (`check-output-r<n>-<stage>.txt`, `check-output-r<n>.txt`), while `check-output.txt` is always the
+    /// latest round's.
+    fn run_check(&self, run: &Delegated, write: &Writing, round: Option<usize>) -> Option<CheckOutcome> {
         let single;
         let (stages, staged): (&[CheckStage], bool) = match write.check {
             Check::Command(command) => {
@@ -404,7 +408,8 @@ impl RunCommand<'_> {
             };
             let result = self.run_stage(run, &stage.command, timeout_ms);
             let output = format!("{}{}", result.stdout, result.stderr);
-            let path = if staged { join(&[run.run_dir, &format!("check-output-{}.txt", stage.name)]) } else { main_path.clone() };
+            let prefix = round.map_or_else(|| "check-output".to_string(), |round| format!("check-output-r{round}"));
+            let path = if staged { join(&[run.run_dir, &format!("{prefix}-{}.txt", stage.name)]) } else { main_path.clone() };
             if let Err(error) = self.runtime.files.write_text(&path, &output) {
                 output_error.get_or_insert(error.message);
             }
@@ -416,6 +421,11 @@ impl RunCommand<'_> {
         }
         if staged {
             if let Err(error) = self.runtime.files.write_text(&main_path, &last.1) {
+                output_error.get_or_insert(error.message);
+            }
+        }
+        if let Some(round) = round {
+            if let Err(error) = self.runtime.files.write_text(&join(&[run.run_dir, &format!("check-output-r{round}.txt")]), &last.1) {
                 output_error.get_or_insert(error.message);
             }
         }

@@ -352,6 +352,7 @@ fn result(ok: bool) -> RunResult {
         routing: crate::routing::Routing::unseen("opencode"),
         effort: None,
         chain: None,
+        repair: None,
     }
 }
 

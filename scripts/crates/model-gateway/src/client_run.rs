@@ -438,6 +438,7 @@ impl ClientRun<'_> {
             tools: extras.tools.clone().unwrap_or_default(),
             home: None,
             confinement: None,
+            resume: extras.resume.clone(),
         })
     }
 
