@@ -11,13 +11,13 @@ use crate::ports::{Clock, FileStamp, Files, FsError, Git, GitRemote, Process, Pr
 use crate::run::{RunMode, RunTokens};
 use crate::run_command::{RunCommand, RunResult};
 use crate::write_run::{CheckReport, WriteReport};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// A clock the test moves: the client's launch can put it past the moment a grant lapses.
 #[derive(Clone)]
-struct Movable(Arc<AtomicI64>);
+struct Movable(Arc<AtomicI64>, Arc<Mutex<Vec<u64>>>);
 
 impl Clock for Movable {
     fn now_ms(&self) -> i64 {
@@ -25,6 +25,9 @@ impl Clock for Movable {
     }
     fn monotonic_ms(&self) -> f64 {
         0.0
+    }
+    fn sleep_ms(&self, ms: u64) {
+        self.1.lock().expect("the sleeps").push(ms);
     }
 }
 
@@ -41,6 +44,8 @@ struct GitState {
     brief: Option<String>,
     /// Whether the brief is a directory instead of a file, which cannot be read.
     brief_is_dir: bool,
+    /// The staged diff the fake git prints.
+    diff: Option<Result<String, String>>,
     stage: Option<Result<(), String>>,
     staged: Option<Result<Vec<String>, String>>,
     remove: Option<Result<(), String>>,
@@ -141,6 +146,12 @@ impl Git for FakeGit {
         state.staged.clone().unwrap_or(Ok(Vec::new()))
     }
 
+    fn staged_diff(&self, path: &str, base: &str) -> Result<String, String> {
+        let mut state = self.state.lock().expect("the git state");
+        state.calls.push(format!("diff {path} {base}"));
+        state.diff.clone().unwrap_or_else(|| Ok("diff --git a/x b/x\n+the line the first session wrote\n".to_string()))
+    }
+
     fn list_worktrees(&self, repo: &str) -> Result<Vec<String>, String> {
         let mut state = self.state.lock().expect("the git state");
         state.calls.push(format!("list {repo}"));
@@ -174,6 +185,7 @@ impl Git for FakeGit {
     }
 }
 
+type Answer = Result<ProcessResult, String>;
 /// What a scripted delegate does in its working directory.
 type DelegateAct = Arc<dyn Fn(&str) + Send + Sync>;
 
@@ -189,6 +201,8 @@ struct FakeProcess {
     jump: Arc<Mutex<Option<i64>>>,
     /// What one check command (the text given to `sh -c`) answers, over the answer for `sh` as a whole.
     checks: Arc<Mutex<HashMap<String, Result<ProcessResult, String>>>>,
+    /// The answers each program gives in turn, before its steady answer.
+    queues: Arc<Mutex<HashMap<String, VecDeque<Answer>>>>,
     /// What the delegate does to its working directory when it runs, as a client that writes files would.
     delegate: Arc<Mutex<Option<DelegateAct>>>,
     /// Where the clock stands once a check command has run, by the command's text.
@@ -196,6 +210,16 @@ struct FakeProcess {
 }
 
 impl FakeProcess {
+    /// Makes the program `command` answer `result` once, after the answers queued before it.
+    fn queue(&self, command: &str, result: Result<ProcessResult, String>) {
+        self.queues.lock().expect("the queues").entry(command.to_string()).or_default().push_back(result);
+    }
+
+    /// Every launch of a client, in order.
+    fn launches(&self) -> Vec<ProcessCommand> {
+        self.commands().into_iter().filter(|command| command.command != "sh").collect()
+    }
+
     /// Makes the check command `command` answer `result`.
     fn answer_check(&self, command: &str, result: Result<ProcessResult, String>) {
         self.checks.lock().expect("the checks").insert(command.to_string(), result);
@@ -274,6 +298,9 @@ impl Process for FakeProcess {
                 return answer;
             }
         }
+        if let Some(answer) = self.queues.lock().expect("the queues").get_mut(&command.command).and_then(VecDeque::pop_front) {
+            return answer;
+        }
         self.exec(&command.command, &[], command.timeout_ms)
     }
 }
@@ -334,6 +361,8 @@ struct WriteMachine {
     machine: Machine,
     git: FakeGit,
     process: FakeProcess,
+    /// The waits the gateway asked its clock for.
+    slept: Arc<Mutex<Vec<u64>>>,
 }
 
 fn machine() -> WriteMachine {
@@ -342,14 +371,15 @@ fn machine() -> WriteMachine {
     let clock = Arc::new(AtomicI64::new(now_ms()));
     let process = FakeProcess { clock: Arc::clone(&clock), ..FakeProcess::default() };
     let git = FakeGit::new(&format!("{root}/common"));
-    machine.runtime.clock = Box::new(Movable(Arc::clone(&clock)));
+    let slept = Arc::new(Mutex::new(Vec::new()));
+    machine.runtime.clock = Box::new(Movable(Arc::clone(&clock), Arc::clone(&slept)));
     machine.runtime.process = Box::new(process.clone());
     machine.runtime.git = Box::new(git.clone());
     // A confined Codex run links its home to the owner's login, which the owner has.
     std::fs::create_dir_all(format!("{root}/home/.codex")).expect("codex home");
     std::fs::write(format!("{root}/home/.codex/auth.json"), "{}").expect("codex login");
     machine.allow_everything("github.com/acme/x");
-    WriteMachine { machine, git, process }
+    WriteMachine { machine, git, process, slept }
 }
 
 impl WriteMachine {
@@ -1182,6 +1212,7 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
         routing: crate::routing::Routing::unseen("claude"),
         effort: None,
         chain: None,
+        repair: None,
     };
     assert_eq!(result.check_output_path(), Some("/run/check-output.txt"));
     let keys: Vec<String> = match result.to_json() {
@@ -1210,6 +1241,201 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
         keys.join(","),
         "client,cost_usd,family,mode,model,output_path,run_id,status,summary,tokens,workflow,reason,unavailable_until,exit_code,signal,stderr_tail,failure,branch,worktree,staged_files,attempt,attempt_of,cleanup_warning,warnings"
     );
+}
+
+// The repair loop: one attempt on one model, held to its gates.
+
+/// What a Claude Code run that reached its end prints: its first event names the session.
+const CLAUDE_SESSION_ANSWER: &str = concat!(
+    r#"{"type":"system","subtype":"init","session_id":"S1"}"#,
+    "\n",
+    r#"{"type":"result","result":"done\nSUMMARY: fine","session_id":"S1","total_cost_usd":0.25,"usage":{"input_tokens":10,"output_tokens":5}}"#
+);
+
+fn repairing(rounds: u32) -> String {
+    claude_write(&format!(r#","repair":{{"max_rounds":{rounds}}}"#))
+}
+
+fn rounds(result: &Value) -> Vec<&Value> {
+    match member(member(result, "repair").expect("a repair report"), "rounds") {
+        Some(Value::Arr(rounds)) => rounds.iter().collect(),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn events_of(write: &WriteMachine, result: &Value) -> String {
+    std::fs::read_to_string(format!("{}/model-gateway/runs/{}/events.jsonl", write.common(), text(result, "run_id"))).expect("the event log")
+}
+
+#[test]
+fn a_check_that_fails_once_resumes_the_same_session_with_its_errors_and_passes() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(101, "   Compiling x\nerror[E0308]: mismatched types\n --> src/lib.rs:3:5\n", ""));
+    write.process.queue("sh", exited(0, "ok\n", ""));
+    write.git.set(|state| state.staged = Some(Ok(vec!["src/lib.rs".to_string()])));
+
+    let result = write.run(&repairing(2)).expect("a result");
+
+    assert_eq!((text(&result, "status"), member(&result, "reason")), ("ok", None));
+    let launches = write.process.launches();
+    assert_eq!(launches.len(), 2);
+    assert!(!launches[0].args.contains(&"--resume".to_string()));
+    let at = launches[1].args.iter().position(|arg| arg == "--resume").expect("a resumed launch");
+    assert_eq!(launches[1].args[at + 1], "S1");
+    let told = launches[1].stdin.clone().expect("a prompt");
+    assert!(told.contains("error[E0308]: mismatched types") && told.contains("src/lib.rs:3:5") && told.contains("src/lib.rs"), "{told}");
+    assert!(!told.contains("Compiling"), "{told}");
+    // Every round is listed with its reason, how it went on, its check and its cost; the run's cost is their sum.
+    let list = rounds(&result);
+    assert_eq!(list.len(), 2);
+    assert_eq!((text(list[0], "reason"), text(list[0], "via"), member(list[0], "check_exit_code")), ("initial", "initial", Some(&Value::Num(101.0))));
+    assert_eq!((text(list[1], "reason"), text(list[1], "via"), member(list[1], "check_exit_code")), ("check-failed", "resumed", Some(&Value::Num(0.0))));
+    assert_eq!(text(list[1], "session_id"), "S1");
+    assert_eq!(member(list[0], "cost_usd"), Some(&Value::Num(0.25)));
+    assert_eq!(member(&result, "cost_usd"), Some(&Value::Num(0.5)));
+    assert_eq!(member(member(&result, "repair").expect("repair"), "max_rounds"), Some(&Value::Num(2.0)));
+    // The event log shows the resume, and each round keeps its own output and check output.
+    let log = events_of(&write, &result);
+    assert_eq!(log.matches("repair.resume").count(), 1, "{log}");
+    assert!(log.contains(r#""via":"resumed""#) && log.contains(r#""reason":"check-failed""#), "{log}");
+    let runs = format!("{}/model-gateway/runs/{}", write.common(), text(&result, "run_id"));
+    assert!(std::fs::read_to_string(format!("{runs}/check-output-r0.txt")).expect("round 0").contains("E0308"));
+    assert_eq!(std::fs::read_to_string(format!("{runs}/check-output-r1.txt")).expect("round 1"), "ok\n");
+    assert!(std::path::Path::new(&format!("{runs}/prompt-repair-1.md")).is_file());
+    assert!(std::path::Path::new(&format!("{runs}/output-round-0.json")).is_file());
+}
+
+#[test]
+fn a_run_dropped_with_a_502_backs_off_and_resumes_the_session() {
+    let write = machine();
+    write.process.queue("claude", exited(2, "{\"type\":\"system\",\"session_id\":\"S1\"}\n", "API Error: 502 Bad Gateway\n"));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+
+    let result = write.run(&repairing(2)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    assert_eq!(*write.slept.lock().expect("the sleeps"), vec![5_000]);
+    let launches = write.process.launches();
+    assert_eq!(launches.len(), 2);
+    assert!(launches[1].args.contains(&"--resume".to_string()) && launches[1].args.contains(&"S1".to_string()));
+    assert!(launches[1].stdin.clone().expect("a prompt").contains("continuing an interrupted turn"));
+    let list = rounds(&result);
+    assert_eq!((text(list[0], "reason"), member(list[0], "check_exit_code"), text(list[0], "delegate_reason")), ("initial", Some(&Value::Null), "exit-2"));
+    assert_eq!((text(list[1], "reason"), text(list[1], "via"), member(list[1], "waited_s")), ("transient", "resumed", Some(&Value::Num(5.0))));
+    assert!(events_of(&write, &result).contains(r#""reason":"transient""#));
+}
+
+#[test]
+fn a_client_that_cannot_resume_gets_a_new_session_with_the_diff_and_the_errors() {
+    let write = machine();
+    let vibe = r#"[{"type":"message","role":"assistant","content":[{"text":"done\nSUMMARY: ok"}]}]"#;
+    write.process.queue("vibe", answer(vibe));
+    write.process.queue("vibe", answer(vibe));
+    write.process.queue("sh", exited(1, "error: the test failed\n", ""));
+    write.process.queue("sh", exited(0, "", ""));
+    let input = r#"{"workflow":"w","client":"vibe","mode":"write","model":"zai-glm-5-3","prompt":"the task","repo":"/repo","base":"main","check":"make test","escalate":false,"repair":{"max_rounds":1}}"#;
+
+    let result = write.run(input).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let launches = write.process.launches();
+    assert_eq!(launches.len(), 2);
+    assert!(launches.iter().all(|launch| !launch.args.contains(&"--resume".to_string())));
+    let second = std::fs::read_to_string(format!("{}/model-gateway/runs/{}/prompt-repair-1.md", write.common(), text(&result, "run_id"))).expect("the second prompt");
+    assert!(second.contains("the task") && second.contains("error: the test failed") && second.contains("+the line the first session wrote"), "{second}");
+    assert!(!second.contains("--resume"));
+    let list = rounds(&result);
+    assert_eq!((text(list[1], "reason"), text(list[1], "via")), ("check-failed", "new-session"));
+    assert!(write.git.calls().iter().any(|call| call.starts_with("diff ") && call.ends_with(" main")));
+}
+
+#[test]
+fn a_client_that_refuses_the_session_goes_on_as_a_new_session_in_the_same_round() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", exited(1, "", "No conversation found with session ID: S1\n"));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(1, "error: broken\n", ""));
+    write.process.queue("sh", exited(0, "", ""));
+
+    let result = write.run(&repairing(1)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let launches = write.process.launches();
+    assert_eq!(launches.len(), 3);
+    assert!(launches[1].args.contains(&"--resume".to_string()) && !launches[2].args.contains(&"--resume".to_string()));
+    assert!(launches[2].stdin.clone().expect("a prompt").contains("+the line the first session wrote"));
+    let list = rounds(&result);
+    assert_eq!(list.len(), 2);
+    assert_eq!(text(list[1], "via"), "new-session");
+    assert!(text(list[1], "resume_refused").contains("No conversation found"));
+}
+
+#[test]
+fn a_check_that_keeps_failing_ends_after_the_rounds_it_was_given_and_the_run_fails() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(1, "error: still broken\n", ""));
+
+    let result = write.run(&repairing(2)).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    assert_eq!(write.process.launches().len(), 3);
+    assert_eq!(rounds(&result).len(), 3);
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "max-rounds");
+}
+
+#[test]
+fn the_rounds_a_run_asks_for_are_capped_by_the_defaults() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+
+    let result = write.run(&repairing(99)).expect("a result");
+
+    let report = member(&result, "repair").expect("repair");
+    assert_eq!((member(report, "max_rounds"), member(report, "capped")), (Some(&Value::Num(5.0)), Some(&Value::Bool(true))));
+    assert_eq!(rounds(&result).len(), 1);
+}
+
+#[test]
+fn a_run_that_asks_for_no_repair_is_launched_once_and_reports_no_rounds() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(1, "error: broken\n", ""));
+
+    let result = write.run(&claude_write("")).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    assert_eq!(write.process.launches().len(), 1);
+    assert_eq!(member(&result, "repair"), None);
+    assert!(!std::path::Path::new(&format!("{}/model-gateway/runs/{}/check-output-r0.txt", write.common(), text(&result, "run_id"))).exists());
+}
+
+#[test]
+fn a_transient_failure_is_not_repaired_when_the_run_asks_for_check_repairs_only() {
+    let write = machine();
+    write.process.queue("claude", exited(2, "", "502 Bad Gateway\n"));
+    let input = claude_write(r#","repair":{"max_rounds":2,"on":["check-failed"]}"#);
+
+    let result = write.run(&input).expect("a result");
+
+    assert_eq!(text(&result, "status"), "failed");
+    assert_eq!(write.process.launches().len(), 1);
+}
+
+#[test]
+fn a_timed_out_or_foreign_failure_is_never_repaired() {
+    let write = machine();
+    write.process.queue("claude", Ok(ProcessResult { stdout: String::new(), stderr: "502 Bad Gateway".to_string(), exit_code: 1, timed_out: true }));
+
+    let result = write.run(&repairing(2)).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "timeout"));
+    assert_eq!(write.process.launches().len(), 1);
 }
 
 /// A writing run on the real git, in a real repository the allowlist permits, whose delegate the test scripts.
@@ -1347,4 +1573,111 @@ fn a_delegate_that_plants_gitattributes_and_git_directories_in_subfolders_is_sta
 #[test]
 fn a_run_that_tampered_with_its_worktrees_git_is_never_retried_or_climbed() {
     assert!(crate::escalation::is_refusal(Some("worktree-git-tampered")));
+}
+
+#[test]
+fn a_repair_stops_when_the_price_the_run_was_given_is_spent() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(1, "error: still broken\n", ""));
+
+    // Each round costs 0.25: the second is held to what the first left of 0.4, and spends it.
+    let result = write.run(&claude_write(r#","max_price_usd":0.4,"repair":{"max_rounds":4}"#)).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    assert_eq!(write.process.launches().len(), 2);
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "price-limit");
+}
+
+#[test]
+fn a_repair_stops_when_no_time_is_left_on_the_grant() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("codex", answer(CODEX_ANSWER));
+    write.process.answer("sh", exited(1, "error: still broken\n", ""));
+    // The delegate leaves the grant half a second, which the check is still started for.
+    write.process.jump_to(now_ms() + 599_500);
+
+    let result = write.run(&codex_write(r#","repair":{"max_rounds":3}"#)).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    assert_eq!(write.process.launches().len(), 1);
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "grant-expired");
+}
+
+#[test]
+fn a_staged_check_of_a_repairing_run_keeps_each_rounds_stage_files_and_says_when_one_cannot_be_kept() {
+    let mut write = machine();
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer_check("cargo check", exited(0, "compiled\n", ""));
+    write.process.answer_check("cargo test", exited(0, "tests pass\n", ""));
+    let root = write.machine.sandbox.text();
+    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output-r0.txt".to_string() });
+
+    let input = claude_write(r#","check":[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}],"repair":{"max_rounds":1}"#).replace(r#""check":"make test","#, "");
+    let result = write.run(&input).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-output-failed"));
+    let runs = format!("{}/model-gateway/runs/{}", write.common(), text(&result, "run_id"));
+    assert_eq!(std::fs::read_to_string(format!("{runs}/check-output-r0-compile.txt")).expect("the compile stage's output"), "compiled\n");
+    assert_eq!(stage_member(&result, 1, "exit_code"), Some(&Value::Num(0.0)));
+}
+
+#[test]
+fn a_run_dropped_with_an_error_the_client_reported_resumes_and_says_what_the_error_was() {
+    let write = machine();
+    let dropped = concat!(
+        r#"{"type":"system","subtype":"init","session_id":"S1"}"#,
+        "\n",
+        r#"{"type":"result","is_error":true,"result":"API Error: 503 Service Unavailable","session_id":"S1"}"#
+    );
+    write.process.queue("claude", exited(1, dropped, ""));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+
+    let result = write.run(&repairing(1)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let told = write.process.launches()[1].stdin.clone().expect("a prompt");
+    assert!(told.contains("503 Service Unavailable"), "{told}");
+}
+
+#[test]
+fn a_staged_check_that_fails_is_put_right_with_the_errors_of_the_stage_that_failed() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(0, "compiled\n", ""));
+    write.process.queue("sh", exited(101, "error[E0599]: no method named `go`\n", ""));
+    write.process.queue("sh", exited(0, "compiled\n", ""));
+    write.process.queue("sh", exited(0, "tests pass\n", ""));
+    let input = claude_write(r#","check":[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}],"repair":{"max_rounds":1}"#).replace(r#""check":"make test","#, "");
+
+    let result = write.run(&input).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let list = rounds(&result);
+    assert_eq!((text(list[0], "failed_stage"), member(list[1], "failed_stage")), ("test", None));
+    let told = write.process.launches()[1].stdin.clone().expect("a prompt");
+    assert!(told.contains("E0599") && told.contains("cargo test") && !told.contains("compiled"), "{told}");
+    let runs = format!("{}/model-gateway/runs/{}", write.common(), text(&result, "run_id"));
+    assert!(std::fs::read_to_string(format!("{runs}/check-output-r0-test.txt")).expect("round 0's test stage").contains("E0599"));
+    assert_eq!(std::fs::read_to_string(format!("{runs}/check-output-r1-test.txt")).expect("round 1's test stage"), "tests pass\n");
+}
+
+#[test]
+fn a_diff_that_cannot_be_read_is_said_to_the_model_that_starts_over() {
+    let write = machine();
+    write.git.set(|state| state.diff = Some(Err("fatal: bad object".to_string())));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", exited(1, "", "No conversation found with session ID: S1\n"));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(1, "error: broken\n", ""));
+    write.process.queue("sh", exited(0, "", ""));
+
+    let result = write.run(&repairing(1)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let told = write.process.launches()[2].stdin.clone().expect("a prompt");
+    assert!(told.contains("(the diff could not be read: fatal: bad object)"), "{told}");
 }

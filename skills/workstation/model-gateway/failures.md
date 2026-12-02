@@ -14,6 +14,11 @@ make in all.
   errors before anything is launched and are never retried. The raw or partial output stays in
   the run directory (`output.json`, `stderr.txt` and `events.jsonl`) beside the
   `reason` and `failure` in `result.json`.
+- **Repair.** A writing run that asked for `repair` (writing-runs.md) first
+  puts a failed check or a dropped run right inside the same attempt: it
+  resumes the client's session (or starts a new one on the same worktree) with
+  the failing stage's errors, up to `max_rounds` rounds, before the failure
+  reaches the retry below. The result lists the rounds.
 - **`worktree-git-tampered`** is a writing run whose delegate rewrote its
   worktree's `.git` pointer, a file of the worktree's git directory that names
   another directory, the object store's `objects/info/alternates`, or its own

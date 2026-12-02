@@ -34,7 +34,7 @@ use crate::profiles::{hold_to_profile, run_scope, tools_json};
 use crate::retry_wait::RetryReport;
 use crate::routing::Routing;
 use crate::run::{
-    input_json, named_reset, price_run, read_only_proof, read_run_input, require_allowed_provider, run_failure_reason, run_id, summary_of, wrapped_prompt,
+    Worker, input_json, named_reset, price_run, read_only_proof, read_run_input, require_allowed_provider, run_failure_reason, run_id, summary_of, wrapped_prompt,
     ClientReport, LaunchExit, ReadOnlyProof, RunClient, RunInput, RunMode, RunTokens, FORBIDDEN_PROVIDERS, NO_TOKENS, PROVIDER_CLIENTS,
 };
 use crate::slots::SlotGuard;
@@ -100,6 +100,8 @@ pub struct RunResult {
     /// The chain this run is the last launch of, when it was run by address: every step, which one served and why each
     /// other did not (docs/model-gateway/routes.md section 5).
     pub chain: Option<Value>,
+    /// The rounds of a run that asked for a repair loop, and why the loop stopped when it did.
+    pub repair: Option<crate::repair::RepairReport>,
 }
 
 impl RunResult {
@@ -140,6 +142,7 @@ impl RunResult {
         if let Some(write) = &self.write {
             members.extend(write.members());
         }
+        members.extend(self.repair.iter().map(|repair| ("repair", repair.to_json())));
         let optional = [
             ("attempt", self.attempt.map(|attempt| Value::Num(attempt as f64))),
             ("attempt_of", self.attempt_of.as_deref().map(Value::str)),
@@ -314,6 +317,53 @@ pub struct DelegationOptions<'a, 'b> {
     pub reservation: Option<Reservation>,
     pub tag: Option<BatchTag>,
     pub slot: Option<SlotTaker<'a, 'b>>,
+}
+
+/// The task of one attempt on one model with its gates (`gated_attempt`): what it is asked and where.
+pub(crate) struct GatedTask<'a> {
+    pub(crate) task: &'a str,
+    pub(crate) paths: &'a LaunchPaths,
+    pub(crate) network: &'a NetworkScope,
+    pub(crate) worker: Option<&'a Worker>,
+}
+
+/// One launch of an attempt and what its output and its process said.
+pub(crate) struct GatedRound {
+    pub(crate) launched: (ProcessResult, Ending),
+    pub(crate) output: ClientOutput,
+    pub(crate) warnings: Vec<String>,
+    pub(crate) routing: Routing,
+    pub(crate) delegate_reason: Option<String>,
+    pub(crate) cancelled: Option<String>,
+}
+
+/// What an attempt came to: its last launch, the staged check after it, what every round cost, and the rounds.
+pub(crate) struct Gated {
+    pub(crate) last: GatedRound,
+    pub(crate) finished: Option<FinishedWrite>,
+    pub(crate) tokens: RunTokens,
+    pub(crate) cost_usd: f64,
+    /// The last answer any round gave.
+    pub(crate) answer: Option<String>,
+    pub(crate) repair: Option<crate::repair::RepairReport>,
+    /// What every launch of the attempt warned of, each once, in the order it was said.
+    pub(crate) warnings: Vec<String>,
+}
+
+/// Adds the warnings of one launch to those of the attempt, each once.
+pub(crate) fn remember_warnings(all: &mut Vec<String>, more: &[String]) {
+    for warning in more {
+        if !all.contains(warning) {
+            all.push(warning.clone());
+        }
+    }
+}
+
+/// One line on why a round ended: what its stderr or its own error said last, else its reason.
+fn drop_note(played: &GatedRound, stderr: &str) -> String {
+    let said = played.output.error.as_ref().map(|error| error.text.trim().to_string()).filter(|text| !text.is_empty());
+    let line = stderr.lines().map(str::trim).rfind(|line| !line.is_empty()).map(str::to_string);
+    crate::run_failure::tail(&said.or(line).or_else(|| played.delegate_reason.clone()).unwrap_or_else(|| "the run ended".to_string()), 300)
 }
 
 /// Where a run works, and how it leaves: in the repository itself when the client model's read-only proof
@@ -817,8 +867,8 @@ impl RunCommand<'_> {
         released.err().map(|message| format!("cannot remove the throwaway worktree {}: {message}", workplace.dir))
     }
 
-    /// One launched run, up to the point where its result is known: its prompt on disk, the launch and the
-    /// client's full output.
+    /// One launched run, up to the point where its result is known: its prompt on disk, the attempt on its model
+    /// (the launch, and with `repair` the rounds after it) and the client's full output.
     fn delegate(&self, run: &Delegated) -> Result<RunResult, GatewayError> {
         let input = run.input;
         let files = self.runtime.files.as_ref();
@@ -831,26 +881,18 @@ impl RunCommand<'_> {
             git_view: crate::launchers::git_view(self.runtime.git.as_ref(), files, run.work_dir, codex.git_writable.as_deref().unwrap_or_default()),
             git_writable: codex.git_writable,
         };
-        let prompt = wrapped_prompt(&input.prompt, run.config.settings.summary_max_chars, input.mode, codex.worker.as_ref());
-        files.write_text(&paths.prompt_path, &prompt).map_err(GatewayError::from_fs)?;
         let input_text = format!("{}\n", json::pretty(&input_json(input)));
         files.write_text(&join(&[run.run_dir, "input.json"]), &input_text).map_err(GatewayError::from_fs)?;
         let network = self.network_scope(run);
-        // A client the gateway drives over ACP is told what to ask it.
-        run.events.drive(&prompt, &paths.work_dir);
-        let (launched, output, failure, launch_warnings, routing) = run.events.beating(|| self.launch(run.binary, input, &paths, &prompt, network.clone(), run.events));
-        let (result, ending) = launched;
-        let exit = LaunchExit { exit_code: result.exit_code, timed_out: result.timed_out, stderr: crate::event_adapters::error_channel(&input.client, &result.stderr) };
-        let report = ClientReport { failure: output.failure.clone(), error: output.error.clone() };
-        // A run the owner or the stall policy cancelled ends as cancelled, whatever the signal that stopped it looked like.
-        let cancelled = crate::stall::cancel_reason(files, run.run_dir);
-        let delegate_reason = if cancelled.is_some() { Some("cancelled".to_string()) } else { failure.or_else(|| run_failure_reason(&exit, output.answer.as_deref(), Some(&report))) };
-        let finished: Option<FinishedWrite> = writing(input).map(|write| self.finish_write(run, &write, delegate_reason.as_deref()));
+        let gated = self.gated_attempt(run, &GatedTask { task: &input.prompt, paths: &paths, network: &network, worker: codex.worker.as_ref() })?;
+        let Gated { last, finished, tokens, cost_usd, answer, repair, warnings: launch_warnings } = gated;
+        let GatedRound { launched: (result, ending), output, routing, delegate_reason, cancelled, .. } = last;
         let reason = match &finished {
             Some(finished) => finished.reason.clone(),
             None => delegate_reason.clone(),
         };
         let refused = matches!(delegate_reason.as_deref(), Some("rate-limited" | "model-unavailable"));
+        let exit = LaunchExit { exit_code: result.exit_code, timed_out: result.timed_out, stderr: crate::event_adapters::error_channel(&input.client, &result.stderr) };
         // A provider that refuses free use (it wants billing set up) is not a login to retry: the model stands
         // unavailable for a short while, with the provider's own words, and the next runs move on at once.
         let provider_refusal = if delegate_reason.as_deref() == Some("model-unavailable") {
@@ -866,7 +908,6 @@ impl RunCommand<'_> {
         } else {
             None
         };
-        let cost = price_run(output.charged, output.tokens, run.entry.and_then(|entry| entry.prices.as_ref()));
         let output_path = join(&[run.run_dir, "output.json"]);
         files.write_text(&output_path, &result.stdout).map_err(GatewayError::from_fs)?;
         files.write_text(&join(&[run.run_dir, "stderr.txt"]), &result.stderr).map_err(GatewayError::from_fs)?;
@@ -880,7 +921,7 @@ impl RunCommand<'_> {
             None => failure,
         };
         let never_started = delegate_reason.as_deref() == Some("launch-failed");
-        let summary = output.answer.as_deref().map_or_else(String::new, |answer| summary_of(answer, run.config.settings.summary_max_chars));
+        let summary = answer.as_deref().map_or_else(String::new, |answer| summary_of(answer, run.config.settings.summary_max_chars));
         Ok(RunResult {
             ok: reason.is_none(),
             run_id: run.id.to_string(),
@@ -889,8 +930,8 @@ impl RunCommand<'_> {
             model: input.model.clone(),
             family: run.family.to_string(),
             mode: input.mode,
-            tokens: output.tokens,
-            cost_usd: cost,
+            tokens,
+            cost_usd,
             output_path,
             summary,
             reason,
@@ -910,7 +951,211 @@ impl RunCommand<'_> {
             routing,
             effort: input.effort.as_deref().map(|effort| Requested::of(&input.client, effort)),
             chain: None,
+            repair,
         })
+    }
+
+    /// One launch of the client with `prompt`: the prompt on disk, the launch and what came of it. It resumes
+    /// `resume`, the session of an earlier launch, when one is given.
+    fn launch_round(&self, run: &Delegated, input: &RunInput, task: &GatedTask, prompt_path: &str, prompt: &str, resume: Option<&str>) -> Result<GatedRound, GatewayError> {
+        let files = self.runtime.files.as_ref();
+        let mut paths = task.paths.clone();
+        paths.prompt_path = prompt_path.to_string();
+        files.write_text(&paths.prompt_path, prompt).map_err(GatewayError::from_fs)?;
+        run.events.begin_launch();
+        // A client the gateway drives over ACP is told what to ask it.
+        run.events.drive(prompt, &paths.work_dir);
+        let (launched, output, failure, warnings, routing) = run.events.beating(|| self.launch(run.binary, input, &paths, prompt, task.network.clone(), run.events, resume));
+        let exit = LaunchExit { exit_code: launched.0.exit_code, timed_out: launched.0.timed_out, stderr: crate::event_adapters::error_channel(&input.client, &launched.0.stderr) };
+        let report = ClientReport { failure: output.failure.clone(), error: output.error.clone() };
+        // A run the owner or the stall policy cancelled ends as cancelled, whatever the signal that stopped it looked like.
+        let cancelled = crate::stall::cancel_reason(files, run.run_dir);
+        let delegate_reason = if cancelled.is_some() { Some("cancelled".to_string()) } else { failure.or_else(|| run_failure_reason(&exit, output.answer.as_deref(), Some(&report))) };
+        Ok(GatedRound { launched, output, warnings, routing, delegate_reason, cancelled })
+    }
+
+    /// One attempt on one model, held to its gates: the launch, then the staged check, and for a run that asked
+    /// for `repair`, the rounds that put a failed check or a dropped run right. A failed check resumes the
+    /// client's session with the failing stage's error lines (a client that cannot resume, or has no session id
+    /// to resume, gets a new session on the same worktree with the diff and the errors in its prompt); a
+    /// transient failure (a 5xx, a reset connection) backs off and does the same, telling the model it continues
+    /// an interrupted turn. The loop ends when the gates pass, when no round is left, or when the run's price or
+    /// grant would be overrun. Its inputs are the model and client of `run`, the worktree, the task and the
+    /// errors so far; it gives back the rounds and whether the gates passed, so a ladder of models on
+    /// one worktree can call it once per step. Every resume is an event of the run's log.
+    pub(crate) fn gated_attempt(&self, run: &Delegated, task: &GatedTask) -> Result<Gated, GatewayError> {
+        let input = run.input;
+        let write = writing(input);
+        let settings = &run.config.settings;
+        let repair = input.repair.as_ref().filter(|_| write.is_some());
+        let (limit, capped) = repair.map_or((0, false), |repair| repair.limit(&settings.repair));
+        let client = RunClient::parse(&input.client);
+        let worker_without_brief = task.worker.map(|_| Worker { brief: None });
+        let wrap = |text: &str, worker: Option<&Worker>| wrapped_prompt(text, settings.summary_max_chars, input.mode, worker);
+        let mut prompt = wrap(task.task, task.worker);
+        let mut prompt_path = task.paths.prompt_path.clone();
+        let (mut via, mut reason, mut waited_s, mut resume) = (crate::repair::Via::Initial, "initial", None, None::<String>);
+        let mut session: Option<String> = None;
+        let mut records: Vec<crate::repair::RoundRecord> = Vec::new();
+        let (mut cost_usd, mut tokens, mut answer) = (0.0, NO_TOKENS, None::<String>);
+        let mut transient_repairs = 0u32;
+        let mut round = 0usize;
+        let mut pending_fallback: Option<String> = None;
+        let mut warnings: Vec<String> = Vec::new();
+        loop {
+            // A later round is held to what is left of the price the run was given.
+            let held;
+            let round_input = match input.max_price_usd {
+                Some(max) if round > 0 => {
+                    held = RunInput { max_price_usd: Some((max - cost_usd).max(0.0)), ..input.clone() };
+                    &held
+                }
+                _ => input,
+            };
+            let mut refused = None;
+            let mut played = self.launch_round(run, round_input, task, &prompt_path, &prompt, resume.as_deref())?;
+            if via == crate::repair::Via::Resumed && played.output.answer.is_none() && played.delegate_reason.is_some() && crate::repair::session_missing(&played.launched.0.stderr) {
+                // The client does not have the session: the round goes on as a new session on the same worktree.
+                refused = Some(crate::run_failure::tail(played.launched.0.stderr.trim(), 300));
+                via = crate::repair::Via::NewSession;
+                self.archive_round(run, round, &played, true)?;
+                remember_warnings(&mut warnings, &played.warnings);
+                // A resumed round always has the prompt of a new session ready beside it.
+                prompt = wrap(&pending_fallback.take().expect("a resumed round has a fallback"), task.worker);
+                prompt_path = join(&[run.run_dir, &format!("prompt-repair-{round}-new-session.md")]);
+                played = self.launch_round(run, round_input, task, &prompt_path, &prompt, None)?;
+            }
+            remember_warnings(&mut warnings, &played.warnings);
+            let round_cost = price_run(played.output.charged, played.output.tokens, run.entry.and_then(|entry| entry.prices.as_ref()));
+            cost_usd += round_cost;
+            tokens = RunTokens { cached: tokens.cached + played.output.tokens.cached, input: tokens.input + played.output.tokens.input, output: tokens.output + played.output.tokens.output };
+            if played.output.answer.is_some() {
+                answer = played.output.answer.clone();
+            }
+            session = played.output.session_id.clone().or(session);
+            let finished = write.as_ref().map(|write| self.finish_write(run, write, played.delegate_reason.as_deref(), repair.map(|_| round)));
+            let gate_reason = finished.as_ref().map_or(played.delegate_reason.clone(), |finished| finished.reason.clone());
+            let check = finished.as_ref().and_then(|finished| finished.report.check.as_ref());
+            if repair.is_some() {
+                records.push(crate::repair::RoundRecord {
+                    round,
+                    reason,
+                    via,
+                    session_id: session.clone(),
+                    waited_s,
+                    check_exit_code: check.map(|check| check.exit_code),
+                    failed_stage: check.and_then(|check| check.failed_stage.clone()),
+                    check_output_path: check.map(|_| join(&[run.run_dir, &format!("check-output-r{round}.txt")])),
+                    cost_usd: round_cost,
+                    delegate_reason: played.delegate_reason.clone(),
+                    resume_refused: refused,
+                });
+                self.archive_round(run, round, &played, false)?;
+            }
+            // What calls for another round: a failed check after a finished delegate, or a dropped run.
+            let stderr = &played.launched.0.stderr;
+            let error = played.output.error.as_ref().map(|error| (error.text.as_str(), error.status));
+            let check_failed = repair.is_some_and(|repair| repair.on_check_failed) && played.delegate_reason.is_none() && gate_reason.as_deref() == Some("check-failed");
+            let dropped = repair.is_some_and(|repair| repair.on_transient)
+                && played.cancelled.is_none()
+                && gate_reason.is_some()
+                && gate_reason == played.delegate_reason
+                && crate::repair::is_transient(played.delegate_reason.as_deref(), stderr, error);
+            let done = |played: GatedRound, finished: Option<FinishedWrite>, stopped| Gated {
+                last: played,
+                finished,
+                tokens,
+                cost_usd,
+                answer: answer.clone(),
+                warnings: warnings.clone(),
+                repair: repair.map(|_| crate::repair::RepairReport { max_rounds: limit, capped, rounds: records.clone(), stopped }),
+            };
+            if !(check_failed || dropped) {
+                return Ok(done(played, finished, None));
+            }
+            if round >= limit as usize {
+                return Ok(done(played, finished, Some("max-rounds")));
+            }
+            if input.max_price_usd.is_some_and(|max| cost_usd >= max) {
+                return Ok(done(played, finished, Some("price-limit")));
+            }
+            if run.ends_at_ms.is_some_and(|ends| ends - self.runtime.clock.now_ms() <= 1000) {
+                return Ok(done(played, finished, Some("grant-expired")));
+            }
+            // The next round: what the model is told, resumed or in a new session.
+            let write = write.as_ref().expect("a repair loop runs only for a writing run");
+            let why = drop_note(&played, stderr);
+            let (resume_text, problem) = if check_failed {
+                let check = check.expect("a failed check has its report");
+                let errors = self.failing_errors(check);
+                let files_staged = finished.as_ref().and_then(|finished| finished.report.staged_files.clone()).unwrap_or_default();
+                let command = check.stages.as_ref().and_then(|stages| stages.iter().find(|stage| stage.exit_code != 0)).map_or(check.command.as_str(), |stage| stage.command.as_str());
+                let brief = crate::repair::Brief { task: task.task, stage: check.failed_stage.as_deref(), command, exit_code: check.exit_code, errors: &errors, files: &files_staged };
+                (crate::repair::resume_after_check(&brief), crate::repair::failed_check(&brief))
+            } else {
+                transient_repairs += 1;
+                waited_s = Some(settings.repair.backoff_ms(transient_repairs) as f64 / 1000.0);
+                (crate::repair::resume_after_drop(&why), crate::repair::dropped_run(&why))
+            };
+            if dropped {
+                self.runtime.clock.sleep_ms(settings.repair.backoff_ms(transient_repairs));
+            } else {
+                waited_s = None;
+            }
+            reason = if check_failed { "check-failed" } else { "transient" };
+            round += 1;
+            let can = client.is_some_and(crate::repair::can_resume);
+            let fallback_text = {
+                self.stage(run.work_dir, write.base);
+                let diff = self.runtime.git.staged_diff(run.work_dir, write.base).unwrap_or_else(|message| format!("(the diff could not be read: {message})"));
+                crate::repair::new_session(task.task, &diff, &problem)
+            };
+            if can && session.is_some() {
+                via = crate::repair::Via::Resumed;
+                resume = session.clone();
+                prompt = wrap(&resume_text, worker_without_brief.as_ref());
+                pending_fallback = Some(fallback_text);
+            } else {
+                via = crate::repair::Via::NewSession;
+                resume = None;
+                prompt = wrap(&fallback_text, task.worker);
+                pending_fallback = None;
+            }
+            prompt_path = join(&[run.run_dir, &format!("prompt-repair-{round}.md")]);
+            run.events.record(
+                "repair.resume",
+                json::object(vec![
+                    ("round", Value::count(round)),
+                    ("reason", Value::str(reason)),
+                    ("via", Value::str(via.as_str())),
+                    ("session_id", session.as_deref().map_or(Value::Null, Value::str)),
+                    ("waited_s", waited_s.map_or(Value::Null, Value::Num)),
+                    ("of_run_id", Value::str(run.id)),
+                ]),
+            );
+            self.reset_output(run)?;
+        }
+    }
+
+    /// The error lines of the output of the stage that failed (the check's output for a string check).
+    fn failing_errors(&self, check: &crate::write_run::CheckReport) -> String {
+        let path = check.stages.as_ref().and_then(|stages| stages.iter().find(|stage| stage.exit_code != 0)).map_or(check.output_path.as_str(), |stage| stage.output_path.as_str());
+        crate::repair::error_lines(&self.runtime.files.read_text(path).unwrap_or_default())
+    }
+
+    /// Keeps one round's raw output and stderr beside the run's own, which the next round starts afresh.
+    fn archive_round(&self, run: &Delegated, round: usize, played: &GatedRound, refused: bool) -> Result<(), GatewayError> {
+        let files = self.runtime.files.as_ref();
+        let suffix = if refused { format!("{round}-resume-refused") } else { round.to_string() };
+        files.write_text(&join(&[run.run_dir, &format!("output-round-{suffix}.json")]), &played.launched.0.stdout).map_err(GatewayError::from_fs)?;
+        files.write_text(&join(&[run.run_dir, &format!("stderr-round-{suffix}.txt")]), &played.launched.0.stderr).map_err(GatewayError::from_fs)
+    }
+
+    /// Empties the run's `output.json` and `stderr.txt`, which the event log appends the next launch's output to.
+    fn reset_output(&self, run: &Delegated) -> Result<(), GatewayError> {
+        let files = self.runtime.files.as_ref();
+        files.write_text(&join(&[run.run_dir, "output.json"]), "").map_err(GatewayError::from_fs)?;
+        files.write_text(&join(&[run.run_dir, "stderr.txt"]), "").map_err(GatewayError::from_fs)
     }
 
     /// The network reach and the sbx secrets the run's profile gives it, with the open web cut to the package
@@ -927,8 +1172,8 @@ impl RunCommand<'_> {
     /// result and a ledger line. The failure is the reason the run carries. The routing LiteLLM reports in its headers is never seen by the
     /// gateway.
     /// It reports to `watch` as the client runs, and says how the client's process ended beside its result.
-    #[allow(clippy::type_complexity)]
-    pub(crate) fn launch(&self, binary: &str, input: &RunInput, paths: &LaunchPaths, prompt: &str, network: NetworkScope, watch: &dyn LaunchWatch) -> ((ProcessResult, Ending), ClientOutput, Option<String>, Vec<String>, Routing) {
+    #[allow(clippy::type_complexity, clippy::too_many_arguments)]
+    pub(crate) fn launch(&self, binary: &str, input: &RunInput, paths: &LaunchPaths, prompt: &str, network: NetworkScope, watch: &dyn LaunchWatch, resume: Option<&str>) -> ((ProcessResult, Ending), ClientOutput, Option<String>, Vec<String>, Routing) {
         let client = RunClient::parse(&input.client);
         let go = |env: &std::collections::HashMap<String, String>| {
             client.ok_or_else(|| ClientRunError::Spawn(format!("{} is not a client a run can launch", input.client))).and_then(|client| {
@@ -947,7 +1192,7 @@ impl RunCommand<'_> {
                     client,
                     prompt: prompt.to_string(),
                     paths: paths.clone(),
-                    extras: RunExtras { env: Some(BTreeMap::from([(DELEGATION_MARK.to_string(), "1".to_string())])), network: Some(network.clone()), ..RunExtras::default() },
+                    extras: RunExtras { env: Some(BTreeMap::from([(DELEGATION_MARK.to_string(), "1".to_string())])), network: Some(network.clone()), resume: resume.map(str::to_string), ..RunExtras::default() },
                 }, watch)
             })
         };
@@ -957,7 +1202,7 @@ impl RunCommand<'_> {
             Ok(outcome) => ((outcome.result, outcome.ending), outcome.output, None, outcome.warnings, routing),
             Err(error) => {
                 let (ClientRunError::Gateway(GatewayError { message, .. }) | ClientRunError::Spawn(message)) = error;
-                let output = ClientOutput { answer: None, tokens: NO_TOKENS, charged: None, failure: None, error: None };
+                let output = ClientOutput { answer: None, tokens: NO_TOKENS, charged: None, failure: None, error: None, session_id: None };
                 ((ProcessResult { stdout: String::new(), stderr: message, exit_code: 1, timed_out: false }, Ending::default()), output, Some("launch-failed".to_string()), Vec::new(), routing)
             }
         }

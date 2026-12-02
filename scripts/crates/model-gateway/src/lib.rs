@@ -62,6 +62,7 @@ pub mod profiles;
 pub mod ports;
 pub mod reserve;
 pub mod proof;
+pub mod repair;
 pub mod retry_wait;
 pub mod routing;
 pub mod run;

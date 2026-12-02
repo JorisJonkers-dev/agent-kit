@@ -572,6 +572,14 @@ impl Git for SystemGit {
         Ok(names)
     }
 
+    fn staged_diff(&self, path: &str, base: &str) -> Result<String, String> {
+        let answer = self.run(path, &["diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv", "--end-of-options", base, "--"])?;
+        if answer.exit_code != 0 {
+            return Err(words(&answer));
+        }
+        Ok(answer.stdout)
+    }
+
     fn list_worktrees(&self, repo: &str) -> Result<Vec<String>, String> {
         let answer = self.run(repo, &["worktree", "list", "--porcelain"])?;
         if answer.exit_code != 0 {

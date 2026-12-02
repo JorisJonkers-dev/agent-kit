@@ -57,6 +57,7 @@ fn reads_the_input_a_caller_sends_with_the_default_time_limit() {
             max_price_usd: None,
             base: None,
             check: None,
+            repair: None,
             provider: None,
             escalate: None,
             family_binding: None,
@@ -212,6 +213,16 @@ fn reads_a_staged_check_and_refuses_a_malformed_one() {
     assert!(read_run_input(&input(&writing(&sixteen))).is_ok());
     // The staged check is written back the way it was sent.
     assert_eq!(crate::json::compact(&read.check.expect("a check").to_json()), r#"[{"command":"cargo check","name":"compile"},{"command":"cargo test","name":"test"}]"#);
+}
+
+#[test]
+fn reads_a_repair_for_a_writing_run_only() {
+    let writing = |repair: &str| format!(r#"{{"base":"main","check":"npm test","mode":"write","repo":"/work/agent-kit",{repair}}}"#);
+    assert_eq!(read_run_input(&input(&writing(r#""x":1"#))).expect("writing").repair, None);
+    let read = read_run_input(&input(&writing(r#""repair":{"max_rounds":2,"on":["check-failed"]}"#))).expect("repairing");
+    assert_eq!(read.repair, Some(crate::repair::Repair { max_rounds: 2, on_check_failed: true, on_transient: false }));
+    assert_eq!(code(&writing(r#""repair":{"max_rounds":0}"#)), "invalid-input");
+    assert_eq!(message(r#"{"repair":{"max_rounds":1}}"#), "repair is for writing runs only");
 }
 
 #[test]
