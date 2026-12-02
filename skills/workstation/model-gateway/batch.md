@@ -18,7 +18,12 @@ non-empty list. Each delegation has a unique `id` (`[A-Za-z0-9._-]{1,40}`), an
 optional `depends_on` (a list of ids), and the fields of a `run`: `client`,
 `model`, `mode`, `prompt`, and optionally `repo`, `base`, `check` (a string or a list of stages), `carries`,
 `time_limit_s`, `escalate`, `max_attempts` and `effort`. A delegation names no `workflow`
-of its own, and it cannot carry `delegations`: a batch never nests. A plan
+of its own, and it cannot carry `delegations`: a batch never nests. `escalate` in
+a delegation is `true` or `false`; **`escalate` as an object (the escalation
+ladder) is refused with `ladder-in-batch`**, because a batch reserves the price
+and a client slot of the one model each delegation names before anything runs,
+and a ladder moves across clients and models it never reserved or counted. Run a
+ladder with `run`. A plan
 with a shape problem (a missing `id`, two delegations with one id, a bad field)
 is `invalid-input` and names the delegation.
 

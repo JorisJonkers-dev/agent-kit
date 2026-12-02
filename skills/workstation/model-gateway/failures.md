@@ -26,6 +26,7 @@ make in all.
   `claude-personal`, and the run set no `account`) and `no-ladder-step` (policy,
   the caps or the client refuse every step in the window; the message lists each
   reason). A step that is refused on its own is listed as `refused` and skipped.
+  Inside a `batch` the ladder is refused with `ladder-in-batch` (batch.md says why).
 - **Retry.** The first failure is retried once on the same client model. The
   retry's prompt is the caller's prompt plus `A previous attempt failed:
   <reason>; <the last 1,000 characters of the check's output for a failed

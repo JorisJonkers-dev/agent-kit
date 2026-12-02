@@ -60,9 +60,10 @@ first launch. `on` names what calls for one and defaults to both:
   529, a reset, closed or refused connection, or an `exit-<n>` whose stderr or
   error says so). It waits `settings.repair.backoff_s` seconds, doubled for each
   further dropped round up to `backoff_max_s`, and continues the session,
-  telling the model it continues an interrupted turn. A timeout, a cancel, a
-  rate limit, a refused credential and a change beside the run are never
-  repaired.
+  telling the model it continues an interrupted turn (that prompt names the
+  interruption only: a dropped run is not checked, so there are no errors and
+  no staged files to name). A timeout, a cancel, a rate limit, a refused
+  credential and a change beside the run are never repaired.
 
 Which clients resume: **Claude Code** (`--resume <session_id>`), **Codex**
 (`exec resume <thread_id>`) and **OpenCode** (`--session <id>`), when the
@@ -72,7 +73,10 @@ a run whose output named no session: the round is a **new session on the same
 worktree**, whose prompt holds the task, the errors (or the interruption) and
 the staged diff so far (cut at 30,000 characters). A client that is asked for a
 session it does not have (`No conversation found`) goes on the same way, in
-the same round, and the round says `resume_refused`. Every resume, either way,
+the same round, and the round says `resume_refused`; the refused launch's cost
+and tokens count in the run's, and that session id is not offered again, so
+later rounds start a new session straight away. A `repair.resume` event names
+the session it resumed, and none for a new-session round. Every resume, either way,
 is a `repair.resume` event of the run's log (`round`, `reason`, `via`,
 `session_id`, `waited_s`). A repair is one run: one run id, one ledger line
 that sums every round's cost, and a result whose `tokens` and `cost_usd` do too.
@@ -83,14 +87,29 @@ Each round is `{"round","reason","via","session_id","waited_s","check_exit_code"
 `reason` is `initial`, `check-failed` or `transient` (what made the round
 happen), `via` is `initial`, `resumed` or `new-session`, and `check_exit_code`
 is `null` for a round whose delegate failed so that no check ran. `stopped` is
-`max-rounds`, `price-limit` or `grant-expired` when the gates still failed and
-no round was left or the run's price or grant would be overrun. The run's
+`max-rounds`, `price-limit`, `grant-expired` or `time-budget` when the gates
+still failed and no round was left or the run's price, grant or total time
+would be overrun. The run's
 `status` is `ok` only when the last round's check passed. Each round keeps its
-own files in the run directory: `prompt-repair-<n>.md`, `output-round-<n>.json`,
-`stderr-round-<n>.txt` and `check-output-r<n>.txt` (stage files
+own files in the run directory: `prompt-repair-<n>.md` (and
+`prompt-repair-<n>-new-session.md` when the client refused the session and the
+round went on as a new one), `output-round-<n>.json`, `stderr-round-<n>.txt`
+(`output-round-<n>-resume-refused.json` and `stderr-round-<n>-resume-refused.txt`
+for the refused launch), and `check-output-r<n>.txt` (stage files
 `check-output-r<n>-<stage>.txt`), while `output.json`, `stderr.txt` and
 `check-output.txt` are the last round's. A later round is held to the price the
 first round left: a run whose rounds have spent `max_price_usd` stops.
+
+**Total time.** The rounds of one attempt (every launch, backoff and check) have
+one budget in all, `settings.repair.total_budget_s` (3600 shipped; 1 to 86400),
+counted from the first launch. Each launch and each check is held to what is
+left of it (never more than `time_limit_s`), and no further round starts with a
+second or less left: the loop ends with `stopped: "time-budget"`. Each step of
+an escalation ladder is an attempt of its own and has its own budget. A run
+without `repair` has only `time_limit_s` for its launch and, separately, for
+its check. When a new session needs the diff, the worktree is staged for it at
+that point; if git cannot stage, the prompt and a `warnings` entry say the
+diff may be incomplete.
 
 Resuming needs the client's session to still exist, and a launch's home (and on
 the sbx backend its sandbox) is new every round. So the gateway **keeps the run
@@ -101,9 +120,18 @@ included. Kept are Claude Code's `~/.claude/projects` (copied out of the
 sandbox before it is removed and back in after the next is made), Codex's
 `sessions`, OpenCode's data directory and Vibe's session log. Credentials
 (`.credentials.json`, `auth.json`, anything named a token, a key or a secret)
-are never kept: they come from the normal launch path every round. The kept
+are never kept: they come from the normal launch path every round. Keeping
+and restoring never follow a symlink: a link inside a client's session
+directory is skipped (copied as nothing), and a path that leads out of the
+home or the kept directory is refused with a warning, so a planted link cannot
+pull a file from outside into the kept state or write one through it. The kept
 state is deleted when the run ends, whatever it came to; only a run that can
-go on after a round (a repair) keeps any. The repair prompt of a resumed round
+go on after a round (a repair) keeps any. A gateway that died leaves it behind:
+`workflow end` and `worktrees clean` remove the `kept-home` of the workflow's
+runs (and of a ladder, which keeps its own directory in the temporary
+directory, named `model-gateway-ladder-<workflow>-<random>`); `worktrees clean`
+with `all` removes every one, and names the directories it removed in
+`kept_homes_removed`. The repair prompt of a resumed round
 still names the errors and the staged files, so a round that starts without
 the earlier context is still told what to fix.
 
