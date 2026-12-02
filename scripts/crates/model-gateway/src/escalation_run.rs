@@ -504,11 +504,9 @@ impl Walk<'_> {
     /// For a delegation held to a profile: each of the profile's models with why it did not run (the data policy, the
     /// request's narrowing or family, a refusal its own answer gave, a provider that refused it) and which would be allowed.
     fn profile_account(&mut self, reasons: &[Unstartable]) -> Result<Option<String>, GatewayError> {
-        let Some(name) = self.input.profile.clone() else {
-            return Ok(None);
-        };
         let config = load_config(self.escalated.runtime)?;
-        let Some(profile) = config.profiles.get(&name) else {
+        // The run was planned against its profile, so a profile that is named is one the configuration holds.
+        let Some((name, profile)) = self.input.profile.as_ref().and_then(|name| config.profiles.get(name).map(|profile| (name.clone(), profile))) else {
             return Ok(None);
         };
         let pool: Vec<ProfileModel> = self

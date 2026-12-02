@@ -651,3 +651,32 @@ fn a_profile_model_the_catalogue_does_not_name_is_absent_to_a_run_not_refused_by
     assert!(refused.contains("claude:ghost (absent: "), "{refused}");
     assert!(!refused.contains("claude:ghost (policy"), "{refused}");
 }
+
+#[test]
+fn the_ledgers_standing_refusals_hold_a_run_to_the_profile_by_client_and_model() {
+    let machine = stale_machine();
+    let now = machine.runtime.clock.now_ms();
+    let line = |model: &str, detail: &str| {
+        format!(
+            r#"{{"at":"{}","client":"opencode","cost_class":"metered-personal","cost_usd":0,{detail}"model":"{model}","outcome":"failed","reason":"model-unavailable","run_id":"r1","unavailable_until":"{}","workflow":"w"}}"#,
+            crate::timestamps::to_iso(now - 60_000),
+            crate::timestamps::to_iso(now + crate::health::TTL_MS)
+        )
+    };
+    machine.write_ledger(&[
+        line("litellm-paid/paid/here", r#""detail":"the provider refused free use: the provider requires a payment method for free use","#),
+        line("litellm-paid/paid/gone", ""),
+    ]);
+    let standing = crate::commands::ledger_standing(&machine.runtime);
+    assert_eq!(standing.blocked["opencode:litellm-paid/paid/here"].kind, "provider-refused");
+    assert_eq!(standing.blocked["opencode:litellm-paid/paid/gone"].kind, "unavailable");
+}
+
+#[test]
+fn a_free_only_listing_says_a_profile_model_the_catalogue_does_not_mark_free_is_not_free() {
+    let machine = stale_machine();
+    let mut input = crate::json::Object::new();
+    input.set("free", crate::json::Value::Bool(true));
+    let text = json::compact(&crate::commands::run(crate::commands::Command::Models, "models", &input, &machine.runtime).expect("models"));
+    assert!(text.contains(r#""model":"opencode:litellm-paid/paid/here","kind":"not-free","reason":"the listing is free models only, and the catalogue does not mark it free""#), "{text}");
+}

@@ -288,13 +288,13 @@ impl Verdict {
 
 /// Whether a model of the profile runs on the harness the caller named.
 fn runs_on_harness(key: &str, harness: &str) -> bool {
-    let Some((client, model)) = key.split_once(':') else {
-        return false;
-    };
-    if harness == crate::run::HERMES {
-        return client == "opencode" && model.split_once('/').is_some_and(|(provider, group)| crate::run::hermes_model_of(provider, group).is_some());
-    }
-    client == harness
+    key.split_once(':').is_some_and(|(client, model)| {
+        if harness == crate::run::HERMES {
+            client == "opencode" && model.split_once('/').is_some_and(|(provider, group)| crate::run::hermes_model_of(provider, group).is_some())
+        } else {
+            client == harness
+        }
+    })
 }
 
 /// What happens to each model a profile names, for one request: refused for the first reason that applies (it is

@@ -681,3 +681,9 @@ fn an_oversized_plan_is_refused_for_its_size_before_any_role_is_resolved() {
     assert_eq!(error.code, "plan-refused");
     assert_eq!(error.problems.iter().map(|problem| problem.code.as_str()).collect::<Vec<_>>(), vec!["too-many-delegations"]);
 }
+
+#[test]
+fn a_plan_that_is_not_an_object_is_refused_before_anything_is_resolved() {
+    let machine = machine();
+    assert!(batch(&machine, "[]").is_err());
+}

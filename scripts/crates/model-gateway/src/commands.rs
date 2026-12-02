@@ -217,10 +217,8 @@ pub fn gather(input: &Object, runtime: &Runtime, free_only: bool, read_catalogue
 fn standing_of(config: &GatewayConfig, before_free_only: &BTreeSet<String>, provider_refused: &BTreeSet<String>, listing: &models::ModelListing, decision: &policy::PolicyDecision) -> Standing {
     let listed: BTreeSet<String> = listing.models.iter().map(|model| models::model_key(&model.client, &model.model)).collect();
     let mut blocked = BTreeMap::new();
-    for key in config.profiles.values().flat_map(|profile| profile.models.iter()) {
-        let Some((client, model)) = key.split_once(':') else {
-            continue;
-        };
+    // A profile's models are catalogue models, which are always `<client>:<model>`.
+    for (key, client, model) in config.profiles.values().flat_map(|profile| profile.models.iter()).filter_map(|key| key.split_once(':').map(|(client, model)| (key, client, model))) {
         let why = if config.disabled.contains(key) {
             Some(Blocked { kind: "unavailable", reason: "this machine's override disables it".to_string() })
         } else if let Some(skipped) = listing.skipped.iter().find(|skipped| skipped.client == client && skipped.model == model) {
