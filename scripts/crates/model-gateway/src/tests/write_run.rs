@@ -1622,3 +1622,62 @@ fn a_staged_check_of_a_repairing_run_keeps_each_rounds_stage_files_and_says_when
     assert_eq!(std::fs::read_to_string(format!("{runs}/check-output-r0-compile.txt")).expect("the compile stage's output"), "compiled\n");
     assert_eq!(stage_member(&result, 1, "exit_code"), Some(&Value::Num(0.0)));
 }
+
+#[test]
+fn a_run_dropped_with_an_error_the_client_reported_resumes_and_says_what_the_error_was() {
+    let write = machine();
+    let dropped = concat!(
+        r#"{"type":"system","subtype":"init","session_id":"S1"}"#,
+        "\n",
+        r#"{"type":"result","is_error":true,"result":"API Error: 503 Service Unavailable","session_id":"S1"}"#
+    );
+    write.process.queue("claude", exited(1, dropped, ""));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+
+    let result = write.run(&repairing(1)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let told = write.process.launches()[1].stdin.clone().expect("a prompt");
+    assert!(told.contains("503 Service Unavailable"), "{told}");
+}
+
+#[test]
+fn a_staged_check_that_fails_is_put_right_with_the_errors_of_the_stage_that_failed() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(0, "compiled\n", ""));
+    write.process.queue("sh", exited(101, "error[E0599]: no method named `go`\n", ""));
+    write.process.queue("sh", exited(0, "compiled\n", ""));
+    write.process.queue("sh", exited(0, "tests pass\n", ""));
+    let input = claude_write(r#","check":[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}],"repair":{"max_rounds":1}"#).replace(r#""check":"make test","#, "");
+
+    let result = write.run(&input).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let list = rounds(&result);
+    assert_eq!((text(list[0], "failed_stage"), member(list[1], "failed_stage")), ("test", None));
+    let told = write.process.launches()[1].stdin.clone().expect("a prompt");
+    assert!(told.contains("E0599") && told.contains("cargo test") && !told.contains("compiled"), "{told}");
+    let runs = format!("{}/model-gateway/runs/{}", write.common(), text(&result, "run_id"));
+    assert!(std::fs::read_to_string(format!("{runs}/check-output-r0-test.txt")).expect("round 0's test stage").contains("E0599"));
+    assert_eq!(std::fs::read_to_string(format!("{runs}/check-output-r1-test.txt")).expect("round 1's test stage"), "tests pass\n");
+}
+
+#[test]
+fn a_diff_that_cannot_be_read_is_said_to_the_model_that_starts_over() {
+    let write = machine();
+    write.git.set(|state| state.diff = Some(Err("fatal: bad object".to_string())));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", exited(1, "", "No conversation found with session ID: S1\n"));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(1, "error: broken\n", ""));
+    write.process.queue("sh", exited(0, "", ""));
+
+    let result = write.run(&repairing(1)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let told = write.process.launches()[2].stdin.clone().expect("a prompt");
+    assert!(told.contains("(the diff could not be read: fatal: bad object)"), "{told}");
+}
