@@ -19,6 +19,13 @@ make in all.
   resumes the client's session (or starts a new one on the same worktree) with
   the failing stage's errors, up to `max_rounds` rounds, before the failure
   reaches the retry below. The result lists the rounds.
+- **Escalation ladder.** A writing run whose `escalate` is an object
+  (writing-runs.md) moves up a ladder of models on one worktree, one attempt
+  per model, instead of the retry below. Two codes refuse it before anything
+  runs: `claude-account-required` (a Claude step names neither `claude` nor
+  `claude-personal`, and the run set no `account`) and `no-ladder-step` (policy,
+  the caps or the client refuse every step in the window; the message lists each
+  reason). A step that is refused on its own is listed as `refused` and skipped.
 - **Retry.** The first failure is retried once on the same client model. The
   retry's prompt is the caller's prompt plus `A previous attempt failed:
   <reason>; <the last 1,000 characters of the check's output for a failed

@@ -30,6 +30,7 @@ fn settings() -> Settings {
         stall: crate::stall::StallSettings::default(),
         retry_wait: crate::retry_wait::RetryWaitSettings::default(),
         repair: crate::repair::RepairSettings::default(),
+        ladder: crate::ladder::LadderSettings::default(),
         output_allowance_tokens: [1000.0, 2000.0, 4000.0, 8000.0],
     }
 }

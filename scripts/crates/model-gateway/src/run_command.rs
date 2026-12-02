@@ -267,6 +267,19 @@ pub struct RunOptions<'a> {
     pub chain: Option<ChainLink>,
     /// The model's family, when the chain already knows it; the catalogue is not asked.
     pub family: Option<String>,
+    /// Set when this attempt is one step of an escalation ladder: the worktree the steps share, and what the step before it left.
+    pub shared: Option<SharedWork>,
+}
+
+/// What the steps of an escalation ladder share: the worktree the first step made (a later step works in it and
+/// makes none of its own), what the step before left in it (its errors and its diff), and the directory the
+/// sessions of the steps' rounds are kept in until the ladder ends.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SharedWork {
+    pub dir: String,
+    pub branch: String,
+    pub seed: Option<(String, String)>,
+    pub kept_home: String,
 }
 
 /// What a run that is a step of a chain writes into its own log: the chain's events so far, then `step.start`, and
@@ -303,7 +316,7 @@ impl ChainLink {
 impl RunOptions<'_> {
     /// The options of a run that is not part of a batch: nothing taken up front, and nothing tagged.
     fn plain<'a, 'b: 'a>(options: &'a AttemptOptions<'b>) -> RunOptions<'a> {
-        RunOptions { link: options.link.clone(), start_check: options.start_check, reservation: None, tag: None, fallback: options.fallback.clone(), retry: options.retry.clone(), chain: None, family: None }
+        RunOptions { link: options.link.clone(), start_check: options.start_check, reservation: None, tag: None, fallback: options.fallback.clone(), retry: options.retry.clone(), chain: None, family: None, shared: None }
     }
 }
 
@@ -401,6 +414,8 @@ pub(crate) struct Delegated<'a> {
     pub(crate) ends_at_ms: Option<i64>,
     /// The run's event log, which the launch reports to as it goes.
     pub(crate) events: &'a RunEvents<'a>,
+    /// The ladder this run is a step of: what the step before it left, and where the rounds' sessions are kept.
+    pub(crate) shared: Option<&'a SharedWork>,
 }
 
 pub struct RunCommand<'a> {
@@ -410,6 +425,10 @@ pub struct RunCommand<'a> {
 impl RunCommand<'_> {
     /// Reads the input and runs the delegation: a run, retried, climbed and swapped as the escalation decides.
     pub fn run(&self, raw: &Value) -> Result<Value, GatewayError> {
+        // `escalate` as an object asks for the ladder; as a flag it is the retry, the climb and the swap.
+        if let Some(request) = crate::ladder::read_request(raw)? {
+            return self.run_ladder(&request, raw);
+        }
         if crate::chain_run::names_a_chain(raw) {
             return (crate::chain_run::ChainRunner { command: self }).run(raw);
         }
@@ -438,7 +457,7 @@ impl RunCommand<'_> {
             let give = given.slot.map(|slot| slot(&attempt.client));
             let result = self.run_once(
                 attempt,
-                &RunOptions { link: options.link.clone(), start_check: options.start_check, reservation: taken, tag: given.tag.clone(), fallback: options.fallback.clone(), retry: options.retry.clone(), chain: None, family: None },
+                &RunOptions { link: options.link.clone(), start_check: options.start_check, reservation: taken, tag: given.tag.clone(), fallback: options.fallback.clone(), retry: options.retry.clone(), chain: None, family: None, shared: None },
             );
             drop(give);
             result
@@ -552,9 +571,11 @@ impl RunCommand<'_> {
             })?,
         };
         self.join_workflow(&input.workflow, reservation.as_ref())?;
-        let workplace = match writing(input) {
-            Some(write) => self.write_workplace(&write, root.as_deref().unwrap_or(write.repo), &id, started_at)?,
-            None => self.workplace(root.as_deref(), throwaway)?,
+        let workplace = match (writing(input), &options.shared) {
+            // A step of a ladder works in the worktree the first step made.
+            (Some(_), Some(shared)) => Workplace { dir: shared.dir.clone(), worktree_of: None, throwaway: false, branch: Some(shared.branch.clone()) },
+            (Some(write), None) => self.write_workplace(&write, root.as_deref().unwrap_or(write.repo), &id, started_at)?,
+            (None, _) => self.workplace(root.as_deref(), throwaway)?,
         };
         let input = held_to(input, reservation.as_ref());
         // A gateway killed before it finished a run beside this one left that run's log open; it is closed here.
@@ -607,6 +628,7 @@ impl RunCommand<'_> {
             watched,
             ends_at_ms: reservation.as_ref().and_then(|reservation| reservation.ends_at_ms),
             events: &events,
+            shared: options.shared.as_ref(),
         });
         let warning = self.release(&workplace);
         let mut result = delegated?;
@@ -885,7 +907,7 @@ impl RunCommand<'_> {
         let input_text = format!("{}\n", json::pretty(&input_json(input)));
         files.write_text(&join(&[run.run_dir, "input.json"]), &input_text).map_err(GatewayError::from_fs)?;
         let network = self.network_scope(run);
-        let gated = self.gated_attempt(run, &GatedTask { task: &input.prompt, paths: &paths, network: &network, worker: codex.worker.as_ref(), seed: None, kept_home: None });
+        let gated = self.gated_attempt(run, &GatedTask { task: &input.prompt, paths: &paths, network: &network, worker: codex.worker.as_ref(), seed: run.shared.and_then(|shared| shared.seed.as_ref()).map(|(problem, diff)| Seed { problem: problem.clone(), diff: diff.clone() }), kept_home: run.shared.map(|shared| shared.kept_home.as_str()) });
         // The kept sessions of the run's rounds end with the run, whatever it came to.
         let kept_warning = crate::kept_home::discard(files, &crate::kept_home::kept_dir(run.run_dir));
         let mut gated = gated?;
@@ -1134,7 +1156,7 @@ impl RunCommand<'_> {
     }
 
     /// The error lines of the output of the stage that failed (the check's output for a string check).
-    fn failing_errors(&self, check: &crate::write_run::CheckReport) -> String {
+    pub(crate) fn failing_errors(&self, check: &crate::write_run::CheckReport) -> String {
         let path = check.stages.as_ref().and_then(|stages| stages.iter().find(|stage| stage.exit_code != 0)).map_or(check.output_path.as_str(), |stage| stage.output_path.as_str());
         crate::repair::error_lines(&self.runtime.files.read_text(path).unwrap_or_default())
     }

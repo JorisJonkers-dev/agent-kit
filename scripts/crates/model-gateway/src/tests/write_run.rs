@@ -1281,3 +1281,156 @@ fn a_timed_out_or_foreign_failure_is_never_repaired() {
     assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "timeout"));
     assert_eq!(write.process.launches().len(), 1);
 }
+
+// The escalation ladder: one attempt per model, on one worktree, cheapest first.
+
+fn laddered(ladder: &str, more: &str) -> String {
+    format!(
+        r#"{{"workflow":"w","mode":"write","prompt":"p","repo":"/repo","base":"main","check":"make test","escalate":{{"ladder":{ladder}{more}}}}}"#
+    )
+}
+
+fn steps_of(result: &Value) -> Vec<&Value> {
+    match member(member(result, "ladder").expect("a ladder report"), "steps") {
+        Some(Value::Arr(steps)) => steps.iter().collect(),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn statuses(result: &Value) -> Vec<&str> {
+    steps_of(result).into_iter().map(|step| text(step, "status")).collect()
+}
+
+const CLAUDE_STEPS: &str = r#"["claude:claude-haiku-5","claude:claude-sonnet-5-5","claude:claude-opus-5"]"#;
+
+#[test]
+fn a_step_that_fails_its_gates_hands_the_worktree_and_its_errors_to_the_next_model_and_the_first_pass_ends_the_ladder() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(101, "   Compiling x\nerror[E0308]: mismatched types\n --> src/lib.rs:3:5\n", ""));
+    write.process.queue("sh", exited(0, "ok\n", ""));
+    write.git.set(|state| state.staged = Some(Ok(vec!["src/lib.rs".to_string()])));
+
+    let result = write.run(&laddered(CLAUDE_STEPS, "")).expect("a result");
+
+    // Haiku failed its check, Sonnet passed it, and Opus was never started.
+    assert_eq!((text(&result, "status"), member(&result, "reason")), ("ok", None));
+    assert_eq!(statuses(&result), ["failed", "passed", "skipped"]);
+    let steps = steps_of(&result);
+    assert_eq!((text(steps[0], "model"), text(steps[0], "client"), text(steps[0], "account"), text(steps[0], "reason")), ("claude-haiku-5", "claude", "claude", "check-failed"));
+    assert_eq!(text(steps[1], "model"), "claude-sonnet-5-5");
+    assert_eq!(member(steps[0], "cost_usd"), Some(&Value::Num(0.25)));
+    assert_eq!(member(&result, "cost_usd"), Some(&Value::Num(0.5)));
+    assert!(check(steps[0]).as_object().is_some() && member(check(steps[1]), "exit_code") == Some(&Value::Num(0.0)));
+    // Two launches, on two models; the second is a new session on the same worktree, told the task, the errors and the diff.
+    let launches = write.process.launches();
+    assert_eq!(launches.len(), 2);
+    assert!(launches[0].args.contains(&"claude-haiku-5".to_string()) && launches[1].args.contains(&"claude-sonnet-5-5".to_string()), "{launches:?}");
+    assert!(!launches[1].args.contains(&"--resume".to_string()));
+    let told = launches[1].stdin.clone().expect("a prompt");
+    assert!(told.contains("error[E0308]: mismatched types") && told.contains("the line the first session wrote"), "{told}");
+    // One worktree was made, and the ladder's own kept state is gone.
+    let created: Vec<String> = write.git.calls().into_iter().filter(|call| call.starts_with("create ")).collect();
+    assert_eq!(created.len(), 1, "{created:?}");
+    assert!(created[0].contains(text(&result, "worktree")), "{created:?}");
+    assert_eq!(write.kept().len(), 1);
+    // Each step is a run of its own, so each has its own run id and ledger line.
+    assert_ne!(text(steps[0], "run_id"), text(steps[1], "run_id"));
+}
+
+#[test]
+fn a_ladder_whose_every_step_fails_ends_failed_and_lists_each_step() {
+    let write = machine();
+    for _ in 0..3 {
+        write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    }
+    write.process.answer("sh", exited(1, "error: broken\n", ""));
+
+    let result = write.run(&laddered(CLAUDE_STEPS, "")).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    assert_eq!(statuses(&result), ["failed", "failed", "failed"]);
+    assert_eq!(write.process.launches().len(), 3);
+}
+
+#[test]
+fn a_ladder_whose_claude_steps_name_no_account_is_refused_before_anything_is_launched() {
+    let write = machine();
+    let refused = write.run(&laddered(r#"["vibe:zai-glm-5-3","claude-haiku-5",{"model":"claude-sonnet-5-5"}]"#, "")).expect_err("refused");
+    assert_eq!(refused.code, "claude-account-required");
+    assert!(refused.message.contains("claude-haiku-5") && refused.message.contains("claude-sonnet-5-5") && refused.message.contains("never picks"), "{}", refused.message);
+    assert!(write.process.commands().is_empty());
+    // The caller says one account for all of them, and the run goes on; no account is ever chosen for it.
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    let result = write.run(&laddered(r#"["claude-haiku-5"]"#, r#","account":"claude""#)).expect("a result");
+    assert_eq!((text(&result, "status"), text(steps_of(&result)[0], "account")), ("ok", "claude"));
+}
+
+#[test]
+fn a_step_the_data_policy_refuses_is_reported_and_skipped_with_its_reason() {
+    let write = machine();
+    // Every family but Zhipu's `zai` may see this repository's code.
+    let allowlist = crate::locations::allowlist_path(&write.machine.runtime.env).expect("allowlist path");
+    write.machine.write_at(&allowlist, r#"{"version":1,"repositories":{"github.com/acme/x":{"code":true,"families":["anthropic"],"history":true,"updated_at":"2026-11-04T00:00:00.000Z"}}}"#);
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+
+    let result = write.run(&laddered(r#"["vibe:zai-glm-5-3","claude:claude-sonnet-5-5"]"#, "")).expect("a result");
+
+    assert_eq!(statuses(&result), ["refused", "passed"]);
+    let reason = text(steps_of(&result)[0], "reason");
+    assert!(reason.starts_with("policy-refused:") && reason.contains("vibe:zai-glm-5-3"), "{reason}");
+    assert_eq!(write.process.launches().len(), 1);
+    // A ladder none of whose steps may run is refused, with each reason.
+    let none = write.run(&laddered(r#"["vibe:zai-glm-5-3"]"#, "")).expect_err("no step");
+    assert_eq!(none.code, "no-ladder-step");
+    assert!(none.message.contains("policy-refused"), "{}", none.message);
+}
+
+#[test]
+fn without_a_start_at_the_tier_of_the_task_picks_the_first_step_and_start_at_and_stop_at_bound_the_climb() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    // A hard task skips Haiku (routine) and starts at Sonnet (hard); the step below it is not tried.
+    let result = write.run(&laddered(CLAUDE_STEPS, r#","tier":"hard""#)).expect("a result");
+    assert_eq!(statuses(&result), ["skipped", "passed", "skipped"]);
+    assert_eq!(member(member(&result, "ladder").expect("ladder"), "start"), Some(&Value::Num(2.0)));
+    assert_eq!(text(member(&result, "ladder").expect("ladder"), "start_by"), "task-tier");
+    // start_at names the step by its address or place; stop_at ends the climb there.
+    write.process.answer("sh", exited(1, "error: no\n", ""));
+    let bounded = write.run(&laddered(CLAUDE_STEPS, r#","start_at":"claude:claude-sonnet-5-5","stop_at":2"#)).expect("a result");
+    assert_eq!((text(&bounded, "status"), statuses(&bounded)), ("failed", vec!["skipped", "failed", "skipped"]));
+    let backwards = write.run(&laddered(CLAUDE_STEPS, r#","start_at":3,"stop_at":1"#)).expect_err("refused");
+    assert_eq!(backwards.code, "invalid-input");
+}
+
+#[test]
+fn a_ladder_is_for_writing_runs_and_escalate_as_a_flag_is_not_one() {
+    use crate::ladder::{auto_start, read_request, resolve, LadderSettings, Request, Step};
+    let write = machine();
+    let read_only = write.run(r#"{"workflow":"w","mode":"read-only","prompt":"p","escalate":{"ladder":["claude:claude-haiku-5"]}}"#).expect_err("refused");
+    assert_eq!(read_only.code, "invalid-input");
+    assert!(read_only.message.contains("writing runs"), "{}", read_only.message);
+    assert_eq!(read_request(&parse(r#"{"escalate":false}"#).expect("JSON")).expect("read"), None);
+    assert!(read_request(&parse(r#"{"escalate":{"ladder":["x"]}}"#).expect("JSON")).is_err());
+    assert!(read_request(&parse(r#"{"escalate":{"speed":1}}"#).expect("JSON")).is_err());
+    // The shipped ladder is non-Claude first and Claude last, and names no account.
+    let request = Request { ladder: None, start_at: None, stop_at: None, account: None, tier: None };
+    assert_eq!(resolve(&LadderSettings::default(), &request).expect_err("no account").code, "claude-account-required");
+    let steps = resolve(&LadderSettings::default(), &Request { account: Some("claude-personal".to_string()), ..request }).expect("steps");
+    assert_eq!(steps.iter().map(|step| step.claude).collect::<Vec<_>>(), [false, false, false, false, true, true, true]);
+    assert!(steps[4..].iter().all(|step| step.client == "claude-personal"));
+    // The start prefers a non-Claude step that is hard enough, then Claude, then the strongest step that may run.
+    let tiers = [crate::config::Tier::Routine, crate::config::Tier::Hard, crate::config::Tier::Hard, crate::config::Tier::Frontier];
+    let ladder: Vec<Step> = [("vibe", false), ("vibe", false), ("claude", true), ("claude", true)].iter().map(|(client, claude)| Step { client: client.to_string(), model: "m".to_string(), claude: *claude }).collect();
+    let all = [true; 4];
+    assert_eq!(auto_start(&ladder, &tiers, &all, 0, 3, crate::config::Tier::Trivial), Some(0));
+    assert_eq!(auto_start(&ladder, &tiers, &all, 0, 3, crate::config::Tier::Hard), Some(1));
+    assert_eq!(auto_start(&ladder, &tiers, &[true, false, true, true], 0, 3, crate::config::Tier::Hard), Some(2));
+    assert_eq!(auto_start(&ladder, &tiers, &all, 0, 3, crate::config::Tier::Frontier), Some(3));
+    assert_eq!(auto_start(&ladder, &tiers, &[true, true, true, false], 0, 3, crate::config::Tier::Frontier), Some(2));
+    assert_eq!(auto_start(&ladder, &tiers, &[false; 4], 0, 3, crate::config::Tier::Trivial), None);
+}

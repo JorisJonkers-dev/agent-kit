@@ -578,6 +578,31 @@
             "backoff_max_s": { "type": "number", "minimum": 0 }
           }
         },
+        "ladder": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The steps of the escalation ladder a writing run climbs when its `escalate` is an object, cheapest first: one gated attempt per model, on one worktree, moving up only when an attempt fails its gates. A step is `<client>:<model>`, a bare Claude model that names no account (the run must then name one: `claude-account-required`), or an object with `client` and `model`.",
+          "properties": {
+            "steps": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "oneOf": [
+                  { "type": "string", "minLength": 1 },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["model"],
+                    "properties": {
+                      "client": { "type": "string", "enum": ["vibe", "agy", "claude", "claude-personal", "opencode", "hermes", "codex"] },
+                      "model": { "type": "string", "minLength": 1 }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
         "metered_personal_caps": {
           "type": "object",
           "required": ["per_workflow_usd", "per_day_usd"],

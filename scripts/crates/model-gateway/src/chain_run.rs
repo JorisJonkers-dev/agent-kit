@@ -186,7 +186,7 @@ impl ChainRunner<'_> {
             let step_input = RunInput { client: planned.client.clone(), model, provider: None, ..input.clone() };
             let chain = |before: History| ChainLink { before, index, step: planned.step.clone(), effort_passed: input.effort.clone(), account_capped: capped.contains(&planned.step) };
             let link = first_run.as_ref().map(|first| AttemptLink { attempt: launches + 1, attempt_of: Some(first.clone()) });
-            let options = RunOptions { link, start_check: Some(&check), reservation: None, tag: None, fallback: None, retry: None, chain: Some(chain(history.clone())), family: family.clone() };
+            let options = RunOptions { link, start_check: Some(&check), reservation: None, tag: None, fallback: None, retry: None, chain: Some(chain(history.clone())), family: family.clone(), shared: None };
             let mut run = match self.command.run_once(&step_input, &options) {
                 Ok(run) => run,
                 Err(error) => {
@@ -216,6 +216,7 @@ impl ChainRunner<'_> {
                     retry: Some(wait.report),
                     chain: Some(chain(history.clone())),
                     family: family.clone(),
+                    shared: None,
                 };
                 let Ok(retried) = self.command.run_once(&step_input, &again) else { break };
                 launches += 1;
