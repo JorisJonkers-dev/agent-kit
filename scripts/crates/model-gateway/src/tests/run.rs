@@ -187,8 +187,13 @@ fn reads_a_staged_check_and_refuses_a_malformed_one() {
             CheckStage { name: "test".to_string(), command: "cargo test".to_string() },
         ]))
     );
+    let seventeen = format!("[{}]", (0..17).map(|n| format!(r#"{{"name":"s{n}","command":"x"}}"#)).collect::<Vec<_>>().join(","));
+    let long_name = format!(r#"[{{"name":"{}","command":"x"}}]"#, "n".repeat(41));
     for bad in [
         "[]",
+        seventeen.as_str(),
+        long_name.as_str(),
+        r#"[{"name":"Build","command":"x"},{"name":"build","command":"y"}]"#,
         r#"["cargo check"]"#,
         r#"[{"name":"a"}]"#,
         r#"[{"command":"x"}]"#,
@@ -200,8 +205,11 @@ fn reads_a_staged_check_and_refuses_a_malformed_one() {
         r#"[{"name":"a","command":"x"},{"name":"a","command":"y"}]"#,
     ] {
         assert_eq!(code(&writing(bad)), "invalid-input", "{bad}");
-        assert!(message(&writing(bad)).starts_with("a staged check is a non-empty list"), "{bad}");
+        assert!(message(&writing(bad)).starts_with("a staged check is a list of 1 to 16"), "{bad}");
     }
+    // Sixteen stages and a name of forty characters are the most that is taken.
+    let sixteen = format!("[{}]", (0..16).map(|n| format!(r#"{{"name":"{}{n}","command":"x"}}"#, "n".repeat(38))).collect::<Vec<_>>().join(","));
+    assert!(read_run_input(&input(&writing(&sixteen))).is_ok());
     // The staged check is written back the way it was sent.
     assert_eq!(crate::json::compact(&read.check.expect("a check").to_json()), r#"[{"command":"cargo check","name":"compile"},{"command":"cargo test","name":"test"}]"#);
 }
