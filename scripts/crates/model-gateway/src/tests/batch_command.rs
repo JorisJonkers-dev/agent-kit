@@ -687,3 +687,17 @@ fn a_plan_that_is_not_an_object_is_refused_before_anything_is_resolved() {
     let machine = machine();
     assert!(batch(&machine, "[]").is_err());
 }
+
+#[test]
+fn a_billing_refusal_a_client_reports_in_its_structured_error_is_read_with_its_status_and_redacted() {
+    let machine = free_zen_machine();
+    let stdout = r#"{"type":"error","error":{"message":"budget key sk-abcdef1234567890 spent at https://gw.internal.example/v1","status":402}}"#;
+    machine.process.answer("opencode", Ok(ProcessResult { stdout: stdout.to_string(), stderr: String::new(), exit_code: 1, timed_out: false }));
+    let input = r#"{"workflow":"w","client":"opencode","model":"opencode/zen-free","mode":"read-only","prompt":"p"}"#;
+    RunCommand { runtime: &machine.runtime }.run(&parse(input).expect("JSON")).expect("a result");
+    let ledger = machine.ledger_text();
+    assert!(ledger.contains(r#""unavailable_until":""#) && ledger.contains("(HTTP 402)"), "{ledger}");
+    for leaked in ["sk-", "https://", "internal"] {
+        assert!(!ledger.contains(leaked), "{leaked} leaked in {ledger}");
+    }
+}
