@@ -5858,6 +5858,7 @@ def render_setup_script(data: dict[str, Any]) -> str:
             guard_open = True
         indent = "      " if guard_open else "    "
         binary = server.get("requires_binary")
+        binary_guard = False
         if binary and server.get("install_pinned"):
             source = pinned_source(server)
             pin = f'{source["package"]}@{source["version"]}'
@@ -5867,6 +5868,16 @@ def render_setup_script(data: dict[str, Any]) -> str:
             b(f"{indent}fi")
             b(f'{indent}command -v {binary} >/dev/null 2>&1 \\')
             b(f'{indent}  || warn "{name}: {binary} is not on PATH; skipping"')
+        elif binary and not server.get("install"):
+            # Nothing here installs the binary (setup builds it in an earlier step), so a missing one is final: the
+            # server is not registered, which is what the warning says, rather than registered with a launcher that
+            # exits 127 in every client. The verification at the end skips it too.
+            b(f'{indent}if ! command -v {binary} >/dev/null 2>&1; then')
+            b(f'{indent}  warn "{name}: {binary} is not on PATH; skipping"')
+            b(f"{indent}  skipped_mcp_names+=({name})")
+            b(f"{indent}else")
+            indent += "  "
+            binary_guard = True
         elif binary:
             b(f'{indent}if ! command -v {binary} >/dev/null 2>&1; then')
             if server.get("install"):
@@ -5938,6 +5949,9 @@ def render_setup_script(data: dict[str, Any]) -> str:
         b(f"{indent}fi")
         if server.get("auth") == "oauth":
             b(f"{indent}oauth_status {name}")
+        if binary_guard:
+            indent = indent[:-2]
+            b(f"{indent}fi")
         if guard_open:
             b("    fi")
         gate = opt_in_env(server)

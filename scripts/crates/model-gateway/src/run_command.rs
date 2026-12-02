@@ -431,6 +431,10 @@ impl RunCommand<'_> {
         }
         let id = run_id(at_ms, &crate::commands::random_suffix());
         let run_dir = self.run_dir(root, &id)?;
+        // A later attempt of a delegation the MCP server started is linked to the id the client holds, so the client's id leads to the newest attempt.
+        if let Some(named) = self.runtime.env.get(crate::mcp_spawn::RUN_ID_VARIABLE).filter(|id| crate::mcp_spawn::plain_id(id)) {
+            crate::mcp_spawn::note_attempt(self.runtime, named, &id);
+        }
         Ok((run_dir, id))
     }
 

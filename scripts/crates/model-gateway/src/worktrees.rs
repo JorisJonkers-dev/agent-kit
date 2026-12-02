@@ -88,6 +88,9 @@ pub fn clean(input: &Object, runtime: &Runtime) -> Result<Value, GatewayError> {
         }
     }
     store.remove(&removed_ids)?;
+    // The files the MCP server kept of the starts it made go with the clean, once they are past the run retention.
+    let cutoff = runtime.clock.now_ms() - (crate::run_status::RETENTION_DAYS * 86_400_000.0) as i64;
+    crate::mcp_spawn::sweep(runtime, cutoff, false);
     let mut object = Object::new();
     object.set("branch_kept", Value::Arr(branch_kept));
     object.set("failed", Value::Arr(failed));

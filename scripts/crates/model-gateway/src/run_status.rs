@@ -510,7 +510,9 @@ pub fn gc(input: &Object, runtime: &Runtime) -> Result<Value, GatewayError> {
             files.push(Value::str(&path));
         }
     }
-    Ok(ok_with(vec![("days", Value::Num(days)), ("dry_run", Value::Bool(dry)), ("removed", Value::Arr(removed)), ("skipped", Value::Arr(skipped)), ("index_files_removed", Value::Arr(files))]))
+    // What the MCP server kept of each start it made goes on the same clock.
+    let spawns: Vec<Value> = crate::mcp_spawn::sweep(runtime, cutoff, dry).into_iter().map(Value::Str).collect();
+    Ok(ok_with(vec![("days", Value::Num(days)), ("dry_run", Value::Bool(dry)), ("removed", Value::Arr(removed)), ("skipped", Value::Arr(skipped)), ("index_files_removed", Value::Arr(files)), ("spawn_files_removed", Value::Arr(spawns))]))
 }
 
 /// `gc` as a sentence.

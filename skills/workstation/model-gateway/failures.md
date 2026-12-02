@@ -120,8 +120,12 @@ sandbox or on the host). A run is refused with `gateway-mcp-in-sandbox` before t
 attaches a server named `model-gateway` (or one that starts `model-gateway mcp`) in `mcp_servers`, when a prepared
 config still names the server after the strip (for instance as an inline array it cannot cut apart), or when the
 environment prepared for the client carries it. Nothing was reserved or started; remove the entry from what you
-passed, or from the config the message names, and run again. The MCP server itself exits with the same code
-when `AGENT_KIT_DELEGATION` is set in its environment.
+passed, or from the config the message names, and run again. The server is recognised by what it starts, not by
+its entry name: a start of `model-gateway mcp` through a wrapper (`sh -c`, `env`, `npx`), a path, a link or a
+renamed copy of the binary is the same server. The MCP server itself exits with the same code when
+`AGENT_KIT_DELEGATION` is set, and also when it finds it is inside a run: the run's directory carries a marker
+file, found from any directory the environment or the working directory names, or a gateway running delegations
+is among its parent processes, so unsetting the variable does not give a delegate the server.
 
 Through the MCP tools, a `run` or `batch` the gateway refuses in its first moment returns the refusal as the tool
 error; one refused later shows as `result` with state `refused` and the code and message. A started program that

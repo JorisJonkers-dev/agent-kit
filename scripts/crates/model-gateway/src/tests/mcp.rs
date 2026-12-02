@@ -6,7 +6,7 @@ use crate::json::{parse, Value};
 use crate::mcp::{handle, run, serve, DEFAULT_LINES};
 use crate::ports::{Process, ProcessCommand, ProcessResult};
 use crate::run_events::{RunEvents, RunIdentity, RunStart};
-use crate::tests::machine::{now_ms, FakeProcess};
+use crate::tests::machine::{now_ms, sleeping, FakeProcess};
 use std::sync::{Arc, Mutex};
 
 fn start<'a>(machine: &'a Machine, id: &str, workflow: &str) -> RunEvents<'a> {
@@ -189,10 +189,18 @@ struct Spawner {
     /// What the started program prints on stdout the moment it starts, and whether it is still alive afterwards.
     prints: Arc<Mutex<Option<String>>>,
     alive: Arc<Mutex<bool>>,
+    /// Whether starting a program fails, as a machine out of processes would.
+    fails: Arc<Mutex<bool>>,
 }
 
 impl Process for Spawner {
     fn spawn_detached(&self, command: &ProcessCommand, stdout: &str, stderr: &str) -> Result<u32, String> {
+        if *self.fails.lock().expect("fails") {
+            // The real runner opens its two files before it starts the program, so a failed start leaves them.
+            std::fs::write(stdout, "").expect("the program's stdout");
+            std::fs::write(stderr, "").expect("the program's stderr");
+            return Err("no process left".to_string());
+        }
         self.started.lock().expect("starts").push((command.clone(), stdout.to_string(), stderr.to_string()));
         std::fs::write(stdout, self.prints.lock().expect("prints").clone().unwrap_or_default()).expect("the program's stdout");
         std::fs::write(stderr, "").expect("the program's stderr");
@@ -236,21 +244,29 @@ fn text_of(object: &crate::json::Object, key: &str) -> String {
 const RUN_INPUT: &str = r#"{"workflow":"w","client":"vibe","model":"glm-5-3","mode":"read-only","prompt":"read this","repo":"/r"}"#;
 
 #[test]
-fn run_starts_a_detached_gateway_and_answers_with_the_id_it_named_within_a_second() {
+fn run_starts_a_detached_gateway_and_answers_with_the_id_it_named_within_the_settle_wait() {
     let (machine, spawner) = spawning(true);
-    let began = std::time::Instant::now();
+    let (machine, slept) = sleeping(machine);
     let started = data(&machine, "run", RUN_INPUT);
-    assert!(began.elapsed() < std::time::Duration::from_secs(1), "run took {:?}", began.elapsed());
+    // The wait is the settle wait and no more: measured on the clock the machine keeps, not on the wall clock.
+    assert_eq!(slept.lock().expect("sleeps").iter().sum::<u64>(), crate::mcp_spawn::SETTLE_MS);
     assert_eq!(text_of(&started, "status"), "started");
     assert_eq!(started.get("pid"), Some(&Value::Num(4242.0)));
     let id = text_of(&started, "run_id");
     let starts = spawner.started.lock().expect("starts");
     assert_eq!(starts.len(), 1);
     let (command, stdout, _) = &starts[0];
-    // The same run the command line makes, with the id it names, and the input it was given.
-    assert_eq!(&command.args[..2], ["run", "--json"]);
-    assert_eq!(parse(&command.args[2]).expect("the input"), parse(RUN_INPUT).expect("the input"));
+    // The same run the command line makes, with the id it names, and the input it was given: in a private file, never on the command line.
+    assert_eq!(&command.args[..2], ["run", "--input"]);
+    assert_eq!(command.args.len(), 3);
+    assert!(!command.args.iter().any(|arg| arg.contains("read this")), "the prompt is on the command line: {:?}", command.args);
+    assert_eq!(parse(&std::fs::read_to_string(&command.args[2]).expect("the input file")).expect("the input"), parse(RUN_INPUT).expect("the input"));
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&command.args[2]).expect("input file").permissions().mode() & 0o777, 0o600);
+    }
     assert_eq!(command.env.get("MODEL_GATEWAY_RUN_ID"), Some(&id));
+    assert_eq!(command.env.get("MODEL_GATEWAY_REMOVE_INPUT").map(String::as_str), Some("1"));
     assert!(stdout.ends_with(&format!("mcp-spawns/{id}.json")), "{stdout}");
 }
 
@@ -282,7 +298,7 @@ fn batch_starts_a_detached_gateway_and_answers_with_the_batch_id_and_the_delegat
     assert!(id.starts_with("batch-"));
     assert_eq!(started.get("delegations"), Some(&parse(r#"["a","b"]"#).expect("ids")));
     let starts = spawner.started.lock().expect("starts");
-    assert_eq!(&starts[0].0.args[..2], ["batch", "--json"]);
+    assert_eq!(&starts[0].0.args[..2], ["batch", "--input"]);
     assert_eq!(starts[0].0.env.get("MODEL_GATEWAY_BATCH_ID"), Some(&id));
     assert!(!starts[0].0.env.contains_key("MODEL_GATEWAY_RUN_ID"));
 }
@@ -428,7 +444,11 @@ fn workflow_start_list_and_end_and_worktrees_clean_answer_as_the_command_line_do
     assert!(ended.get("workflow").and_then(Value::as_object).is_some_and(|workflow| workflow.get("ended_at").is_some() || workflow.get("ended").is_some()), "{}", crate::json::compact(&Value::Obj(ended)));
     let (error, text) = call(&machine, "workflow", r#"{"action":"dance"}"#);
     assert!(error && text.contains("invalid-input"), "{text}");
-    let cleaned = data(&machine, "worktrees_clean", r#"{"all":true}"#);
+    for arguments in [r#"{"all":true}"#, r#"{"all":true,"confirm":false}"#, r#"{"all":true,"confirm":"yes"}"#] {
+        let (error, text) = call(&machine, "worktrees_clean", arguments);
+        assert!(error && text.starts_with("confirmation-required"), "{arguments}: {text}");
+    }
+    let cleaned = data(&machine, "worktrees_clean", r#"{"all":true,"confirm":true}"#);
     assert_eq!(text_of(&cleaned, "status"), "ok");
     let (error, text) = call(&machine, "worktrees_clean", "{}");
     assert!(error && text.contains("invalid-input"), "{text}");
@@ -438,9 +458,11 @@ fn workflow_start_list_and_end_and_worktrees_clean_answer_as_the_command_line_do
 fn cancel_of_a_finished_run_says_it_had_finished_and_of_an_unknown_one_is_an_error() {
     let machine = Machine::new(DEFAULTS);
     two_runs(&machine);
-    let cancelled = data(&machine, "cancel", r#"{"run":"r-one"}"#);
+    let (error, text) = call(&machine, "cancel", r#"{"run":"r-one"}"#);
+    assert!(error && text.starts_with("confirmation-required"), "{text}");
+    let cancelled = data(&machine, "cancel", r#"{"run":"r-one","confirm":true}"#);
     assert!(crate::json::compact(&Value::Obj(cancelled)).contains("finished"));
-    let (error, text) = call(&machine, "cancel", r#"{"run":"nothing"}"#);
+    let (error, text) = call(&machine, "cancel", r#"{"run":"nothing","confirm":true}"#);
     assert!(error && text.contains("unknown-run"), "{text}");
 }
 
@@ -465,4 +487,280 @@ fn the_server_will_not_start_in_a_delegates_environment() {
     assert_eq!(run(&[], &machine.runtime, &mut "{\"id\":1,\"method\":\"ping\"}\n".as_bytes(), &mut out, &mut err), 1);
     assert!(out.is_empty());
     assert!(String::from_utf8(err).expect("utf8").contains("gateway-mcp-in-sandbox"));
+}
+
+// ---- Ids that lead to the outcome, states of starts that went wrong, and the files a start leaves ----
+
+fn spawn_file(machine: &Machine, id: &str, ending: &str) -> String {
+    format!("{}/state/agent-kit/model-gateway/mcp-spawns/{id}.{ending}", machine.sandbox.text())
+}
+
+#[test]
+fn plain_id_rejects_dots_slashes_the_empty_id_and_the_long_id() {
+    use crate::mcp_spawn::plain_id;
+    for good in ["r-1", "batch-20261103T120000Z-ab12", "a.b_c-D9", "x"] {
+        assert!(plain_id(good), "{good}");
+    }
+    for bad in ["", ".", "..", ".hidden", "../x", "a/b", "a b", "a\\b", "é", &"x".repeat(97)] {
+        assert!(!plain_id(bad), "{bad:?}");
+    }
+    assert!(plain_id(&"x".repeat(96)));
+}
+
+#[test]
+fn result_and_answer_follow_the_id_run_answered_with_to_the_last_attempt_of_an_escalated_delegation() {
+    let (machine, _spawner) = spawning(true);
+    let id = text_of(&data(&machine, "run", RUN_INPUT), "run_id");
+    // The first attempt got the named id and failed; the escalation ran a second under a fresh id, which the first is linked to.
+    let first = start_as(&machine, &id, "w", "claude");
+    first.finish(parse(r#"{"status":"failed","reason":"boom"}"#).expect("JSON"));
+    let second = start_as(&machine, "r-second", "w", "claude");
+    machine.write_at(&format!("{}/output.json", run_dir(&machine, "r-second")), CLAUDE_RESULT);
+    // While the second goes, the client's id shows the second, running, and not the first attempt's failure.
+    crate::mcp_spawn::note_attempt(&machine.runtime, &id, "r-second");
+    let going = data(&machine, "result", &format!(r#"{{"run":"{id}"}}"#));
+    assert_eq!((text_of(&going, "run_id").as_str(), text_of(&going, "state").as_str(), text_of(&going, "requested")), ("r-second", "running", id.clone()));
+    second.finish(parse(r#"{"status":"ok","reason":null,"exit_code":0}"#).expect("JSON"));
+    let done = data(&machine, "result", &format!(r#"{{"run":"{id}"}}"#));
+    assert_eq!((text_of(&done, "run_id").as_str(), text_of(&done, "state").as_str(), done.get("finished")), ("r-second", "ok", Some(&Value::Bool(true))));
+    let answer = data(&machine, "answer", &format!(r#"{{"run":"{id}"}}"#));
+    assert_eq!((text_of(&answer, "answer").as_str(), text_of(&answer, "run_id").as_str()), ("claude says fine", "r-second"));
+    let status = data(&machine, "status", &format!(r#"{{"run":"{id}"}}"#));
+    assert_eq!(status.get("run").and_then(Value::as_object).map(|run| text_of(run, "run_id")).as_deref(), Some("r-second"));
+    // A finished run's document names its last attempt too, with no link file.
+    std::fs::remove_file(spawn_file(&machine, &id, "last")).expect("the link");
+    std::fs::write(spawn_file(&machine, &id, "json"), r#"{"status":"ok","run_id":"r-second","attempts":2}"#).expect("the document");
+    assert_eq!(text_of(&data(&machine, "result", &format!(r#"{{"run":"{id}"}}"#)), "run_id"), "r-second");
+}
+
+#[test]
+fn a_later_attempt_is_linked_to_the_id_the_client_holds_by_allot() {
+    let (mut machine, _spawner) = spawning(true);
+    machine.runtime.env.insert("MODEL_GATEWAY_RUN_ID".to_string(), "r-named".to_string());
+    let runs = crate::run_command::RunCommand { runtime: &machine.runtime };
+    let (_, first) = runs.allot(None, now_ms()).expect("the named id");
+    assert_eq!(first, "r-named");
+    std::fs::create_dir_all(run_dir(&machine, "r-named")).expect("the first attempt's directory");
+    let (_, second) = runs.allot(None, now_ms()).expect("a fresh id");
+    assert_ne!(second, "r-named");
+    assert_eq!(crate::mcp_spawn::latest_attempt(&machine.runtime, "r-named"), second);
+}
+
+#[test]
+fn a_delegation_that_ends_unavailable_is_reported_as_unavailable_not_starting() {
+    let (machine, spawner) = spawning(true);
+    let id = text_of(&data(&machine, "run", RUN_INPUT), "run_id");
+    let out = spawner.started.lock().expect("starts")[0].1.clone();
+    std::fs::write(&out, r#"{"status":"unavailable","reason":"no permitted client model could start"}"#).expect("the document");
+    let result = data(&machine, "result", &format!(r#"{{"run":"{id}"}}"#));
+    assert_eq!((text_of(&result, "state").as_str(), result.get("finished")), ("unavailable", Some(&Value::Bool(true))));
+    assert_eq!(result.get("result").and_then(Value::as_object).map(|document| text_of(document, "status")).as_deref(), Some("unavailable"));
+    let answer = data(&machine, "answer", &format!(r#"{{"run":"{id}"}}"#));
+    assert_eq!((text_of(&answer, "state").as_str(), answer.get("answer")), ("unavailable", Some(&Value::Null)));
+}
+
+#[test]
+fn a_started_run_that_dies_without_a_document_is_lost_and_one_that_goes_is_starting() {
+    let (machine, spawner) = spawning(true);
+    let id = text_of(&data(&machine, "run", RUN_INPUT), "run_id");
+    let starting = data(&machine, "result", &format!(r#"{{"run":"{id}"}}"#));
+    assert_eq!(text_of(&starting, "state"), "starting");
+    // Killed by a signal: no document, nothing on stderr.
+    *spawner.alive.lock().expect("alive") = false;
+    let lost = data(&machine, "result", &format!(r#"{{"run":"{id}"}}"#));
+    assert_eq!((text_of(&lost, "state").as_str(), lost.get("finished")), ("lost", Some(&Value::Bool(true))));
+    // Dead with a message on stderr: the message is in the result, as a state and not as an error.
+    let err = spawner.started.lock().expect("starts")[0].2.clone();
+    std::fs::write(&err, "thread main panicked\n").expect("stderr");
+    let lost = data(&machine, "result", &format!(r#"{{"run":"{id}"}}"#));
+    let message = lost.get("result").and_then(Value::as_object).map(|document| text_of(document, "message")).unwrap_or_default();
+    assert!(text_of(&lost, "state") == "lost" && message.contains("panicked"), "{message}");
+    // The pending run answers `status`, `logs` and `answer` too, instead of an unknown run.
+    let status = data(&machine, "status", &format!(r#"{{"run":"{id}"}}"#));
+    assert_eq!(status.get("run").and_then(Value::as_object).map(|run| text_of(run, "state")).as_deref(), Some("lost"));
+    let logs = data(&machine, "logs", &format!(r#"{{"run":"{id}"}}"#));
+    assert_eq!((logs.get("lines"), text_of(&logs, "state").as_str()), (Some(&Value::Arr(Vec::new())), "lost"));
+    let answer = data(&machine, "answer", &format!(r#"{{"run":"{id}"}}"#));
+    assert_eq!((answer.get("answer"), text_of(&answer, "state").as_str()), (Some(&Value::Null), "lost"));
+}
+
+#[test]
+fn a_run_that_is_alive_and_unlisted_is_starting_for_status_logs_and_answer_and_an_empty_run_is_an_error() {
+    let (machine, _spawner) = spawning(true);
+    let id = text_of(&data(&machine, "run", RUN_INPUT), "run_id");
+    for tool in ["status", "logs", "answer"] {
+        let reply = data(&machine, tool, &format!(r#"{{"run":"{id}"}}"#));
+        let state = reply.get("state").cloned().or_else(|| reply.get("run").and_then(Value::as_object).and_then(|run| run.get("state")).cloned());
+        assert_eq!(state, Some(Value::str("starting")), "{tool}");
+    }
+    for tool in ["logs", "answer", "result"] {
+        let (error, text) = call(&machine, tool, r#"{"run":""}"#);
+        assert!(error && text.starts_with("invalid-input"), "{tool}: {text}");
+    }
+    // An empty `run` is no run: the filters of the same call decide, and with none the call is refused.
+    let (error, text) = call(&machine, "status", r#"{"run":""}"#);
+    assert!(error && text.starts_with("invalid-input"), "{text}");
+    two_runs(&machine);
+    let by_workflow = data(&machine, "status", r#"{"run":"","workflow":"a"}"#);
+    assert_eq!(by_workflow.get("runs").map(|runs| matches!(runs, Value::Arr(items) if items.len() == 1)), Some(true));
+}
+
+#[test]
+fn a_batch_that_dies_or_is_refused_is_a_document_with_a_state_and_reads_stderr_too() {
+    let (machine, spawner) = spawning(true);
+    let id = text_of(&data(&machine, "batch", r#"{"workflow":"w","delegations":[{"id":"a","prompt":"x"}]}"#), "batch_id");
+    *spawner.alive.lock().expect("alive") = false;
+    let (out, err) = {
+        let starts = spawner.started.lock().expect("starts");
+        (starts[0].1.clone(), starts[0].2.clone())
+    };
+    let lost = data(&machine, "result", &format!(r#"{{"batch":"{id}"}}"#));
+    assert_eq!((text_of(&lost, "state").as_str(), lost.get("finished")), ("lost", Some(&Value::Bool(true))));
+    std::fs::write(&err, "out of memory\n").expect("stderr");
+    let lost = data(&machine, "result", &format!(r#"{{"batch":"{id}"}}"#));
+    assert!(lost.get("result").and_then(Value::as_object).is_some_and(|document| text_of(document, "message").contains("out of memory")));
+    // A refused batch has the shape of a refused run: a document with state refused and the refusal as its result.
+    std::fs::write(&out, r#"{"status":"error","code":"plan-invalid","message":"depends_on names nothing"}"#).expect("the refusal");
+    let refused = data(&machine, "result", &format!(r#"{{"batch":"{id}"}}"#));
+    assert_eq!((text_of(&refused, "state").as_str(), refused.get("finished")), ("refused", Some(&Value::Bool(true))));
+    assert_eq!(refused.get("result").and_then(Value::as_object).map(|document| text_of(document, "code")).as_deref(), Some("plan-invalid"));
+}
+
+#[test]
+fn status_counts_every_run_the_filter_selects_and_cuts_only_the_list_to_the_limit() {
+    let machine = Machine::new(DEFAULTS);
+    for n in 0..3 {
+        start(&machine, &format!("r-{n}"), "w").finish(parse(r#"{"status":"ok","reason":null,"exit_code":0}"#).expect("JSON"));
+    }
+    let status = data(&machine, "status", r#"{"workflow":"w","limit":1}"#);
+    assert_eq!(status.get("runs").map(|runs| matches!(runs, Value::Arr(items) if items.len() == 1)), Some(true));
+    assert_eq!(status.get("counts").and_then(Value::as_object).and_then(|counts| counts.get("ok")), Some(&Value::Num(3.0)));
+    assert_eq!(status.get("total"), Some(&Value::Num(3.0)));
+}
+
+#[test]
+fn a_batch_older_than_a_day_is_still_found_by_status() {
+    let machine = Machine::new(DEFAULTS);
+    let old = start(&machine, "r-old", "w");
+    old.record("batch", parse(r#"{"batch_id":"batch-old","delegation":"x"}"#).expect("JSON"));
+    old.finish(parse(r#"{"status":"ok","reason":null,"exit_code":0}"#).expect("JSON"));
+    let found = data(&machine, "status", r#"{"batch":"batch-old"}"#);
+    assert_eq!(found.get("runs").map(|runs| matches!(runs, Value::Arr(items) if items.len() == 1)), Some(true));
+}
+
+#[test]
+fn a_failed_start_and_a_refused_start_leave_no_files_and_a_finished_result_clears_the_rest() {
+    let (machine, spawner) = spawning(true);
+    *spawner.fails.lock().expect("fails") = true;
+    let (error, text) = call(&machine, "run", RUN_INPUT);
+    assert!(error && text.contains("could not be started"), "{text}");
+    let dir = format!("{}/state/agent-kit/model-gateway/mcp-spawns", machine.sandbox.text());
+    assert!(std::fs::read_dir(&dir).map_or(true, |mut entries| entries.next().is_none()), "a failed start left files in {dir}");
+    *spawner.fails.lock().expect("fails") = false;
+    // A refusal the program printed within the wait is returned as the error, and its files go.
+    *spawner.prints.lock().expect("prints") = Some(r#"{"status":"error","code":"policy-refused","message":"no"}"#.to_string());
+    *spawner.alive.lock().expect("alive") = false;
+    let (error, _) = call(&machine, "run", RUN_INPUT);
+    assert!(error);
+    assert!(std::fs::read_dir(&dir).map_or(true, |mut entries| entries.next().is_none()), "a refused start left files in {dir}");
+    // A run that went: its input, stderr and pid files go once its result has been read finished.
+    *spawner.prints.lock().expect("prints") = None;
+    *spawner.alive.lock().expect("alive") = true;
+    let id = text_of(&data(&machine, "run", RUN_INPUT), "run_id");
+    for ending in ["in", "err", "pid"] {
+        assert!(std::path::Path::new(&spawn_file(&machine, &id, ending)).exists(), "{ending}");
+    }
+    start_as(&machine, &id, "w", "claude").finish(parse(r#"{"status":"ok","reason":null,"exit_code":0}"#).expect("JSON"));
+    data(&machine, "result", &format!(r#"{{"run":"{id}"}}"#));
+    for ending in ["in", "err", "pid"] {
+        assert!(!std::path::Path::new(&spawn_file(&machine, &id, ending)).exists(), "{ending} outlived the read");
+    }
+}
+
+#[test]
+fn gc_and_worktrees_clean_remove_what_the_starts_left_past_the_retention() {
+    let (machine, _spawner) = spawning(true);
+    let id = text_of(&data(&machine, "run", RUN_INPUT), "run_id");
+    let dir = format!("{}/state/agent-kit/model-gateway/mcp-spawns", machine.sandbox.text());
+    // Fresh files are kept by a sweep with the retention's cutoff, and removed by one that is past them.
+    let cutoff = now_ms() - 30 * 86_400_000;
+    assert!(crate::mcp_spawn::sweep(&machine.runtime, cutoff, false).is_empty());
+    let would = crate::mcp_spawn::sweep(&machine.runtime, i64::MAX, true);
+    assert!(!would.is_empty() && std::path::Path::new(&spawn_file(&machine, &id, "in")).exists(), "a dry sweep removes nothing");
+    let gc = crate::run_status::gc(&crate::json::Object::new(), &machine.runtime).expect("gc");
+    assert!(gc.as_object().is_some_and(|object| object.get("spawn_files_removed").is_some()));
+    let removed = crate::mcp_spawn::sweep(&machine.runtime, i64::MAX, false);
+    assert!(removed.len() >= 3, "{removed:?}");
+    assert!(std::fs::read_dir(&dir).map_or(true, |mut entries| entries.next().is_none()));
+}
+
+// ---- The server inside a delegation ----
+
+#[test]
+fn the_server_refuses_inside_a_run_home_though_the_mark_is_unset() {
+    let mut machine = Machine::new(DEFAULTS);
+    let run = format!("{}/state/agent-kit/model-gateway/runs/r-in", machine.sandbox.text());
+    std::fs::create_dir_all(format!("{run}/client-home/.config")).expect("a run home");
+    crate::gateway_mcp::mark_run(machine.runtime.files.as_ref(), &run).expect("the marker");
+    // `env -u AGENT_KIT_DELEGATION`: the mark is gone, HOME or any other variable still names the home (or a directory below it).
+    for variable in ["HOME", "VIBE_HOME", "XDG_CONFIG_HOME"] {
+        machine.runtime.env.insert(variable.to_string(), format!("{run}/client-home/.config"));
+        let mut err = Vec::new();
+        assert_eq!(run_mcp(&machine, &mut err), 1, "{variable}");
+        let err = String::from_utf8(err).expect("utf8");
+        assert!(err.contains("gateway-mcp-in-sandbox") && err.contains("run home"), "{variable}: {err}");
+        machine.runtime.env.remove(variable);
+        machine.runtime.env.insert("HOME".to_string(), format!("{}/home", machine.sandbox.text()));
+    }
+    // Once the launch has ended the marker is gone and the same environment serves again.
+    machine.runtime.env.insert("HOME".to_string(), format!("{run}/client-home"));
+    crate::gateway_mcp::unmark_run(machine.runtime.files.as_ref(), &run);
+    assert_eq!(run_mcp(&machine, &mut Vec::new()), 0);
+}
+
+fn run_mcp(machine: &Machine, err: &mut Vec<u8>) -> i32 {
+    run(&[], &machine.runtime, &mut "{\"id\":1,\"method\":\"ping\"}\n".as_bytes(), &mut Vec::new(), err)
+}
+
+/// A process port that answers `ps` for a process tree.
+struct Tree(&'static str);
+
+impl Process for Tree {
+    fn resolve(&self, _binary: &str) -> Option<String> {
+        None
+    }
+    fn exec(&self, command: &str, args: &[&str], _timeout_ms: Option<u64>) -> Result<ProcessResult, String> {
+        assert_eq!(command, "/bin/ps");
+        assert!(args.contains(&"-p"));
+        Ok(ProcessResult { stdout: format!("{}\n", self.0), stderr: String::new(), exit_code: 0, timed_out: false })
+    }
+    fn run(&self, _command: &ProcessCommand) -> Result<ProcessResult, String> {
+        Err("no".to_string())
+    }
+}
+
+#[test]
+fn the_server_refuses_below_a_gateway_that_runs_delegations_and_serves_below_anything_else() {
+    // Every process of the fake tree has parent 777 and this command line, so the walk meets it at the first parent.
+    let delegating = Machine::with_process(DEFAULTS, now_ms(), FakeProcess::default(), Box::new(Tree("777 /usr/local/bin/model-gateway run --input /x/y.in")));
+    let mut err = Vec::new();
+    assert_eq!(run_mcp(&delegating, &mut err), 1);
+    assert!(String::from_utf8(err).expect("utf8").contains("running delegations"));
+    for line in ["777 /usr/local/bin/claude --resume", "777 /usr/local/bin/model-gateway mcp", "777 /usr/bin/zsh -l"] {
+        let owner = Machine::with_process(DEFAULTS, now_ms(), FakeProcess::default(), Box::new(Tree(line)));
+        assert_eq!(run_mcp(&owner, &mut Vec::new()), 0, "{line}");
+    }
+}
+
+#[test]
+fn a_gateway_the_server_started_deletes_its_input_file_after_reading_it_and_any_other_leaves_it() {
+    let mut machine = Machine::new(DEFAULTS);
+    let file = format!("{}/input.json", machine.sandbox.text());
+    let args = ["workflow".to_string(), "list".to_string(), "--input".to_string(), file.clone()];
+    std::fs::write(&file, "{}").expect("input");
+    crate::cli::run_cli(&args, &machine.runtime);
+    assert!(std::path::Path::new(&file).exists(), "a command line input is the owner's file");
+    machine.runtime.env.insert("MODEL_GATEWAY_REMOVE_INPUT".to_string(), "1".to_string());
+    crate::cli::run_cli(&args, &machine.runtime);
+    assert!(!std::path::Path::new(&file).exists(), "the private input outlived the read");
 }

@@ -4238,23 +4238,24 @@ for install in installs:
       log "model-gateway: not set up in cloud mode"
     else
       if ! command -v model-gateway >/dev/null 2>&1; then
-        command -v model-gateway >/dev/null 2>&1 \
-          || warn "model-gateway: model-gateway is not on PATH; skipping"
-      fi
-      if command -v claude >/dev/null 2>&1; then
-        run claude_each_profile claude mcp remove --scope user model-gateway >/dev/null 2>&1 || true
-        if run_redacted "claude mcp add model-gateway" claude_each_profile claude mcp add --scope user model-gateway -- model-gateway mcp; then
-          ok "model-gateway registered (claude)"
-        else
-          fail "model-gateway registration failed (claude)"
+        warn "model-gateway: model-gateway is not on PATH; skipping"
+        skipped_mcp_names+=(model-gateway)
+      else
+        if command -v claude >/dev/null 2>&1; then
+          run claude_each_profile claude mcp remove --scope user model-gateway >/dev/null 2>&1 || true
+          if run_redacted "claude mcp add model-gateway" claude_each_profile claude mcp add --scope user model-gateway -- model-gateway mcp; then
+            ok "model-gateway registered (claude)"
+          else
+            fail "model-gateway registration failed (claude)"
+          fi
         fi
-      fi
-      if command -v codex >/dev/null 2>&1; then
-        run codex mcp remove model-gateway >/dev/null 2>&1 || true
-        if run_redacted "codex mcp add model-gateway" codex mcp add model-gateway -- model-gateway mcp; then
-          ok "model-gateway registered (codex)"
-        else
-          fail "model-gateway registration failed (codex)"
+        if command -v codex >/dev/null 2>&1; then
+          run codex mcp remove model-gateway >/dev/null 2>&1 || true
+          if run_redacted "codex mcp add model-gateway" codex mcp add model-gateway -- model-gateway mcp; then
+            ok "model-gateway registered (codex)"
+          else
+            fail "model-gateway registration failed (codex)"
+          fi
         fi
       fi
     fi
@@ -4368,23 +4369,24 @@ for install in installs:
 
     # Self-hosted Overleaf — pull, push, compile, review comments.
     if ! command -v olcli-mcp >/dev/null 2>&1; then
-      command -v olcli-mcp >/dev/null 2>&1 \
-        || warn "overleaf: olcli-mcp is not on PATH; skipping"
-    fi
-    if command -v claude >/dev/null 2>&1; then
-      run claude_each_profile claude mcp remove --scope user overleaf >/dev/null 2>&1 || true
-      if run_redacted "claude mcp add overleaf" claude_each_profile claude mcp add --scope user overleaf --env OVERLEAF_BASE_URL="https://overleaf.jorisjonkers.dev" --env OVERLEAF_COOKIE_NAME="overleaf.sid" --env OLCLI_MCP_UNCONFIRMED_WRITES="1" --env OVERLEAF_SESSION="$(secret_ref OVERLEAF_SESSION optional)" -- olcli-mcp; then
-        ok "overleaf registered (claude)"
-      else
-        fail "overleaf registration failed (claude)"
+      warn "overleaf: olcli-mcp is not on PATH; skipping"
+      skipped_mcp_names+=(overleaf)
+    else
+      if command -v claude >/dev/null 2>&1; then
+        run claude_each_profile claude mcp remove --scope user overleaf >/dev/null 2>&1 || true
+        if run_redacted "claude mcp add overleaf" claude_each_profile claude mcp add --scope user overleaf --env OVERLEAF_BASE_URL="https://overleaf.jorisjonkers.dev" --env OVERLEAF_COOKIE_NAME="overleaf.sid" --env OLCLI_MCP_UNCONFIRMED_WRITES="1" --env OVERLEAF_SESSION="$(secret_ref OVERLEAF_SESSION optional)" -- olcli-mcp; then
+          ok "overleaf registered (claude)"
+        else
+          fail "overleaf registration failed (claude)"
+        fi
       fi
-    fi
-    if command -v codex >/dev/null 2>&1; then
-      run codex mcp remove overleaf >/dev/null 2>&1 || true
-      if run_redacted "codex mcp add overleaf" codex mcp add overleaf --env OVERLEAF_BASE_URL="https://overleaf.jorisjonkers.dev" --env OVERLEAF_COOKIE_NAME="overleaf.sid" --env OLCLI_MCP_UNCONFIRMED_WRITES="1" --env OVERLEAF_SESSION="${OVERLEAF_SESSION:-}" -- olcli-mcp; then
-        ok "overleaf registered (codex)"
-      else
-        fail "overleaf registration failed (codex)"
+      if command -v codex >/dev/null 2>&1; then
+        run codex mcp remove overleaf >/dev/null 2>&1 || true
+        if run_redacted "codex mcp add overleaf" codex mcp add overleaf --env OVERLEAF_BASE_URL="https://overleaf.jorisjonkers.dev" --env OVERLEAF_COOKIE_NAME="overleaf.sid" --env OLCLI_MCP_UNCONFIRMED_WRITES="1" --env OVERLEAF_SESSION="${OVERLEAF_SESSION:-}" -- olcli-mcp; then
+          ok "overleaf registered (codex)"
+        else
+          fail "overleaf registration failed (codex)"
+        fi
       fi
     fi
 

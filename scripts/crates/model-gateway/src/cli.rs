@@ -448,9 +448,14 @@ fn run_command(named: &Named<'_>, input: Input<'_>, extras: Extras, runtime: &Ru
     let (max_starts, free, flags) = extras;
     let text = match input {
         Input::Json(text) => text.to_string(),
-        Input::File(path) => runtime
-            .read_input(path)
-            .map_err(|error| GatewayError::invalid_input(format!("{path}: cannot read the input: {}", error.message)))?,
+        Input::File(path) => {
+            let text = runtime.read_input(path).map_err(|error| GatewayError::invalid_input(format!("{path}: cannot read the input: {}", error.message)));
+            // The MCP server hands the run input over in a private file that is of no use once read.
+            if runtime.env.get(crate::mcp_spawn::REMOVE_INPUT_VARIABLE).is_some_and(|flag| flag == "1") {
+                let _ = runtime.files.remove_file(path);
+            }
+            text?
+        }
     };
     let mut object = parse_input(&text)?;
     if let Some(max_starts) = max_starts {
