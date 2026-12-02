@@ -178,6 +178,8 @@ struct FakeProcess {
     grants: Arc<Mutex<Vec<Vec<String>>>>,
     clock: Arc<AtomicI64>,
     jump: Arc<Mutex<Option<i64>>>,
+    /// The moment the clock is moved to once the check command (the text given to `sh -c`) has run.
+    jump_after: Arc<Mutex<HashMap<String, i64>>>,
     /// What one check command (the text given to `sh -c`) answers, over the answer for `sh` as a whole.
     checks: Arc<Mutex<HashMap<String, Result<ProcessResult, String>>>>,
     /// The answers each program gives in turn, before its steady answer.
@@ -222,6 +224,11 @@ impl FakeProcess {
         *self.jump.lock().expect("the jump") = Some(at);
     }
 
+    /// Moves the clock on once the check command `command` has run, as the time that stage took would.
+    fn jump_after_check(&self, command: &str, at: i64) {
+        self.jump_after.lock().expect("the jumps").insert(command.to_string(), at);
+    }
+
     /// The one check the gateway ran.
     fn check(&self) -> ProcessCommand {
         self.commands().into_iter().find(|command| command.command == "sh").expect("a check")
@@ -260,6 +267,9 @@ impl Process for FakeProcess {
             }
         }
         if command.command == "sh" {
+            if let Some(at) = command.args.get(1).and_then(|text| self.jump_after.lock().expect("the jumps").get(text).copied()) {
+                self.clock.store(at, Ordering::SeqCst);
+            }
             if let Some(answer) = command.args.get(1).and_then(|text| self.checks.lock().expect("the checks").get(text).cloned()) {
                 return answer;
             }
@@ -921,6 +931,150 @@ fn a_staged_check_that_fails_in_a_later_stage_names_that_stage() {
     assert_eq!(write.process.checks_run().len(), 2);
     assert_eq!(text(check(&result), "failed_stage"), "test");
     assert_eq!(member(check(&result), "exit_code"), Some(&Value::Num(1.0)));
+}
+
+fn staged_codex() -> String {
+    codex_write(r#","check":[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}]"#).replace(r#""check":"make test","#, "")
+}
+
+fn stage_count(result: &Value) -> usize {
+    match member(check(result), "stages") {
+        Some(Value::Arr(stages)) => stages.len(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_staged_check_lists_and_joins_only_the_stages_that_ran() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer_check("cargo check", exited(101, "", "error: broken\n"));
+
+    let result = write.run(&staged_write()).expect("a result");
+
+    assert_eq!(text(check(&result), "command"), "cargo check");
+    assert_eq!(stage_count(&result), 1);
+}
+
+#[test]
+fn a_grant_that_lapses_between_two_stages_ends_the_check_as_grant_expired_with_the_stages_that_ran() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("codex", answer(CODEX_ANSWER));
+    write.process.answer_check("cargo check", exited(0, "compiled\n", ""));
+    write.process.answer_check("cargo test", exited(0, "tests pass\n", ""));
+    // The first stage takes the rest of the grant.
+    write.process.jump_after_check("cargo check", now_ms() + 600_000);
+
+    let result = write.run(&staged_codex()).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "grant-expired"));
+    assert_eq!(write.process.checks_run(), vec!["cargo check".to_string()]);
+    assert_eq!(stage_count(&result), 1);
+    assert_eq!(member(check(&result), "exit_code"), Some(&Value::Num(0.0)));
+    assert_eq!(member(check(&result), "failed_stage"), None);
+    assert_eq!(text(check(&result), "command"), "cargo check");
+}
+
+#[test]
+fn a_lapsed_grant_is_grant_expired_even_when_the_checks_output_could_not_be_kept() {
+    let mut write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("codex", answer(CODEX_ANSWER));
+    write.process.answer_check("cargo check", exited(0, "compiled\n", ""));
+    write.process.jump_after_check("cargo check", now_ms() + 600_000);
+    let root = write.machine.sandbox.text();
+    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output.txt".to_string(), refuse_remove: String::new() });
+
+    let result = write.run(&staged_codex()).expect("a result");
+
+    // One precedence for every way the grant ends a check; the file system's message is still there.
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "grant-expired"));
+    assert!(text(&result, "worktree_error").contains("check-output.txt"), "{result:?}");
+}
+
+#[test]
+fn a_stage_that_cannot_start_reports_127_and_names_the_stage() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer_check("cargo check", exited(0, "compiled\n", ""));
+    write.process.answer_check("cargo test", Err("spawn sh ENOENT".to_string()));
+
+    let result = write.run(&staged_write()).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    assert_eq!(text(check(&result), "failed_stage"), "test");
+    assert_eq!(member(check(&result), "exit_code"), Some(&Value::Num(127.0)));
+    assert_eq!(stage_member(&result, 1, "exit_code"), Some(&Value::Num(127.0)));
+    let runs = format!("{}/model-gateway/runs/{}", write.common(), text(&result, "run_id"));
+    assert_eq!(std::fs::read_to_string(format!("{runs}/check-output-test.txt")).expect("the stage's output"), "spawn sh ENOENT");
+}
+
+#[test]
+fn every_stage_gets_what_is_left_of_the_checks_one_budget() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer_check("cargo check", exited(0, "", ""));
+    write.process.answer_check("cargo test", exited(0, "", ""));
+    // The first stage takes 40 of the 100 seconds the check has in all.
+    write.process.jump_after_check("cargo check", now_ms() + 40_000);
+
+    let result = write.run(&staged_write().replace(r#""escalate":false"#, r#""escalate":false,"time_limit_s":100"#)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let timeouts: Vec<Option<u64>> = write.process.commands().iter().filter(|command| command.command == "sh").map(|command| command.timeout_ms).collect();
+    assert_eq!(timeouts, vec![Some(100_000), Some(60_000)]);
+}
+
+#[test]
+fn a_stage_that_finds_the_checks_budget_used_up_does_not_start_and_the_check_fails() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer_check("cargo check", exited(0, "", ""));
+    write.process.answer_check("cargo test", exited(0, "", ""));
+    write.process.jump_after_check("cargo check", now_ms() + 100_000);
+
+    let result = write.run(&staged_write().replace(r#""escalate":false"#, r#""escalate":false,"time_limit_s":100"#)).expect("a result");
+
+    // A check never passes for want of time: the stage that could not start is the failed one.
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    assert_eq!(write.process.checks_run(), vec!["cargo check".to_string()]);
+    assert_eq!(text(check(&result), "failed_stage"), "test");
+    assert_eq!(member(check(&result), "exit_code"), Some(&Value::Num(124.0)));
+    let runs = format!("{}/model-gateway/runs/{}", write.common(), text(&result, "run_id"));
+    assert!(std::fs::read_to_string(format!("{runs}/check-output-test.txt")).expect("the stage's output").contains("ran out of time"));
+}
+
+#[test]
+fn a_staged_check_under_repair_keeps_each_rounds_stage_files_and_tells_the_model_the_failing_stage() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(0, "compiled\n", ""));
+    write.process.queue("sh", exited(1, "error: test x failed\n", ""));
+    write.process.queue("sh", exited(0, "compiled again\n", ""));
+    write.process.queue("sh", exited(0, "tests pass\n", ""));
+    let input = claude_write(r#","check":[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}],"repair":{"max_rounds":2}"#).replace(r#""check":"make test","#, "");
+
+    let result = write.run(&input).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let launches = write.process.launches();
+    assert_eq!(launches.len(), 2);
+    let told = launches[1].stdin.clone().expect("a prompt");
+    assert!(told.contains("stage `test`") && told.contains("error: test x failed") && !told.contains("compiled"), "{told}");
+    let list = rounds(&result);
+    assert_eq!(text(list[0], "failed_stage"), "test");
+    assert_eq!(member(list[1], "failed_stage"), None);
+    let runs = format!("{}/model-gateway/runs/{}", write.common(), text(&result, "run_id"));
+    let read = |name: &str| std::fs::read_to_string(format!("{runs}/{name}")).unwrap_or_else(|_| panic!("{name}"));
+    assert_eq!(read("check-output-r0-compile.txt"), "compiled\n");
+    assert_eq!(read("check-output-r0-test.txt"), "error: test x failed\n");
+    assert_eq!(read("check-output-r1-compile.txt"), "compiled again\n");
+    assert_eq!(read("check-output-r1-test.txt"), "tests pass\n");
+    assert_eq!(read("check-output-r0.txt"), "error: test x failed\n");
+    assert_eq!(read("check-output.txt"), "tests pass\n");
 }
 
 #[test]

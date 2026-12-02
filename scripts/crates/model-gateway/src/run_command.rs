@@ -1057,7 +1057,7 @@ impl RunCommand<'_> {
                 answer = played.output.answer.clone();
             }
             session = played.output.session_id.clone().or(session);
-            let finished = write.as_ref().map(|write| self.finish_write(run, write, played.delegate_reason.as_deref(), repair.map(|_| round)));
+            let finished = write.as_ref().map(|write| self.finish_write(run, write, played.delegate_reason.as_deref(), repair.map(|_| round), None));
             let gate_reason = finished.as_ref().map_or(played.delegate_reason.clone(), |finished| finished.reason.clone());
             let check = finished.as_ref().and_then(|finished| finished.report.check.as_ref());
             if repair.is_some() {

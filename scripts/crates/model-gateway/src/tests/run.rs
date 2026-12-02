@@ -198,10 +198,19 @@ fn reads_a_staged_check_and_refuses_a_malformed_one() {
         r#"[{"name":"a","command":""}]"#,
         r#"[{"name":"a","command":"x","extra":1}]"#,
         r#"[{"name":"a","command":"x"},{"name":"a","command":"y"}]"#,
+        // The files of two names that differ only by case are one file on a case-insensitive file system.
+        r#"[{"name":"Build","command":"x"},{"name":"build","command":"y"}]"#,
+        // A name longer than 40 characters would fail every write of its output file.
+        &format!(r#"[{{"name":"{}","command":"x"}}]"#, "n".repeat(41)),
     ] {
         assert_eq!(code(&writing(bad)), "invalid-input", "{bad}");
         assert!(message(&writing(bad)).starts_with("a staged check is a non-empty list"), "{bad}");
     }
+    // The longest name and the most stages are fine; one more of either is not.
+    assert!(read_run_input(&input(&writing(&format!(r#"[{{"name":"{}","command":"x"}}]"#, "n".repeat(40))))).is_ok());
+    let many = |count: usize| format!("[{}]", (0..count).map(|at| format!(r#"{{"name":"s{at}","command":"x"}}"#)).collect::<Vec<_>>().join(","));
+    assert!(read_run_input(&input(&writing(&many(16)))).is_ok());
+    assert_eq!(code(&writing(&many(17))), "invalid-input");
     // The staged check is written back the way it was sent.
     assert_eq!(crate::json::compact(&read.check.expect("a check").to_json()), r#"[{"command":"cargo check","name":"compile"},{"command":"cargo test","name":"test"}]"#);
 }

@@ -32,9 +32,9 @@ model-gateway run --json '{"workflow":"spec-293","client":"claude","model":"clau
    differs: see "Codex worktree workers" below.
 3. When the delegate has finished, the gateway stages everything in the
    worktree with `git add -A` and lists what that staged, and only then runs
-   `check` there with `sh -c` (held to `time_limit_s`; its output, stdout then
-   stderr, goes to `check-output.txt`; a check that cannot start has exit code
-   127). It never stages again, so whatever the check writes (coverage, a
+   `check` there with `sh -c` (the whole check is held to `time_limit_s`, in all,
+   and to what is left of the grant; its output, stdout then stderr, goes to
+   `check-output.txt`; a check that cannot start has exit code 127). It never stages again, so whatever the check writes (coverage, a
    build, a rewritten lockfile) is not part of the delegate's diff and stays an
    unstaged change in the worktree. The gateway never commits, merges or
    pushes itself (a Codex worker may commit inside its worktree, above): the
@@ -178,21 +178,34 @@ before a ten-minute test stage starts:
           {"name": "test",    "command": "cargo test --workspace"}]
 ```
 
-A stage's `name` is letters, digits, `-`, `_` or `.` (not starting with `.`),
-unique in the list; its `command` runs exactly like a string `check`, held to
-the time `time_limit_s` and the grant leave when that stage starts. A malformed
-list is `invalid-input`. Each stage keeps its own output in the run directory
+A stage's `name` is at most 40 letters, digits, `-`, `_` or `.` (not starting
+with `.`), unique in the list **ignoring case** (`Build` and `build` would share
+one file on a case-insensitive file system); the list has at most 16 stages. A
+stage's `command` runs exactly like a string `check`. A malformed list is
+`invalid-input`.
+
+**One deadline for the whole check.** The check has one budget, `time_limit_s`
+from the moment it starts, never one per stage: each stage gets the time left
+of it (and of the grant, at least a second while the grant has any), so a
+staged check takes at most `time_limit_s` together. A stage that finds the
+budget used up does not start: it is reported as the failed stage with exit
+code 124 and the reason as its output, so a check never passes for want of
+time. (A repairing run's total budget, below, can cut it shorter.) Each stage keeps its own output in the run directory
 as `check-output-<name>.txt`; a stage that never ran has no file. The check's
 result then also has `stages`, one `{"name","command","exit_code","output_path"}`
-per stage that ran (the stages after the first failure are not run and not
-listed), and `failed_stage`, the name of the stage that failed (absent when all
-passed). Its `exit_code` is the failing stage's (0 when every stage passed), its
-`command` the stages' commands joined with ` && `, and `check-output.txt` /
+per stage that ran (the stages after the first failure, or after the grant
+lapsed, are not run and not listed), and `failed_stage`, the name of the stage
+that failed (absent when all passed). Its `exit_code` is the failing stage's (0
+when every stage passed), its `command` the commands of the stages that ran
+joined with ` && `, and `check-output.txt` /
 `output_path` is the failing stage's output (the last stage's when all passed),
 so what a retry reads of a failed check is the stage that failed. A string
 `check` is unchanged and has neither `stages` nor `failed_stage`. A grant that
-lapses between two stages ends the check there: `grant-expired`, with the stages
-that ran.
+lapses before the check starts or between two stages ends the check there:
+`grant-expired`, with the stages that ran. `grant-expired` is reported first
+whenever the grant cut a check short, even when the check's output could not be
+kept as well (the file system's message is then in `worktree_error`); a check's
+own `check-output.txt` that cannot be kept is `check-output-failed`.
 
 The result is the read-only result and `worktree` (the path), `branch`,
 `staged_files` (relative to the worktree) and `check`

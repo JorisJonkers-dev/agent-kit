@@ -127,13 +127,17 @@ impl Check {
 }
 
 /// What a check that is a malformed list of stages is refused with.
-const CHECK_STAGES_SHAPE: &str = "a staged check is a non-empty list of {name, command} stages with distinct names of letters, digits, '-', '_' or '.'";
+const CHECK_STAGES_SHAPE: &str = "a staged check is a non-empty list of at most 16 {name, command} stages with names of at most 40 letters, digits, '-', '_' or '.' that differ even by case";
+
+/// The most stages a check may have, and the longest a stage's name may be (like a delegation id).
+pub const CHECK_STAGES_MAX: usize = 16;
+pub const CHECK_STAGE_NAME_MAX: usize = 40;
 
 /// Reads a check: a non-empty string, or a non-empty list of `{name, command}` stages.
 fn read_check(value: &Value) -> Result<Check, GatewayError> {
     match value {
         Value::Str(check) if !check.is_empty() => Ok(Check::Command(check.clone())),
-        Value::Arr(items) if items.is_empty() => Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE)),
+        Value::Arr(items) if items.is_empty() || items.len() > CHECK_STAGES_MAX => Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE)),
         Value::Arr(items) => {
             let mut stages: Vec<CheckStage> = Vec::new();
             for item in items {
@@ -144,8 +148,8 @@ fn read_check(value: &Value) -> Result<Check, GatewayError> {
                 let (Some(Value::Str(name)), Some(Value::Str(command))) = (stage.get("name"), stage.get("command")) else {
                     return Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE));
                 };
-                let plain = !name.is_empty() && name.chars().all(|letter| letter.is_ascii_alphanumeric() || matches!(letter, '-' | '_' | '.')) && !name.starts_with('.');
-                if !plain || command.is_empty() || stages.iter().any(|seen| seen.name == *name) {
+                let plain = !name.is_empty() && name.chars().count() <= CHECK_STAGE_NAME_MAX && name.chars().all(|letter| letter.is_ascii_alphanumeric() || matches!(letter, '-' | '_' | '.')) && !name.starts_with('.');
+                if !plain || command.is_empty() || stages.iter().any(|seen| seen.name.eq_ignore_ascii_case(name)) {
                     return Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE));
                 }
                 stages.push(CheckStage { name: name.clone(), command: command.clone() });

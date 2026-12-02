@@ -107,6 +107,16 @@ impl CheckReport {
     }
 }
 
+/// What is left for the next command of a check.
+enum CheckTime {
+    /// This many milliseconds.
+    Ms(u64),
+    /// The grant or workflow has lapsed.
+    Grant,
+    /// The check's own budget is used up.
+    Budget,
+}
+
 /// What a writing run adds to its result: the worktree it worked in, what is staged there, and how the check
 /// went. The members are written in the order the node runner's result literal spreads them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -289,7 +299,7 @@ impl RunCommand<'_> {
     /// and the name of the worktree goes out beside the result. A change of another checkout is checked before
     /// the delegate's own failure: whatever went wrong inside the run, a checkout of the repository beside it
     /// changed, and that is what the result says first.
-    pub(crate) fn finish_write(&self, run: &Delegated, write: &Writing, delegate_reason: Option<&str>, round: Option<usize>) -> FinishedWrite {
+    pub(crate) fn finish_write(&self, run: &Delegated, write: &Writing, delegate_reason: Option<&str>, round: Option<usize>, budget_end_ms: Option<i64>) -> FinishedWrite {
         let branch = run.branch.unwrap_or_default().to_string();
         let worktree = run.work_dir.to_string();
         // A provider's refusal (a 429, a 5xx) is what the run failed of, whatever else changed beside it.
@@ -315,7 +325,7 @@ impl RunCommand<'_> {
                 report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: Some(Vec::new()), worktree_error: None },
             };
         };
-        let Some(check) = self.run_check(run, write, round) else {
+        let Some(check) = self.run_check(run, write, round, budget_end_ms) else {
             return FinishedWrite {
                 reason: Some("grant-expired".to_string()),
                 report: WriteReport {
@@ -329,12 +339,18 @@ impl RunCommand<'_> {
             };
         };
         let failure = staged.error.clone().or_else(|| check.output_error.clone());
-        let reason = staged.reason.clone().or_else(|| match (&check.output_error, check.report.exit_code) {
-            (Some(_), _) => Some("check-output-failed".to_string()),
-            (None, 0) if check.expired => Some("grant-expired".to_string()),
-            (None, 0) => None,
-            (None, _) => Some("check-failed".to_string()),
-        });
+        // One precedence for every way a check can end for want of grant: a check that the grant cut short (before
+        // it started, or between two stages) is `grant-expired`, whatever else went wrong beside it; what else went
+        // wrong (git cannot stage, an output cannot be kept) is still in `worktree_error`.
+        let reason = if check.expired {
+            Some("grant-expired".to_string())
+        } else {
+            staged.reason.clone().or_else(|| match (&check.output_error, check.report.exit_code) {
+                (Some(_), _) => Some("check-output-failed".to_string()),
+                (None, 0) => None,
+                (None, _) => Some("check-failed".to_string()),
+            })
+        };
         FinishedWrite {
             reason,
             report: WriteReport {
@@ -369,22 +385,25 @@ impl RunCommand<'_> {
         watched.iter().find(|one| self.runtime.git.status(&one.path).map_or(true, |now| now != one.before))
     }
 
-    /// The caller's check, `sh -c <command>` in the worktree, held to the run's time limit and, for a run under
-    /// a grant, to the time still left on its grant and workflow when the check starts (at least a second): the
-    /// delegate has spent part of it. With none left the check is not started and this gives `None`. The check
-    /// carries the delegation mark, like the delegate, so test code the delegate wrote cannot write a grant or
-    /// delegate on. Its output is kept in the run directory, and a check whose output cannot be kept still
-    /// reports its exit code; a check that cannot start has exit code 127 and the reason as its output.
+    /// The caller's check, `sh -c <command>` in the worktree. The check has one budget in all: `time_limit_s` from
+    /// the moment it starts (a repairing run's total budget can cut it shorter, `budget_end_ms`), and for a run
+    /// under a grant what is left of its grant and workflow. Each stage gets the time left of that one budget,
+    /// at least a second while the grant has any, so a staged check can never take more than `time_limit_s`
+    /// together. A stage that has no budget left when its turn comes does not start: it is reported as failed
+    /// with exit code 124 and the reason as its output, so a check never passes for want of time. With no grant
+    /// left before the first command the check is not started and this gives `None`. The check carries the
+    /// delegation mark, like the delegate, so test code the delegate wrote cannot write a grant or delegate on.
+    /// Its output is kept in the run directory, and a check whose output cannot be kept still reports its exit
+    /// code; a check that cannot start has exit code 127 and the reason as its output.
     ///
-    /// A staged check runs its stages in order and stops at the first that fails; each stage is held to the
-    /// time left when it starts, and keeps its own output in `check-output-<name>.txt`. `check-output.txt` is
-    /// the output of the stage that failed (the last stage's when all passed). A grant that lapses between
-    /// two stages ends the check there, as `expired`.
+    /// A staged check runs its stages in order and stops at the first that fails, and keeps each stage's own
+    /// output in `check-output-<name>.txt`. `check-output.txt` is the output of the stage that failed (the last
+    /// stage's when all passed). A grant that lapses between two stages ends the check there, as `expired`.
     ///
     /// A repairing run tags each round (`round`): the stage files and a copy of the check's output are kept per
     /// round (`check-output-r<n>-<stage>.txt`, `check-output-r<n>.txt`), while `check-output.txt` is always the
     /// latest round's.
-    fn run_check(&self, run: &Delegated, write: &Writing, round: Option<usize>) -> Option<CheckOutcome> {
+    fn run_check(&self, run: &Delegated, write: &Writing, round: Option<usize>, budget_end_ms: Option<i64>) -> Option<CheckOutcome> {
         let single;
         let (stages, staged): (&[CheckStage], bool) = match write.check {
             Check::Command(command) => {
@@ -393,35 +412,44 @@ impl RunCommand<'_> {
             }
             Check::Stages(stages) => (stages, true),
         };
+        let mut deadline_ms = self.runtime.clock.now_ms() + (write.input.time_limit_s * 1000.0) as i64;
+        if let Some(end) = budget_end_ms {
+            deadline_ms = deadline_ms.min(end);
+        }
         let mut ran: Vec<StageReport> = Vec::new();
         let mut output_error = None;
         let mut last = (0, String::new());
         let mut expired = false;
         let main_path = join(&[run.run_dir, "check-output.txt"]);
+        let prefix = round.map_or_else(|| "check-output".to_string(), |round| format!("check-output-r{round}"));
         for (index, stage) in stages.iter().enumerate() {
-            let Some(timeout_ms) = self.check_time_left(run, write) else {
-                if index == 0 {
-                    return None;
-                }
-                expired = true;
-                break;
-            };
-            let result = self.run_stage(run, &stage.command, timeout_ms);
-            let output = format!("{}{}", result.stdout, result.stderr);
-            let prefix = round.map_or_else(|| "check-output".to_string(), |round| format!("check-output-r{round}"));
             let path = if staged { join(&[run.run_dir, &format!("{prefix}-{}.txt", stage.name)]) } else { main_path.clone() };
+            let (result, output) = match self.check_time_left(run, deadline_ms) {
+                CheckTime::Ms(timeout_ms) => {
+                    let result = self.run_stage(run, &stage.command, timeout_ms);
+                    let output = format!("{}{}", result.stdout, result.stderr);
+                    (result.exit_code, output)
+                }
+                CheckTime::Grant if index == 0 => return None,
+                CheckTime::Grant => {
+                    expired = true;
+                    break;
+                }
+                CheckTime::Budget => (124, "the check ran out of time: its budget (time_limit_s, or what is left of the run's total budget) was used up before this stage started".to_string()),
+            };
             if let Err(error) = self.runtime.files.write_text(&path, &output) {
                 output_error.get_or_insert(error.message);
             }
-            ran.push(StageReport { name: stage.name.clone(), command: stage.command.clone(), exit_code: result.exit_code, output_path: path });
-            last = (result.exit_code, output);
-            if result.exit_code != 0 {
+            ran.push(StageReport { name: stage.name.clone(), command: stage.command.clone(), exit_code: result, output_path: path });
+            last = (result, output);
+            if result != 0 {
                 break;
             }
         }
+        // `check-output.txt` is the file a retry reads: a failure to keep it is the failure the result names.
         if staged {
             if let Err(error) = self.runtime.files.write_text(&main_path, &last.1) {
-                output_error.get_or_insert(error.message);
+                output_error = Some(error.message);
             }
         }
         if let Some(round) = round {
@@ -431,7 +459,8 @@ impl RunCommand<'_> {
         }
         let failed = ran.iter().find(|stage| stage.exit_code != 0);
         let report = CheckReport {
-            command: stages.iter().map(|stage| stage.command.as_str()).collect::<Vec<_>>().join(" && "),
+            // The commands that ran; a stage that never started is not part of what the check was.
+            command: ran.iter().map(|stage| stage.command.as_str()).collect::<Vec<_>>().join(" && "),
             exit_code: failed.map_or(0, |stage| stage.exit_code),
             output_path: main_path,
             failed_stage: failed.filter(|_| staged).map(|stage| stage.name.clone()),
@@ -440,18 +469,22 @@ impl RunCommand<'_> {
         Some(CheckOutcome { report, output_error, expired })
     }
 
-    /// The time the next check command may take: the run's limit, held to the time left on its grant and
-    /// workflow, at least a second; `None` when none is left.
-    fn check_time_left(&self, run: &Delegated, write: &Writing) -> Option<u64> {
-        let mut timeout_ms = write.input.time_limit_s * 1000.0;
+    /// The time the next check command may take: what is left of the check's one budget (`deadline_ms`), held to
+    /// the time left on the run's grant and workflow, at least a second while the grant has any.
+    fn check_time_left(&self, run: &Delegated, deadline_ms: i64) -> CheckTime {
+        let now = self.runtime.clock.now_ms();
+        let mut timeout_ms = (deadline_ms - now) as f64;
         if let Some(ends_at) = run.ends_at_ms {
-            let left_ms = (ends_at - self.runtime.clock.now_ms()) as f64;
+            let left_ms = (ends_at - now) as f64;
             if left_ms <= 0.0 {
-                return None;
+                return CheckTime::Grant;
             }
             timeout_ms = timeout_ms.min(left_ms.max(1000.0));
         }
-        Some(timeout_ms as u64)
+        if timeout_ms <= 0.0 {
+            return CheckTime::Budget;
+        }
+        CheckTime::Ms(timeout_ms as u64)
     }
 
     /// One check command in the worktree; a command that cannot start has exit code 127 and the reason as its output.
