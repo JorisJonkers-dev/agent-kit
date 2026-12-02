@@ -912,7 +912,13 @@ impl RunCommand<'_> {
             }
             None => (attempt(), None),
         };
-        let Gated { last, finished, tokens, cost_usd, answer, repair, warnings: launch_warnings } = gated?;
+        // The kept sessions of the run's rounds end with the run, whatever it came to.
+        let kept_warning = crate::kept_home::discard(files, &crate::kept_home::kept_dir(run.run_dir));
+        let mut gated = gated?;
+        if let Some(warning) = kept_warning {
+            remember_warnings(&mut gated.warnings, &[warning]);
+        }
+        let Gated { last, finished, tokens, cost_usd, answer, repair, warnings: launch_warnings } = gated;
         let finished = finished.map(|mut finished| {
             finished.report.inner_check = inner_check;
             finished
@@ -988,7 +994,7 @@ impl RunCommand<'_> {
 
     /// One launch of the client with `prompt`: the prompt on disk, the launch and what came of it. It resumes
     /// `resume`, the session of an earlier launch, when one is given.
-    fn launch_round(&self, run: &Delegated, input: &RunInput, task: &GatedTask, prompt_path: &str, prompt: &str, resume: Option<&str>) -> Result<GatedRound, GatewayError> {
+    fn launch_round(&self, run: &Delegated, input: &RunInput, task: &GatedTask, prompt_path: &str, prompt: &str, (resume, keep_home): (Option<&str>, Option<&str>)) -> Result<GatedRound, GatewayError> {
         let files = self.runtime.files.as_ref();
         let mut paths = task.paths.clone();
         paths.prompt_path = prompt_path.to_string();
@@ -996,7 +1002,7 @@ impl RunCommand<'_> {
         run.events.begin_launch();
         // A client the gateway drives over ACP is told what to ask it.
         run.events.drive(prompt, &paths.work_dir);
-        let (launched, output, failure, warnings, routing) = run.events.beating(|| self.launch(run.binary, input, &paths, prompt, task.network.clone(), run.events, resume));
+        let (launched, output, failure, warnings, routing) = run.events.beating(|| self.launch(run.binary, input, &paths, prompt, task.network.clone(), run.events, (resume, keep_home)));
         let exit = LaunchExit { exit_code: launched.0.exit_code, timed_out: launched.0.timed_out, stderr: crate::event_adapters::error_channel(&input.client, &launched.0.stderr) };
         let report = ClientReport { failure: output.failure.clone(), error: output.error.clone() };
         // A run the owner or the stall policy cancelled ends as cancelled, whatever the signal that stopped it looked like.
@@ -1027,6 +1033,8 @@ impl RunCommand<'_> {
         let wrap = |text: &str, brief: Option<&str>| wrapped_prompt(text, settings.summary_max_chars, input.mode, task.worker, brief);
         let mut prompt = wrap(task.task, brief_text);
         let mut prompt_path = task.paths.prompt_path.clone();
+        // A run that can go on after a round (a repair) keeps its client's sessions between launches.
+        let kept = repair.is_some().then(|| crate::kept_home::kept_dir(run.run_dir));
         let (mut via, mut reason, mut waited_s, mut resume) = (crate::repair::Via::Initial, "initial", None, None::<String>);
         let mut session: Option<String> = None;
         let mut records: Vec<crate::repair::RoundRecord> = Vec::new();
@@ -1046,7 +1054,7 @@ impl RunCommand<'_> {
                 _ => input,
             };
             let mut refused = None;
-            let mut played = self.launch_round(run, round_input, task, &prompt_path, &prompt, resume.as_deref())?;
+            let mut played = self.launch_round(run, round_input, task, &prompt_path, &prompt, (resume.as_deref(), kept.as_deref()))?;
             if via == crate::repair::Via::Resumed && played.output.answer.is_none() && played.delegate_reason.is_some() && crate::repair::session_missing(&played.launched.0.stderr) {
                 // The client does not have the session: the round goes on as a new session on the same worktree.
                 refused = Some(crate::run_failure::tail(played.launched.0.stderr.trim(), 300));
@@ -1056,7 +1064,7 @@ impl RunCommand<'_> {
                 // A resumed round always has the prompt of a new session ready beside it.
                 prompt = wrap(&pending_fallback.take().expect("a resumed round has a fallback"), brief_text);
                 prompt_path = join(&[run.run_dir, &format!("prompt-repair-{round}-new-session.md")]);
-                played = self.launch_round(run, round_input, task, &prompt_path, &prompt, None)?;
+                played = self.launch_round(run, round_input, task, &prompt_path, &prompt, (None, kept.as_deref()))?;
             }
             remember_warnings(&mut warnings, &played.warnings);
             let round_cost = price_run(played.output.charged, played.output.tokens, run.entry.and_then(|entry| entry.prices.as_ref()));
@@ -1209,7 +1217,7 @@ impl RunCommand<'_> {
     /// gateway.
     /// It reports to `watch` as the client runs, and says how the client's process ended beside its result.
     #[allow(clippy::type_complexity, clippy::too_many_arguments)]
-    pub(crate) fn launch(&self, binary: &str, input: &RunInput, paths: &LaunchPaths, prompt: &str, network: NetworkScope, watch: &dyn LaunchWatch, resume: Option<&str>) -> ((ProcessResult, Ending), ClientOutput, Option<String>, Vec<String>, Routing) {
+    pub(crate) fn launch(&self, binary: &str, input: &RunInput, paths: &LaunchPaths, prompt: &str, network: NetworkScope, watch: &dyn LaunchWatch, (resume, keep_home): (Option<&str>, Option<&str>)) -> ((ProcessResult, Ending), ClientOutput, Option<String>, Vec<String>, Routing) {
         let client = RunClient::parse(&input.client);
         let go = |env: &std::collections::HashMap<String, String>| {
             client.ok_or_else(|| ClientRunError::Spawn(format!("{} is not a client a run can launch", input.client))).and_then(|client| {
@@ -1232,6 +1240,7 @@ impl RunCommand<'_> {
                         env: Some(BTreeMap::from([(DELEGATION_MARK.to_string(), "1".to_string())])),
                         network: Some(network.clone()),
                         resume: resume.map(str::to_string),
+                        keep_home: keep_home.map(str::to_string),
                         inner_check: input.inner_check.as_ref().zip(paths.run_dir.as_deref()).map(|(_, run_dir)| crate::inner_check::command_of(run_dir)),
                         ..RunExtras::default()
                     },

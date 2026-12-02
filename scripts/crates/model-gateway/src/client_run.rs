@@ -158,6 +158,10 @@ impl ClientRun<'_> {
         }
         let launcher = launcher(request.client);
         let home = self.home_of(request)?;
+        // What an earlier round of this run kept of the client's sessions goes into the fresh home before the client starts.
+        if let (Some(home), Some(kept)) = (&home, &request.extras.keep_home) {
+            image_warnings.extend(crate::kept_home::restore(self.files, request.client, kept, &home.dir));
+        }
         // A client that can sign in from an environment variable gets its credential that way and no keychain: the
         // gateway asks the keychain, outside the confinement, for the one item the client needs.
         let credential = match self.credential_of(request) {
@@ -182,8 +186,11 @@ impl ClientRun<'_> {
         let sandboxed = if backend == SandboxBackend::Sbx {
             let dir = home.as_ref().map(|home| home.dir.clone()).unwrap_or_default();
             match self.sandboxed(request.client, Some(&request.launch), &command, &dir, &request.extras.network.clone().unwrap_or_default(), request.extras.network_allow.as_deref().unwrap_or_default()) {
-                Ok((sandboxed, warnings)) => {
+                Ok((mut sandboxed, warnings)) => {
                     image_warnings.extend(warnings);
+                    if request.client == RunClient::Claude && request.extras.keep_home.is_some() {
+                        sandboxed.state = Some(join(&[&dir, crate::kept_home::CLAUDE_STATE]));
+                    }
                     Some(sandboxed)
                 }
                 Err(error) => {
@@ -202,6 +209,11 @@ impl ClientRun<'_> {
             }
             None => (self.process.run_watched(&command, watch), Vec::new()),
         };
+        // The sessions of the round are kept for the next one, without any credential, before the home goes.
+        let kept_warnings = match (&home, &request.extras.keep_home) {
+            (Some(home), Some(kept)) => crate::kept_home::keep(self.files, request.client, &home.dir, kept),
+            _ => Vec::new(),
+        };
         // What the launch refreshed in its copy of a login goes back to the owner's, before the home goes.
         let unsynced: Vec<String> = home.iter().filter_map(|home| home.login.as_ref()).filter_map(|(owner, copy)| sync_login(self.files, owner, copy).err()).collect();
         // A run home may hold a key, so it goes the moment the launch ends; a directory that stays is reported, never
@@ -211,6 +223,7 @@ impl ClientRun<'_> {
             .map(|home| home.dir.clone())
             .filter_map(|dir| self.files.remove(&dir).err().map(|error| format!("the launch's directory {dir} was not removed: {}", error.message)))
             .chain(unsynced)
+            .chain(kept_warnings)
             .chain(sandbox_warnings)
             .chain(image_warnings)
             .collect();
