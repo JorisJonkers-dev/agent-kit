@@ -459,7 +459,7 @@ impl RunCommand<'_> {
         }
         let failed = ran.iter().find(|stage| stage.exit_code != 0);
         let report = CheckReport {
-            // The commands that ran; a stage that never started is not part of what the check was.
+            // The commands that ran, and a stage refused for want of time (exit 124), which is reported as the one that failed.
             command: ran.iter().map(|stage| stage.command.as_str()).collect::<Vec<_>>().join(" && "),
             exit_code: failed.map_or(0, |stage| stage.exit_code),
             output_path: main_path,

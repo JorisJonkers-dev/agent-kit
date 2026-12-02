@@ -1791,6 +1791,133 @@ fn a_session_the_client_refused_is_not_offered_again_and_a_new_session_round_nam
     assert!(log.contains(r#""via":"new-session""#) && !log.contains(r#""via":"new-session","session_id":"S1""#) && !log.contains(r#""session_id":"S1","via":"new-session""#), "{log}");
 }
 
+/// What a Claude Code launch that is refused the session prints, and what the refused launch cost.
+fn refused_session_with_cost(cost: f64) -> Result<ProcessResult, String> {
+    exited(1, &format!(r#"{{"type":"result","subtype":"error_during_execution","is_error":true,"total_cost_usd":{cost},"session_id":"S1","usage":{{"input_tokens":3,"output_tokens":1}}}}"#), "No conversation found with session ID: S1\n")
+}
+
+#[test]
+fn a_refused_resume_counts_its_cost_in_its_round_and_the_rounds_sum_to_the_run() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", refused_session_with_cost(0.1));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(1, "error: broken\n", ""));
+    write.process.queue("sh", exited(0, "", ""));
+
+    let result = write.run(&repairing(1)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    assert_eq!(write.process.launches().len(), 3);
+    let costs: Vec<f64> = rounds(&result).iter().map(|round| member(round, "cost_usd").and_then(|value| if let Value::Num(number) = value { Some(*number) } else { None }).expect("a cost")).collect();
+    // Round 1 is the refused launch (0.1) and the new session that replaced it (0.25).
+    assert!((costs[0] - 0.25).abs() < 1e-9 && (costs[1] - 0.35).abs() < 1e-9, "{costs:?}");
+    let total = member(&result, "cost_usd").and_then(|value| if let Value::Num(number) = value { Some(*number) } else { None }).expect("the run's cost");
+    assert!((total - costs.iter().sum::<f64>()).abs() < 1e-9 && (total - 0.6).abs() < 1e-9, "{total} {costs:?}");
+}
+
+#[test]
+fn a_new_session_after_a_refused_resume_is_held_to_what_the_price_has_left() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", refused_session_with_cost(0.1));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(1, "error: broken\n", ""));
+
+    // 0.25 spent when the round starts (under the 0.3 cap); the refused launch makes it 0.35.
+    let result = write.run(&repairing(3).replace(r#""escalate":false"#, r#""escalate":false,"max_price_usd":0.3"#)).expect("a result");
+
+    assert_eq!(write.process.launches().len(), 2, "the new session is not launched past the price");
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "price-limit");
+    assert_eq!(rounds(&result).len(), 2);
+    assert!(text(rounds(&result)[1], "resume_refused").contains("No conversation found"));
+}
+
+#[test]
+fn a_new_session_after_a_refused_resume_is_held_to_what_the_total_budget_has_left() {
+    let write = machine();
+    write.machine.write_override(r#"{"settings":{"repair":{"total_budget_s":100}}}"#);
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", refused_session_with_cost(0.0));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(1, "error: broken\n", ""));
+    // The refused launch takes all but half a second of the budget.
+    let (clock, launched) = (Arc::clone(&write.process.clock), Arc::new(Mutex::new(0)));
+    let start = clock.load(Ordering::SeqCst);
+    *write.process.on_launch.lock().expect("hook") = Some(Arc::new(move |_command: &ProcessCommand| {
+        let mut count = launched.lock().expect("count");
+        *count += 1;
+        if *count == 2 {
+            clock.store(start + 99_500, Ordering::SeqCst);
+        }
+    }));
+
+    let result = write.run(&repairing(3)).expect("a result");
+
+    assert_eq!(write.process.launches().len(), 2);
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "time-budget");
+}
+
+#[test]
+fn a_new_session_after_a_refused_resume_is_not_launched_past_the_grants_end() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.queue("codex", answer(CODEX_SESSION_ANSWER));
+    write.process.queue("codex", exited(1, "", "Error: thread/resume failed: no rollout found for thread id T1\n"));
+    write.process.queue("codex", answer(CODEX_SESSION_ANSWER));
+    write.process.answer("sh", exited(1, "error: broken\n", ""));
+    let (clock, launched) = (Arc::clone(&write.process.clock), Arc::new(Mutex::new(0)));
+    let start = clock.load(Ordering::SeqCst);
+    *write.process.on_launch.lock().expect("hook") = Some(Arc::new(move |_command: &ProcessCommand| {
+        let mut count = launched.lock().expect("count");
+        *count += 1;
+        if *count == 2 {
+            clock.store(start + 599_500, Ordering::SeqCst);
+        }
+    }));
+
+    let result = write.run(&codex_write(r#","repair":{"max_rounds":3}"#)).expect("a result");
+
+    assert_eq!(write.process.launches().len(), 2);
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "grant-expired");
+}
+
+#[test]
+fn a_backoff_that_would_outlast_the_total_budget_ends_the_run_instead_of_sleeping_past_it() {
+    let write = machine();
+    // The first backoff is five seconds: a budget of five leaves nothing for the round after it.
+    write.machine.write_override(r#"{"settings":{"repair":{"total_budget_s":5}}}"#);
+    write.process.queue("claude", exited(2, "{\"type\":\"system\",\"session_id\":\"S1\"}\n", "API Error: 502 Bad Gateway\n"));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+
+    let result = write.run(&repairing(2)).expect("a result");
+
+    assert!(write.slept.lock().expect("the sleeps").is_empty(), "{:?}", write.slept.lock().expect("the sleeps"));
+    assert_eq!(write.process.launches().len(), 1);
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "time-budget");
+    // With room for it, the same drop waits the full backoff (and resumes).
+    let roomy = machine();
+    roomy.machine.write_override(r#"{"settings":{"repair":{"total_budget_s":100}}}"#);
+    roomy.process.queue("claude", exited(2, "{\"type\":\"system\",\"session_id\":\"S1\"}\n", "API Error: 502 Bad Gateway\n"));
+    roomy.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    roomy.process.answer("sh", exited(0, "", ""));
+    assert_eq!(text(&roomy.run(&repairing(2)).expect("a result"), "status"), "ok");
+    assert_eq!(*roomy.slept.lock().expect("the sleeps"), vec![5_000]);
+}
+
+#[test]
+fn the_checks_time_left_is_in_milliseconds() {
+    // A check limited to 100 seconds gets 100,000 ms of a process timer, never 100: pinned beside the budget test.
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    let input = claude_write(r#","time_limit_s":100"#);
+    let result = write.run(&input).expect("a result");
+    assert_eq!(text(&result, "status"), "ok");
+    assert_eq!(write.process.check().timeout_ms, Some(100_000));
+}
+
 /// The shipped `claude-personal` client and its models, which this machine's test defaults do not state.
 fn personal_client(write: &WriteMachine) {
     write.machine.write_override(r#"{"clients":{"claude-personal":{"binary":"claude","cost_class":"subsidised","model_source":"declared"}},"models":[{"client":"claude-personal","family":"anthropic","model":"claude-sonnet-5-5","notes":"n","tier":"hard"}]}"#);
