@@ -557,6 +557,7 @@ fn checks_every_extra_name_against_the_client() {
         schema: Some("s".to_string()),
         tools: Some(Vec::new()),
         resume: None,
+        keep_home: None,
     };
     // Each client's first refusal is the first extra it cannot apply, in the order the names are listed.
     for (client, first) in [

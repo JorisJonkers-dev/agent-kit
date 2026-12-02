@@ -373,3 +373,16 @@ fn hermes_gets_the_model_block_its_image_reads_unless_it_has_one_or_the_launch_n
     assert_eq!(sbx_clients::with_model(RunClient::Hermes, "a: 1\n", &args[..2]), "a: 1\n");
     assert_eq!(sbx_clients::with_model(RunClient::Opencode, "a: 1\n", &args), "a: 1\n");
 }
+
+#[test]
+fn a_claude_launch_that_keeps_its_sessions_has_the_sandbox_copy_them_from_and_to_the_claude_state_in_its_home() {
+    let disk = Disk::default();
+    let sbx = Sbx::new(with_login);
+    let env = claude_env();
+    let mut request = launch_request(RunClient::Claude, Some(RunMode::ReadOnly));
+    request.extras.keep_home = Some("/run/kept-home".to_string());
+    ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&request).expect("a run");
+    let calls = sbx.calls();
+    let copies: Vec<&String> = calls.iter().filter(|call| call.starts_with("sbx exec ") && call.contains("sh -c")).collect();
+    assert!(copies.len() == 1 && copies[0].ends_with(&format!(" sh {HOME}/claude-state")), "{calls:?}");
+}
