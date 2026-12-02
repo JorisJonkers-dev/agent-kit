@@ -329,13 +329,13 @@ model_gateway:
       sha256: 6c004b1ee35432fe1d70592c1a507183e79fbfe67e47b1b258a59d7776524dc4
       mode: "0644"
     - path: skills/workstation/model-gateway/sandbox.md
-      sha256: 929689de50015335a035db2f4f139aec6c6f551795fd303254e39634970e7b96
+      sha256: 47463c34189d39d120547aac1092bd6f3810e5ce44f6d8f6816469aa32f3401f
       mode: "0644"
     - path: skills/workstation/model-gateway/watching-a-batch.md
       sha256: 86bc2775db71f5bb803f6e743b32bb6fb567aa945820bd5cae493b1223546574
       mode: "0644"
     - path: skills/workstation/model-gateway/writing-runs.md
-      sha256: 01de1e0d221ff1f88abfc0126076c813fcb0be66bcd62c732f5fbf570f77e49e
+      sha256: cf1f20bcdbf4e07330526644f418b9f360fabde380927ecab972800ef5c69e3c
       mode: "0644"
 agent_runner_runtime:
   supported_agents: [codex, claude, shell]
