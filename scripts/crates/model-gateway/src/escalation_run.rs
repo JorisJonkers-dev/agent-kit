@@ -23,8 +23,8 @@ use crate::grant_guard::GrantGuard;
 use crate::config::{CostClass, GatewayConfig};
 use crate::litellm_catalogue::{is_free, read_catalogue, LiteLlmCatalogue};
 use crate::models::family_of_model_id;
-use crate::policy::{decide_policy, resolve_scope, PolicySubject};
-use crate::profiles::profile_models;
+use crate::policy::{decide_policy, resolve_declared_scope, PolicySubject};
+use crate::profiles::{explain, profile_models, verdicts, Blocked, ProfileModel};
 use crate::ports::Runtime;
 use crate::retry_wait::{RetryReport, Waiter};
 use crate::run::RunInput;
@@ -346,7 +346,7 @@ impl<'a> EscalatedRun<'a> {
             .or_else(|| family_of_model_id(&input.model).map(str::to_string))
             .unwrap_or_default();
         let mut requested = requested_candidate(&config, input, entry, &family);
-        let scope = resolve_scope(self.runtime, input.repo.as_deref())?;
+        let scope = resolve_declared_scope(self.runtime, input.repo.as_deref(), input.data_scope.as_deref())?;
         let granted = (GrantGuard { runtime: self.runtime }).live_clients(&input.workflow, self.runtime.clock.now_ms())?;
         let subjects: Vec<PolicySubject> = config
             .models
@@ -359,7 +359,7 @@ impl<'a> EscalatedRun<'a> {
         let everyone = match &input.profile {
             None => everyone,
             Some(profile) => {
-                let allowed = profile_models(&config, &decision, profile, input.narrow.as_ref())?.models;
+                let allowed = profile_models(&config, &decision, profile, input.narrow.as_ref(), &crate::commands::ledger_standing(self.runtime))?.models;
                 everyone.into_iter().filter(|candidate| allowed.iter().any(|model| model.client == candidate.client && model.model == candidate.model)).collect()
             }
         };
@@ -480,19 +480,51 @@ impl Walk<'_> {
         } else {
             format!("; the family {} is binding, so no other family answers", from.family)
         };
+        let reasons: Vec<Unstartable> = self.skipped.iter().cloned().chain(self.passed.borrow().iter().cloned()).collect();
+        let headline = format!(
+            "{}:{} cannot start, and no other permitted {} client model covers its tier; the gateway never moves into a costlier cost class by itself{binding}",
+            from.client,
+            from.model,
+            from.cost_class.as_str()
+        );
+        let message = match self.profile_account(&reasons)? {
+            Some(account) => format!("{headline}. {account}"),
+            None => headline,
+        };
         Ok(Delegation::Unavailable(UnavailableResult {
             attempts: self.attempts.clone(),
             client: self.input.client.clone(),
-            message: format!(
-                "{}:{} cannot start, and no other permitted {} client model covers its tier; the gateway never moves into a costlier cost class by itself{binding}",
-                from.client,
-                from.model,
-                from.cost_class.as_str()
-            ),
+            message,
             model: self.input.model.clone(),
-            reasons: self.skipped.iter().cloned().chain(self.passed.borrow().iter().cloned()).collect(),
+            reasons,
             workflow: self.input.workflow.clone(),
         }))
+    }
+
+    /// For a delegation held to a profile: each of the profile's models with why it did not run (the data policy, the
+    /// request's narrowing or family, a refusal its own answer gave, a provider that refused it) and which would be allowed.
+    fn profile_account(&mut self, reasons: &[Unstartable]) -> Result<Option<String>, GatewayError> {
+        let config = load_config(self.escalated.runtime)?;
+        // The run was planned against its profile, so a profile that is named is one the configuration holds.
+        let Some((name, profile)) = self.input.profile.as_ref().and_then(|name| config.profiles.get(name).map(|profile| (name.clone(), profile))) else {
+            return Ok(None);
+        };
+        let pool: Vec<ProfileModel> = self
+            .planned()?
+            .pool
+            .iter()
+            .map(|candidate| ProfileModel { client: candidate.client.clone(), model: candidate.model.clone(), family: candidate.family.clone(), tier: candidate.tier, cost_class: candidate.cost_class })
+            .collect();
+        // The ledger knows which models a provider refused; the rest of the walk's reasons are plain unavailability,
+        // or the effort the model does not take.
+        let mut standing = crate::commands::ledger_standing(self.escalated.runtime);
+        for reason in reasons {
+            let key = candidate_key(&reason.client, &reason.model);
+            let kind = if reason.reason.starts_with(crate::effort::REFUSED) { "effort" } else { "unavailable" };
+            standing.blocked.entry(key).or_insert(Blocked { kind, reason: reason.reason.clone() });
+        }
+        let each = verdicts(profile, &pool, "the data policy, the free-only rule or the family binding left it out", self.input.narrow.as_ref(), None, &standing);
+        Ok(Some(explain(&format!("Profile {name}'s models"), &each)))
     }
 
     fn pass_over(&mut self, client: &str, model: &str, reason: &str) {

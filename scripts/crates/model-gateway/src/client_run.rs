@@ -460,6 +460,7 @@ impl ClientRun<'_> {
             inner_check: extras.inner_check.clone(),
             home: None,
             confinement: None,
+            resume: extras.resume.clone(),
         })
     }
 

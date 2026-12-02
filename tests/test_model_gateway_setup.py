@@ -136,6 +136,13 @@ def test_the_shipped_defaults_declare_every_client_model_with_its_tier() -> None
         ("opencode", "litellm-free/free/mistral-small", "mistral", "trivial"),
         ("opencode", "litellm-free/free/ling-3.2-flash", "inclusionai", "trivial"),
         ("opencode", "litellm-free/free/particle-1", "particle", "trivial"),
+        ("opencode", "litellm-free/free/gemini-3.1-pro", "google", "hard"),
+        ("opencode", "litellm-free/free/glm-5.3", "zhipu", "hard"),
+        ("opencode", "litellm-free/free/deepseek-v4-pro", "deepseek", "hard"),
+        ("opencode", "litellm-free/free/kimi-k3.1-pro", "moonshot", "hard"),
+        ("opencode", "litellm-free/free/qwen4-max", "alibaba", "hard"),
+        ("opencode", "litellm-free/free/mimo-v2.6-pro", "xiaomi", "hard"),
+        ("opencode", "litellm-free/free/mistral-large-4", "mistral", "hard"),
         ("opencode", "litellm-paid/paid/deepseek-v4.1-flash", "deepseek", "routine"),
         ("opencode", "litellm-paid/paid/glm-5.3", "zhipu", "hard"),
         ("opencode", "litellm-paid/paid/glm-5.3-flash", "zhipu", "routine"),
@@ -186,6 +193,7 @@ def test_the_shipped_defaults_carry_the_settings_a_delegation_is_held_to() -> No
         "availability_window_minutes": 60,
         "metered_personal_caps": {"per_workflow_usd": 2, "per_day_usd": 5},
         "retry_wait": {"max_retries": 3, "max_total_wait_s": 60, "margin_s": 1},
+        "repair": {"max_rounds_cap": 5, "backoff_s": 5, "backoff_max_s": 60},
         "output_allowance_tokens": {"trivial": 500, "routine": 2000, "hard": 6000, "frontier": 16000},
     }
 

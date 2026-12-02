@@ -1,5 +1,5 @@
-//! `check-routing`: fails when a critique roster names a model the LiteLLM catalogue snapshot
-//! calls blocked or failed. The snapshot (`registry/litellm-catalogue.json`) is what the last probe found, so a model
+//! `check-routing`: fails when a critique roster, or a delegation profile of the shipped defaults, names a model
+//! the LiteLLM catalogue snapshot lacks or calls blocked or failed. The snapshot (`registry/litellm-catalogue.json`) is what the last probe found, so a model
 //! it marks `blocked`, `error` or `not-chat` is one a critic would be refused or fail on, and the
 //! routing that names it has to change before the next run finds out. A model the snapshot does not know
 //! passes: the catalogue has no word on it.
@@ -76,13 +76,53 @@ fn not_free(catalogue: &LiteLlmCatalogue, model: &str) -> Option<String> {
     }
 }
 
+/// The catalogue group a delegation profile's model names, and whether it is a model of the free route: an OpenCode
+/// model on one of the proxy's routes (`opencode:litellm-free/free/x` is the group `free/x`, and likewise
+/// `litellm-paid/paid/x` and `litellm-auto/auto/x`), or none for any other model.
+fn profile_group(key: &str) -> Option<(String, bool)> {
+    let model = key.strip_prefix("opencode:")?;
+    let (provider, group) = model.split_once('/')?;
+    let route = provider.strip_prefix("litellm-").filter(|route| ["free", "paid", "auto"].contains(route))?;
+    group.starts_with(&format!("{route}/")).then(|| (group.to_string(), route == "free"))
+}
+
+/// Every model a delegation profile of `defaults` (the text of the shipped file) names on the proxy that the catalogue
+/// lacks, refuses (blocked, error, not a chat model) or, on the free route, does not call free, as
+/// `profile NAME: KEY ...`. A catalogue that lists no groups judges nothing and is itself the problem, so the check
+/// cannot pass by having nothing to read. `paid/<id>` stands for the canonical group `<id>` beneath it.
+pub fn profile_problems(catalogue: &LiteLlmCatalogue, defaults: &Value) -> Vec<String> {
+    if catalogue.groups.is_empty() {
+        return vec!["the catalogue lists no groups, so no profile model can be judged".to_string()];
+    }
+    let profiles = defaults.as_object().and_then(|defaults| defaults.get("profiles")).and_then(Value::as_object);
+    let mut problems = Vec::new();
+    for (name, profile) in profiles.map(Object::entries).unwrap_or_default() {
+        let Some(Value::Arr(models)) = profile.as_object().and_then(|profile| profile.get("models")) else { continue };
+        for key in models.iter().filter_map(Value::as_str) {
+            let Some((group, free)) = profile_group(key) else { continue };
+            let canonical = group.strip_prefix("paid/").map(str::to_string);
+            let Some(found) = std::iter::once(&group).chain(canonical.as_ref()).find(|candidate| catalogue.groups.contains_key(candidate.as_str())) else {
+                problems.push(format!("profile {name}: {key} is not in the catalogue"));
+                continue;
+            };
+            if let Some(reason) = group_problem(catalogue, found) {
+                problems.push(format!("profile {name}: {key} cannot run: {reason}"));
+            }
+            if let Some(reason) = free.then(|| not_free(catalogue, found)).flatten() {
+                problems.push(format!("profile {name}: {key} is on the free route but {reason}"));
+            }
+        }
+    }
+    problems
+}
+
 /// The check over the shipped profiles and routing, with the catalogue the input names.
 pub fn run(raw: &Value, runtime: &Runtime) -> Result<Value, CritiqueError> {
     let path = Fields::of(raw, "").and_then(|fields| fields.string("catalogue")).map_err(|error| error.into_error("invalid-input", "check-routing input"))?;
     let text = runtime.files.read_text(&path).map_err(CritiqueError::from_fs)?;
     let invalid = |message: String| CritiqueError::new("invalid-input", format!("check-routing input: {path}: {message}"));
     let catalogue = parse_catalogue(&json::parse(&text).map_err(&invalid)?).map_err(&invalid)?;
-    check(&catalogue, model_gateway::SHIPPED_ROUTING)
+    check(&catalogue, model_gateway::SHIPPED_ROUTING, model_gateway::SHIPPED_DEFAULTS)
 }
 
 /// One shipped file read as JSON; text that is not JSON names the file.
@@ -93,10 +133,11 @@ fn shipped(name: &str, text: &str) -> Result<Value, CritiqueError> {
     }
 }
 
-/// The check of `routing` (the text of the shipped file) against a catalogue.
-pub fn check(catalogue: &LiteLlmCatalogue, routing: &str) -> Result<Value, CritiqueError> {
+/// The check of `routing` and `defaults` (the text of the shipped files) against a catalogue.
+pub fn check(catalogue: &LiteLlmCatalogue, routing: &str, defaults: &str) -> Result<Value, CritiqueError> {
     let routing = parse_routing(&shipped("routing.json", routing)?).map_err(|error| error.into_error("invalid-routing", "routing.json"))?;
-    let problems = routing_problems(catalogue, &routing);
+    let mut problems = routing_problems(catalogue, &routing);
+    problems.extend(profile_problems(catalogue, &shipped("defaults.json", defaults)?));
     let mut result = Object::new();
     result.set("problems", Value::Arr(problems.iter().map(|problem| Value::str(problem)).collect()));
     result.set("status", Value::str(if problems.is_empty() { "passed" } else { "failed" }));
