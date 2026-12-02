@@ -709,7 +709,7 @@ clis:
     container:
       datasource: npm
       package: "@anthropic-ai/claude-code"
-      version: "2.1.329"
+      version: "2.1.332"
       install: 'npm install -g "@anthropic-ai/claude-code@${VERSION}"'
       requires: [node]
 
@@ -724,7 +724,7 @@ clis:
     container:
       datasource: npm
       package: "@openai/codex"
-      version: "0.171.0"
+      version: "0.172.0"
       install: 'npm install -g "@openai/codex@${VERSION}"'
       requires: [node]
 
@@ -854,7 +854,7 @@ clis:
     container:
       datasource: github-releases
       package: "astral-sh/uv"
-      version: "0.13.9"
+      version: "0.13.10"
       install: >-
         curl -fsSL "https://github.com/astral-sh/uv/releases/download/${VERSION}/uv-${GNU_ARCH}-unknown-linux-gnu.tar.gz"
         | tar -xz -C /usr/local/bin --strip-components=1 --wildcards '*/uv' '*/uvx'
@@ -912,7 +912,7 @@ clis:
     container:
       datasource: github-releases
       package: "jdx/mise"
-      version: "v2026.11.11"
+      version: "v2026.11.14"
       install: >-
         curl -fsSL -o /usr/local/bin/mise
         "https://github.com/jdx/mise/releases/download/${VERSION}/mise-${VERSION}-linux-${DEB_ARCH/amd64/x64}"
@@ -2516,7 +2516,7 @@ mcp_servers:
     container:
       datasource: npm
       package: "@drawio/mcp"
-      version: "1.13.0"
+      version: "1.13.1"
       install: 'npm install -g "@drawio/mcp@${VERSION}"'
       # The binary starts a server rather than printing a version.
       version_command: "npm ls -g @drawio/mcp"
