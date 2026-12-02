@@ -130,7 +130,10 @@ files or 512 MiB is refused, and a path that leads out of the home or the kept
 directory is refused with a warning, so a planted link cannot pull a file from
 outside into the kept state (a link to `/dev/zero` fills nothing) or write one
 through it. On the sbx backend Claude Code's sessions are copied with `cp -RP`
-and everything that is not a file or directory is deleted after the copy, and
+and everything that is not a file or directory is deleted after the copy; the
+copy out of the sandbox checks first, inside the sandbox, that the tree holds
+no more than 20,000 entries and 512 MiB and no one file larger, and copies
+nothing (a warning) otherwise, so the host's disk is never filled first; and
 nothing is copied out of a sandbox whose client never started. The kept directory
 must be the run's own `kept-home` (anything else is refused), credentials are
 recognised by name (`.credentials.json`, `auth.json`, `.netrc`, `id_rsa*`,

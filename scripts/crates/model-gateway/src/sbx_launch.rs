@@ -190,14 +190,7 @@ impl SbxLaunch {
     /// into the sandbox before the client starts (`into`), else out of it before the sandbox is removed. The
     /// directory is the script's argument, never part of its text. Only the sessions move, never a credential.
     pub fn state_args(&self, state: &str, into: bool) -> Vec<String> {
-        let script = if into {
-            r#"mkdir -p "$HOME/.claude/projects" && cp -RP "$1"/. "$HOME/.claude/projects"/ && find "$HOME/.claude/projects" ! -type f ! -type d -delete"#
-        } else {
-            // A link the client (or a shell it ran) planted is copied as a link (`-P`) and then deleted, with every
-            // other entry that is not a file or a directory: the host never reads through one.
-            r#"mkdir -p "$1" && cp -RP "$HOME/.claude/projects"/. "$1"/ && find "$1" ! -type f ! -type d -delete"#
-        };
-        strings(&["exec", &self.name, "sh", "-c", script, "sh", state])
+        strings(&["exec", &self.name, "sh", "-c", &state_script(into, STATE_MAX_ENTRIES, STATE_MAX_KIB), "sh", state])
     }
 
     /// `sbx exec`: the client in the sandbox, from the plan's workdir, with the variables the launch names read from
@@ -427,6 +420,36 @@ pub fn run(process: &dyn Process, files: &dyn Files, sbx: &SbxLaunch, command: &
         Err(reason) => vec![format!("sandbox {} was not removed ({reason}); remove it with sbx rm --force {}", sbx.name, sbx.name)],
     });
     SbxRun { ran: ran.map_err(|message| format!("sbx run failed: {message}")), warnings }
+}
+
+/// The most entries and the most kibibytes (as `du -sk` counts them) of Claude Code's session state the sandbox copies
+/// out to the host: the same bounds the host's own confined copy applies (20,000 files, 512 MiB), checked before
+/// anything is written so a delegate that filled its session directory cannot fill the host's disk first.
+pub const STATE_MAX_ENTRIES: u64 = 20_000;
+pub const STATE_MAX_KIB: u64 = 512 * 1024;
+
+/// The shell script of the session-state copy between the sandbox's `~/.claude/projects` and the run home directory
+/// `$1`. Out of the sandbox it first refuses a tree of more than `max_entries` entries, of more than `max_kib`
+/// kibibytes, or holding one file larger than that, and copies nothing then (exit 3, with the reason on stderr).
+/// A link the client (or a shell it ran) planted is copied as a link (`cp -P`) and then deleted, with every other
+/// entry that is not a file or a directory: the host never reads through one. The directory is the script's
+/// argument, never part of its text.
+pub fn state_script(into: bool, max_entries: u64, max_kib: u64) -> String {
+    if into {
+        return r#"mkdir -p "$HOME/.claude/projects" && cp -RP "$1"/. "$HOME/.claude/projects"/ && find "$HOME/.claude/projects" ! -type f ! -type d -delete"#.to_string();
+    }
+    format!(
+        r#"mkdir -p "$1" || exit 1
+src="$HOME/.claude/projects"
+[ -d "$src" ] || exit 1
+entries=$(find "$src" 2>/dev/null | head -n {over_entries} | wc -l)
+[ "$entries" -le {max_entries} ] || {{ echo "the session state holds more than {max_entries} entries: not copied out" >&2; exit 3; }}
+kib=$(du -sk "$src" 2>/dev/null | cut -f1)
+[ "${{kib:-0}}" -le {max_kib} ] || {{ echo "the session state is larger than {max_kib} KiB: not copied out" >&2; exit 3; }}
+[ -z "$(find "$src" -type f -size +{max_kib}k 2>/dev/null | head -n 1)" ] || {{ echo "a session file is larger than {max_kib} KiB: not copied out" >&2; exit 3; }}
+cp -RP "$src"/. "$1"/ && find "$1" ! -type f ! -type d -delete"#,
+        over_entries = max_entries + 1,
+    )
 }
 
 /// The `NAME=value` lines `sbx exec --env-file` reads, written 0600 into the launch's own directory.

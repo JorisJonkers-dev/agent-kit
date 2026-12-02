@@ -454,3 +454,57 @@ fn the_sandbox_copies_never_follow_a_link_and_drop_what_is_not_a_file_or_a_direc
         assert!(script.contains("cp -RP") && !script.contains("cp -R ") && script.contains("find") && script.contains("! -type f ! -type d -delete"), "{script}");
     }
 }
+
+/// Runs the copy-out script with `sh`, as `sbx exec` would in the sandbox, against a real `~/.claude/projects`.
+fn copy_out(sandbox: &super::scenarios::Sandbox, max_entries: u64, max_kib: u64) -> (i32, String, String) {
+    let root = sandbox.text();
+    let script = crate::sbx_launch::state_script(false, max_entries, max_kib);
+    let out = std::process::Command::new("sh").args(["-c", &script, "sh", &format!("{root}/run/claude-state")]).env("HOME", format!("{root}/home")).output().expect("sh runs");
+    (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stderr).into_owned(), root)
+}
+
+fn plant_sessions(root: &str, files: usize, bytes: usize) {
+    let dir = format!("{root}/home/.claude/projects/-work-repo");
+    std::fs::create_dir_all(&dir).expect("sessions");
+    for index in 0..files {
+        std::fs::write(format!("{dir}/s{index}.jsonl"), vec![b'x'; bytes]).expect("a session");
+    }
+}
+
+#[test]
+fn the_sandbox_copy_out_copies_a_tree_inside_the_bounds_and_drops_links() {
+    let sandbox = super::scenarios::Sandbox::new();
+    plant_sessions(&sandbox.text(), 3, 10);
+    std::os::unix::fs::symlink("/etc/passwd", format!("{}/home/.claude/projects/-work-repo/planted", sandbox.text())).expect("link");
+    let (code, stderr, root) = copy_out(&sandbox, 20, 1024);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(std::path::Path::new(&format!("{root}/run/claude-state/-work-repo/s2.jsonl")).exists());
+    assert!(std::fs::symlink_metadata(format!("{root}/run/claude-state/-work-repo/planted")).is_err(), "the link is deleted after the copy");
+}
+
+#[test]
+fn the_sandbox_copy_out_writes_nothing_when_the_tree_has_too_many_entries_or_is_too_big() {
+    // More entries than the bound.
+    let sandbox = super::scenarios::Sandbox::new();
+    plant_sessions(&sandbox.text(), 30, 1);
+    let (code, stderr, root) = copy_out(&sandbox, 20, 1024);
+    assert_eq!(code, 3, "{stderr}");
+    assert!(stderr.contains("more than 20 entries"), "{stderr}");
+    assert!(!std::path::Path::new(&format!("{root}/run/claude-state/-work-repo")).exists(), "nothing was copied");
+    // Exactly at the bound (the directories count too: projects, -work-repo and 18 files) is copied.
+    let sandbox = super::scenarios::Sandbox::new();
+    plant_sessions(&sandbox.text(), 18, 1);
+    assert_eq!(copy_out(&sandbox, 20, 1024).0, 0);
+    let sandbox = super::scenarios::Sandbox::new();
+    plant_sessions(&sandbox.text(), 19, 1);
+    assert_eq!(copy_out(&sandbox, 20, 1024).0, 3);
+    // More bytes than the bound, in many files and in one.
+    let sandbox = super::scenarios::Sandbox::new();
+    plant_sessions(&sandbox.text(), 4, 100 * 1024);
+    let (code, stderr, root) = copy_out(&sandbox, 1000, 64);
+    assert_eq!(code, 3, "{stderr}");
+    assert!(stderr.contains("larger than 64 KiB"), "{stderr}");
+    assert!(!std::path::Path::new(&format!("{root}/run/claude-state/-work-repo")).exists());
+    // The shipped bounds are the host's own.
+    assert_eq!((crate::sbx_launch::STATE_MAX_ENTRIES, crate::sbx_launch::STATE_MAX_KIB), (20_000, 512 * 1024));
+}
