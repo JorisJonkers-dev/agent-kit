@@ -69,6 +69,7 @@ fn reads_the_input_a_caller_sends_with_the_default_time_limit() {
             free_fallback: None,
             client_pinned: None,
             effort: None,
+            data_scope: None,
             tail: Vec::new(),
         }
     );
@@ -187,8 +188,13 @@ fn reads_a_staged_check_and_refuses_a_malformed_one() {
             CheckStage { name: "test".to_string(), command: "cargo test".to_string() },
         ]))
     );
+    let seventeen = format!("[{}]", (0..17).map(|n| format!(r#"{{"name":"s{n}","command":"x"}}"#)).collect::<Vec<_>>().join(","));
+    let long_name = format!(r#"[{{"name":"{}","command":"x"}}]"#, "n".repeat(41));
     for bad in [
         "[]",
+        seventeen.as_str(),
+        long_name.as_str(),
+        r#"[{"name":"Build","command":"x"},{"name":"build","command":"y"}]"#,
         r#"["cargo check"]"#,
         r#"[{"name":"a"}]"#,
         r#"[{"command":"x"}]"#,
@@ -200,8 +206,11 @@ fn reads_a_staged_check_and_refuses_a_malformed_one() {
         r#"[{"name":"a","command":"x"},{"name":"a","command":"y"}]"#,
     ] {
         assert_eq!(code(&writing(bad)), "invalid-input", "{bad}");
-        assert!(message(&writing(bad)).starts_with("a staged check is a non-empty list"), "{bad}");
+        assert!(message(&writing(bad)).starts_with("a staged check is a list of 1 to 16"), "{bad}");
     }
+    // Sixteen stages and a name of forty characters are the most that is taken.
+    let sixteen = format!("[{}]", (0..16).map(|n| format!(r#"{{"name":"{}{n}","command":"x"}}"#, "n".repeat(38))).collect::<Vec<_>>().join(","));
+    assert!(read_run_input(&input(&writing(&sixteen))).is_ok());
     // The staged check is written back the way it was sent.
     assert_eq!(crate::json::compact(&read.check.expect("a check").to_json()), r#"[{"command":"cargo check","name":"compile"},{"command":"cargo test","name":"test"}]"#);
 }
@@ -252,7 +261,7 @@ const SUMMARY: &str = "End your answer with a line \"SUMMARY:\" followed by at m
 #[test]
 fn wraps_the_callers_prompt_with_the_instruction_that_ends_the_answer_with_a_summary_line() {
     assert_eq!(
-        wrapped_prompt("read this", 1500.0, RunMode::ReadOnly, None),
+        wrapped_prompt("read this", 1500.0, RunMode::ReadOnly, None, None),
         "read this\n\nEnd your answer with a line \"SUMMARY:\" followed by at most 1500 characters that summarise the result."
     );
 }
@@ -275,34 +284,32 @@ fn falls_back_to_the_last_characters_of_the_answer_when_the_delegate_wrote_no_su
 
 #[test]
 fn a_writing_prompt_says_where_the_delegate_may_edit_and_that_it_may_not_commit() {
-    assert_eq!(wrapped_prompt("fix it", 100.0, RunMode::Write, None), format!("fix it\n\n{WRITE_RULE}\n\n{SUMMARY}"));
+    assert_eq!(wrapped_prompt("fix it", 100.0, RunMode::Write, None, None), format!("fix it\n\n{WRITE_RULE}\n\n{SUMMARY}"));
     assert_eq!(WRITE_RULE, "Edit only files inside the working directory. Do not commit.");
-    assert!(!wrapped_prompt("fix it", 100.0, RunMode::ReadOnly, None).contains("commit"));
+    assert!(!wrapped_prompt("fix it", 100.0, RunMode::ReadOnly, None, None).contains("commit"));
 }
 
 #[test]
 fn a_codex_worker_is_told_it_commits_its_own_change() {
-    let worker = Worker::default();
-    assert_eq!(wrapped_prompt("fix it", 100.0, RunMode::Write, Some(&worker)), format!("fix it\n\n{CODEX_WRITE_RULE}\n\n{SUMMARY}"));
+    let worker = Worker;
+    assert_eq!(wrapped_prompt("fix it", 100.0, RunMode::Write, Some(&worker), None), format!("fix it\n\n{CODEX_WRITE_RULE}\n\n{SUMMARY}"));
     assert_eq!(
         CODEX_WRITE_RULE,
         "Edit only files inside the working directory. When the change is done, commit it on the branch you are on with a Conventional Commits message. Never push."
     );
-    let briefed = Worker { brief: Some("the brief".to_string()) };
-    assert_eq!(wrapped_prompt("fix it", 100.0, RunMode::Write, Some(&briefed)), format!("the brief\n\n---\n\nfix it\n\n{CODEX_WRITE_RULE}\n\n{SUMMARY}"));
+    assert_eq!(wrapped_prompt("fix it", 100.0, RunMode::Write, Some(&worker), Some("the brief")), format!("the brief\n\n---\n\nfix it\n\n{CODEX_WRITE_RULE}\n\n{SUMMARY}"));
 }
 
 #[test]
-fn a_worker_brief_that_is_empty_or_missing_adds_nothing() {
-    let empty = Worker { brief: Some(String::new()) };
-    assert_eq!(wrapped_prompt("fix it", 100.0, RunMode::Write, Some(&empty)), wrapped_prompt("fix it", 100.0, RunMode::Write, Some(&Worker::default())));
-    assert!(!wrapped_prompt("fix it", 100.0, RunMode::Write, Some(&Worker::default())).contains("---"));
+fn a_brief_that_is_empty_or_missing_adds_nothing() {
+    let worker = Worker;
+    assert_eq!(wrapped_prompt("fix it", 100.0, RunMode::Write, Some(&worker), Some("")), wrapped_prompt("fix it", 100.0, RunMode::Write, Some(&worker), None));
+    assert!(!wrapped_prompt("fix it", 100.0, RunMode::Write, Some(&worker), None).contains("---"));
 }
 
 #[test]
-fn a_worker_in_a_read_only_run_carries_no_brief_and_no_rule() {
-    let briefed = Worker { brief: Some("the brief".to_string()) };
-    assert_eq!(wrapped_prompt("read this", 100.0, RunMode::ReadOnly, Some(&briefed)), wrapped_prompt("read this", 100.0, RunMode::ReadOnly, None));
+fn a_read_only_run_carries_no_brief_and_no_rule() {
+    assert_eq!(wrapped_prompt("read this", 100.0, RunMode::ReadOnly, Some(&Worker), Some("the brief")), wrapped_prompt("read this", 100.0, RunMode::ReadOnly, None, None));
 }
 
 #[test]
@@ -729,4 +736,47 @@ fn only_an_opencode_free_model_is_let_onto_the_pay_per_token_provider() {
     assert_eq!(paid.code, "provider-not-allowed");
     assert!(paid.message.contains("OpenCode\u{2019}s pay-per-token models are never reached"), "{}", paid.message);
     assert_eq!(refused(require_allowed_provider("opencode/big-pickle", Some(&allowed(&["opencode"])))).code, "provider-not-allowed");
+}
+
+#[test]
+fn a_writing_prompt_starts_with_the_brief_whoever_the_client_is() {
+    assert_eq!(wrapped_prompt("fix it", 100.0, RunMode::Write, None, Some("the brief")), format!("the brief\n\n---\n\nfix it\n\n{WRITE_RULE}\n\n{SUMMARY}"));
+}
+
+#[test]
+fn data_scope_public_is_read_for_a_read_only_run_and_written_back_to_input_json() {
+    let read = read_run_input(&input(r#"{"data_scope":"public"}"#)).expect("a declaration");
+    assert_eq!(read.data_scope.as_deref(), Some("public"));
+    let json = crate::json::compact(&input_json(&read));
+    assert!(json.contains(r#""data_scope":"public""#), "{json}");
+    assert_eq!(read_run_input(&input("{}")).expect("none").data_scope, None);
+}
+
+#[test]
+fn data_scope_is_refused_unless_it_is_public_and_the_run_reads_only() {
+    assert_eq!(refused(read_run_input(&input(r#"{"data_scope":"private"}"#))).code, "invalid-input");
+    assert_eq!(refused(read_run_input(&input(r#"{"data_scope":true}"#))).code, "invalid-input");
+    // Write mode alone is the reason, with a repository or without one.
+    let write = refused(read_run_input(&input(r#"{"data_scope":"public","mode":"write","repo":"/r","base":"main","check":"true"}"#)));
+    assert_eq!(write.code, "invalid-input");
+    assert!(write.message.contains("read-only"), "{}", write.message);
+    // A write with no repository is refused as any such write is, declaration or not.
+    assert_eq!(refused(read_run_input(&input(r#"{"data_scope":"public","mode":"write"}"#))).code, "write-needs-repository");
+    // A read-only run with no repository, or with one, reads: whether the repository allows it is the policy's to say.
+    assert!(read_run_input(&input(r#"{"data_scope":"public","mode":"read-only"}"#)).is_ok());
+    assert!(read_run_input(&input(r#"{"data_scope":"public","mode":"read-only","repo":"/r"}"#)).is_ok());
+}
+
+const VERCEL: &str = "provider.auth: litellm.APIError: Vercel_ai_gatewayException - To use free AI Gateway credit, add a credit card in the Vercel dashboard";
+
+#[test]
+fn a_provider_that_wants_billing_set_up_has_refused_the_model_and_not_the_login() {
+    assert_eq!(reason(&exit(1, ""), None, Some(&error(VERCEL, Some(403.0)))).as_deref(), Some("model-unavailable"));
+    assert_eq!(reason(&exit(1, VERCEL), None, None).as_deref(), Some("model-unavailable"));
+    assert_eq!(reason(&exit(1, ""), None, Some(&error("", Some(402.0)))).as_deref(), Some("model-unavailable"));
+    assert_eq!(reason(&exit(1, "Payment Required"), None, None).as_deref(), Some("model-unavailable"));
+    // A refusal that also names an allowance or a limit is a quota answer, and keeps the reset it named.
+    assert_eq!(reason(&exit(1, ""), None, Some(&error("Payment required: usage limit reached. Resets in 3h", Some(402.0)))).as_deref(), Some("rate-limited"));
+    // A plain refused login is still one.
+    assert_eq!(reason(&exit(1, "invalid api key"), None, None).as_deref(), Some("auth"));
 }

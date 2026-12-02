@@ -49,6 +49,7 @@ fn run_record(at: &str, cost_usd: f64) -> LedgerRecord {
         allowance_usd: None,
         litellm_cost_usd: None,
         litellm_model_id: None,
+        detail: None,
     }
 }
 

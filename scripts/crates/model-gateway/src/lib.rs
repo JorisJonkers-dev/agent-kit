@@ -38,6 +38,7 @@ pub mod grants;
 pub mod free_fallback;
 pub mod go_route;
 pub mod harness;
+pub mod health;
 pub mod grant_guard;
 pub mod grants_file;
 pub mod home_mcp;

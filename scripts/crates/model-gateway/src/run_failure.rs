@@ -29,6 +29,8 @@ pub enum FailureKind {
     GatewayError,
     /// The owner's `cancel` or the stall policy ended the run.
     Cancelled,
+    /// The provider behind a model refused to serve it until billing is set up (`health::billing_refusal`).
+    ProviderRefused,
 }
 
 impl FailureKind {
@@ -41,6 +43,7 @@ impl FailureKind {
             FailureKind::HarnessError => "harness-error",
             FailureKind::GatewayError => "gateway-error",
             FailureKind::Cancelled => "cancelled",
+            FailureKind::ProviderRefused => "provider-refused",
         }
     }
 }

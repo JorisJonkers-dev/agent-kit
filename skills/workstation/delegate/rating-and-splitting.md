@@ -25,3 +25,10 @@ Split a task until each piece fits one fresh context window and one tier.
 - Rate the pieces again after the split. A split that leaves a piece at the same
   tier for the same reason did not help; split along a different line.
 
+- Chunk writing work: one writing run takes 3 to 5 related items touching one or two files. A run that bundles
+  20 to 28 fixes fails more often and costs more per failure. Example: 24 clippy findings across 9 files are six
+  runs, each one lint kind in one or two files (4 `needless_borrow` in `parse.rs`; 5 `too_many_lines` in `run.rs`
+  and `run_helpers.rs`; and so on), sent as one batch. Runs that need the same file go one after the other.
+- Keep a `delegate-brief.md` at the repository root (committed on the run's `base`): the gateway prepends it to
+  every writing prompt, cut at 20000 characters. Put the lint rules that fire most, the test harness API and a
+  pointer to one exemplary test in it, so no task prompt repeats them.

@@ -161,18 +161,25 @@ profiles:
       - opencode:litellm-paid/paid/mistral-small
       - opencode:litellm-paid/paid/glm-5.3-flash
       - opencode:litellm-paid/paid/qwen3.8-flash
-      - opencode:litellm-free/free/mistral-small
       - agy:gemini-3.8-flash-low
       - claude:claude-haiku-5-5
       - codex:gpt-5.5
       - opencode:litellm-paid/paid/deepseek-v4.1-flash
-      - opencode:litellm-paid/paid/mimo-v2.6-flash
       - opencode:litellm-paid/paid/minimax-m3.1-flash
-      - opencode:litellm-free/free/beam-1.0-501b-a23b
-      - opencode:litellm-free/free/glm-5.3-flash
+      # The free set (public material): the strongest free/<model> of the hard tier for each of the
+      # gemini, glm, deepseek, kimi, qwen, mimo and mistral lineages (chosen by hand from the catalogue;
+      # `critique check-routing` fails when one leaves the snapshot), and two routine free models that
+      # serve cheaply. A free model whose provider refuses it is left out of `models` and reported
+      # unavailable with the provider's refusal, so the list need not drop it by hand.
       - opencode:litellm-free/free/deepseek-v4.1-flash
       - opencode:litellm-free/free/mimo-v2.6-flash
-      - opencode:litellm-free/free/hy4-flash
+      - opencode:litellm-free/free/gemini-3.1-pro
+      - opencode:litellm-free/free/glm-5.3
+      - opencode:litellm-free/free/deepseek-v4-pro
+      - opencode:litellm-free/free/kimi-k3.1-pro
+      - opencode:litellm-free/free/qwen4-max
+      - opencode:litellm-free/free/mimo-v2.6-pro
+      - opencode:litellm-free/free/mistral-large-4
     unenforced_clients: [agy, codex]
     max_spend_usd: 1.5
     network: open-web

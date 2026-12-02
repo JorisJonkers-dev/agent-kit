@@ -19,11 +19,52 @@ use crate::text::{join, js_slice};
 use crate::timestamps::to_iso;
 use std::collections::BTreeMap;
 
+/// The brief a repository keeps for every writing run, in the worktree root. A Codex run that finds a
+/// `codex-brief.md` there carries that one instead.
+pub const DELEGATE_BRIEF_FILE: &str = "delegate-brief.md";
+
 /// The brief a repository keeps for a Codex writing run, in the worktree the run works in.
 pub const CODEX_BRIEF_FILE: &str = "codex-brief.md";
 
-/// How much of that brief a run carries: a longer one is cut here.
-pub const CODEX_BRIEF_MAX_CHARS: f64 = 20_000.0;
+/// How much of a brief a run carries: a longer one is cut here.
+pub const BRIEF_MAX_CHARS: f64 = 20_000.0;
+
+/// The brief a writing run's prompt starts with: the file it came from, and its text cut at the limit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Brief {
+    pub file: &'static str,
+    pub text: String,
+    pub truncated: bool,
+}
+
+impl Brief {
+    /// What the result says of the brief: the file, its length as sent, and whether it was cut.
+    pub fn report(&self) -> BriefReport {
+        BriefReport { file: self.file.to_string(), chars: self.text.chars().count(), truncated: self.truncated }
+    }
+}
+
+/// How a result names the brief the run's prompt started with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BriefReport {
+    pub file: String,
+    pub chars: usize,
+    pub truncated: bool,
+}
+
+impl BriefReport {
+    fn to_json(&self) -> Value {
+        json::object(vec![
+            ("file", Value::str(&self.file)),
+            ("chars", Value::Num(self.chars as f64)),
+            ("truncated", Value::Bool(self.truncated)),
+        ])
+    }
+}
+
+/// The reason of a run whose worktree's `.git` or git directory the delegate changed: nothing was staged, no check
+/// was run, and git was not run in the worktree, which is kept for inspection.
+pub const WORKTREE_GIT_TAMPERED: &str = "worktree-git-tampered";
 
 /// A writing run's input, narrowed: its repository, base and check are all named.
 pub struct Writing<'a> {
@@ -122,6 +163,8 @@ pub struct WriteReport {
     pub staged_files: Option<Vec<String>>,
     /// What git or the file system said when the gateway could not stage the worktree or keep the check's output.
     pub worktree_error: Option<String>,
+    /// The repository's brief the prompt started with; absent when the worktree keeps none.
+    pub brief: Option<BriefReport>,
 }
 
 impl WriteReport {
@@ -144,6 +187,9 @@ impl WriteReport {
         if let Some(error) = &self.worktree_error {
             members.push(("worktree_error", Value::str(error)));
         }
+        if let Some(brief) = &self.brief {
+            members.push(("brief", brief.to_json()));
+        }
         members
     }
 }
@@ -154,8 +200,8 @@ pub struct FinishedWrite {
     pub report: WriteReport,
 }
 
-/// What a Codex writing run gets beyond the prompt: the git directories its sandbox may write, and the brief
-/// the repository keeps for it. Every other run gets neither.
+/// What a Codex writing run gets beyond the prompt: the git directories its sandbox may write, and the rule
+/// that it commits its own change. Every other run gets neither.
 #[derive(Default)]
 pub struct CodexWorker {
     pub git_writable: Option<Vec<String>>,
@@ -168,6 +214,13 @@ pub(crate) struct Staged {
     pub(crate) files: Option<Vec<String>>,
     pub(crate) reason: Option<String>,
     pub(crate) error: Option<String>,
+}
+
+/// What is left of a check's time when its next command starts.
+enum CheckTime {
+    Left(u64),
+    GrantSpent,
+    LimitSpent,
 }
 
 /// What one check came to: its report, and what the file system said when the output could not be kept.
@@ -199,6 +252,12 @@ impl RunCommand<'_> {
             if kept.iter().any(|dir| path == *dir || path.starts_with(&format!("{dir}/"))) || is_throwaway(&path) {
                 continue;
             }
+            // Pinned now, before the delegate runs, from the repository's own registry of worktrees: the status read
+            // after it uses this record, never the checkout's `.git`.
+            self.runtime
+                .git
+                .seal(repo, &path)
+                .map_err(|message| GatewayError::new("worktree-failed", format!("{repo}: cannot record the git directory of {path}: {message}")))?;
             let before = self
                 .runtime
                 .git
@@ -219,7 +278,9 @@ impl RunCommand<'_> {
         let branch = format!("gateway/{id}");
         if let Err(message) = self.runtime.git.create_worktree(root, &dir, &branch, write.base) {
             self.runtime.files.remove(&dir).map_err(GatewayError::from_fs)?;
-            return Err(GatewayError::new("worktree-failed", format!("{root}: cannot create a worktree off {}: {message}", write.base)));
+            // A git too old to pin a worktree is refused under its own code, before anything runs.
+            let code = if message.starts_with("git-too-old") { "git-too-old" } else { "worktree-failed" };
+            return Err(GatewayError::new(code, format!("{root}: cannot create a worktree off {}: {message}", write.base)));
         }
         let entry = json::object(vec![
             ("at", Value::Str(to_iso(at))),
@@ -238,8 +299,7 @@ impl RunCommand<'_> {
     }
 
     /// What a Codex writing run gets beyond the prompt: the git directories its sandbox may write, so it can
-    /// commit in the worktree, and the brief the repository keeps for it. Every other run gets neither, and its
-    /// prompt is the one it always got.
+    /// commit in the worktree. Every other run gets neither, and its prompt carries the rule it always did.
     pub(crate) fn codex_worker(&self, run: &Delegated) -> CodexWorker {
         let input = run.input;
         let Some(write) = writing(input) else {
@@ -251,30 +311,52 @@ impl RunCommand<'_> {
         let Some(git_writable) = self.codex_git_writable(run.work_dir, run.repo.unwrap_or(write.repo)) else {
             return CodexWorker::default();
         };
-        CodexWorker { git_writable: Some(git_writable), worker: Some(Worker { brief: self.codex_brief(run.work_dir) }) }
+        CodexWorker { git_writable: Some(git_writable), worker: Some(Worker) }
     }
 
-    /// The git directories a Codex writing run may write: the worktree's own git directory, which sits outside
-    /// the worktree, and the repository's shared object, ref and log directories. The common directory itself is
-    /// never named, so `.git/hooks` and `.git/config` stay read-only. `None` when git cannot say where they are:
-    /// the run then goes on as it did before, and the gateway stages whatever the delegate left uncommitted.
+    /// The git directories a Codex writing run may write, so it can commit on its own branch: the worktree's own
+    /// git directory (which the gateway never reads, it runs against its own copy), the repository's shared
+    /// objects, and the refs and logs of the `gateway` branches, where its own branch is. Never the owner's refs
+    /// (`refs/heads/main`, tags), `packed-refs`, `info`, or the common directory itself, so `.git/hooks` and
+    /// `.git/config` stay read-only and the owner's branches cannot be moved. `None` when git cannot say where
+    /// they are: the run then goes on as it did before, and the gateway stages whatever the delegate left
+    /// uncommitted.
     fn codex_git_writable(&self, work_dir: &str, repo: &str) -> Option<Vec<String>> {
         let git_dir = self.runtime.git.git_dir(work_dir).ok()?;
         let common = self.common_dir(repo).ok()?;
         if git_dir == common {
             return None;
         }
-        Some(vec![git_dir, join(&[&common, "objects"]), join(&[&common, "refs"]), join(&[&common, "logs"])])
+        let mut dirs = vec![git_dir, join(&[&common, "objects"]), join(&[&common, "refs", "heads", "gateway"])];
+        // Only a reflog directory that exists is named: a grant of a path that is not there is no grant.
+        let logs = join(&[&common, "logs", "refs", "heads", "gateway"]);
+        if self.runtime.files.exists(&logs).unwrap_or(false) {
+            dirs.push(logs);
+        }
+        Some(dirs)
     }
 
-    /// The brief the worktree keeps for a Codex writing run, cut at the limit; `None` when it keeps none.
-    fn codex_brief(&self, work_dir: &str) -> Option<String> {
-        let path = join(&[work_dir, CODEX_BRIEF_FILE]);
+    /// The brief a writing run's prompt starts with, cut at the limit: the worktree's `delegate-brief.md`, for
+    /// every client, except that a Codex run which finds a `codex-brief.md` carries that one. `None` for a
+    /// read-only run, and when the worktree keeps no brief or one that cannot be read (a directory, say).
+    pub(crate) fn write_brief(&self, run: &Delegated) -> Option<Brief> {
+        writing(run.input)?;
+        let codex = (run.input.client == "codex").then_some(CODEX_BRIEF_FILE);
+        codex.into_iter().chain([DELEGATE_BRIEF_FILE]).find_map(|file| self.read_brief(run.work_dir, file))
+    }
+
+    fn read_brief(&self, work_dir: &str, file: &'static str) -> Option<Brief> {
+        let path = join(&[work_dir, file]);
         if !self.runtime.files.exists(&path).ok()? {
             return None;
         }
         let text = self.runtime.files.read_text(&path).ok()?;
-        Some(js_slice(&text, 0.0, Some(CODEX_BRIEF_MAX_CHARS)))
+        if text.trim().is_empty() {
+            return None;
+        }
+        let cut = js_slice(&text, 0.0, Some(BRIEF_MAX_CHARS));
+        let truncated = cut != text;
+        Some(Brief { file, text: cut, truncated })
     }
 
     /// What happens to a writing run's worktree once the delegate has ended. A delegate that finished has its
@@ -306,15 +388,23 @@ impl RunCommand<'_> {
                     check: None,
                     staged_files: staged.as_ref().map_or(Some(Vec::new()), |staged| staged.files.clone()),
                     worktree_error: staged.and_then(|staged| staged.error),
+                    brief: None,
                 },
             };
         }
         let Some(staged) = staged else {
             return FinishedWrite {
                 reason: delegate_reason.map(str::to_string),
-                report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: Some(Vec::new()), worktree_error: None },
+                report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: Some(Vec::new()), worktree_error: None, brief: None },
             };
         };
+        if staged.reason.as_deref() == Some(WORKTREE_GIT_TAMPERED) {
+            // The check would run in a worktree whose git is not the gateway's: it is not started.
+            return FinishedWrite {
+                reason: staged.reason,
+                report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: staged.files, worktree_error: staged.error, brief: None },
+            };
+        }
         let Some(check) = self.run_check(run, write, round) else {
             return FinishedWrite {
                 reason: Some("grant-expired".to_string()),
@@ -325,6 +415,7 @@ impl RunCommand<'_> {
                     check: None,
                     staged_files: staged.files,
                     worktree_error: staged.error,
+                    brief: None,
                 },
             };
         };
@@ -344,6 +435,7 @@ impl RunCommand<'_> {
                 check: Some(check.report),
                 staged_files: staged.files,
                 worktree_error: failure,
+                brief: None,
             },
         }
     }
@@ -354,12 +446,26 @@ impl RunCommand<'_> {
     /// leaves the worktree staged but unlisted, which the result says with `null` rather than an empty list that
     /// would read as a delegate that changed nothing.
     pub(crate) fn stage(&self, work_dir: &str, base: &str) -> Staged {
-        if let Err(message) = self.runtime.git.stage_all(work_dir) {
-            return Staged { files: Some(Vec::new()), reason: Some("stage-failed".to_string()), error: Some(message) };
+        // A worktree whose git the delegate changed, or that the gateway holds no record of, is not staged: git is
+        // not run in it, and the run is never retried. A tamper met by the git calls themselves is the same.
+        let failed = |message: String, reason: &str, files: Option<Vec<String>>| {
+            let reason = if message.contains(WORKTREE_GIT_TAMPERED) { WORKTREE_GIT_TAMPERED } else { reason };
+            Staged { files, reason: Some(reason.to_string()), error: Some(message) }
+        };
+        if let Err(message) = self.runtime.git.verify_worktree(work_dir) {
+            return Staged { files: Some(Vec::new()), reason: Some(WORKTREE_GIT_TAMPERED.to_string()), error: Some(message) };
         }
-        match self.runtime.git.staged_files(work_dir, Some(base)) {
+        if let Err(message) = self.runtime.git.stage_all(work_dir) {
+            return failed(message, "stage-failed", Some(Vec::new()));
+        }
+        let listed = self.runtime.git.staged_files(work_dir, Some(base));
+        // Checked again after the last git call, so a change made while git ran is not taken for a result.
+        if let Err(message) = self.runtime.git.verify_worktree(work_dir) {
+            return Staged { files: Some(Vec::new()), reason: Some(WORKTREE_GIT_TAMPERED.to_string()), error: Some(message) };
+        }
+        match listed {
             Ok(files) => Staged { files: Some(files), reason: None, error: None },
-            Err(message) => Staged { files: None, reason: Some("stage-list-failed".to_string()), error: Some(message) },
+            Err(message) => failed(message, "stage-list-failed", None),
         }
     }
 
@@ -377,7 +483,7 @@ impl RunCommand<'_> {
     /// reports its exit code; a check that cannot start has exit code 127 and the reason as its output.
     ///
     /// A staged check runs its stages in order and stops at the first that fails; each stage is held to the
-    /// time left when it starts, and keeps its own output in `check-output-<name>.txt`. `check-output.txt` is
+    /// time left of the one deadline the whole check shares (`time_limit_s` from when the check starts), and keeps its own output in `check-output-<name>.txt`. `check-output.txt` is
     /// the output of the stage that failed (the last stage's when all passed). A grant that lapses between
     /// two stages ends the check there, as `expired`.
     ///
@@ -398,15 +504,23 @@ impl RunCommand<'_> {
         let mut last = (0, String::new());
         let mut expired = false;
         let main_path = join(&[run.run_dir, "check-output.txt"]);
+        let started_ms = self.runtime.clock.now_ms();
         for (index, stage) in stages.iter().enumerate() {
-            let Some(timeout_ms) = self.check_time_left(run, write) else {
-                if index == 0 {
-                    return None;
+            let result = match self.check_time_left(run, write, started_ms) {
+                CheckTime::Left(timeout_ms) => self.run_stage(run, &stage.command, timeout_ms),
+                CheckTime::GrantSpent if index == 0 => return None,
+                CheckTime::GrantSpent => {
+                    expired = true;
+                    break;
                 }
-                expired = true;
-                break;
+                // The check's own time is spent: the stage is not started and fails as a timeout does.
+                CheckTime::LimitSpent => ProcessResult {
+                    stdout: String::new(),
+                    stderr: "the check's time limit was spent before this stage started\n".to_string(),
+                    exit_code: 124,
+                    timed_out: true,
+                },
             };
-            let result = self.run_stage(run, &stage.command, timeout_ms);
             let output = format!("{}{}", result.stdout, result.stderr);
             let prefix = round.map_or_else(|| "check-output".to_string(), |round| format!("check-output-r{round}"));
             let path = if staged { join(&[run.run_dir, &format!("{prefix}-{}.txt", stage.name)]) } else { main_path.clone() };
@@ -440,18 +554,22 @@ impl RunCommand<'_> {
         Some(CheckOutcome { report, output_error, expired })
     }
 
-    /// The time the next check command may take: the run's limit, held to the time left on its grant and
-    /// workflow, at least a second; `None` when none is left.
-    fn check_time_left(&self, run: &Delegated, write: &Writing) -> Option<u64> {
-        let mut timeout_ms = write.input.time_limit_s * 1000.0;
+    /// The time the next check command may take: what is left of the run's limit for the whole check since it
+    /// started at `started_ms`, held to the time left on its grant and workflow, at least a second.
+    fn check_time_left(&self, run: &Delegated, write: &Writing, started_ms: i64) -> CheckTime {
+        let now_ms = self.runtime.clock.now_ms();
+        let mut timeout_ms = write.input.time_limit_s * 1000.0 - (now_ms - started_ms) as f64;
         if let Some(ends_at) = run.ends_at_ms {
-            let left_ms = (ends_at - self.runtime.clock.now_ms()) as f64;
+            let left_ms = (ends_at - now_ms) as f64;
             if left_ms <= 0.0 {
-                return None;
+                return CheckTime::GrantSpent;
             }
             timeout_ms = timeout_ms.min(left_ms.max(1000.0));
         }
-        Some(timeout_ms as u64)
+        if timeout_ms < 1.0 {
+            return CheckTime::LimitSpent;
+        }
+        CheckTime::Left(timeout_ms as u64)
     }
 
     /// One check command in the worktree; a command that cannot start has exit code 127 and the reason as its output.

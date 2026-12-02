@@ -127,13 +127,17 @@ impl Check {
 }
 
 /// What a check that is a malformed list of stages is refused with.
-const CHECK_STAGES_SHAPE: &str = "a staged check is a non-empty list of {name, command} stages with distinct names of letters, digits, '-', '_' or '.'";
+const CHECK_STAGES_SHAPE: &str = "a staged check is a list of 1 to 16 {name, command} stages with distinct names (compared without regard to case) of 1 to 40 letters, digits, '-', '_' or '.'";
+
+/// The most stages one check may have, and the longest a stage's name may be (it names a file in the run directory).
+const MAX_CHECK_STAGES: usize = 16;
+const MAX_STAGE_NAME: usize = 40;
 
 /// Reads a check: a non-empty string, or a non-empty list of `{name, command}` stages.
 fn read_check(value: &Value) -> Result<Check, GatewayError> {
     match value {
         Value::Str(check) if !check.is_empty() => Ok(Check::Command(check.clone())),
-        Value::Arr(items) if items.is_empty() => Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE)),
+        Value::Arr(items) if items.is_empty() || items.len() > MAX_CHECK_STAGES => Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE)),
         Value::Arr(items) => {
             let mut stages: Vec<CheckStage> = Vec::new();
             for item in items {
@@ -144,8 +148,8 @@ fn read_check(value: &Value) -> Result<Check, GatewayError> {
                 let (Some(Value::Str(name)), Some(Value::Str(command))) = (stage.get("name"), stage.get("command")) else {
                     return Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE));
                 };
-                let plain = !name.is_empty() && name.chars().all(|letter| letter.is_ascii_alphanumeric() || matches!(letter, '-' | '_' | '.')) && !name.starts_with('.');
-                if !plain || command.is_empty() || stages.iter().any(|seen| seen.name == *name) {
+                let plain = !name.is_empty() && name.len() <= MAX_STAGE_NAME && name.chars().all(|letter| letter.is_ascii_alphanumeric() || matches!(letter, '-' | '_' | '.')) && !name.starts_with('.');
+                if !plain || command.is_empty() || stages.iter().any(|seen| seen.name.eq_ignore_ascii_case(name)) {
                     return Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE));
                 }
                 stages.push(CheckStage { name: name.clone(), command: command.clone() });
@@ -208,6 +212,9 @@ pub struct RunInput {
     /// against the levels the client model lists before anything starts, and passed to the client as it was
     /// asked: never rounded, mapped, dropped or changed, by a retry, a climb or a swap.
     pub effort: Option<String>,
+    /// `"public"` declares that the prompt holds only public material, which a read-only run with no repository may do
+    /// to reach the public-only (free) routes. It never overrules a repository: one that is not public refuses it.
+    pub data_scope: Option<String>,
     /// The members that sit last in the object the node runner holds, in order: an attempt on a candidate moves
     /// `provider` there, and a reservation adds `max_price_usd` there when the caller named none.
     pub tail: Vec<&'static str>,
@@ -292,6 +299,10 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
     let free_fallback = read_flag(raw.get("free_fallback"), "free_fallback")?;
     let client_pinned = read_flag(raw.get("client_pinned"), "client_pinned")?.or_else(|| addressed.is_some().then_some(true));
     let effort = read_optional_string(raw.get("effort"), "effort")?;
+    let data_scope = crate::policy::read_data_scope(raw.get("data_scope"))?;
+    if data_scope.is_some() && mode != RunMode::ReadOnly {
+        return Err(GatewayError::invalid_input("data_scope public is for read-only runs: a run that writes names its repository"));
+    }
     Ok(RunInput {
         workflow,
         client,
@@ -316,6 +327,7 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
         free_fallback,
         client_pinned,
         effort,
+        data_scope,
         tail: Vec::new(),
     })
 }
@@ -352,6 +364,7 @@ pub fn input_json(input: &RunInput) -> Value {
             optional("free_fallback", input.free_fallback.map(Value::Bool)),
             optional("client_pinned", input.client_pinned.map(Value::Bool)),
             optional("effort", input.effort.as_deref().map(Value::str)),
+            optional("data_scope", input.data_scope.as_deref().map(Value::str)),
         ]
         .into_iter()
         .flatten(),
@@ -468,22 +481,20 @@ pub const WRITE_RULE: &str = "Edit only files inside the working directory. Do n
 pub const CODEX_WRITE_RULE: &str =
     "Edit only files inside the working directory. When the change is done, commit it on the branch you are on with a Conventional Commits message. Never push.";
 
-/// A client that commits its own change: its rule says so, and the brief the
-/// repository keeps for it, when there is one, comes first.
+/// A client that commits its own change: its rule says so.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Worker {
-    pub brief: Option<String>,
-}
+pub struct Worker;
 
 /// The prompt the delegate receives: the caller's prompt, for a writing run
 /// the rule about where it edits, and the instruction that ends its answer
 /// with a SUMMARY line the gateway can cut to the summary's limit. A `worker`
-/// is a client that commits its own change: its rule says so, and the brief
-/// the repository keeps for it comes first, above the caller's prompt.
-pub fn wrapped_prompt(prompt: &str, summary_max_chars: f64, mode: RunMode, worker: Option<&Worker>) -> String {
+/// is a client that commits its own change: its rule says so. The `brief` the
+/// repository keeps for its writing runs, when there is one, comes first,
+/// above the caller's prompt; a read-only run never carries it.
+pub fn wrapped_prompt(prompt: &str, summary_max_chars: f64, mode: RunMode, worker: Option<&Worker>, brief: Option<&str>) -> String {
     let writing = mode == RunMode::Write;
     let rule = if writing { format!("\n\n{}", if worker.is_none() { WRITE_RULE } else { CODEX_WRITE_RULE }) } else { String::new() };
-    let brief = if writing { worker.and_then(|worker| worker.brief.as_deref()) } else { None };
+    let brief = if writing { brief } else { None };
     let body = match brief {
         None | Some("") => prompt.to_string(),
         Some(brief) => format!("{brief}\n\n---\n\n{prompt}"),
@@ -813,6 +824,11 @@ fn refusal_of(launch: &LaunchExit, error: Option<&ClientError>) -> Option<&'stat
     let said = said_by(launch, error);
     let status = error.and_then(|error| error.status);
     if is_model_unavailable(&said) {
+        return Some("model-unavailable");
+    }
+    // A provider that will not serve the model until billing is set up has refused the model, not the login. A refusal
+    // that also names a limit or a reset is a quota answer, and keeps the reset it named.
+    if (crate::health::PHRASES.iter().any(|(needle, _)| contains(&said, needle)) || status == Some(402.0) || launch.exit_code == 402) && !is_rate_limited(&said) {
         return Some("model-unavailable");
     }
     if is_rate_limited(&said) || status == Some(429.0) || launch.exit_code == 429 {

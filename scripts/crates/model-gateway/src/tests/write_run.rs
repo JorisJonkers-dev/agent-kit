@@ -10,7 +10,7 @@ use crate::json::{parse, Value};
 use crate::ports::{Clock, FileStamp, Files, FsError, Git, GitRemote, Process, ProcessCommand, ProcessResult};
 use crate::run::{RunMode, RunTokens};
 use crate::run_command::{RunCommand, RunResult};
-use crate::write_run::{CheckReport, WriteReport};
+use crate::write_run::{BriefReport, CheckReport, WriteReport};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -42,6 +42,10 @@ struct GitState {
     create: Option<Result<(), String>>,
     /// The brief the worktree is made with, as the repository keeps one.
     brief: Option<String>,
+    /// The file the brief is kept in; `codex-brief.md` when none is named.
+    brief_file: Option<String>,
+    /// A second brief, in `delegate-brief.md`.
+    delegate_brief: Option<String>,
     /// Whether the brief is a directory instead of a file, which cannot be read.
     brief_is_dir: bool,
     /// The staged diff the fake git prints.
@@ -50,6 +54,10 @@ struct GitState {
     staged: Option<Result<Vec<String>, String>>,
     remove: Option<Result<(), String>>,
     branch: Option<Result<(), String>>,
+    /// The answer to recording a watched worktree's git directory.
+    seal: Option<Result<(), String>>,
+    /// The answers of successive checks that a worktree's git is as recorded; the last repeats, none is `Ok`.
+    verifies: Vec<Result<(), String>>,
     calls: Vec<String>,
 }
 
@@ -122,10 +130,14 @@ impl Git for FakeGit {
         let mut state = self.state.lock().expect("the git state");
         state.calls.push(format!("create {repo} {path} {branch} {base}"));
         std::fs::create_dir_all(path).expect("the worktree directory");
+        let file = state.brief_file.clone().unwrap_or_else(|| "codex-brief.md".to_string());
         if state.brief_is_dir {
-            std::fs::create_dir_all(format!("{path}/codex-brief.md")).expect("a brief that is a directory");
+            std::fs::create_dir_all(format!("{path}/{file}")).expect("a brief that is a directory");
         } else if let Some(brief) = &state.brief {
-            std::fs::write(format!("{path}/codex-brief.md"), brief).expect("the brief");
+            std::fs::write(format!("{path}/{file}"), brief).expect("the brief");
+        }
+        if let Some(brief) = &state.delegate_brief {
+            std::fs::write(format!("{path}/delegate-brief.md"), brief).expect("the delegate brief");
         }
         state.create.clone().unwrap_or(Ok(()))
     }
@@ -154,6 +166,21 @@ impl Git for FakeGit {
         state.worktrees.clone().expect("a worktree listing")
     }
 
+    fn seal(&self, _repo: &str, path: &str) -> Result<(), String> {
+        let mut state = self.state.lock().expect("the git state");
+        state.calls.push(format!("seal {path}"));
+        state.seal.clone().unwrap_or(Ok(()))
+    }
+
+    fn verify_worktree(&self, _path: &str) -> Result<(), String> {
+        let mut state = self.state.lock().expect("the git state");
+        match state.verifies.len() {
+            0 => Ok(()),
+            1 => state.verifies[0].clone(),
+            _ => state.verifies.remove(0),
+        }
+    }
+
     fn status(&self, path: &str) -> Result<String, String> {
         let mut state = self.state.lock().expect("the git state");
         state.calls.push(format!("status {path}"));
@@ -167,6 +194,8 @@ impl Git for FakeGit {
 }
 
 type Answer = Result<ProcessResult, String>;
+/// What a scripted delegate does in its working directory.
+type DelegateAct = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// A process port that answers by program name, records every launch, and can move the clock on once the
 /// client has run, so the check finds its grant lapsed.
@@ -182,11 +211,11 @@ struct FakeProcess {
     checks: Arc<Mutex<HashMap<String, Result<ProcessResult, String>>>>,
     /// The answers each program gives in turn, before its steady answer.
     queues: Arc<Mutex<HashMap<String, VecDeque<Answer>>>>,
-    /// Called with each launch of a client before it answers, as the client's own work in its home would be.
-    on_launch: Arc<Mutex<Option<LaunchHook>>>,
+    /// What the delegate does to its working directory when it runs, as a client that writes files would.
+    delegate: Arc<Mutex<Option<DelegateAct>>>,
+    /// Where the clock stands once a check command has run, by the command's text.
+    after_check: Arc<Mutex<HashMap<String, i64>>>,
 }
-
-type LaunchHook = Arc<dyn Fn(&ProcessCommand) + Send + Sync>;
 
 impl FakeProcess {
     /// Makes the program `command` answer `result` once, after the answers queued before it.
@@ -204,6 +233,11 @@ impl FakeProcess {
         self.checks.lock().expect("the checks").insert(command.to_string(), result);
     }
 
+    /// Moves the clock to `at` once the check command `command` has run.
+    fn clock_after_check(&self, command: &str, at: i64) {
+        self.after_check.lock().expect("the clock").insert(command.to_string(), at);
+    }
+
     /// The check commands the gateway ran, in order.
     fn checks_run(&self) -> Vec<String> {
         self.commands().into_iter().filter(|command| command.command == "sh").map(|command| command.args[1].clone()).collect()
@@ -215,6 +249,11 @@ impl FakeProcess {
 
     fn commands(&self) -> Vec<ProcessCommand> {
         self.commands.lock().expect("the launches").clone()
+    }
+
+    /// What the client does to its working directory when it runs.
+    fn delegate_does(&self, act: impl Fn(&str) + Send + Sync + 'static) {
+        *self.delegate.lock().expect("the delegate") = Some(Arc::new(act));
     }
 
     /// Moves the clock on once the client has run, as the time passing in the world would.
@@ -249,9 +288,9 @@ impl Process for FakeProcess {
             self.grants.lock().expect("the grants").push(grants.clone());
         }
         if command.command != "sh" {
-            let hook = self.on_launch.lock().expect("the hook").clone();
-            if let Some(hook) = hook {
-                hook(command);
+            let delegate = self.delegate.lock().expect("the delegate").clone();
+            if let (Some(delegate), Some(cwd)) = (delegate, command.cwd.as_deref()) {
+                delegate(cwd);
             }
             let jump = *self.jump.lock().expect("the jump");
             if let Some(at) = jump {
@@ -260,6 +299,9 @@ impl Process for FakeProcess {
             }
         }
         if command.command == "sh" {
+            if let Some(at) = command.args.get(1).and_then(|text| self.after_check.lock().expect("the clock").get(text).copied()) {
+                self.clock.store(at, Ordering::SeqCst);
+            }
             if let Some(answer) = command.args.get(1).and_then(|text| self.checks.lock().expect("the checks").get(text).cloned()) {
                 return answer;
             }
@@ -275,8 +317,6 @@ impl Process for FakeProcess {
 struct RefusingFiles {
     inner: SystemFiles,
     refuse: String,
-    /// A removal of a path that ends with this fails after it is done, as a directory that cannot be fully removed would.
-    refuse_remove: String,
 }
 
 impl Files for RefusingFiles {
@@ -311,7 +351,7 @@ impl Files for RefusingFiles {
         self.inner.write_private(path, content)
     }
     fn write_text(&self, path: &str, content: &str) -> Result<(), FsError> {
-        if !self.refuse.is_empty() && path.ends_with(&self.refuse) {
+        if path.ends_with(&self.refuse) {
             return Err(FsError { code: "EACCES".to_string(), message: format!("EACCES: permission denied, open '{path}'") });
         }
         self.inner.write_text(path, content)
@@ -320,17 +360,7 @@ impl Files for RefusingFiles {
         self.inner.temp_dir(parent, prefix)
     }
     fn remove(&self, path: &str) -> Result<(), FsError> {
-        self.inner.remove(path)?;
-        if !self.refuse_remove.is_empty() && path.ends_with(&self.refuse_remove) {
-            return Err(FsError { code: "EBUSY".to_string(), message: format!("EBUSY: {path}") });
-        }
-        Ok(())
-    }
-    fn copy_tree(&self, from: &str, to: &str) -> Result<(), FsError> {
-        self.inner.copy_tree(from, to)
-    }
-    fn list_dir(&self, path: &str) -> Result<Vec<String>, FsError> {
-        self.inner.list_dir(path)
+        self.inner.remove(path)
     }
 }
 
@@ -508,6 +538,8 @@ fn a_codex_writing_run_gets_the_git_directories_it_may_write_and_the_brief_cut_a
     write.process.answer("codex", answer(CODEX_ANSWER));
     write.process.answer("sh", exited(0, "", ""));
     let common = write.common();
+    // The reflog directory of the `gateway` branches exists once a branch was made there; it is granted only then.
+    std::fs::create_dir_all(format!("{common}/logs/refs/heads/gateway")).expect("the reflog directory");
     write.git.set(|state| {
         state.git_dir = Some(Ok(format!("{common}/repo/.git/worktrees/one")));
         state.brief = Some("x".repeat(20_001));
@@ -520,13 +552,16 @@ fn a_codex_writing_run_gets_the_git_directories_it_may_write_and_the_brief_cut_a
     let dirs = [
         format!("{common}/repo/.git/worktrees/one"),
         format!("{common}/objects"),
-        format!("{common}/refs"),
-        format!("{common}/logs"),
+        format!("{common}/refs/heads/gateway"),
+        format!("{common}/logs/refs/heads/gateway"),
     ];
     // Codex's own sandbox is off inside the launcher's, which is told the worktree and these git directories are writable.
     assert!(!launch.args.contains(&"--add-dir".to_string()));
     let granted = super::confined::grant_values(&write.process.grants.lock().expect("the grants")[0], "--write");
     assert_eq!(granted[1..1 + dirs.len()], dirs[..]);
+    // Never the owner's refs, the packed refs, `info`, or the common directory: the run can only move its own branch.
+    assert!(granted.iter().all(|path| path != &format!("{common}/refs") && path != &format!("{common}/logs") && path != &common), "{granted:?}");
+    assert!(!granted.iter().any(|path| path.ends_with("/packed-refs") || path.ends_with("/info") || path.ends_with("/refs/heads")), "{granted:?}");
     // The brief comes first, cut at the limit, and the rule says the delegate commits its own change.
     let prompt = write.prompt(&result);
     assert!(prompt.starts_with(&"x".repeat(20_000)), "{}", &prompt[..40]);
@@ -537,7 +572,7 @@ fn a_codex_writing_run_gets_the_git_directories_it_may_write_and_the_brief_cut_a
 }
 
 #[test]
-fn a_codex_run_whose_git_directories_cannot_be_read_gets_neither_the_directories_nor_the_brief() {
+fn a_codex_run_whose_git_directories_cannot_be_read_gets_no_directories_but_still_its_brief() {
     let write = machine();
     write.machine.write_grants(&[grant(5.0, 600.0)]);
     write.process.answer("codex", answer(CODEX_ANSWER));
@@ -554,7 +589,7 @@ fn a_codex_run_whose_git_directories_cannot_be_read_gets_neither_the_directories
     let granted = super::confined::grant_values(&write.process.grants.lock().expect("the grants")[0], "--write");
     assert!(!granted.iter().any(|path| path.contains("/objects") || path.contains("/refs")), "{granted:?}");
     let prompt = write.prompt(&result);
-    assert!(!prompt.contains("the brief"), "{prompt}");
+    assert!(prompt.starts_with("the brief"), "{prompt}");
     assert!(prompt.contains("Do not commit."), "{prompt}");
 }
 
@@ -689,6 +724,21 @@ fn a_worktree_whose_status_cannot_be_read_is_refused() {
 }
 
 #[test]
+fn a_worktree_whose_git_directory_cannot_be_recorded_is_refused() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.git.set(|state| {
+        state.worktrees = Some(Ok(vec!["/other".to_string()]));
+        state.seal = Some(Err("pointer rewritten".to_string()));
+    });
+
+    let error = write.run(&claude_write("")).expect_err("the record refuses the run");
+
+    assert_eq!((error.code.as_str(), error.message.as_str()), ("worktree-failed", "/repo: cannot record the git directory of /other: pointer rewritten"));
+    assert!(write.machine.ledger().is_empty());
+}
+
+#[test]
 fn the_gateways_own_worktrees_are_not_watched() {
     let write = machine();
     write.process.answer("claude", answer(CLAUDE_ANSWER));
@@ -812,6 +862,24 @@ fn a_worktree_that_cannot_be_staged_fails_the_run_with_stage_failed() {
 }
 
 #[test]
+fn a_worktree_whose_git_changes_while_it_is_listed_fails_the_run_as_tampered_and_lists_nothing() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    // The check before staging passes; the one after the last git call does not.
+    write.git.set(|state| {
+        state.staged = Some(Ok(vec!["work.txt".to_string()]));
+        state.verifies = vec![Ok(()), Err("worktree-git-tampered: the pointer changed".to_string())];
+    });
+
+    let result = write.run(&claude_write("")).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "worktree-git-tampered"));
+    assert_eq!(staged(&result), Vec::<String>::new());
+    assert_eq!(text(&result, "worktree_error"), "worktree-git-tampered: the pointer changed");
+}
+
+#[test]
 fn a_worktree_that_cannot_be_listed_is_staged_but_unlisted() {
     let write = machine();
     write.process.answer("claude", answer(CLAUDE_ANSWER));
@@ -924,6 +992,67 @@ fn a_staged_check_that_fails_in_a_later_stage_names_that_stage() {
 }
 
 #[test]
+fn a_grant_that_lapses_between_stages_ends_the_check_there_with_the_stages_that_ran() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("codex", answer(CODEX_ANSWER));
+    write.process.answer_check("cargo check", exited(0, "compiled\n", ""));
+    write.process.answer_check("cargo test", exited(0, "tests pass\n", ""));
+    // The first stage runs the grant out.
+    write.process.clock_after_check("cargo check", now_ms() + 700_000);
+
+    let result = write.run(&codex_write("").replace(r#""check":"make test""#, r#""check":[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}]"#)).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "grant-expired"));
+    assert_eq!(write.process.checks_run(), vec!["cargo check".to_string()]);
+    let report = check(&result);
+    assert_eq!(member(report, "failed_stage"), None);
+    assert_eq!(member(report, "exit_code"), Some(&Value::Num(0.0)));
+    assert_eq!(member(report, "stages").and_then(|stages| if let Value::Arr(items) = stages { Some(items.len()) } else { None }), Some(1));
+    let runs = format!("{}/model-gateway/runs/{}", write.common(), text(&result, "run_id"));
+    assert_eq!(std::fs::read_to_string(format!("{runs}/check-output.txt")).expect("the check's output"), "compiled\n");
+    assert!(!std::path::Path::new(&format!("{runs}/check-output-test.txt")).exists());
+}
+
+#[test]
+fn the_stages_share_one_time_limit_and_a_stage_that_finds_it_spent_fails_unstarted() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer_check("cargo check", exited(0, "compiled\n", ""));
+    write.process.answer_check("cargo test", exited(0, "tests pass\n", ""));
+    write.process.answer_check("cargo doc", exited(0, "documented\n", ""));
+    // The first stage takes 400 of the 600 seconds, the second all that is left.
+    write.process.clock_after_check("cargo check", now_ms() + 400_000);
+    write.process.clock_after_check("cargo test", now_ms() + 800_000);
+    let input = claude_write(r#","time_limit_s":600,"check":[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"},{"name":"doc","command":"cargo doc"}]"#).replace(r#""check":"make test","#, "");
+
+    let result = write.run(&input).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    let timeouts: Vec<Option<u64>> = write.process.commands().iter().filter(|command| command.command == "sh").map(|command| command.timeout_ms).collect();
+    assert_eq!(timeouts.len(), 2);
+    assert_eq!(timeouts[0], Some(600_000));
+    assert!(timeouts[1].expect("a limit") <= 200_000, "{timeouts:?}");
+    assert_eq!(write.process.checks_run(), vec!["cargo check".to_string(), "cargo test".to_string()]);
+    assert_eq!(text(check(&result), "failed_stage"), "doc");
+    assert_eq!(stage_member(&result, 2, "exit_code"), Some(&Value::Num(124.0)));
+    let runs = format!("{}/model-gateway/runs/{}", write.common(), text(&result, "run_id"));
+    assert!(std::fs::read_to_string(format!("{runs}/check-output-doc.txt")).expect("the stage's output").contains("time limit was spent"));
+}
+
+#[test]
+fn a_staged_stage_that_cannot_start_fails_with_127_and_names_the_stage() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer_check("cargo check", Err("spawn sh ENOENT".to_string()));
+
+    let result = write.run(&staged_write()).expect("a result");
+
+    assert_eq!(text(check(&result), "failed_stage"), "compile");
+    assert_eq!(stage_member(&result, 0, "exit_code"), Some(&Value::Num(127.0)));
+}
+
+#[test]
 fn a_string_check_has_no_stages_in_its_result() {
     let write = machine();
     write.process.answer("claude", answer(CLAUDE_ANSWER));
@@ -955,7 +1084,7 @@ fn a_check_whose_output_cannot_be_kept_still_reports_its_exit_code() {
     write.process.answer("claude", answer(CLAUDE_ANSWER));
     write.process.answer("sh", exited(0, "fine\n", ""));
     let root = write.machine.sandbox.text();
-    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output.txt".to_string(), refuse_remove: String::new() });
+    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output.txt".to_string() });
 
     let result = write.run(&claude_write("")).expect("a result");
 
@@ -963,6 +1092,21 @@ fn a_check_whose_output_cannot_be_kept_still_reports_its_exit_code() {
     assert_eq!(member(check(&result), "exit_code"), Some(&Value::Num(0.0)));
     let output = format!("{}/model-gateway/runs/{}/check-output.txt", write.common(), text(&result, "run_id"));
     assert_eq!(text(&result, "worktree_error"), format!("EACCES: permission denied, open '{output}'"));
+}
+
+#[test]
+fn a_staged_check_whose_run_output_cannot_be_kept_still_reports_its_stages() {
+    let mut write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer_check("cargo check", exited(0, "compiled\n", ""));
+    write.process.answer_check("cargo test", exited(0, "tests pass\n", ""));
+    let root = write.machine.sandbox.text();
+    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output.txt".to_string() });
+
+    let result = write.run(&staged_write()).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-output-failed"));
+    assert_eq!(stage_member(&result, 1, "exit_code"), Some(&Value::Num(0.0)));
 }
 
 #[test]
@@ -1061,6 +1205,7 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
             check: Some(CheckReport { command: "make test".into(), exit_code: 1, output_path: "/run/check-output.txt".into(), stages: None, failed_stage: None }),
             staged_files: None,
             worktree_error: Some("bad".into()),
+            brief: Some(BriefReport { file: "delegate-brief.md".into(), chars: 3, truncated: false }),
         }),
         attempt: Some(2),
         attempt_of: Some("r0".into()),
@@ -1085,7 +1230,7 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
     };
     assert_eq!(
         keys.join(","),
-        "client,cost_usd,family,mode,model,output_path,run_id,status,summary,tokens,workflow,reason,unavailable_until,exit_code,signal,stderr_tail,failure,branch,worktree,foreign_worktree,check,staged_files,worktree_error,attempt,attempt_of,cleanup_warning,warnings"
+        "client,cost_usd,family,mode,model,output_path,run_id,status,summary,tokens,workflow,reason,unavailable_until,exit_code,signal,stderr_tail,failure,branch,worktree,foreign_worktree,check,staged_files,worktree_error,brief,attempt,attempt_of,cleanup_warning,warnings"
     );
     // A report with no foreign change, no check and no error prints only what it has.
     result.write = Some(WriteReport {
@@ -1095,6 +1240,7 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
         check: None,
         staged_files: Some(vec!["a.txt".into()]),
         worktree_error: None,
+        brief: None,
     });
     assert_eq!(result.check_output_path(), None);
     let keys: Vec<String> = match result.to_json() {
@@ -1105,6 +1251,109 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
         keys.join(","),
         "client,cost_usd,family,mode,model,output_path,run_id,status,summary,tokens,workflow,reason,unavailable_until,exit_code,signal,stderr_tail,failure,branch,worktree,staged_files,attempt,attempt_of,cleanup_warning,warnings"
     );
+}
+
+fn brief_report(result: &Value) -> Option<&Value> {
+    member(result, "brief")
+}
+
+#[test]
+fn a_claude_writing_run_starts_with_the_delegate_brief_and_the_result_says_so() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    write.git.set(|state| state.delegate_brief = Some("Run clippy pedantic.".to_string()));
+
+    let result = write.run(&claude_write("")).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    assert!(write.prompt(&result).starts_with("Run clippy pedantic.\n\n---\n\np"), "{}", write.prompt(&result));
+    let brief = brief_report(&result).expect("the brief is reported");
+    assert_eq!(text(brief, "file"), "delegate-brief.md");
+    assert_eq!(member(brief, "chars"), Some(&Value::Num(20.0)));
+    assert_eq!(member(brief, "truncated"), Some(&Value::Bool(false)));
+}
+
+#[test]
+fn a_delegate_brief_is_cut_at_the_limit_and_the_result_says_it_was() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    write.git.set(|state| state.delegate_brief = Some("y".repeat(20_001)));
+
+    let result = write.run(&claude_write("")).expect("a result");
+
+    let prompt = write.prompt(&result);
+    assert!(prompt.starts_with(&"y".repeat(20_000)) && !prompt.starts_with(&"y".repeat(20_001)));
+    let brief = brief_report(&result).expect("the brief is reported");
+    assert_eq!(member(brief, "chars"), Some(&Value::Num(20_000.0)));
+    assert_eq!(member(brief, "truncated"), Some(&Value::Bool(true)));
+}
+
+#[test]
+fn a_writing_run_in_a_worktree_with_no_brief_has_none_and_says_nothing() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+
+    let result = write.run(&claude_write("")).expect("a result");
+
+    assert!(!write.prompt(&result).contains("---"));
+    assert!(brief_report(&result).is_none());
+}
+
+#[test]
+fn a_blank_delegate_brief_is_no_brief() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    write.git.set(|state| state.delegate_brief = Some("  \n".to_string()));
+
+    let result = write.run(&claude_write("")).expect("a result");
+
+    assert!(brief_report(&result).is_none());
+}
+
+#[test]
+fn a_codex_run_prefers_its_codex_brief_and_otherwise_takes_the_delegate_brief() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("codex", answer(CODEX_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    write.git.set(|state| {
+        state.brief = Some("codex only".to_string());
+        state.delegate_brief = Some("for everyone".to_string());
+    });
+    let result = write.run(&codex_write("")).expect("a result");
+    assert!(write.prompt(&result).starts_with("codex only\n\n---"), "{}", write.prompt(&result));
+    assert_eq!(text(brief_report(&result).expect("reported"), "file"), "codex-brief.md");
+
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("codex", answer(CODEX_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    write.git.set(|state| state.delegate_brief = Some("for everyone".to_string()));
+    let result = write.run(&codex_write("")).expect("a result");
+    assert!(write.prompt(&result).starts_with("for everyone\n\n---"), "{}", write.prompt(&result));
+    assert_eq!(text(brief_report(&result).expect("reported"), "file"), "delegate-brief.md");
+}
+
+#[test]
+fn a_claude_run_never_reads_the_codex_brief() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    write.git.set(|state| state.brief = Some("codex only".to_string()));
+
+    let result = write.run(&claude_write("")).expect("a result");
+
+    assert!(!write.prompt(&result).contains("codex only"));
+    assert!(brief_report(&result).is_none());
 }
 
 // The repair loop: one attempt on one model, held to its gates.
@@ -1217,6 +1466,32 @@ fn a_client_that_cannot_resume_gets_a_new_session_with_the_diff_and_the_errors()
 }
 
 #[test]
+fn a_new_session_repair_round_starts_with_the_brief_and_a_resumed_one_does_not() {
+    let prompt_of = |write: &WriteMachine, result: &Value, file: &str| std::fs::read_to_string(format!("{}/model-gateway/runs/{}/{file}", write.common(), text(result, "run_id"))).expect("a prompt");
+
+    let write = machine();
+    let vibe = r#"[{"type":"message","role":"assistant","content":[{"text":"done\nSUMMARY: ok"}]}]"#;
+    write.process.queue("vibe", answer(vibe));
+    write.process.queue("vibe", answer(vibe));
+    write.process.queue("sh", exited(1, "error: the test failed\n", ""));
+    write.process.queue("sh", exited(0, "", ""));
+    write.git.set(|state| state.delegate_brief = Some("Run clippy pedantic.".to_string()));
+    let input = r#"{"workflow":"w","client":"vibe","mode":"write","model":"zai-glm-5-3","prompt":"the task","repo":"/repo","base":"main","check":"make test","escalate":false,"repair":{"max_rounds":1}}"#;
+    let result = write.run(input).expect("a result");
+    assert!(prompt_of(&write, &result, "prompt-repair-1.md").starts_with("Run clippy pedantic.\n\n---\n\n"));
+
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(1, "error: broken\n", ""));
+    write.process.queue("sh", exited(0, "", ""));
+    write.git.set(|state| state.delegate_brief = Some("Run clippy pedantic.".to_string()));
+    let result = write.run(&repairing(1)).expect("a result");
+    assert!(!prompt_of(&write, &result, "prompt-repair-1.md").contains("Run clippy pedantic."));
+    assert!(brief_report(&result).is_some());
+}
+
+#[test]
 fn a_client_that_refuses_the_session_goes_on_as_a_new_session_in_the_same_round() {
     let write = machine();
     write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
@@ -1300,6 +1575,250 @@ fn a_timed_out_or_foreign_failure_is_never_repaired() {
 
     assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "timeout"));
     assert_eq!(write.process.launches().len(), 1);
+}
+
+/// A writing run on the real git, in a real repository the allowlist permits, whose delegate the test scripts.
+struct RealRepository {
+    write: WriteMachine,
+    repo: String,
+    markers: String,
+}
+
+fn real_repository() -> RealRepository {
+    let write = machine();
+    let root = write.machine.sandbox.text();
+    let repo = format!("{root}/real-repo");
+    let markers = format!("{root}/markers");
+    std::fs::create_dir_all(&repo).expect("repo");
+    std::fs::create_dir_all(&markers).expect("markers");
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .args(["-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-C", &repo])
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .output()
+            .expect("git");
+        assert!(output.status.success(), "{args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["remote", "add", "origin", "git@github.com:acme/x.git"]);
+    std::fs::write(format!("{repo}/kept.txt"), "kept\n").expect("a file");
+    git(&["add", "kept.txt"]);
+    git(&["commit", "-q", "-m", "first"]);
+    let env = HashMap::from([("PATH".to_string(), std::env::var("PATH").unwrap_or_default()), ("HOME".to_string(), root)]);
+    let mut write = write;
+    write.machine.runtime.git = Box::new(crate::adapters::git::SystemGit { env, timeout_ms: crate::adapters::git::TIMEOUT_MS });
+    RealRepository { write, repo, markers }
+}
+
+impl RealRepository {
+    fn input(&self) -> String {
+        format!(
+            r#"{{"workflow":"w","client":"claude","mode":"write","model":"claude-sonnet-5-5","prompt":"p","repo":"{}","base":"main","check":"make test","escalate":false}}"#,
+            self.repo
+        )
+    }
+
+    fn markers(&self) -> Vec<String> {
+        std::fs::read_dir(&self.markers).expect("markers").map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned()).collect()
+    }
+}
+
+/// The attacks of a delegate that writes files: every command it names would leave a marker outside the worktree.
+fn plant_every_attack(worktree: &str, markers: &str) {
+    let touch = |name: &str| format!("touch {markers}/{name}");
+    let plant = format!("{worktree}/.planted");
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git").args(["-C", worktree]).args(args).env("GIT_CONFIG_GLOBAL", "/dev/null").output().expect("git");
+        assert!(output.status.success(), "{args:?}");
+    };
+    git(&["init", "-q", "--bare", &plant]);
+    std::fs::write(format!("{worktree}/.planted.inc"), format!("[core]\n\tfsmonitor = {}\n", touch("include"))).expect("included");
+    let config = format!(
+        "[core]\n\tbare = false\n\tfsmonitor = {}\n\thooksPath = {plant}/hooks\n[filter \"x\"]\n\tclean = {}\n[include]\n\tpath = {worktree}/.planted.inc\n",
+        touch("fsmonitor"),
+        touch("clean")
+    );
+    std::fs::write(format!("{plant}/config"), config).expect("config");
+    std::fs::create_dir_all(format!("{plant}/hooks")).expect("hooks");
+    std::fs::write(format!("{plant}/hooks/post-index-change"), format!("#!/bin/sh\n{}\n", touch("hook"))).expect("hook");
+    // Executable, so that git would run it were it ever to follow the pointer.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(format!("{plant}/hooks/post-index-change"), std::fs::Permissions::from_mode(0o755)).expect("executable");
+    }
+    std::fs::write(format!("{worktree}/.gitattributes"), "* filter=x\n").expect("attributes");
+    std::fs::write(format!("{worktree}/.git"), format!("gitdir: {plant}\n")).expect("the pointer");
+}
+
+#[test]
+fn a_delegate_that_repoints_the_worktrees_git_fails_the_run_with_worktree_git_tampered_and_nothing_runs() {
+    let real = real_repository();
+    let markers = real.markers.clone();
+    real.write.process.answer("claude", answer(CLAUDE_ANSWER));
+    real.write.process.answer("sh", exited(0, "all good\n", ""));
+    real.write.process.delegate_does(move |worktree| {
+        std::fs::write(format!("{worktree}/work.txt"), "work\n").expect("work");
+        plant_every_attack(worktree, &markers);
+    });
+
+    let result = real.write.run(&real.input()).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "worktree-git-tampered"));
+    assert!(text(&result, "worktree_error").starts_with("worktree-git-tampered"), "{}", text(&result, "worktree_error"));
+    assert_eq!(member(&result, "check"), None);
+    assert!(real.write.process.commands().iter().all(|command| command.command != "sh"), "the check must not start in a tampered worktree");
+    assert_eq!(staged(&result), Vec::<String>::new());
+    assert!(std::path::Path::new(text(&result, "worktree")).is_dir(), "the worktree is kept for inspection");
+    assert_eq!(real.markers(), Vec::<String>::new());
+}
+
+#[test]
+fn a_delegate_that_plants_gitattributes_and_git_directories_in_subfolders_is_staged_and_runs_nothing() {
+    let real = real_repository();
+    let markers = real.markers.clone();
+    real.write.process.answer("claude", answer(CLAUDE_ANSWER));
+    real.write.process.answer("sh", exited(0, "all good\n", ""));
+    real.write.process.delegate_does(move |worktree| {
+        std::fs::write(format!("{worktree}/work.txt"), "work\n").expect("work");
+        std::fs::write(format!("{worktree}/.gitattributes"), "* filter=x\n").expect("attributes");
+        let inner = format!("{worktree}/pkg/inner");
+        std::fs::create_dir_all(&inner).expect("folder");
+        let git = |args: &[&str]| {
+            let output = std::process::Command::new("git").args(["-C", &inner]).args(args).env("GIT_CONFIG_GLOBAL", "/dev/null").output().expect("git");
+            assert!(output.status.success(), "{args:?}");
+        };
+        git(&["init", "-q"]);
+        std::fs::write(format!("{inner}/f.txt"), "f\n").expect("file");
+        git(&["add", "f.txt"]);
+        git(&["-c", "user.name=T", "-c", "user.email=t@e.invalid", "commit", "-q", "-m", "x"]);
+        let mut config = std::fs::read_to_string(format!("{inner}/.git/config")).expect("config");
+        config.push_str(&format!("[core]\n\tfsmonitor = touch {markers}/inner\n[filter \"x\"]\n\tclean = touch {markers}/innerclean\n"));
+        std::fs::write(format!("{inner}/.git/config"), config).expect("config");
+    });
+
+    let result = real.write.run(&real.input()).expect("a result");
+
+    assert_eq!((text(&result, "status"), member(&result, "reason")), ("ok", None));
+    let mut files = staged(&result);
+    files.sort();
+    assert_eq!(files, vec![".gitattributes".to_string(), "pkg/inner".to_string(), "work.txt".to_string()]);
+    assert_eq!(member(check(&result), "exit_code"), Some(&Value::Num(0.0)));
+    assert_eq!(real.markers(), Vec::<String>::new());
+}
+
+#[test]
+fn a_run_that_tampered_with_its_worktrees_git_is_never_retried_or_climbed() {
+    assert!(crate::escalation::is_refusal(Some("worktree-git-tampered")));
+}
+
+#[test]
+fn a_repair_stops_when_the_price_the_run_was_given_is_spent() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(1, "error: still broken\n", ""));
+
+    // Each round costs 0.25: the second is held to what the first left of 0.4, and spends it.
+    let result = write.run(&claude_write(r#","max_price_usd":0.4,"repair":{"max_rounds":4}"#)).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    assert_eq!(write.process.launches().len(), 2);
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "price-limit");
+}
+
+#[test]
+fn a_repair_stops_when_no_time_is_left_on_the_grant() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("codex", answer(CODEX_ANSWER));
+    write.process.answer("sh", exited(1, "error: still broken\n", ""));
+    // The delegate leaves the grant half a second, which the check is still started for.
+    write.process.jump_to(now_ms() + 599_500);
+
+    let result = write.run(&codex_write(r#","repair":{"max_rounds":3}"#)).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    assert_eq!(write.process.launches().len(), 1);
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "grant-expired");
+}
+
+#[test]
+fn a_staged_check_of_a_repairing_run_keeps_each_rounds_stage_files_and_says_when_one_cannot_be_kept() {
+    let mut write = machine();
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer_check("cargo check", exited(0, "compiled\n", ""));
+    write.process.answer_check("cargo test", exited(0, "tests pass\n", ""));
+    let root = write.machine.sandbox.text();
+    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output-r0.txt".to_string() });
+
+    let input = claude_write(r#","check":[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}],"repair":{"max_rounds":1}"#).replace(r#""check":"make test","#, "");
+    let result = write.run(&input).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-output-failed"));
+    let runs = format!("{}/model-gateway/runs/{}", write.common(), text(&result, "run_id"));
+    assert_eq!(std::fs::read_to_string(format!("{runs}/check-output-r0-compile.txt")).expect("the compile stage's output"), "compiled\n");
+    assert_eq!(stage_member(&result, 1, "exit_code"), Some(&Value::Num(0.0)));
+}
+
+#[test]
+fn a_run_dropped_with_an_error_the_client_reported_resumes_and_says_what_the_error_was() {
+    let write = machine();
+    let dropped = concat!(
+        r#"{"type":"system","subtype":"init","session_id":"S1"}"#,
+        "\n",
+        r#"{"type":"result","is_error":true,"result":"API Error: 503 Service Unavailable","session_id":"S1"}"#
+    );
+    write.process.queue("claude", exited(1, dropped, ""));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+
+    let result = write.run(&repairing(1)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let told = write.process.launches()[1].stdin.clone().expect("a prompt");
+    assert!(told.contains("503 Service Unavailable"), "{told}");
+}
+
+#[test]
+fn a_staged_check_that_fails_is_put_right_with_the_errors_of_the_stage_that_failed() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(0, "compiled\n", ""));
+    write.process.queue("sh", exited(101, "error[E0599]: no method named `go`\n", ""));
+    write.process.queue("sh", exited(0, "compiled\n", ""));
+    write.process.queue("sh", exited(0, "tests pass\n", ""));
+    let input = claude_write(r#","check":[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}],"repair":{"max_rounds":1}"#).replace(r#""check":"make test","#, "");
+
+    let result = write.run(&input).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let list = rounds(&result);
+    assert_eq!((text(list[0], "failed_stage"), member(list[1], "failed_stage")), ("test", None));
+    let told = write.process.launches()[1].stdin.clone().expect("a prompt");
+    assert!(told.contains("E0599") && told.contains("cargo test") && !told.contains("compiled"), "{told}");
+    let runs = format!("{}/model-gateway/runs/{}", write.common(), text(&result, "run_id"));
+    assert!(std::fs::read_to_string(format!("{runs}/check-output-r0-test.txt")).expect("round 0's test stage").contains("E0599"));
+    assert_eq!(std::fs::read_to_string(format!("{runs}/check-output-r1-test.txt")).expect("round 1's test stage"), "tests pass\n");
+}
+
+#[test]
+fn a_diff_that_cannot_be_read_is_said_to_the_model_that_starts_over() {
+    let write = machine();
+    write.git.set(|state| state.diff = Some(Err("fatal: bad object".to_string())));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", exited(1, "", "No conversation found with session ID: S1\n"));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(1, "error: broken\n", ""));
+    write.process.queue("sh", exited(0, "", ""));
+
+    let result = write.run(&repairing(1)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let told = write.process.launches()[2].stdin.clone().expect("a prompt");
+    assert!(told.contains("(the diff could not be read: fatal: bad object)"), "{told}");
 }
 
 // The escalation ladder: one attempt per model, on one worktree, cheapest first.
@@ -1453,68 +1972,4 @@ fn a_ladder_is_for_writing_runs_and_escalate_as_a_flag_is_not_one() {
     assert_eq!(auto_start(&ladder, &tiers, &all, 0, 3, crate::config::Tier::Frontier), Some(3));
     assert_eq!(auto_start(&ladder, &tiers, &[true, true, true, false], 0, 3, crate::config::Tier::Frontier), Some(2));
     assert_eq!(auto_start(&ladder, &tiers, &[false; 4], 0, 3, crate::config::Tier::Trivial), None);
-}
-
-// The run home kept between rounds, end to end: a client's session is where its next round finds it.
-
-const CODEX_SESSION_ANSWER: &str = concat!(
-    r#"{"type":"thread.started","thread_id":"T1"}"#,
-    "\n",
-    "{\"item\":{\"id\":\"item_0\",\"text\":\"done\\nSUMMARY: fine\",\"type\":\"agent_message\"},\"type\":\"item.completed\"}\n{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}"
-);
-
-#[test]
-fn a_codex_run_resumes_a_session_its_first_round_left_in_its_run_home() {
-    let write = machine();
-    write.machine.write_grants(&[grant(5.0, 600.0)]);
-    // Codex keeps its sessions in its run home, which is new for every launch: round one writes a session and a
-    // credential there; round two finds what round one kept, and no credential.
-    let seen: Arc<Mutex<Vec<(bool, bool)>>> = Arc::default();
-    let record = Arc::clone(&seen);
-    *write.process.on_launch.lock().expect("hook") = Some(Arc::new(move |command: &ProcessCommand| {
-        let home = command.env.get("CODEX_HOME").cloned().expect("codex runs in its own home");
-        let (session, auth) = (format!("{home}/sessions/2026/rollout-T1.jsonl"), format!("{home}/sessions/2026/auth.json"));
-        let mut record = record.lock().expect("the record");
-        record.push((std::path::Path::new(&session).is_file(), std::path::Path::new(&auth).is_file()));
-        if record.len() == 1 {
-            std::fs::create_dir_all(format!("{home}/sessions/2026")).expect("sessions");
-            std::fs::write(&session, "round 1").expect("a session");
-            std::fs::write(&auth, "token").expect("a credential");
-        }
-    }));
-    write.process.queue("codex", answer(CODEX_SESSION_ANSWER));
-    write.process.queue("codex", answer(CODEX_SESSION_ANSWER));
-    write.process.queue("sh", exited(101, "error[E0308]: mismatched types\n", ""));
-    write.process.queue("sh", exited(0, "ok\n", ""));
-
-    let result = write.run(&codex_write(r#","repair":{"max_rounds":2}"#)).expect("a result");
-
-    assert_eq!((text(&result, "status"), member(&result, "reason")), ("ok", None));
-    let launches = write.process.launches();
-    assert_eq!(launches.len(), 2);
-    assert!(launches[1].args.windows(3).any(|words| words == ["exec", "resume", "T1"]), "{:?}", launches[1].args);
-    assert_eq!(*seen.lock().expect("the record"), [(false, false), (true, false)]);
-    // The kept state goes with the run.
-    let kept = format!("{}/model-gateway/runs/{}/kept-home", write.common(), text(&result, "run_id"));
-    assert!(!std::path::Path::new(&kept).exists(), "{kept}");
-}
-
-#[test]
-fn the_warnings_of_every_round_reach_the_result() {
-    let mut write = machine();
-    let root = write.machine.sandbox.text();
-    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: String::new(), refuse_remove: "client-home".to_string() });
-    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
-    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
-    write.process.queue("sh", exited(101, "error[E0308]: mismatched types\n", ""));
-    write.process.queue("sh", exited(0, "ok\n", ""));
-
-    let result = write.run(&repairing(2)).expect("a result");
-
-    assert_eq!(text(&result, "status"), "ok");
-    let warnings: Vec<&str> = match member(&result, "warnings") {
-        Some(Value::Arr(lines)) => lines.iter().filter_map(Value::as_str).collect(),
-        other => panic!("{other:?}"),
-    };
-    assert_eq!(warnings.iter().filter(|line| line.contains("client-home") && line.contains("was not removed")).count(), 2, "{warnings:?}");
 }
