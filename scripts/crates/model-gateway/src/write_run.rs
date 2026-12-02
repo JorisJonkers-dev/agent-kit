@@ -12,7 +12,7 @@ use crate::json::{self, Value};
 use crate::kept_file::KeptStore;
 use crate::launchers::DELEGATION_MARK;
 use crate::locations;
-use crate::ports::{ProcessCommand, ProcessResult};
+use crate::ports::{Process, ProcessCommand, ProcessResult};
 use crate::run::{Check, CheckStage, RunInput, RunMode, Worker};
 use crate::run_command::{Delegated, RunCommand, Workplace};
 use crate::text::{join, js_slice};
@@ -426,7 +426,7 @@ impl RunCommand<'_> {
             let path = if staged { join(&[run.run_dir, &format!("{prefix}-{}.txt", stage.name)]) } else { main_path.clone() };
             let (result, output) = match self.check_time_left(run, deadline_ms) {
                 CheckTime::Ms(timeout_ms) => {
-                    let result = self.run_stage(run, &stage.command, timeout_ms);
+                    let result = self.run_stage(run, &stage.command, timeout_ms, round.is_some() || run.shared.is_some());
                     let output = format!("{}{}", result.stdout, result.stderr);
                     (result.exit_code, output)
                 }
@@ -487,8 +487,17 @@ impl RunCommand<'_> {
         CheckTime::Ms(timeout_ms as u64)
     }
 
+    /// The process port the caller's check runs through: the one place a check is started. `repair_or_ladder` is
+    /// whether the check belongs to a repairing run or to a step of an escalation ladder, whose delegate's code it
+    /// runs round after round. Both get the plain port today; the confined check runner (`confined_check`, in the
+    /// pull request that adds `check_confine.rs`) is to be wired here for `repair_or_ladder`, a one-line change.
+    fn check_runner(&self, repair_or_ladder: bool) -> &dyn Process {
+        let _ = repair_or_ladder;
+        self.runtime.process.as_ref()
+    }
+
     /// One check command in the worktree; a command that cannot start has exit code 127 and the reason as its output.
-    fn run_stage(&self, run: &Delegated, command: &str, timeout_ms: u64) -> ProcessResult {
+    fn run_stage(&self, run: &Delegated, command: &str, timeout_ms: u64, repair_or_ladder: bool) -> ProcessResult {
         let command = ProcessCommand {
             command: "sh".to_string(),
             args: vec!["-c".to_string(), command.to_string()],
@@ -497,6 +506,6 @@ impl RunCommand<'_> {
             timeout_ms: Some(timeout_ms),
             stdin: None,
         };
-        self.runtime.process.run(&command).unwrap_or_else(|message| ProcessResult { stdout: String::new(), stderr: message, exit_code: 127, timed_out: false })
+        self.check_runner(repair_or_ladder).run(&command).unwrap_or_else(|message| ProcessResult { stdout: String::new(), stderr: message, exit_code: 127, timed_out: false })
     }
 }

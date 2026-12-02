@@ -1659,6 +1659,51 @@ fn a_codex_run_resumes_a_session_its_first_round_left_in_its_run_home() {
 }
 
 #[test]
+fn the_steps_of_a_ladder_never_share_the_sessions_kept_between_rounds() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    // Every launch records whether its fresh home already holds a session, then writes one; each step's launches
+    // after its first resume what that step kept, and nothing a step before it kept.
+    let seen: Arc<Mutex<Vec<bool>>> = Arc::default();
+    let record = Arc::clone(&seen);
+    *write.process.on_launch.lock().expect("hook") = Some(Arc::new(move |command: &ProcessCommand| {
+        // Vibe keeps its sessions under `logs/session` of its own home, Codex under `sessions` of its.
+        let (dir, file) = match (command.env.get("VIBE_HOME"), command.env.get("CODEX_HOME")) {
+            (Some(home), _) => (format!("{home}/logs/session"), "s.jsonl"),
+            (None, Some(home)) => (format!("{home}/sessions/2026"), "rollout-T1.jsonl"),
+            (None, None) => panic!("a launch with no home of its own"),
+        };
+        let session = format!("{dir}/{file}");
+        record.lock().expect("the record").push(std::path::Path::new(&session).is_file());
+        std::fs::create_dir_all(&dir).expect("sessions");
+        std::fs::write(&session, "a session").expect("a session");
+    }));
+    let vibe = r#"[{"type":"message","role":"assistant","content":[{"text":"done\nSUMMARY: ok"}]}]"#;
+    write.process.queue("vibe", answer(vibe));
+    write.process.queue("vibe", answer(vibe));
+    write.process.queue("codex", answer(CODEX_SESSION_ANSWER));
+    write.process.queue("codex", answer(CODEX_SESSION_ANSWER));
+    for exit in [1, 1, 1, 0] {
+        write.process.queue("sh", exited(exit, "error: broken\n", ""));
+    }
+    let input = r#"{"workflow":"w","mode":"write","prompt":"p","repo":"/repo","base":"main","check":"make test","repair":{"max_rounds":1},"escalate":{"ladder":["vibe:zai-glm-5-3","codex:gpt-5.5"],"start_at":1}}"#;
+
+    let result = write.run(input).expect("a result");
+
+    assert_eq!((text(&result, "status"), member(&result, "reason")), ("ok", None), "{}", crate::json::compact(&result));
+    assert_eq!(statuses(&result), ["failed", "passed"]);
+    // Step one: new, then its own session; step two: new again (not step one's), then its own.
+    assert_eq!(*seen.lock().expect("the record"), [false, true, false, true]);
+    // Each step is a run of its own, with its own directory; none keeps anything once the ladder is over.
+    let ids: Vec<&str> = steps_of(&result).iter().map(|step| text(step, "run_id")).collect();
+    assert_eq!(ids.len(), 2);
+    assert_ne!(ids[0], ids[1]);
+    for id in ids {
+        assert!(!std::path::Path::new(&format!("{}/model-gateway/runs/{id}/kept-home", write.common())).exists(), "{id}");
+    }
+}
+
+#[test]
 fn the_warnings_of_every_round_reach_the_result() {
     let mut write = machine();
     let root = write.machine.sandbox.text();
