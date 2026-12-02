@@ -10,7 +10,7 @@ use crate::json::{parse, Value};
 use crate::ports::{Clock, FileStamp, Files, FsError, Git, GitRemote, Process, ProcessCommand, ProcessResult};
 use crate::run::{RunMode, RunTokens};
 use crate::run_command::{RunCommand, RunResult};
-use crate::write_run::{CheckReport, WriteReport};
+use crate::write_run::{BriefReport, CheckReport, WriteReport};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -42,6 +42,10 @@ struct GitState {
     create: Option<Result<(), String>>,
     /// The brief the worktree is made with, as the repository keeps one.
     brief: Option<String>,
+    /// The file the brief is kept in; `codex-brief.md` when none is named.
+    brief_file: Option<String>,
+    /// A second brief, in `delegate-brief.md`.
+    delegate_brief: Option<String>,
     /// Whether the brief is a directory instead of a file, which cannot be read.
     brief_is_dir: bool,
     /// The staged diff the fake git prints.
@@ -126,10 +130,14 @@ impl Git for FakeGit {
         let mut state = self.state.lock().expect("the git state");
         state.calls.push(format!("create {repo} {path} {branch} {base}"));
         std::fs::create_dir_all(path).expect("the worktree directory");
+        let file = state.brief_file.clone().unwrap_or_else(|| "codex-brief.md".to_string());
         if state.brief_is_dir {
-            std::fs::create_dir_all(format!("{path}/codex-brief.md")).expect("a brief that is a directory");
+            std::fs::create_dir_all(format!("{path}/{file}")).expect("a brief that is a directory");
         } else if let Some(brief) = &state.brief {
-            std::fs::write(format!("{path}/codex-brief.md"), brief).expect("the brief");
+            std::fs::write(format!("{path}/{file}"), brief).expect("the brief");
+        }
+        if let Some(brief) = &state.delegate_brief {
+            std::fs::write(format!("{path}/delegate-brief.md"), brief).expect("the delegate brief");
         }
         state.create.clone().unwrap_or(Ok(()))
     }
@@ -564,7 +572,7 @@ fn a_codex_writing_run_gets_the_git_directories_it_may_write_and_the_brief_cut_a
 }
 
 #[test]
-fn a_codex_run_whose_git_directories_cannot_be_read_gets_neither_the_directories_nor_the_brief() {
+fn a_codex_run_whose_git_directories_cannot_be_read_gets_no_directories_but_still_its_brief() {
     let write = machine();
     write.machine.write_grants(&[grant(5.0, 600.0)]);
     write.process.answer("codex", answer(CODEX_ANSWER));
@@ -581,7 +589,7 @@ fn a_codex_run_whose_git_directories_cannot_be_read_gets_neither_the_directories
     let granted = super::confined::grant_values(&write.process.grants.lock().expect("the grants")[0], "--write");
     assert!(!granted.iter().any(|path| path.contains("/objects") || path.contains("/refs")), "{granted:?}");
     let prompt = write.prompt(&result);
-    assert!(!prompt.contains("the brief"), "{prompt}");
+    assert!(prompt.starts_with("the brief"), "{prompt}");
     assert!(prompt.contains("Do not commit."), "{prompt}");
 }
 
@@ -1197,6 +1205,7 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
             check: Some(CheckReport { command: "make test".into(), exit_code: 1, output_path: "/run/check-output.txt".into(), stages: None, failed_stage: None }),
             staged_files: None,
             worktree_error: Some("bad".into()),
+            brief: Some(BriefReport { file: "delegate-brief.md".into(), chars: 3, truncated: false }),
         }),
         attempt: Some(2),
         attempt_of: Some("r0".into()),
@@ -1221,7 +1230,7 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
     };
     assert_eq!(
         keys.join(","),
-        "client,cost_usd,family,mode,model,output_path,run_id,status,summary,tokens,workflow,reason,unavailable_until,exit_code,signal,stderr_tail,failure,branch,worktree,foreign_worktree,check,staged_files,worktree_error,attempt,attempt_of,cleanup_warning,warnings"
+        "client,cost_usd,family,mode,model,output_path,run_id,status,summary,tokens,workflow,reason,unavailable_until,exit_code,signal,stderr_tail,failure,branch,worktree,foreign_worktree,check,staged_files,worktree_error,brief,attempt,attempt_of,cleanup_warning,warnings"
     );
     // A report with no foreign change, no check and no error prints only what it has.
     result.write = Some(WriteReport {
@@ -1231,6 +1240,7 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
         check: None,
         staged_files: Some(vec!["a.txt".into()]),
         worktree_error: None,
+        brief: None,
     });
     assert_eq!(result.check_output_path(), None);
     let keys: Vec<String> = match result.to_json() {
@@ -1241,6 +1251,109 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
         keys.join(","),
         "client,cost_usd,family,mode,model,output_path,run_id,status,summary,tokens,workflow,reason,unavailable_until,exit_code,signal,stderr_tail,failure,branch,worktree,staged_files,attempt,attempt_of,cleanup_warning,warnings"
     );
+}
+
+fn brief_report(result: &Value) -> Option<&Value> {
+    member(result, "brief")
+}
+
+#[test]
+fn a_claude_writing_run_starts_with_the_delegate_brief_and_the_result_says_so() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    write.git.set(|state| state.delegate_brief = Some("Run clippy pedantic.".to_string()));
+
+    let result = write.run(&claude_write("")).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    assert!(write.prompt(&result).starts_with("Run clippy pedantic.\n\n---\n\np"), "{}", write.prompt(&result));
+    let brief = brief_report(&result).expect("the brief is reported");
+    assert_eq!(text(brief, "file"), "delegate-brief.md");
+    assert_eq!(member(brief, "chars"), Some(&Value::Num(20.0)));
+    assert_eq!(member(brief, "truncated"), Some(&Value::Bool(false)));
+}
+
+#[test]
+fn a_delegate_brief_is_cut_at_the_limit_and_the_result_says_it_was() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    write.git.set(|state| state.delegate_brief = Some("y".repeat(20_001)));
+
+    let result = write.run(&claude_write("")).expect("a result");
+
+    let prompt = write.prompt(&result);
+    assert!(prompt.starts_with(&"y".repeat(20_000)) && !prompt.starts_with(&"y".repeat(20_001)));
+    let brief = brief_report(&result).expect("the brief is reported");
+    assert_eq!(member(brief, "chars"), Some(&Value::Num(20_000.0)));
+    assert_eq!(member(brief, "truncated"), Some(&Value::Bool(true)));
+}
+
+#[test]
+fn a_writing_run_in_a_worktree_with_no_brief_has_none_and_says_nothing() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+
+    let result = write.run(&claude_write("")).expect("a result");
+
+    assert!(!write.prompt(&result).contains("---"));
+    assert!(brief_report(&result).is_none());
+}
+
+#[test]
+fn a_blank_delegate_brief_is_no_brief() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    write.git.set(|state| state.delegate_brief = Some("  \n".to_string()));
+
+    let result = write.run(&claude_write("")).expect("a result");
+
+    assert!(brief_report(&result).is_none());
+}
+
+#[test]
+fn a_codex_run_prefers_its_codex_brief_and_otherwise_takes_the_delegate_brief() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("codex", answer(CODEX_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    write.git.set(|state| {
+        state.brief = Some("codex only".to_string());
+        state.delegate_brief = Some("for everyone".to_string());
+    });
+    let result = write.run(&codex_write("")).expect("a result");
+    assert!(write.prompt(&result).starts_with("codex only\n\n---"), "{}", write.prompt(&result));
+    assert_eq!(text(brief_report(&result).expect("reported"), "file"), "codex-brief.md");
+
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("codex", answer(CODEX_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    write.git.set(|state| state.delegate_brief = Some("for everyone".to_string()));
+    let result = write.run(&codex_write("")).expect("a result");
+    assert!(write.prompt(&result).starts_with("for everyone\n\n---"), "{}", write.prompt(&result));
+    assert_eq!(text(brief_report(&result).expect("reported"), "file"), "delegate-brief.md");
+}
+
+#[test]
+fn a_claude_run_never_reads_the_codex_brief() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    write.git.set(|state| state.brief = Some("codex only".to_string()));
+
+    let result = write.run(&claude_write("")).expect("a result");
+
+    assert!(!write.prompt(&result).contains("codex only"));
+    assert!(brief_report(&result).is_none());
 }
 
 // The repair loop: one attempt on one model, held to its gates.
@@ -1350,6 +1463,32 @@ fn a_client_that_cannot_resume_gets_a_new_session_with_the_diff_and_the_errors()
     let list = rounds(&result);
     assert_eq!((text(list[1], "reason"), text(list[1], "via")), ("check-failed", "new-session"));
     assert!(write.git.calls().iter().any(|call| call.starts_with("diff ") && call.ends_with(" main")));
+}
+
+#[test]
+fn a_new_session_repair_round_starts_with_the_brief_and_a_resumed_one_does_not() {
+    let prompt_of = |write: &WriteMachine, result: &Value, file: &str| std::fs::read_to_string(format!("{}/model-gateway/runs/{}/{file}", write.common(), text(result, "run_id"))).expect("a prompt");
+
+    let write = machine();
+    let vibe = r#"[{"type":"message","role":"assistant","content":[{"text":"done\nSUMMARY: ok"}]}]"#;
+    write.process.queue("vibe", answer(vibe));
+    write.process.queue("vibe", answer(vibe));
+    write.process.queue("sh", exited(1, "error: the test failed\n", ""));
+    write.process.queue("sh", exited(0, "", ""));
+    write.git.set(|state| state.delegate_brief = Some("Run clippy pedantic.".to_string()));
+    let input = r#"{"workflow":"w","client":"vibe","mode":"write","model":"zai-glm-5-3","prompt":"the task","repo":"/repo","base":"main","check":"make test","escalate":false,"repair":{"max_rounds":1}}"#;
+    let result = write.run(input).expect("a result");
+    assert!(prompt_of(&write, &result, "prompt-repair-1.md").starts_with("Run clippy pedantic.\n\n---\n\n"));
+
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(1, "error: broken\n", ""));
+    write.process.queue("sh", exited(0, "", ""));
+    write.git.set(|state| state.delegate_brief = Some("Run clippy pedantic.".to_string()));
+    let result = write.run(&repairing(1)).expect("a result");
+    assert!(!prompt_of(&write, &result, "prompt-repair-1.md").contains("Run clippy pedantic."));
+    assert!(brief_report(&result).is_some());
 }
 
 #[test]

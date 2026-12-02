@@ -19,11 +19,48 @@ use crate::text::{join, js_slice};
 use crate::timestamps::to_iso;
 use std::collections::BTreeMap;
 
+/// The brief a repository keeps for every writing run, in the worktree root. A Codex run that finds a
+/// `codex-brief.md` there carries that one instead.
+pub const DELEGATE_BRIEF_FILE: &str = "delegate-brief.md";
+
 /// The brief a repository keeps for a Codex writing run, in the worktree the run works in.
 pub const CODEX_BRIEF_FILE: &str = "codex-brief.md";
 
-/// How much of that brief a run carries: a longer one is cut here.
-pub const CODEX_BRIEF_MAX_CHARS: f64 = 20_000.0;
+/// How much of a brief a run carries: a longer one is cut here.
+pub const BRIEF_MAX_CHARS: f64 = 20_000.0;
+
+/// The brief a writing run's prompt starts with: the file it came from, and its text cut at the limit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Brief {
+    pub file: &'static str,
+    pub text: String,
+    pub truncated: bool,
+}
+
+impl Brief {
+    /// What the result says of the brief: the file, its length as sent, and whether it was cut.
+    pub fn report(&self) -> BriefReport {
+        BriefReport { file: self.file.to_string(), chars: self.text.chars().count(), truncated: self.truncated }
+    }
+}
+
+/// How a result names the brief the run's prompt started with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BriefReport {
+    pub file: String,
+    pub chars: usize,
+    pub truncated: bool,
+}
+
+impl BriefReport {
+    fn to_json(&self) -> Value {
+        json::object(vec![
+            ("file", Value::str(&self.file)),
+            ("chars", Value::Num(self.chars as f64)),
+            ("truncated", Value::Bool(self.truncated)),
+        ])
+    }
+}
 
 /// The reason of a run whose worktree's `.git` or git directory the delegate changed: nothing was staged, no check
 /// was run, and git was not run in the worktree, which is kept for inspection.
@@ -126,6 +163,8 @@ pub struct WriteReport {
     pub staged_files: Option<Vec<String>>,
     /// What git or the file system said when the gateway could not stage the worktree or keep the check's output.
     pub worktree_error: Option<String>,
+    /// The repository's brief the prompt started with; absent when the worktree keeps none.
+    pub brief: Option<BriefReport>,
 }
 
 impl WriteReport {
@@ -148,6 +187,9 @@ impl WriteReport {
         if let Some(error) = &self.worktree_error {
             members.push(("worktree_error", Value::str(error)));
         }
+        if let Some(brief) = &self.brief {
+            members.push(("brief", brief.to_json()));
+        }
         members
     }
 }
@@ -158,8 +200,8 @@ pub struct FinishedWrite {
     pub report: WriteReport,
 }
 
-/// What a Codex writing run gets beyond the prompt: the git directories its sandbox may write, and the brief
-/// the repository keeps for it. Every other run gets neither.
+/// What a Codex writing run gets beyond the prompt: the git directories its sandbox may write, and the rule
+/// that it commits its own change. Every other run gets neither.
 #[derive(Default)]
 pub struct CodexWorker {
     pub git_writable: Option<Vec<String>>,
@@ -257,8 +299,7 @@ impl RunCommand<'_> {
     }
 
     /// What a Codex writing run gets beyond the prompt: the git directories its sandbox may write, so it can
-    /// commit in the worktree, and the brief the repository keeps for it. Every other run gets neither, and its
-    /// prompt is the one it always got.
+    /// commit in the worktree. Every other run gets neither, and its prompt carries the rule it always did.
     pub(crate) fn codex_worker(&self, run: &Delegated) -> CodexWorker {
         let input = run.input;
         let Some(write) = writing(input) else {
@@ -270,7 +311,7 @@ impl RunCommand<'_> {
         let Some(git_writable) = self.codex_git_writable(run.work_dir, run.repo.unwrap_or(write.repo)) else {
             return CodexWorker::default();
         };
-        CodexWorker { git_writable: Some(git_writable), worker: Some(Worker { brief: self.codex_brief(run.work_dir) }) }
+        CodexWorker { git_writable: Some(git_writable), worker: Some(Worker) }
     }
 
     /// The git directories a Codex writing run may write, so it can commit on its own branch: the worktree's own
@@ -295,14 +336,27 @@ impl RunCommand<'_> {
         Some(dirs)
     }
 
-    /// The brief the worktree keeps for a Codex writing run, cut at the limit; `None` when it keeps none.
-    fn codex_brief(&self, work_dir: &str) -> Option<String> {
-        let path = join(&[work_dir, CODEX_BRIEF_FILE]);
+    /// The brief a writing run's prompt starts with, cut at the limit: the worktree's `delegate-brief.md`, for
+    /// every client, except that a Codex run which finds a `codex-brief.md` carries that one. `None` for a
+    /// read-only run, and when the worktree keeps no brief or one that cannot be read (a directory, say).
+    pub(crate) fn write_brief(&self, run: &Delegated) -> Option<Brief> {
+        writing(run.input)?;
+        let codex = (run.input.client == "codex").then_some(CODEX_BRIEF_FILE);
+        codex.into_iter().chain([DELEGATE_BRIEF_FILE]).find_map(|file| self.read_brief(run.work_dir, file))
+    }
+
+    fn read_brief(&self, work_dir: &str, file: &'static str) -> Option<Brief> {
+        let path = join(&[work_dir, file]);
         if !self.runtime.files.exists(&path).ok()? {
             return None;
         }
         let text = self.runtime.files.read_text(&path).ok()?;
-        Some(js_slice(&text, 0.0, Some(CODEX_BRIEF_MAX_CHARS)))
+        if text.trim().is_empty() {
+            return None;
+        }
+        let cut = js_slice(&text, 0.0, Some(BRIEF_MAX_CHARS));
+        let truncated = cut != text;
+        Some(Brief { file, text: cut, truncated })
     }
 
     /// What happens to a writing run's worktree once the delegate has ended. A delegate that finished has its
@@ -334,20 +388,21 @@ impl RunCommand<'_> {
                     check: None,
                     staged_files: staged.as_ref().map_or(Some(Vec::new()), |staged| staged.files.clone()),
                     worktree_error: staged.and_then(|staged| staged.error),
+                    brief: None,
                 },
             };
         }
         let Some(staged) = staged else {
             return FinishedWrite {
                 reason: delegate_reason.map(str::to_string),
-                report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: Some(Vec::new()), worktree_error: None },
+                report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: Some(Vec::new()), worktree_error: None, brief: None },
             };
         };
         if staged.reason.as_deref() == Some(WORKTREE_GIT_TAMPERED) {
             // The check would run in a worktree whose git is not the gateway's: it is not started.
             return FinishedWrite {
                 reason: staged.reason,
-                report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: staged.files, worktree_error: staged.error },
+                report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: staged.files, worktree_error: staged.error, brief: None },
             };
         }
         let Some(check) = self.run_check(run, write, round) else {
@@ -360,6 +415,7 @@ impl RunCommand<'_> {
                     check: None,
                     staged_files: staged.files,
                     worktree_error: staged.error,
+                    brief: None,
                 },
             };
         };
@@ -379,6 +435,7 @@ impl RunCommand<'_> {
                 check: Some(check.report),
                 staged_files: staged.files,
                 worktree_error: failure,
+                brief: None,
             },
         }
     }
