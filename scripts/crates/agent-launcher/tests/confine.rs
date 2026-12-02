@@ -152,6 +152,14 @@ fn probe() {
             }
             continue;
         }
+        if let Some(path) = item.strip_prefix('x') {
+            // A pathname Unix socket: the Docker socket, the SSH agent, D-Bus.
+            match std::os::unix::net::UnixStream::connect(path) {
+                Ok(_) => println!("{item}: ok"),
+                Err(e) => println!("{item}: {}", e.raw_os_error().unwrap_or(-1)),
+            }
+            continue;
+        }
         let result = match (item.strip_prefix('c'), item.strip_prefix('u')) {
             (Some(port), _) => TcpStream::connect(("127.0.0.1", port.parse::<u16>().unwrap())).map(drop),
             (None, Some(port)) => udp(port),
@@ -207,7 +215,78 @@ fn no_network_refuses_every_connect_and_bind() {
     assert!(net_probe(&[], &format!("c{port}")).contains(&format!("c{port}: ok")));
 }
 
-/// Whether this kernel's Landlock limits UDP (ABI 10 or newer).
+/// What `--no-network` must hold: no UDP datagram (to DNS or any port), no connect to a pathname Unix socket (a live
+/// listener of this test, the SSH agent, the Docker socket when they are there) and no TCP. A Linux kernel below the
+/// Landlock ABI that limits all of them refuses the confinement instead, and starts nothing.
+#[test]
+fn no_network_refuses_udp_and_unix_socket_connects_or_the_confinement_itself() {
+    #[cfg(target_os = "linux")]
+    if !landlock_limits_udp() {
+        let out = confine(&["--no-network"], &["/bin/true"]);
+        assert_eq!(out.status.code(), Some(125), "{}", text(&out));
+        assert!(text(&out).contains("cannot hold --no-network") && text(&out).contains("nothing started"), "{}", text(&out));
+        return;
+    }
+    // A socket's path must be short (sun_path), which the temporary directory's is not on macOS.
+    let root = PathBuf::from(format!("/tmp/al-nn-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+    let socket = root.join("s.sock");
+    let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let datagrams = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let port = datagrams.local_addr().unwrap().port();
+    let mut spec = vec![format!("u{port}"), "u53".to_string(), format!("x{}", socket.display())];
+    let mut named: Vec<String> = Vec::new();
+    named.extend(std::env::var("SSH_AUTH_SOCK").ok());
+    named.extend(["/var/run/docker.sock", "/run/docker.sock", "/var/run/mDNSResponder", "/private/var/run/mDNSResponder"].iter().map(|path| path.to_string()));
+    named.extend(std::env::var("HOME").ok().map(|home| format!("{home}/.docker/run/docker.sock")));
+    named.retain(|path| fs::metadata(path).is_ok_and(|meta| std::os::unix::fs::FileTypeExt::is_socket(&meta.file_type())));
+    spec.extend(named.iter().map(|path| format!("x{path}")));
+    let said = net_probe(&["--no-network"], &spec.join(","));
+    for item in &spec {
+        assert!(said.contains(&format!("{item}: {REFUSED_NET}")), "{item} was not refused:\n{said}");
+    }
+    // Unconfined, the same probe reaches the listener, so the refusals above are the confinement's doing.
+    let free = net_probe(&[], &spec[..3].join(","));
+    assert!(free.contains(&format!("x{}: ok", socket.display())) && free.contains(&format!("u{port}: ok")), "{free}");
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// `--deny-write` keeps a path unwritable inside a directory that is writable (the worktree's `.git` pointer file).
+/// Seatbelt holds it; Landlock cannot carve a file out of a directory grant and refuses, starting nothing.
+#[test]
+fn deny_write_keeps_one_file_of_a_writable_directory_unwritable() {
+    let root = scratch("deny-write");
+    let tree = root.join("tree");
+    fs::create_dir_all(&tree).unwrap();
+    let pointer = tree.join(".git");
+    fs::write(&pointer, "gitdir: /real\n").unwrap();
+    let (tree_s, pointer_s) = (tree.to_str().unwrap(), pointer.to_str().unwrap());
+    #[cfg(target_os = "linux")]
+    {
+        let out = confine(&["--write", tree_s, "--deny-write", pointer_s], &["/bin/true"]);
+        assert_eq!(out.status.code(), Some(125), "{}", text(&out));
+        assert!(text(&out).contains("--deny-write") && text(&out).contains("nothing started"), "{}", text(&out));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let script = format!(
+            "echo x > '{p}' 2>/dev/null && echo overwrote; echo x >> '{p}' 2>/dev/null && echo appended; rm -f '{p}' 2>/dev/null; echo y > '{t}/new' && mv '{t}/new' '{p}' 2>/dev/null && echo replaced; ln -sf /etc/hosts '{p}' 2>/dev/null && echo linked; echo fine > '{t}/other' && echo wrote-other",
+            p = pointer_s,
+            t = tree_s
+        );
+        let out = confine(&["--write", tree_s, "--deny-write", pointer_s], &["/bin/sh", "-c", &script]);
+        let said = text(&out);
+        assert!(said.contains("wrote-other"), "{said}");
+        for forbidden in ["overwrote", "appended", "replaced", "linked"] {
+            assert!(!said.contains(forbidden), "{forbidden}: {said}");
+        }
+        assert_eq!(fs::read_to_string(&pointer).unwrap(), "gitdir: /real\n");
+    }
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// Whether this kernel's Landlock limits UDP (ABI 10 or newer). Only Linux asks.
 #[cfg(target_os = "linux")]
 fn landlock_limits_udp() -> bool {
     // SAFETY: a null attribute with size 0 and the VERSION flag only asks the ABI.

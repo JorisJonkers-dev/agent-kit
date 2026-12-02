@@ -65,6 +65,8 @@ fn every_option_is_read_and_the_command_follows_the_dashes() {
             run: vec!["/r".into()],
             run_from: vec![],
             write: vec!["/w".into()],
+            deny_write: vec![],
+            home: None,
             ports: Some(vec![443, 8443]),
             loopback: false,
             keychain: false,
@@ -493,5 +495,44 @@ fn a_program_in_a_shared_bin_is_granted_as_itself_and_never_as_its_prefix() {
     let twice = file(&root.join("t/run"), &format!("#!{0}\nexec {0} x\n", cellar.display()), 0o755);
     let grants = program_grants(twice.as_os_str(), &env).unwrap();
     assert_eq!(grants.iter().filter(|grant| **grant == root.join("opt/homebrew/Cellar/pkg/1.0")).count(), 1, "{grants:?}");
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn deny_write_and_home_are_read_and_the_home_decides_what_run_from_narrows() {
+    let spec = parse(&args(&["--deny-write", "/w/.git", "--home", "/real/home", "--check"])).unwrap();
+    assert_eq!(spec.deny_write, vec![PathBuf::from("/w/.git")]);
+    assert_eq!(spec.home, Some(PathBuf::from("/real/home")));
+    assert_eq!(Env::for_spec(&spec).home, Some(PathBuf::from("/real/home")));
+    // Without --home the launcher's own HOME stands.
+    assert_eq!(Env::for_spec(&parse(&args(&["--check"])).unwrap()).home, Env::from_process().home);
+}
+
+#[test]
+fn a_program_in_the_real_home_is_the_file_alone_whatever_home_the_command_is_given() {
+    let root = scratch("real-home");
+    let home = root.join("home");
+    let tool = file(&home.join(".local/bin/tool"), "\x7fELF", 0o755);
+    let own = file(&home.join("mytool"), "\x7fELF", 0o755);
+    let bin = file(&home.join("bin/mine"), "\x7fELF", 0o755);
+    // A launcher that is told the real home narrows; one that only knew a private home would grant the whole `.local`.
+    let real = Env { path: None, home: Some(home.clone()) };
+    assert_eq!(program_grants(tool.as_os_str(), &real).unwrap(), vec![tool.clone()]);
+    assert_eq!(program_grants(own.as_os_str(), &real).unwrap(), vec![own.clone()]);
+    assert_eq!(program_grants(bin.as_os_str(), &real).unwrap(), vec![bin.clone()]);
+    let private = Env { path: None, home: Some(root.join("private")) };
+    assert_eq!(program_grants(tool.as_os_str(), &private).unwrap(), vec![home.join(".local/bin")], "the premise: a wrong home grants the directory");
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn deny_write_is_a_guarded_path_that_must_exist() {
+    let root = scratch("deny-write");
+    let pointer = file(&root.join("tree/.git"), "gitdir: x\n", 0o644);
+    let spec = parse(&args(&["--write", root.join("tree").to_str().unwrap(), "--deny-write", pointer.to_str().unwrap(), "--check"])).unwrap();
+    let policy = policy(&spec, &Env::default()).unwrap();
+    assert_eq!(policy.guarded, vec![pointer.clone()]);
+    let missing = parse(&args(&["--deny-write", root.join("nope").to_str().unwrap(), "--check"])).unwrap();
+    assert!(super::policy(&missing, &Env::default()).unwrap_err().contains("--deny-write"));
     fs::remove_dir_all(&root).unwrap();
 }
