@@ -84,6 +84,7 @@ def test_the_shipped_defaults_name_every_client_with_its_cost_class_and_source()
         "vibe": ("vibe", "subsidised", "live"),
         "agy": ("agy", "subsidised", "live"),
         "claude": ("claude", "subsidised", "declared"),
+        "claude-personal": ("claude", "subsidised", "declared"),
         "hermes": ("hermes", "metered-personal", "config"),
         "opencode": ("opencode", "metered-personal", "live"),
         "codex": ("codex", "metered-employer", "declared"),
@@ -107,6 +108,9 @@ def test_the_shipped_defaults_declare_every_client_model_with_its_tier() -> None
         ("claude", "claude-opus-5-5", "anthropic", "frontier"),
         ("claude", "claude-sonnet-5-5", "anthropic", "hard"),
         ("claude", "claude-haiku-5-5", "anthropic", "routine"),
+        ("claude-personal", "claude-opus-5-5", "anthropic", "frontier"),
+        ("claude-personal", "claude-sonnet-5-5", "anthropic", "hard"),
+        ("claude-personal", "claude-haiku-5-5", "anthropic", "routine"),
         ("codex", "gpt-5.5", "openai", "frontier"),
         ("vibe", "deepseek-v4-1-flash-1017", "deepseek", "routine"),
         ("vibe", "glm-5-3", "zhipu", "hard"),
@@ -186,7 +190,7 @@ def test_the_shipped_defaults_carry_the_settings_a_delegation_is_held_to() -> No
         "availability_window_minutes": 60,
         "metered_personal_caps": {"per_workflow_usd": 2, "per_day_usd": 5},
         "retry_wait": {"max_retries": 3, "max_total_wait_s": 60, "margin_s": 1},
-        "repair": {"max_rounds_cap": 5, "backoff_s": 5, "backoff_max_s": 60},
+        "repair": {"max_rounds_cap": 5, "backoff_s": 5, "backoff_max_s": 60, "total_budget_s": 3600},
         "ladder": {
             "steps": [
                 "vibe:zai-glm-5-3-flash",
