@@ -19,7 +19,8 @@ class, then tier, then the profile's own order): the delegate picks the first
 that covers the task. When none is left the profile carries an `error` saying
 why, and an empty `models`.
 
-`run` (and a batch delegation) takes `profile`, the name of a profile, and an
+`run` takes `profile`, the name of a profile (a `batch` delegation names `client` and
+`model`, and takes neither `profile`, `harness` nor `narrow`), and an
 optional `narrow` object that may only take something away:
 
 - `models`: a subset of the profile's `<client>:<model>` keys.

@@ -323,7 +323,7 @@ model_gateway:
       sha256: 40d77c054e5f9fa26f291e2c3373fba20efb9232934be06b33fd9636f92e6e67
       mode: "0644"
     - path: skills/workstation/model-gateway/profiles-and-tiers.md
-      sha256: 56ea33ac1c51227e9d44f572d25e43bea5a06b1957c2467c20e3eff8db581939
+      sha256: fb55e97ac262422d70af76ba5776fb2946dd525bd152b8806c1d74ee55f53203
       mode: "0644"
     - path: skills/workstation/model-gateway/run.md
       sha256: 6c004b1ee35432fe1d70592c1a507183e79fbfe67e47b1b258a59d7776524dc4

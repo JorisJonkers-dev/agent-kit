@@ -23,9 +23,8 @@ repeat them; read that file for anything not shown here.
 
 ## Plan first: `models` and `usage`
 
-A campaign (more than one writing run, any batch, any ladder, or any run that may reach Claude) starts with the
-owner interview and ends its planning with the plan grill, both in
-[`interview-and-grill.md`](interview-and-grill.md); a single read-only run skips them.
+A campaign, as [`interview-and-grill.md`](interview-and-grill.md) defines it (one definition, there), starts
+with the owner interview and ends its planning with the plan grill, both in that file; any other plan skips them.
 
 The first step of every plan is to read what is available today. Do this before
 rating anything.
