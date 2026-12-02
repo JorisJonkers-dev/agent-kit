@@ -25,37 +25,10 @@ Split a task until each piece fits one fresh context window and one tier.
 - Rate the pieces again after the split. A split that leaves a piece at the same
   tier for the same reason did not help; split along a different line.
 
-
-### Chunk writing work
-
-A writing run that bundles many fixes fails more often and costs more per
-failure: a run with 20 to 28 items loses its context, and one wrong item fails
-the whole `check`. Cut writing work into runs of **3 to 5 related items that
-touch one or two files**, and send the runs as one batch. Related means the
-same module, the same kind of fix or the same test file, so the delegate learns
-a pattern once and applies it.
-
-Example: 24 clippy findings across 9 files become six runs.
-
-| Run | Items | Files |
-|---|---|---|
-| 1 | 4 `needless_borrow` findings | `src/parse.rs` |
-| 2 | 5 `too_many_lines` splits | `src/run.rs`, `src/run_helpers.rs` |
-| 3 | 4 missing `# Errors` doc sections | `src/config.rs` |
-| 4 | 3 `cast_possible_truncation` findings | `src/usage.rs`, `src/ledger.rs` |
-| 5 | 4 test-only `unwrap` findings | `tests/run.rs` |
-| 6 | 4 `match_same_arms` findings | `src/status.rs` |
-
-Runs on different files go in parallel; two runs that need the same file
-run one after the other, or the later one is cut from the earlier one's branch.
-
-### Keep a repository brief
-
-Cheap models repeat the same repository-specific mistakes. When a repository
-has them, add a `delegate-brief.md` at its root and commit it on the `base` the
-writing runs start from: the gateway prepends it, cut at 20000 characters, to
-the prompt of every writing run for every client (a Codex run takes
-`codex-brief.md` first when there is one). Put in it the lint rules that fire
-most, the test harness API and a pointer to one exemplary test, as short
-bullets. The run result's `brief` member says whether it was used. Do not
-repeat the brief in each task prompt.
+- Chunk writing work: one writing run takes 3 to 5 related items touching one or two files. A run that bundles
+  20 to 28 fixes fails more often and costs more per failure. Example: 24 clippy findings across 9 files are six
+  runs, each one lint kind in one or two files (4 `needless_borrow` in `parse.rs`; 5 `too_many_lines` in `run.rs`
+  and `run_helpers.rs`; and so on), sent as one batch. Runs that need the same file go one after the other.
+- Keep a `delegate-brief.md` at the repository root (committed on the run's `base`): the gateway prepends it to
+  every writing prompt, cut at 20000 characters. Put the lint rules that fire most, the test harness API and a
+  pointer to one exemplary test in it, so no task prompt repeats them.
