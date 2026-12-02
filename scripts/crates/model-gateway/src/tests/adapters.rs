@@ -1089,3 +1089,19 @@ fn clearing_stale_worktree_entries_reports_what_git_could_not_do() {
         Err(format!("fatal: -C {} worktree prune", text(&repo)))
     );
 }
+
+#[test]
+fn git_prints_the_staged_change_against_a_base_and_says_why_it_cannot() {
+    let sandbox = Sandbox::new();
+    let _guard = serialised();
+    let repo = repository_with_a_commit(&sandbox);
+    let repositories = SystemGit { env: env_with_path(&real_path()), timeout_ms: TIMEOUT_MS };
+    std::fs::write(repo.join("a.txt"), "one\n").expect("a file");
+    assert_eq!(repositories.seal(&text(&repo), &text(&repo)), Ok(()));
+    assert_eq!(repositories.stage_all(&text(&repo)), Ok(()));
+
+    let diff = repositories.staged_diff(&text(&repo), "main").expect("a diff");
+    assert!(diff.contains("+++ b/a.txt") && diff.contains("+one"), "{diff}");
+    let error = repositories.staged_diff(&text(&repo), "no-such-ref").expect_err("no such base");
+    assert!(error.contains("no-such-ref"), "{error}");
+}

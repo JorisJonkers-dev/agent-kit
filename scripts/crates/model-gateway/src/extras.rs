@@ -50,4 +50,6 @@ pub struct RunExtras {
     pub schema: Option<String>,
     /// The tools the run may use; a client enables these and denies the rest.
     pub tools: Option<Vec<String>>,
+    /// The session a launch continues, set by a repair round, not a caller's extra: only Claude Code, Codex and OpenCode apply it.
+    pub resume: Option<String>,
 }

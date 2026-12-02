@@ -556,6 +556,7 @@ fn checks_every_extra_name_against_the_client() {
         sandbox: Some(SandboxProfile::ReadOnly),
         schema: Some("s".to_string()),
         tools: Some(Vec::new()),
+        resume: None,
     };
     // Each client's first refusal is the first extra it cannot apply, in the order the names are listed.
     for (client, first) in [
@@ -1005,4 +1006,46 @@ fn vibe_cannot_reach_a_server_by_url_but_opencode_takes_an_attached_server() {
     assert_eq!(process.count(), 0);
     let attached = RunExtras { mcp_servers: Some(vec![remote]), ..RunExtras::default() };
     crate::client_run::require_supported_extras(RunClient::Opencode, &attached).expect("OpenCode declares attached servers in its run home");
+}
+
+#[test]
+fn a_repair_round_continues_the_session_of_a_client_that_can_resume_and_no_other() {
+    let extras = crate::launchers::LaunchExtras { resume: Some("S-1".to_string()), ..crate::launchers::LaunchExtras::default() };
+    let write = LaunchRequest { mode: Some(crate::run::RunMode::Write), ..launch_request("m") };
+    let args = |client: RunClient, extras: Option<&crate::launchers::LaunchExtras>| (crate::launchers::launcher(client).command)("bin", &write, &paths(), "p", extras).args;
+    // Claude Code: `--resume <id>`; the prompt stays on stdin.
+    let claude = args(RunClient::Claude, Some(&extras));
+    let at = claude.iter().position(|arg| arg == "--resume").expect("--resume");
+    assert_eq!(claude[at + 1], "S-1");
+    // OpenCode: `--session <id>` before the message.
+    let opencode = args(RunClient::Opencode, Some(&extras));
+    let at = opencode.iter().position(|arg| arg == "--session").expect("--session");
+    assert_eq!((opencode[at + 1].as_str(), opencode.last().map(String::as_str)), ("S-1", Some("p")));
+    // Codex: `exec resume <id>`, which takes no `-s` or `-C`: the sandbox is configuration and the prompt is stdin.
+    let codex = args(RunClient::Codex, Some(&extras));
+    assert_eq!(&codex[..3], ["exec", "resume", "S-1"]);
+    assert!(codex.contains(&"sandbox_mode=\"workspace-write\"".to_string()) && !codex.contains(&"-s".to_string()) && !codex.contains(&"-C".to_string()), "{codex:?}");
+    assert_eq!(codex.last().map(String::as_str), Some("-"));
+    // A launch that is not a resume is what it always was; a client that cannot resume ignores the session.
+    for client in [RunClient::Claude, RunClient::Opencode, RunClient::Codex] {
+        let plain = args(client, None);
+        assert!(!plain.iter().any(|arg| arg == "--resume" || arg == "--session" || arg == "resume"), "{plain:?}");
+    }
+    for client in [RunClient::Vibe, RunClient::Agy, RunClient::Hermes] {
+        assert_eq!(args(client, Some(&extras)), args(client, None), "{}", client.as_str());
+    }
+}
+
+#[test]
+fn a_resumed_codex_round_in_a_worktree_with_a_git_directory_outside_it_may_write_there() {
+    let extras = crate::launchers::LaunchExtras { resume: Some("S-1".to_string()), ..crate::launchers::LaunchExtras::default() };
+    let write = LaunchRequest { mode: Some(crate::run::RunMode::Write), ..launch_request("m") };
+    let paths = LaunchPaths { git_writable: Some(vec!["/repo/.git/worktrees/w".to_string()]), ..paths() };
+    let codex = (crate::launchers::launcher(RunClient::Codex).command)("bin", &write, &paths, "p", Some(&extras)).args;
+    assert!(codex.contains(&r#"sandbox_workspace_write.writable_roots=["/repo/.git/worktrees/w"]"#.to_string()), "{codex:?}");
+    assert!(!codex.contains(&"--add-dir".to_string()), "{codex:?}");
+    // A read-only round has nothing to write, so it is given no roots.
+    let read = LaunchRequest { mode: Some(crate::run::RunMode::ReadOnly), ..launch_request("m") };
+    let codex = (crate::launchers::launcher(RunClient::Codex).command)("bin", &read, &paths, "p", Some(&extras)).args;
+    assert!(codex.contains(&"sandbox_mode=\"read-only\"".to_string()) && !codex.iter().any(|arg| arg.contains("writable_roots")), "{codex:?}");
 }

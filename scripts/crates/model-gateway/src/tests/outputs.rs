@@ -15,7 +15,7 @@ fn tokens(cached: f64, input: f64, output: f64) -> RunTokens {
 
 /// An output that holds nothing but what the arguments name.
 fn output(answer: Option<&str>, charged: Option<f64>, failure: Option<&str>, tokens: RunTokens) -> ClientOutput {
-    ClientOutput { answer: answer.map(str::to_string), charged, error: None, failure: failure.map(str::to_string), tokens }
+    ClientOutput { answer: answer.map(str::to_string), charged, error: None, failure: failure.map(str::to_string), tokens, session_id: None }
 }
 
 fn lines(events: &[&str]) -> String {
@@ -208,7 +208,7 @@ fn codex_answers_with_the_last_agent_message_and_counts_the_tokens_the_turn_repo
         &message("the answer\\nSUMMARY: it is fine"),
         &turn(r#"{"cached_input_tokens":100,"input_tokens":1000,"output_tokens":200,"reasoning_output_tokens":50}"#),
     ]);
-    assert_eq!(codex_output(&stdout), output(Some("the answer\nSUMMARY: it is fine"), None, None, tokens(100.0, 1000.0, 200.0)));
+    assert_eq!(codex_output(&stdout), ClientOutput { session_id: Some("t-1".to_string()), ..output(Some("the answer\nSUMMARY: it is fine"), None, None, tokens(100.0, 1000.0, 200.0)) });
 }
 
 #[test]
@@ -245,4 +245,17 @@ fn hermes_answers_with_what_it_printed_and_reads_the_report_it_wrote() {
     let report = v(r#"{"cache_read_tokens":10,"estimated_cost_usd":0.5,"failed":true,"input_tokens":100,"output_tokens":20}"#);
     assert_eq!(hermes_output("the answer\n", Some(&report)), output(Some("the answer"), Some(0.5), Some("failed"), tokens(10.0, 100.0, 20.0)));
     assert_eq!(hermes_output("", None), output(None, None, None, NO_TOKENS));
+}
+
+#[test]
+fn the_session_of_an_agent_client_is_read_from_its_own_stream_even_when_the_run_was_dropped() {
+    // Claude Code names it on its first event, so a run that never got to its result still has it.
+    let dropped = lines(&[r#"{"type":"system","subtype":"init","session_id":"7bbf"}"#]);
+    assert_eq!(claude_output(&dropped).session_id.as_deref(), Some("7bbf"));
+    assert_eq!(claude_output(&dropped).answer, None);
+    let done = lines(&[r#"{"type":"system","session_id":"7bbf"}"#, r#"{"type":"result","result":"ok","session_id":"7bbf","usage":{}}"#]);
+    assert_eq!(claude_output(&done).session_id.as_deref(), Some("7bbf"));
+    let opencode = lines(&[r#"{"type":"step_start","sessionID":"ses_1","part":{}}"#]);
+    assert_eq!(open_code_output(&opencode).session_id.as_deref(), Some("ses_1"));
+    assert_eq!(vibe_output("[]", None).session_id, None);
 }

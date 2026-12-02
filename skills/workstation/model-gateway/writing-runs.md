@@ -55,6 +55,64 @@ brief. The result says that the brief was used:
 a brief the result has no `brief` member. Keep the brief short: it is paid for
 on every run.
 
+**Repair loop.** A writing run takes `repair`, off unless it is given:
+
+```json
+"repair": {"max_rounds": 2, "on": ["check-failed", "transient"]}
+```
+
+`max_rounds` (a whole number above 0, held to `settings.repair.max_rounds_cap`
+in `defaults.json`, 5 shipped; the result's `repair.max_rounds` is what the run
+got and `repair.capped` says the cap held it) is how many rounds may follow the
+first launch. `on` names what calls for one and defaults to both:
+
+- `check-failed`: the delegate finished and the check failed. The gateway has
+  staged the diff; it then continues the **same client session** with the
+  failing stage's error lines (the tail of that stage's output filtered to the
+  lines that carry errors, each with the lines that continue it) and the
+  staged files, and asks for a fix, and runs the check again.
+- `transient`: the provider dropped the run (a 5xx such as 502, 503, 504 or
+  529, a reset, closed or refused connection, or an `exit-<n>` whose stderr or
+  error says so). It waits `settings.repair.backoff_s` seconds, doubled for each
+  further dropped round up to `backoff_max_s`, and continues the session,
+  telling the model it continues an interrupted turn. A timeout, a cancel, a
+  rate limit, a refused credential and a change beside the run are never
+  repaired.
+
+Which clients resume: **Claude Code** (`--resume <session_id>`), **Codex**
+(`exec resume <thread_id>`) and **OpenCode** (`--session <id>`), when the
+client's output named a session (Claude Code names it on its first event, so a
+dropped run has one). **Vibe, Antigravity and Hermes** cannot, and neither can
+a run whose output named no session: the round is a **new session on the same
+worktree**, whose prompt holds the task, the errors (or the interruption) and
+the staged diff so far (cut at 30,000 characters). A client that is asked for a
+session it does not have (`No conversation found`) goes on the same way, in
+the same round, and the round says `resume_refused`. Every resume, either way,
+is a `repair.resume` event of the run's log (`round`, `reason`, `via`,
+`session_id`, `waited_s`). A repair is one run: one run id, one ledger line
+that sums every round's cost, and a result whose `tokens` and `cost_usd` do too.
+
+The result adds `repair`: `{"max_rounds","rounds":[...],"capped","stopped"}`.
+Each round is `{"round","reason","via","session_id","waited_s","check_exit_code",
+"failed_stage","check_output_path","cost_usd","delegate_reason","resume_refused"}`:
+`reason` is `initial`, `check-failed` or `transient` (what made the round
+happen), `via` is `initial`, `resumed` or `new-session`, and `check_exit_code`
+is `null` for a round whose delegate failed so that no check ran. `stopped` is
+`max-rounds`, `price-limit` or `grant-expired` when the gates still failed and
+no round was left or the run's price or grant would be overrun. The run's
+`status` is `ok` only when the last round's check passed. Each round keeps its
+own files in the run directory: `prompt-repair-<n>.md`, `output-round-<n>.json`,
+`stderr-round-<n>.txt` and `check-output-r<n>.txt` (stage files
+`check-output-r<n>-<stage>.txt`), while `output.json`, `stderr.txt` and
+`check-output.txt` are the last round's. A later round is held to the price the
+first round left: a run whose rounds have spent `max_price_usd` stops.
+
+Resuming needs the client's session to still exist: Claude Code, Codex and
+OpenCode keep it in their own state, which a sandbox may not carry from one
+launch to the next. The repair prompt of a resumed round therefore always names
+the errors and the staged files, so a round that starts without the earlier
+context is still told what to fix.
+
 **Codex worktree workers.** A Codex writing run in a worktree can commit. The
 worktree's own git directory lies outside the Codex sandbox, so the gateway
 adds it with `--add-dir`, together with the repository's `objects`, `refs` and
