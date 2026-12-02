@@ -884,3 +884,19 @@ fn the_free_fallback_is_passed_over_when_its_model_does_not_accept_the_effort_an
     assert_eq!(result.reasons.len(), 2);
     said(&result.reasons[1]);
 }
+
+#[test]
+fn a_delegation_held_to_a_profile_that_cannot_start_names_each_model_of_the_profile_and_why() {
+    let machine = guard_machine();
+    let now = machine.runtime.clock.now_ms();
+    machine.write_ledger(&[format!(
+        r#"{{"at":"{}","client":"vibe","cost_class":"subsidised","cost_usd":0,"detail":"the provider refused free use: the provider requires a payment method for free use","model":"vibe-e","outcome":"failed","reason":"model-unavailable","run_id":"r1","unavailable_until":"{}","workflow":"w"}}"#,
+        crate::timestamps::to_iso(now - 60_000),
+        crate::timestamps::to_iso(now + crate::health::TTL_MS)
+    )]);
+    let script: Vec<Step> = (0..8).map(|_| Step::Error(AttemptError::CannotStart("signed out".to_string()))).collect();
+    let (result, _) = drive(&machine, &request_on("opencode", "litellm-free/free/a", r#","profile":"mixed","max_attempts":8"#), script);
+    let message = unavailable(result).message;
+    assert!(message.contains("Profile mixed's models"), "{message}");
+    assert!(message.contains("vibe:vibe-e (provider-refused: model-unavailable at "), "{message}");
+}

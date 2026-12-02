@@ -14,7 +14,7 @@ use crate::escalation::carries;
 use crate::go_route::opencode_offers;
 use crate::json::{self, Value};
 use crate::models::family_of_model_id;
-use crate::policy::{decide_policy, resolve_scope, DataScope, PolicySubject};
+use crate::policy::{decide_policy, resolve_declared_scope, DataScope, PolicySubject};
 use crate::ports::Runtime;
 use crate::run::{opencode_litellm_group, RunInput};
 use crate::timestamps::to_iso;
@@ -186,7 +186,7 @@ pub fn plan(runtime: &Runtime, input: &RunInput, from_run_id: &str, refusal: &st
     }
     // The same model under another name is the same family, so the family stays binding.
     let family = config.models.iter().find(|entry| entry.client == input.client && entry.model == input.model).map(|entry| entry.family.as_str()).or_else(|| family_of_model_id(canonical)).unwrap_or_default();
-    if !allows(&config, &resolve_scope(runtime, input.repo.as_deref())?, input, &target, family) {
+    if !allows(&config, &resolve_declared_scope(runtime, input.repo.as_deref(), input.data_scope.as_deref())?, input, &target, family) {
         return Ok(None);
     }
     let now = runtime.clock.now_ms();
