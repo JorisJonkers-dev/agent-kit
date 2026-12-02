@@ -1102,12 +1102,12 @@ fn the_personal_profiles_directory_is_recognised_however_it_is_written() {
         "./.claude-personal/".to_string(),
         ".claude/../.claude-personal".to_string(),
     ] {
-        assert_eq!(names_personal_dir(&files, &env, &spelled), Ok(true), "{spelled}");
+        assert_eq!(names_personal_dir(&files, &env, &spelled), Some(true), "{spelled}");
     }
     for other in [format!("{root}/home/.claude"), format!("{root}/home/.claude/"), ".claude".to_string(), format!("{root}/link-to-home/.claude")] {
-        assert_eq!(names_personal_dir(&files, &env, &other), Ok(false), "{other}");
+        assert_eq!(names_personal_dir(&files, &env, &other), Some(false), "{other}");
     }
     // A directory that is not there cannot be resolved: suspicious, never read.
-    assert_eq!(names_personal_dir(&files, &env, &format!("{root}/home/.claude-gone")), Err(()));
-    assert_eq!(names_personal_dir(&files, &env, "nowhere"), Err(()));
+    assert_eq!(names_personal_dir(&files, &env, &format!("{root}/home/.claude-gone")), None);
+    assert_eq!(names_personal_dir(&files, &env, "nowhere"), None);
 }

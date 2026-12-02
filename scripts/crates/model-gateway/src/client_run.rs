@@ -330,9 +330,9 @@ impl ClientRun<'_> {
         // however it is spelled. One that cannot be resolved is not read either.
         let config_dir = match self.env.get("CLAUDE_CONFIG_DIR").filter(|dir| !dir.is_empty()) {
             Some(dir) => match crate::claude_accounts::names_personal_dir(self.files, self.env, dir) {
-                Ok(false) => self.files.canonical(dir),
-                Ok(true) => None,
-                Err(()) => {
+                Some(false) => self.files.canonical(dir),
+                Some(true) => None,
+                None => {
                     return Err(GatewayError::new("credential-missing", format!("claude: CLAUDE_CONFIG_DIR ({dir}) cannot be resolved, so it is not read for a login; unset it or point it at the work profile's directory")));
                 }
             },

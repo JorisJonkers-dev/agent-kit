@@ -28,14 +28,14 @@ pub fn keychain_service(config_dir: &str) -> String {
 }
 
 /// Whether `dir` is the personal profile's directory, however it is written: with `.` or `..` in it, relative, behind
-/// a symlink or with a trailing slash. Both are resolved to their real paths first. `Err` when `dir` cannot be
+/// a symlink or with a trailing slash. Both are resolved to their real paths first. `None` when `dir` cannot be
 /// resolved (it is not there): it is then suspicious, and what it names must not be read.
-pub fn names_personal_dir(files: &dyn Files, env: &HashMap<String, String>, dir: &str) -> Result<bool, ()> {
-    let real = files.canonical(dir).ok_or(())?;
-    let Some(personal) = personal_dir(env) else { return Ok(false) };
+pub fn names_personal_dir(files: &dyn Files, env: &HashMap<String, String>, dir: &str) -> Option<bool> {
+    let real = files.canonical(dir)?;
+    let Some(personal) = personal_dir(env) else { return Some(false) };
     // The personal directory may not exist yet: then only its text can be compared.
-    let personal = files.canonical(&personal).or_else(|| crate::ports::lexical_absolute(&personal)).ok_or(())?;
-    Ok(real == personal)
+    let personal = files.canonical(&personal).or_else(|| crate::ports::lexical_absolute(&personal))?;
+    Some(real == personal)
 }
 
 /// What the personal account's login on this machine is.
@@ -89,20 +89,28 @@ pub fn personal_login(process: &dyn Process, files: &dyn Files, env: &HashMap<St
     }
 }
 
+/// Why `claude-personal` cannot start when its login has expired.
+pub const EXPIRED_REASON: &str = "not available: the personal account's login has expired (sign in again with `claude-personal`)";
+
+/// Why `claude-personal` is missing: it cannot be told apart from outside which of the two is the cause.
+fn missing_personal(binary: &str) -> String {
+    format!("not available: {binary} is not on PATH, or the personal account has no login of its own (sign in with `claude-personal`; the work account's login is never used for it)")
+}
+
 /// Why the client `id` cannot start, or `None` when it can: its binary is not installed, or, for the personal
 /// account, its own login is missing or has expired. An account's client is never available on the strength of the
 /// other account's login.
 pub fn unavailable_reason(process: &dyn Process, files: &dyn Files, env: &HashMap<String, String>, now_ms: i64, id: &str, binary: &str) -> Option<String> {
     if process.resolve(binary).is_none() {
-        return Some(if id == CLAUDE_PERSONAL { format!("not available: {binary} is not on PATH") } else { format!("not installed: {binary} is not on PATH") });
+        return Some(if id == CLAUDE_PERSONAL { missing_personal(binary) } else { format!("not installed: {binary} is not on PATH") });
     }
     if id != CLAUDE_PERSONAL {
         return None;
     }
     match personal_login(process, files, env, now_ms) {
         LoginState::Valid => None,
-        LoginState::Missing => Some("not available: the personal account has no login of its own (sign in with `claude-personal`; the work account's login is never used for it)".to_string()),
-        LoginState::Expired => Some("not available: the personal account's login has expired (sign in again with `claude-personal`)".to_string()),
+        LoginState::Missing => Some(missing_personal(binary)),
+        LoginState::Expired => Some(EXPIRED_REASON.to_string()),
     }
 }
 
