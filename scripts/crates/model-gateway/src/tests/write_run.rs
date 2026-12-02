@@ -1574,3 +1574,51 @@ fn a_delegate_that_plants_gitattributes_and_git_directories_in_subfolders_is_sta
 fn a_run_that_tampered_with_its_worktrees_git_is_never_retried_or_climbed() {
     assert!(crate::escalation::is_refusal(Some("worktree-git-tampered")));
 }
+
+#[test]
+fn a_repair_stops_when_the_price_the_run_was_given_is_spent() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(1, "error: still broken\n", ""));
+
+    // Each round costs 0.25: the second is held to what the first left of 0.4, and spends it.
+    let result = write.run(&claude_write(r#","max_price_usd":0.4,"repair":{"max_rounds":4}"#)).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    assert_eq!(write.process.launches().len(), 2);
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "price-limit");
+}
+
+#[test]
+fn a_repair_stops_when_no_time_is_left_on_the_grant() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("codex", answer(CODEX_ANSWER));
+    write.process.answer("sh", exited(1, "error: still broken\n", ""));
+    // The delegate leaves the grant half a second, which the check is still started for.
+    write.process.jump_to(now_ms() + 599_500);
+
+    let result = write.run(&codex_write(r#","repair":{"max_rounds":3}"#)).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    assert_eq!(write.process.launches().len(), 1);
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "grant-expired");
+}
+
+#[test]
+fn a_staged_check_of_a_repairing_run_keeps_each_rounds_stage_files_and_says_when_one_cannot_be_kept() {
+    let mut write = machine();
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer_check("cargo check", exited(0, "compiled\n", ""));
+    write.process.answer_check("cargo test", exited(0, "tests pass\n", ""));
+    let root = write.machine.sandbox.text();
+    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output-r0.txt".to_string() });
+
+    let input = claude_write(r#","check":[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}],"repair":{"max_rounds":1}"#).replace(r#""check":"make test","#, "");
+    let result = write.run(&input).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-output-failed"));
+    let runs = format!("{}/model-gateway/runs/{}", write.common(), text(&result, "run_id"));
+    assert_eq!(std::fs::read_to_string(format!("{runs}/check-output-r0-compile.txt")).expect("the compile stage's output"), "compiled\n");
+    assert_eq!(stage_member(&result, 1, "exit_code"), Some(&Value::Num(0.0)));
+}

@@ -1035,3 +1035,13 @@ fn a_repair_round_continues_the_session_of_a_client_that_can_resume_and_no_other
         assert_eq!(args(client, Some(&extras)), args(client, None), "{}", client.as_str());
     }
 }
+
+#[test]
+fn a_resumed_codex_round_in_a_worktree_with_a_git_directory_outside_it_may_write_there() {
+    let extras = crate::launchers::LaunchExtras { resume: Some("S-1".to_string()), ..crate::launchers::LaunchExtras::default() };
+    let write = LaunchRequest { mode: Some(crate::run::RunMode::Write), ..launch_request("m") };
+    let paths = LaunchPaths { git_writable: Some(vec!["/repo/.git/worktrees/w".to_string()]), ..paths() };
+    let codex = (crate::launchers::launcher(RunClient::Codex).command)("bin", &write, &paths, "p", Some(&extras)).args;
+    assert!(codex.contains(&r#"sandbox_workspace_write.writable_roots=["/repo/.git/worktrees/w"]"#.to_string()), "{codex:?}");
+    assert!(!codex.contains(&"--add-dir".to_string()), "{codex:?}");
+}

@@ -1185,3 +1185,8 @@ fn a_client_may_say_its_data_scope_and_nothing_else_is_one() {
     assert!(!with(r#""any""#).expect("any").clients["opencode"].public_only);
     assert!(with(r#""private""#).is_err());
 }
+
+#[test]
+fn a_git_that_cannot_print_a_diff_says_so() {
+    assert_eq!(StubGit::new(None, &[]).staged_diff("/work", "main"), Err("this git cannot print a diff".to_string()));
+}

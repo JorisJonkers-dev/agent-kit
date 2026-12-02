@@ -573,7 +573,7 @@ impl Git for SystemGit {
     }
 
     fn staged_diff(&self, path: &str, base: &str) -> Result<String, String> {
-        let answer = self.run(path, &["diff", "--cached", "--no-color", "--end-of-options", base, "--"])?;
+        let answer = self.run(path, &["diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv", "--end-of-options", base, "--"])?;
         if answer.exit_code != 0 {
             return Err(words(&answer));
         }

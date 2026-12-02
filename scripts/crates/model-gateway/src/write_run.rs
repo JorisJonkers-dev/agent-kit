@@ -486,11 +486,6 @@ impl RunCommand<'_> {
                 output_error.get_or_insert(error.message);
             }
         }
-        if let Some(round) = round {
-            if let Err(error) = self.runtime.files.write_text(&join(&[run.run_dir, &format!("check-output-r{round}.txt")]), &last.1) {
-                output_error.get_or_insert(error.message);
-            }
-        }
         let failed = ran.iter().find(|stage| stage.exit_code != 0);
         let report = CheckReport {
             command: stages.iter().map(|stage| stage.command.as_str()).collect::<Vec<_>>().join(" && "),

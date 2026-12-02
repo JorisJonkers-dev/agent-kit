@@ -319,21 +319,12 @@ pub struct DelegationOptions<'a, 'b> {
     pub slot: Option<SlotTaker<'a, 'b>>,
 }
 
-/// The task of one attempt on one model with its gates (`gated_attempt`): what it is asked, where, and what an
-/// earlier attempt on another model on the same worktree left for it.
+/// The task of one attempt on one model with its gates (`gated_attempt`): what it is asked and where.
 pub(crate) struct GatedTask<'a> {
     pub(crate) task: &'a str,
     pub(crate) paths: &'a LaunchPaths,
     pub(crate) network: &'a NetworkScope,
     pub(crate) worker: Option<&'a Worker>,
-    /// The errors and the diff so far of an attempt that came before, which a new model starts from.
-    pub(crate) seed: Option<Seed>,
-}
-
-/// What an earlier attempt left on the worktree: its failure, in words, and the diff it made.
-pub(crate) struct Seed {
-    pub(crate) problem: String,
-    pub(crate) diff: String,
 }
 
 /// One launch of an attempt and what its output and its process said.
@@ -893,7 +884,7 @@ impl RunCommand<'_> {
         let input_text = format!("{}\n", json::pretty(&input_json(input)));
         files.write_text(&join(&[run.run_dir, "input.json"]), &input_text).map_err(GatewayError::from_fs)?;
         let network = self.network_scope(run);
-        let gated = self.gated_attempt(run, &GatedTask { task: &input.prompt, paths: &paths, network: &network, worker: codex.worker.as_ref(), seed: None })?;
+        let gated = self.gated_attempt(run, &GatedTask { task: &input.prompt, paths: &paths, network: &network, worker: codex.worker.as_ref() })?;
         let Gated { last, finished, tokens, cost_usd, answer, repair, warnings: launch_warnings } = gated;
         let GatedRound { launched: (result, ending), output, routing, delegate_reason, cancelled, .. } = last;
         let reason = match &finished {
@@ -977,7 +968,7 @@ impl RunCommand<'_> {
     /// transient failure (a 5xx, a reset connection) backs off and does the same, telling the model it continues
     /// an interrupted turn. The loop ends when the gates pass, when no round is left, or when the run's price or
     /// grant would be overrun. Its inputs are the model and client of `run`, the worktree, the task and the
-    /// errors so far (`seed`); it gives back the rounds and whether the gates passed, so a ladder of models on
+    /// errors so far; it gives back the rounds and whether the gates passed, so a ladder of models on
     /// one worktree can call it once per step. Every resume is an event of the run's log.
     pub(crate) fn gated_attempt(&self, run: &Delegated, task: &GatedTask) -> Result<Gated, GatewayError> {
         let input = run.input;
@@ -988,10 +979,7 @@ impl RunCommand<'_> {
         let client = RunClient::parse(&input.client);
         let worker_without_brief = task.worker.map(|_| Worker { brief: None });
         let wrap = |text: &str, worker: Option<&Worker>| wrapped_prompt(text, settings.summary_max_chars, input.mode, worker);
-        let mut prompt = match &task.seed {
-            None => wrap(task.task, task.worker),
-            Some(seed) => wrap(&crate::repair::new_session(task.task, &seed.diff, &seed.problem), task.worker),
-        };
+        let mut prompt = wrap(task.task, task.worker);
         let mut prompt_path = task.paths.prompt_path.clone();
         let (mut via, mut reason, mut waited_s, mut resume) = (crate::repair::Via::Initial, "initial", None, None::<String>);
         let mut session: Option<String> = None;
@@ -1019,9 +1007,8 @@ impl RunCommand<'_> {
                 via = crate::repair::Via::NewSession;
                 self.archive_round(run, round, &played, true)?;
                 remember_warnings(&mut warnings, &played.warnings);
-                if let Some(fresh) = pending_fallback.take() {
-                    prompt = wrap(&fresh, task.worker);
-                }
+                // A resumed round always has the prompt of a new session ready beside it.
+                prompt = wrap(&pending_fallback.take().expect("a resumed round has a fallback"), task.worker);
                 prompt_path = join(&[run.run_dir, &format!("prompt-repair-{round}-new-session.md")]);
                 played = self.launch_round(run, round_input, task, &prompt_path, &prompt, None)?;
             }
