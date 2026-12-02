@@ -228,3 +228,83 @@ fn an_opencode_session_in_its_run_home_is_in_the_next_rounds_home_and_its_sign_i
     assert!(seen[0].is_empty(), "{seen:?}");
     assert_eq!(seen[1], ["/run/client-home/.local/share/opencode/storage/session/ses_1.json"]);
 }
+
+// Symlinks in a client's session directory are never followed, in either direction.
+
+mod links {
+    use crate::adapters::fs::SystemFiles;
+    use crate::kept_home::{keep, restore};
+    use crate::run::RunClient;
+    use std::path::Path;
+
+    fn scratch(name: &str) -> String {
+        let dir = std::env::temp_dir().join(format!("kept-links-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch");
+        dir.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn a_planted_symlink_is_not_followed_when_keeping() {
+        let root = scratch("keep");
+        let files = SystemFiles { cwd: root.clone() };
+        let (home, kept) = (format!("{root}/home"), format!("{root}/kept"));
+        std::fs::create_dir_all(format!("{home}/sessions/2026")).expect("sessions");
+        std::fs::write(format!("{home}/sessions/2026/s1.jsonl"), "round 1").expect("a session");
+        std::fs::write(format!("{root}/secret.txt"), "outside").expect("a file outside");
+        std::fs::create_dir_all(format!("{root}/outside-dir")).expect("a folder outside");
+        std::fs::write(format!("{root}/outside-dir/key"), "k").expect("a file in it");
+        std::os::unix::fs::symlink(format!("{root}/secret.txt"), format!("{home}/sessions/planted.txt")).expect("a planted link");
+        std::os::unix::fs::symlink(format!("{root}/outside-dir"), format!("{home}/sessions/planted-dir")).expect("a planted folder link");
+
+        assert!(keep(&files, RunClient::Codex, &home, &kept).is_empty());
+
+        assert_eq!(std::fs::read_to_string(format!("{kept}/sessions/2026/s1.jsonl")).as_deref().ok(), Some("round 1"));
+        assert!(std::fs::symlink_metadata(format!("{kept}/sessions/planted.txt")).is_err(), "the link was copied");
+        assert!(std::fs::symlink_metadata(format!("{kept}/sessions/planted-dir")).is_err(), "the folder link was copied");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_planted_symlink_is_not_followed_when_restoring_and_nothing_is_written_through_one() {
+        let root = scratch("restore");
+        let files = SystemFiles { cwd: root.clone() };
+        let (home, kept) = (format!("{root}/home"), format!("{root}/kept"));
+        std::fs::create_dir_all(format!("{kept}/sessions")).expect("kept sessions");
+        std::fs::write(format!("{kept}/sessions/s1.jsonl"), "round 1").expect("a session");
+        std::fs::write(format!("{root}/secret.txt"), "outside").expect("a file outside");
+        std::os::unix::fs::symlink(format!("{root}/secret.txt"), format!("{kept}/sessions/planted.txt")).expect("a planted link");
+        // The home holds a link where the sessions go: restoring replaces it and writes nothing through it.
+        std::fs::create_dir_all(&home).expect("home");
+        std::fs::create_dir_all(format!("{root}/elsewhere")).expect("elsewhere");
+        std::os::unix::fs::symlink(format!("{root}/elsewhere"), format!("{home}/sessions")).expect("a link at the destination");
+
+        assert!(restore(&files, RunClient::Codex, &kept, &home).is_empty());
+
+        assert_eq!(std::fs::read_to_string(format!("{home}/sessions/s1.jsonl")).as_deref().ok(), Some("round 1"));
+        assert!(std::fs::symlink_metadata(format!("{home}/sessions/planted.txt")).is_err());
+        assert!(!Path::new(&format!("{root}/elsewhere/s1.jsonl")).exists(), "written through the link");
+        assert_eq!(std::fs::read_to_string(format!("{root}/secret.txt")).as_deref().ok(), Some("outside"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_kept_directory_that_leads_out_of_it_is_refused() {
+        let root = scratch("escape");
+        let files = SystemFiles { cwd: root.clone() };
+        let (home, kept) = (format!("{root}/home"), format!("{root}/kept"));
+        std::fs::create_dir_all(format!("{root}/outside/sessions")).expect("outside");
+        std::fs::write(format!("{root}/outside/sessions/s9.jsonl"), "not ours").expect("a file outside");
+        // A directory inside the kept state is a link to another place: nothing of it is restored.
+        std::fs::create_dir_all(&kept).expect("kept");
+        std::os::unix::fs::symlink(format!("{root}/outside/sessions"), format!("{kept}/sessions")).expect("a kept dir that is a link");
+        std::fs::create_dir_all(&home).expect("home");
+
+        let warnings = restore(&files, RunClient::Codex, &kept, &home);
+
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("could not be restored"), "{warnings:?}");
+        assert!(!Path::new(&format!("{home}/sessions")).exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

@@ -49,6 +49,14 @@ pub trait Files: Send + Sync {
     fn copy_tree(&self, _from: &str, _to: &str) -> Result<(), FsError> {
         Err(FsError { code: "ENOSYS".into(), message: "ENOSYS: this file system cannot copy".into() })
     }
+    /// Copies a file or folder like `copy_tree`, but never follows a symlink: a symlink anywhere in `from` is
+    /// skipped (copied as nothing), and the copy is refused when `from` is not inside `from_root` or `to` is not
+    /// inside `to_root` once their symlinks are resolved. For state a client wrote, which may hold a link planted
+    /// to read or overwrite a file elsewhere. A file system with no links copies as `copy_tree` does.
+    fn copy_tree_confined(&self, from: &str, from_root: &str, to: &str, to_root: &str) -> Result<(), FsError> {
+        let _ = (from_root, to_root);
+        self.copy_tree(from, to)
+    }
     /// The names in a directory, sorted; a file system that cannot list says so.
     fn list_dir(&self, _path: &str) -> Result<Vec<String>, FsError> {
         Err(FsError { code: "ENOSYS".into(), message: "ENOSYS: this file system cannot list".into() })

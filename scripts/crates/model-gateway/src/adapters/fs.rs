@@ -197,6 +197,11 @@ impl Files for SystemFiles {
         copy_into(std::path::Path::new(&resolve(&self.cwd, from)), std::path::Path::new(&resolve(&self.cwd, to)), 0).map_err(|error| fail(&error, "cp", Some(from)))
     }
 
+    fn copy_tree_confined(&self, from: &str, from_root: &str, to: &str, to_root: &str) -> Result<(), FsError> {
+        let (from, from_root, to, to_root) = (resolve(&self.cwd, from), resolve(&self.cwd, from_root), resolve(&self.cwd, to), resolve(&self.cwd, to_root));
+        confined_copy(std::path::Path::new(&from), std::path::Path::new(&from_root), std::path::Path::new(&to), std::path::Path::new(&to_root)).map_err(|error| fail(&error, "cp", Some(&from)))
+    }
+
     fn list_dir(&self, path: &str) -> Result<Vec<String>, FsError> {
         let entries = std::fs::read_dir(resolve(&self.cwd, path)).map_err(|error| fail(&error, "scandir", Some(path)))?;
         let mut names: Vec<String> = entries.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
@@ -230,6 +235,54 @@ fn copy_into(from: &std::path::Path, to: &std::path::Path, depth: usize) -> std:
     }
     std::fs::create_dir_all(to.parent().unwrap_or(to))?;
     std::fs::copy(from, to).map(|_| ())
+}
+
+/// Copies `from` to `to` without following a symlink, refusing a source outside `from_root` and a destination
+/// outside `to_root` (both compared after their links are resolved, so a link in the path cannot lead out).
+fn confined_copy(from: &std::path::Path, from_root: &std::path::Path, to: &std::path::Path, to_root: &std::path::Path) -> std::io::Result<()> {
+    let escape = |what: &str, path: &std::path::Path| std::io::Error::other(format!("{what} {} is outside its directory", path.display()));
+    let real_from = std::fs::canonicalize(from_root).and_then(|root| std::fs::canonicalize(from).map(|real| (root, real)))?;
+    if !real_from.1.starts_with(&real_from.0) {
+        return Err(escape("the source", from));
+    }
+    // A link as the source itself is not followed either.
+    if std::fs::symlink_metadata(from)?.file_type().is_symlink() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(to_root)?;
+    let parent = to.parent().unwrap_or(to);
+    std::fs::create_dir_all(parent)?;
+    let (root, real_parent) = (std::fs::canonicalize(to_root)?, std::fs::canonicalize(parent)?);
+    if !real_parent.starts_with(&root) {
+        return Err(escape("the destination", to));
+    }
+    copy_no_links(from, to, 0)
+}
+
+fn copy_no_links(from: &std::path::Path, to: &std::path::Path, depth: usize) -> std::io::Result<()> {
+    if depth > COPY_DEPTH {
+        return Err(std::io::Error::other("too deep"));
+    }
+    let kind = std::fs::symlink_metadata(from)?.file_type();
+    if kind.is_symlink() {
+        return Ok(());
+    }
+    // A link already at the destination is replaced, never written through.
+    if std::fs::symlink_metadata(to).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        std::fs::remove_file(to)?;
+    }
+    if kind.is_dir() {
+        std::fs::create_dir_all(to)?;
+        for entry in std::fs::read_dir(from)? {
+            let entry = entry?;
+            copy_no_links(&entry.path(), &to.join(entry.file_name()), depth + 1)?;
+        }
+        return Ok(());
+    }
+    if kind.is_file() {
+        std::fs::copy(from, to)?;
+    }
+    Ok(())
 }
 
 /// Writes `content` to `temporary`, then renames it over `target`.
