@@ -71,6 +71,8 @@ struct State {
     stdout_bytes: u64,
     stderr_bytes: u64,
     last_output: Option<Instant>,
+    /// When the launch now running started, for a later launch of the same run: its silence is counted from here.
+    launched: Option<Instant>,
     /// A stderr line not yet ended by a newline.
     partial: Vec<u8>,
     stderr_lines: usize,
@@ -212,6 +214,22 @@ impl<'a> RunEvents<'a> {
         self.emit(kind, data);
     }
 
+    /// Starts a new launch of the same run (a repair round): what the last launch left half-read is read as it is
+    /// (an unended stdout or stderr line is its own, never the start of the next launch's first), and the stall
+    /// clock starts again, so the silence of the last launch and the wait before this one are not this one's.
+    pub fn next_launch(&self) {
+        let mut state = self.lock();
+        if !state.line.is_empty() {
+            self.adapter_lines(&mut state, true);
+        }
+        if !state.partial.is_empty() {
+            self.stderr_lines(&mut state, true);
+        }
+        state.last_output = None;
+        state.launched = Some(Instant::now());
+        state.stall_warned = false;
+    }
+
     /// Tells a client that is driven (ACP) what to ask it: the prompt, and the directory it works in.
     pub fn drive(&self, prompt: &str, cwd: &str) {
         if let Some(adapter) = self.lock().adapter.as_mut() {
@@ -322,7 +340,7 @@ impl<'a> RunEvents<'a> {
             }
             return;
         }
-        let silent = state.last_output.unwrap_or(self.started).elapsed();
+        let silent = state.last_output.or(state.launched).unwrap_or(self.started).elapsed();
         let silent_ms = silent.as_millis() as u64;
         if silent_ms < policy.threshold_ms {
             state.stall_warned = false;
