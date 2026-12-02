@@ -43,6 +43,7 @@ pub mod grants_file;
 pub mod home_mcp;
 pub mod json;
 pub mod kept_file;
+pub mod kept_home;
 pub mod launchers;
 pub mod litellm_catalogue;
 pub mod ledger;

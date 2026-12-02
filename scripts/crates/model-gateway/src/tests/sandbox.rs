@@ -1163,3 +1163,32 @@ fn an_opencode_free_model_reaches_only_opencodes_own_service_and_any_other_route
     }
     assert_eq!(crate::sbx_clients::zen_hosts(RunClient::Claude, &["--model".to_string(), "opencode/hy4-flash-free".to_string()]), None);
 }
+
+#[test]
+fn a_claude_launch_copies_its_kept_sessions_into_the_new_sandbox_and_out_again_before_the_sandbox_goes() {
+    let state = "/run/client-home/claude-state";
+    let launch = SbxLaunch { state: Some(state.to_string()), ..keyed_launch() };
+    // Kept by an earlier round: copied in before the client starts, copied out after it, and only then removed.
+    let process = Sbx::new(healthy);
+    let disk = Disk::default();
+    disk.files.lock().expect("files").insert(format!("{state}/proj/s1.jsonl"), "{}".to_string());
+    let run = sbx_launch::run(&process, &disk, &launch, &keyed_opencode(true), &Notes::default());
+    assert!(run.ran.is_ok() && run.warnings.is_empty(), "{:?} {:?}", run.ran.err(), run.warnings);
+    let calls = process.calls();
+    let at = |prefix: &str| calls.iter().position(|call| call.starts_with(prefix)).unwrap_or_else(|| panic!("no {prefix}: {calls:?}"));
+    let (into, exec, out, rm) = (at("sbx exec mg-test sh -c mkdir -p \"$HOME/.claude/projects\""), at("sbx exec -i"), at("sbx exec mg-test sh -c mkdir -p \"$1\""), at("sbx rm"));
+    assert!(into < exec && exec < out && out < rm, "{calls:?}");
+    assert!(calls[into].ends_with(&format!(" sh {state}")) && calls[out].ends_with(&format!(" sh {state}")), "{calls:?}");
+    // The first round has nothing to copy in, and a round that never ran copies nothing out.
+    let fresh = Sbx::new(healthy);
+    let _ = sbx_launch::run(&fresh, &Disk::default(), &launch, &keyed_opencode(true), &Notes::default());
+    let copies: Vec<String> = fresh.calls().into_iter().filter(|call| call.starts_with("sbx exec mg-test sh -c")).collect();
+    assert!(copies.len() == 1 && copies[0].contains("mkdir -p \"$1\""), "{copies:?}");
+    let failing = Sbx { run: Box::new(|_| Err("no start".to_string())), ..Sbx::new(healthy) };
+    let _ = sbx_launch::run(&failing, &disk, &launch, &keyed_opencode(true), &Notes::default());
+    assert!(!failing.calls().iter().any(|call| call.starts_with("sbx exec mg-test sh -c mkdir -p \"$1\"")), "{:?}", failing.calls());
+    // A launch with no kept state never copies anything.
+    let plain = Sbx::new(healthy);
+    let _ = sbx_launch::run(&plain, &disk, &keyed_launch(), &keyed_opencode(true), &Notes::default());
+    assert!(!plain.calls().iter().any(|call| call.contains("sh -c")), "{:?}", plain.calls());
+}

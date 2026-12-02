@@ -92,11 +92,20 @@ own files in the run directory: `prompt-repair-<n>.md`, `output-round-<n>.json`,
 `check-output.txt` are the last round's. A later round is held to the price the
 first round left: a run whose rounds have spent `max_price_usd` stops.
 
-Resuming needs the client's session to still exist: Claude Code, Codex and
-OpenCode keep it in their own state, which a sandbox may not carry from one
-launch to the next. The repair prompt of a resumed round therefore always names
-the errors and the staged files, so a round that starts without the earlier
-context is still told what to fix.
+Resuming needs the client's session to still exist, and a launch's home (and on
+the sbx backend its sandbox) is new every round. So the gateway **keeps the run
+home between rounds**: when a round ends it keeps the client's session files
+in the run directory (`kept-home/`, never in the worktree), and copies them
+into the next round's fresh home before the client starts, a new sandbox
+included. Kept are Claude Code's `~/.claude/projects` (copied out of the
+sandbox before it is removed and back in after the next is made), Codex's
+`sessions`, OpenCode's data directory and Vibe's session log. Credentials
+(`.credentials.json`, `auth.json`, anything named a token, a key or a secret)
+are never kept: they come from the normal launch path every round. The kept
+state is deleted when the run ends, whatever it came to; only a run that can
+go on after a round (a repair) keeps any. The repair prompt of a resumed round
+still names the errors and the staged files, so a round that starts without
+the earlier context is still told what to fix.
 
 **Codex worktree workers.** A Codex writing run in a worktree can commit. The
 worktree's own git directory lies outside the Codex sandbox, so the gateway

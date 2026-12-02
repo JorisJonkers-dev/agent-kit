@@ -34,6 +34,7 @@ mod catalog;
 mod matrix;
 mod routing;
 mod run_home;
+mod kept_home;
 mod quota;
 mod visibility;
 mod run_events;
