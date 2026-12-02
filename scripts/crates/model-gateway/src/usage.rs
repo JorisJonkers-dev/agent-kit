@@ -96,6 +96,9 @@ pub struct StandingRefusal {
     pub model: String,
     /// One line naming what the answer said, and when it said it ends.
     pub reason: String,
+    /// Whether the answer was a provider's refusal to serve the model until billing is set up: the run's line says so
+    /// (it keeps the plain-words detail only then), whatever its words are.
+    pub provider_refused: bool,
 }
 
 impl StandingRefusal {
@@ -393,6 +396,7 @@ pub fn standing_refusals(records: &[&LedgerRecord], now_ms: i64) -> Vec<Standing
             client: record.client.clone(),
             model: record.model.clone(),
             reason: refusal_reason(record),
+            provider_refused: record.detail.is_some(),
         })
         .collect();
     refusals.sort_by_key(|refusal| timestamps::parse(&refusal.at).unwrap_or(i64::MIN));

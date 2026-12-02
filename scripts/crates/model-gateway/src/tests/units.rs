@@ -536,16 +536,20 @@ fn a_lock_that_cannot_be_created_is_reported() {
 }
 
 #[test]
-fn a_billing_refusal_keeps_the_upstream_sentence_in_plain_words() {
-    use crate::health::{billing_refusal, is_provider_refusal};
-    let said = billing_refusal("noise\nprovider.auth: litellm.APIError: Vercel_ai_gatewayException - To use free AI Gateway credit, add a credit card in the Vercel dashboard\nmore")
-        .expect("a billing refusal");
-    assert_eq!(said, "the provider refused free use: To use free AI Gateway credit, add a credit card in the Vercel dashboard");
-    assert!(is_provider_refusal(&said));
-    assert_eq!(billing_refusal("invalid api key"), None);
-    assert!(!is_provider_refusal("rate-limited at T"));
-    // A line with no exception name is kept whole, and a long one is cut.
-    assert_eq!(billing_refusal("Payment required").as_deref(), Some("the provider refused free use: Payment required"));
-    let long = billing_refusal(&format!("add a credit card {}", "x".repeat(500))).expect("long");
-    assert_eq!(long.chars().count(), crate::health::MARK.chars().count() + 2 + 240);
+fn a_billing_refusal_keeps_a_recognised_phrase_and_the_status_never_the_upstream_line() {
+    use crate::health::billing_refusal;
+    let leaky = "noise\nprovider.auth: litellm.APIError: Vercel_ai_gatewayException - To use free AI Gateway credit, add a credit card; \
+                 see /Users/me/.litellm/config.yaml at https://gw.internal.example/v1?key=sk-abcdef1234567890 (request req_9f8e7d)\nmore";
+    let said = billing_refusal(leaky, Some(402)).expect("a billing refusal");
+    assert_eq!(said, "the provider refused free use: the provider requires a payment method for free use (HTTP 402)");
+    for leaked in ["/Users", "https://", "sk-", "req_", "internal", "\n"] {
+        assert!(!said.contains(leaked), "{said} leaks {leaked}");
+    }
+    assert_eq!(billing_refusal("invalid api key", None), None);
+    assert_eq!(billing_refusal("invalid api key", Some(401)), None);
+    assert_eq!(billing_refusal("Payment Required", None).as_deref(), Some("the provider refused free use: the provider requires payment for free use"));
+    // A 402 that says nothing recognised is still a refusal, in fixed words.
+    assert_eq!(billing_refusal("budget key spent", Some(402)).as_deref(), Some("the provider refused free use: the provider answered payment required (HTTP 402)"));
+    // Multi-byte text around a phrase is never cut.
+    assert_eq!(billing_refusal(&format!("{} add a credit card {}", "é".repeat(300), "日".repeat(300)), None).map(|said| said.lines().count()), Some(1));
 }

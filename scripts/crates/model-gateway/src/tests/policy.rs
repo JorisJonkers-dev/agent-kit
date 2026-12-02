@@ -515,6 +515,10 @@ fn a_declared_public_scope_reaches_a_public_only_client_inline() {
     assert_eq!((permission.may_send.code, permission.may_send.history), (true, true));
     let decision = decide_policy(&config, &DataScope::Declared, &subjects(&config));
     assert!(decision.reason.starts_with("data_scope public: the caller declares"), "{}", decision.reason);
+    // The caller's word that a prompt is public never spends employer money: the cost classes are those of any run with no repository.
+    let reached: Vec<String> = decision.permissions.iter().filter(|permission| permission.permitted).map(|permission| format!("{}:{}", permission.client, permission.model)).collect();
+    assert_eq!(reached, permitted(&DataScope::Outside));
+    assert!(!reached.iter().any(|key| key.starts_with("codex:")), "{reached:?}");
     // A repository that is not public never gets this: the declaration is not a scope of its own there.
     let private = DataScope::Repository { key: "github.com/acme/widgets".to_string(), entry: Some(entry(&["anthropic"], true, true)) };
     assert!(!claude_permission(&config, &private).permitted);
@@ -534,8 +538,34 @@ fn a_declaration_with_no_repository_is_declared_public_and_without_one_it_is_not
     let runtime = runtime(StubFiles::new(), StubGit::new(None, &[]), home_env("/home/me"));
     assert_eq!(resolve_declared_scope(&runtime, None, Some("public")), Ok(DataScope::Declared));
     assert_eq!(resolve_declared_scope(&runtime, None, None), Ok(DataScope::Outside));
-    // A path in no repository is no repository.
-    assert_eq!(resolve_declared_scope(&runtime, Some("/tmp/nowhere"), Some("public")), Ok(DataScope::Declared));
+}
+
+#[test]
+fn a_declaration_never_turns_a_path_git_cannot_resolve_into_declared_public() {
+    // A `repo` that is in no repository is a directory of unknown content, not "no repository".
+    let runtime = runtime(StubFiles::new(), StubGit::new(None, &[]), home_env("/home/me"));
+    let refused = resolve_declared_scope(&runtime, Some("/tmp/nowhere"), Some("public")).expect_err("a path in no repository");
+    assert_eq!(refused.code, "policy-refused");
+    assert!(refused.message.contains("the path is in no repository"), "{}", refused.message);
+    // Without a declaration the path is what it always was.
+    assert_eq!(resolve_declared_scope(&runtime, Some("/tmp/nowhere"), None), Ok(DataScope::Outside));
+    // A path git cannot read at all is an error, never a permissive scope.
+    let mut unreadable = StubGit::new(None, &[]);
+    unreadable.root = Err("fatal: detected dubious ownership".to_string());
+    let runtime = super::config::runtime(StubFiles::new(), unreadable, home_env("/home/me"));
+    assert_eq!(resolve_declared_scope(&runtime, Some("/tmp/x"), Some("public")).expect_err("unreadable").code, "repository-unreadable");
+}
+
+#[test]
+fn a_declaration_refuses_a_repository_with_no_remote_and_one_whose_remotes_git_cannot_read() {
+    let runtime = runtime(StubFiles::new(), StubGit::new(Some(REPO), &[]), home_env("/home/me"));
+    let refused = resolve_declared_scope(&runtime, Some(REPO), Some("public")).expect_err("no remote");
+    assert_eq!(refused.code, "policy-refused");
+    assert!(refused.message.contains("has no remote"), "{}", refused.message);
+    let mut unreadable = StubGit::new(Some(REPO), &[]);
+    unreadable.remotes = Err("fatal: not a git repository".to_string());
+    let runtime = super::config::runtime(StubFiles::new(), unreadable, home_env("/home/me"));
+    assert_eq!(resolve_declared_scope(&runtime, Some(REPO), Some("public")).expect_err("unreadable remotes").code, "repository-unreadable");
 }
 
 #[test]

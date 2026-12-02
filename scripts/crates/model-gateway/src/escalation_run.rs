@@ -24,7 +24,7 @@ use crate::config::{CostClass, GatewayConfig};
 use crate::litellm_catalogue::{is_free, read_catalogue, LiteLlmCatalogue};
 use crate::models::family_of_model_id;
 use crate::policy::{decide_policy, resolve_declared_scope, PolicySubject};
-use crate::profiles::{explain, profile_models, verdicts, Blocked, ProfileModel, Standing};
+use crate::profiles::{explain, profile_models, verdicts, Blocked, ProfileModel};
 use crate::ports::Runtime;
 use crate::retry_wait::{RetryReport, Waiter};
 use crate::run::RunInput;
@@ -359,7 +359,7 @@ impl<'a> EscalatedRun<'a> {
         let everyone = match &input.profile {
             None => everyone,
             Some(profile) => {
-                let allowed = profile_models(&config, &decision, profile, input.narrow.as_ref())?.models;
+                let allowed = profile_models(&config, &decision, profile, input.narrow.as_ref(), &crate::commands::ledger_standing(self.runtime))?.models;
                 everyone.into_iter().filter(|candidate| allowed.iter().any(|model| model.client == candidate.client && model.model == candidate.model)).collect()
             }
         };
@@ -517,10 +517,13 @@ impl Walk<'_> {
             .iter()
             .map(|candidate| ProfileModel { client: candidate.client.clone(), model: candidate.model.clone(), family: candidate.family.clone(), tier: candidate.tier, cost_class: candidate.cost_class })
             .collect();
-        let mut standing = Standing::default();
+        // The ledger knows which models a provider refused; the rest of the walk's reasons are plain unavailability,
+        // or the effort the model does not take.
+        let mut standing = crate::commands::ledger_standing(self.escalated.runtime);
         for reason in reasons {
-            let kind = if crate::health::is_provider_refusal(&reason.reason) { "provider-refused" } else { "unavailable" };
-            standing.blocked.insert(candidate_key(&reason.client, &reason.model), Blocked { kind, reason: reason.reason.clone() });
+            let key = candidate_key(&reason.client, &reason.model);
+            let kind = if reason.reason.starts_with(crate::effort::REFUSED) { "effort" } else { "unavailable" };
+            standing.blocked.entry(key).or_insert(Blocked { kind, reason: reason.reason.clone() });
         }
         let each = verdicts(profile, &pool, "the data policy, the free-only rule or the family binding left it out", self.input.narrow.as_ref(), None, &standing);
         Ok(Some(explain(&format!("Profile {name}'s models"), &each)))

@@ -704,9 +704,15 @@ fn data_scope_public_is_read_for_a_read_only_run_and_written_back_to_input_json(
 fn data_scope_is_refused_unless_it_is_public_and_the_run_reads_only() {
     assert_eq!(refused(read_run_input(&input(r#"{"data_scope":"private"}"#))).code, "invalid-input");
     assert_eq!(refused(read_run_input(&input(r#"{"data_scope":true}"#))).code, "invalid-input");
+    // Write mode alone is the reason, with a repository or without one.
     let write = refused(read_run_input(&input(r#"{"data_scope":"public","mode":"write","repo":"/r","base":"main","check":"true"}"#)));
     assert_eq!(write.code, "invalid-input");
     assert!(write.message.contains("read-only"), "{}", write.message);
+    // A write with no repository is refused as any such write is, declaration or not.
+    assert_eq!(refused(read_run_input(&input(r#"{"data_scope":"public","mode":"write"}"#))).code, "write-needs-repository");
+    // A read-only run with no repository, or with one, reads: whether the repository allows it is the policy's to say.
+    assert!(read_run_input(&input(r#"{"data_scope":"public","mode":"read-only"}"#)).is_ok());
+    assert!(read_run_input(&input(r#"{"data_scope":"public","mode":"read-only","repo":"/r"}"#)).is_ok());
 }
 
 const VERCEL: &str = "provider.auth: litellm.APIError: Vercel_ai_gatewayException - To use free AI Gateway credit, add a credit card in the Vercel dashboard";
@@ -717,6 +723,8 @@ fn a_provider_that_wants_billing_set_up_has_refused_the_model_and_not_the_login(
     assert_eq!(reason(&exit(1, VERCEL), None, None).as_deref(), Some("model-unavailable"));
     assert_eq!(reason(&exit(1, ""), None, Some(&error("", Some(402.0)))).as_deref(), Some("model-unavailable"));
     assert_eq!(reason(&exit(1, "Payment Required"), None, None).as_deref(), Some("model-unavailable"));
+    // A refusal that also names an allowance or a limit is a quota answer, and keeps the reset it named.
+    assert_eq!(reason(&exit(1, ""), None, Some(&error("Payment required: usage limit reached. Resets in 3h", Some(402.0)))).as_deref(), Some("rate-limited"));
     // A plain refused login is still one.
     assert_eq!(reason(&exit(1, "invalid api key"), None, None).as_deref(), Some("auth"));
 }

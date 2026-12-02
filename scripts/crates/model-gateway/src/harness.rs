@@ -67,8 +67,8 @@ fn pick(
     let name = &profile.name;
     let each = verdicts(profile, available, reason, narrow, Some(harness), standing);
     let resolution = resolve_profile(profile, available, reason, narrow, true);
-    if let Some(error) = resolution.error {
-        return Err(GatewayError::new("profile-refused", explain(&error, &each)));
+    if let Some(error) = resolution.refusal(&each) {
+        return Err(GatewayError::new("profile-refused", error));
     }
     let found = if harness == crate::run::HERMES {
         resolution.models.into_iter().filter(|model| model.client == "opencode").find_map(|model| {

@@ -27,7 +27,7 @@ policy and grant checks, the price estimate, the reservation against the caps an
 per-client slot are all made on the resolved client and model, and the delegation's report names
 them. A delegation that cannot be resolved is a problem of the plan (`profile-refused`, `unknown-profile`
 or `invalid-input`, as `run` gives it), naming the delegation and listing each of the profile's
-models with why it was refused. `harness` needs `profile` and cannot be given with `client` or `model`. A delegation names no `workflow`
+models with why it was refused. `harness` needs `profile` and cannot be given with `client`, `model` or `tier`. A delegation with `depends_on` cannot declare `data_scope`: it is launched with the outputs of the delegations it waits for, which the caller did not vouch for. The plan's size cap is checked before any role is resolved. A delegation names no `workflow`
 of its own, and it cannot carry `delegations`: a batch never nests. A plan
 with a shape problem (a missing `id`, two delegations with one id, a bad field)
 is `invalid-input` and names the delegation.

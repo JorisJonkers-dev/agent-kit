@@ -62,7 +62,7 @@ fn keys(models: &[ProfileModel]) -> Vec<String> {
 }
 
 fn models_of(config: &GatewayConfig, name: &str, scope: &DataScope, narrow: Option<&Narrowing>) -> crate::profiles::Resolution {
-    profile_models(config, &decision(config, scope), name, narrow).expect("a known profile")
+    profile_models(config, &decision(config, scope), name, narrow, &Standing::default()).expect("a known profile")
 }
 
 const EVERY_FAMILY: [&str; 6] = ["zhipu", "mistral", "deepseek", "moonshot", "alibaba", "google"];
@@ -229,7 +229,7 @@ fn a_client_that_cannot_enforce_a_restricted_scope_is_refused_and_a_confined_one
     )
     .expect("profiles");
     let decision = decision(&config, &repository(&["anthropic", "mistral"]));
-    let hold = |name: &str, client: &str, model: &str, narrow: Option<&Narrowing>| hold_to_profile(&config, &decision, name, narrow, client, model, None);
+    let hold = |name: &str, client: &str, model: &str, narrow: Option<&Narrowing>| hold_to_profile(&config, &decision, name, narrow, client, model, None, &Standing::default());
     // Deny-all on a client that is not confined: refused, naming every restricted kind.
     let deny_all = ToolScope { mcp: ToolList::Only(vec![]), skills: ToolList::Only(vec![]), plugins: ToolList::Only(vec![]) };
     assert_eq!(
@@ -315,7 +315,7 @@ fn every_role_is_deny_all_capped_and_names_the_harnesses_that_run_it_unenforced(
     // A repository never reaches the public routes, so the free models the research roles list are cut by the data policy for one.
     let scope = repository(&["mistral", "zhipu", "deepseek", "alibaba", "google", "anthropic", "openai", "moonshot", "xiaomi"]);
     let decided = decision(&config, &scope);
-    let left = profile_models(&config, &decided, "research", None).expect("research");
+    let left = profile_models(&config, &decided, "research", None, &Standing::default()).expect("research");
     assert!(left.models.iter().all(|model| !model.model.starts_with("litellm-free/")));
     assert!(config.profiles["research"].models.iter().any(|key| key.starts_with("opencode:litellm-free/free/")));
 }
@@ -328,11 +328,11 @@ fn a_client_a_profile_names_as_unenforced_is_held_to_its_models_but_not_to_the_t
     .expect("role");
     let scope = repository(&["anthropic", "mistral", "zhipu"]);
     let decided = decision(&config, &scope);
-    assert!(hold_to_profile(&config, &decided, "role", None, "claude", "haiku", None).is_ok());
-    let refused = hold_to_profile(&config, &decided, "role", None, "vibe", "paid", None).expect_err("vibe is not named");
+    assert!(hold_to_profile(&config, &decided, "role", None, "claude", "haiku", None, &Standing::default()).is_ok());
+    let refused = hold_to_profile(&config, &decided, "role", None, "vibe", "paid", None, &Standing::default()).expect_err("vibe is not named");
     assert!(refused.message.contains("cannot enforce a tool scope"));
     // A confined client still holds the empty scope, and the listing says which clients the profile leaves unenforced.
-    assert!(hold_to_profile(&config, &decided, "role", None, "opencode", "litellm-vibe/small", None).is_ok());
+    assert!(hold_to_profile(&config, &decided, "role", None, "opencode", "litellm-vibe/small", None, &Standing::default()).is_ok());
     let listed = json::compact(&list_profiles(&config, &[], "r", &Default::default()));
     assert!(listed.contains(r#""unenforced_clients":["claude"]"#));
 }
@@ -395,12 +395,12 @@ fn an_opencode_run_on_a_litellm_provider_is_held_to_the_profiles_model_and_runs_
     )
     .expect("role");
     let decided = decision(&config, &repository(&["anthropic", "mistral", "zhipu"]));
-    assert!(hold_to_profile(&config, &decided, "role", None, "opencode", "litellm-vibe/small", None).is_ok());
-    let refused = hold_to_profile(&config, &decided, "role", None, "opencode", "litellm-vibe/large", None).expect_err("not the profile's model");
+    assert!(hold_to_profile(&config, &decided, "role", None, "opencode", "litellm-vibe/small", None, &Standing::default()).is_ok());
+    let refused = hold_to_profile(&config, &decided, "role", None, "opencode", "litellm-vibe/large", None, &Standing::default()).expect_err("not the profile's model");
     assert!(refused.message.contains("opencode:litellm-vibe/large is not allowed by profile role"), "{}", refused.message);
     // A Hermes run on the route's provider is the same OpenCode model.
     let hermes = custom(r#"{"role": {"description": "d", "models": ["opencode:litellm-vibe/small"], "unenforced_clients": ["hermes"]}}"#).expect("role");
-    assert!(hold_to_profile(&hermes, &decided, "role", None, "hermes", "small", Some("litellm-vibe")).is_ok());
+    assert!(hold_to_profile(&hermes, &decided, "role", None, "hermes", "small", Some("litellm-vibe"), &Standing::default()).is_ok());
 }
 
 fn pair_profile() -> GatewayConfig {
@@ -447,7 +447,7 @@ fn each_model_of_a_profile_is_refused_for_its_own_reason_or_allowed() {
 }
 
 #[test]
-fn the_harness_the_narrowing_and_the_writer_family_each_refuse_with_their_own_kind() {
+fn the_harness_and_the_narrowing_each_refuse_with_their_own_kind() {
     let config = pair_profile();
     let profile = &config.profiles["pair"];
     let available = vec![model("opencode", "litellm-vibe/small", "mistral"), model("opencode", "litellm-vibe/big", "zhipu"), model("claude", "haiku", "anthropic")];
@@ -468,7 +468,7 @@ fn a_refused_run_lists_every_model_of_the_profile_with_its_reason_and_the_ones_a
     let scope = repository(&["mistral"]);
     let decision = decision(&config, &scope);
     let narrow = Narrowing { models: Some(vec!["opencode:litellm-paid/paid/ministral-8b".to_string(), "opencode:litellm-paid/paid/glm-5.3-flash".to_string()]), ..Narrowing::default() };
-    let refused = hold_to_profile(&config, &decision, "cheap-research", Some(&narrow), "claude", "claude-haiku-5-5", None).expect_err("not among the models");
+    let refused = hold_to_profile(&config, &decision, "cheap-research", Some(&narrow), "claude", "claude-haiku-5-5", None, &Standing::default()).expect_err("not among the models");
     assert_eq!(refused.code, "profile-refused");
     for part in [
         "claude:claude-haiku-5-5 is not allowed by profile cheap-research here (it is not one of the profile's models). Refused: ",
@@ -551,7 +551,7 @@ fn a_model_whose_provider_refused_free_use_is_unavailable_in_the_providers_words
     let now = machine.runtime.clock.now_ms();
     let line = |at: i64, until: i64| {
         format!(
-            r#"{{"at":"{}","client":"opencode","cost_class":"metered-personal","cost_usd":0,"detail":"the provider refused free use: add a credit card in the Vercel dashboard","model":"litellm-paid/paid/here","outcome":"failed","reason":"model-unavailable","run_id":"r1","unavailable_until":"{}","workflow":"w"}}"#,
+            r#"{{"at":"{}","client":"opencode","cost_class":"metered-personal","cost_usd":0,"detail":"the provider refused free use: the provider requires a payment method for free use","model":"litellm-paid/paid/here","outcome":"failed","reason":"model-unavailable","run_id":"r1","unavailable_until":"{}","workflow":"w"}}"#,
             crate::timestamps::to_iso(at),
             crate::timestamps::to_iso(until)
         )
@@ -562,8 +562,92 @@ fn a_model_whose_provider_refused_free_use_is_unavailable_in_the_providers_words
     };
     let text = listed(&machine);
     assert!(text.contains(r#""model":"opencode:litellm-paid/paid/here","kind":"provider-refused","reason":"model-unavailable at "#), "{text}");
-    assert!(text.contains("the provider refused free use: add a credit card in the Vercel dashboard"), "{text}");
+    assert!(text.contains("the provider refused free use: the provider requires a payment method for free use"), "{text}");
     // Once the record's hour has passed the model is tried again.
     machine.write_ledger(&[line(now - 2 * crate::health::TTL_MS, now - crate::health::TTL_MS)]);
     assert!(listed(&machine).contains(r#"{"allowed":true,"model":"opencode:litellm-paid/paid/here"}"#));
+}
+
+fn standing_of(entries: &[(&str, &'static str, &str)]) -> Standing {
+    let mut standing = Standing::default();
+    for (key, kind, reason) in entries {
+        standing.blocked.insert(key.to_string(), blocked(kind, reason));
+    }
+    standing
+}
+
+#[test]
+fn the_writers_family_is_refused_with_its_own_kind_when_the_profile_leaves_it_out() {
+    let config = custom(r#"{"pair": {"description": "d", "models": ["claude:haiku", "opencode:litellm-vibe/small"], "tools": {}, "exclude_writer_family": true, "max_spend_usd": 1}}"#).expect("pair");
+    let profile = &config.profiles["pair"];
+    let available = vec![model("claude", "haiku", "anthropic"), model("opencode", "litellm-vibe/small", "mistral")];
+    let narrow = Narrowing { writer_family: Some("anthropic".to_string()), ..Narrowing::default() };
+    let each = verdicts(profile, &available, "r", Some(&narrow), None, &Standing::default());
+    assert_eq!(each.iter().map(|verdict| (verdict.model.as_str(), verdict.kind)).collect::<Vec<_>>(), [("claude:haiku", "writer-family"), ("opencode:litellm-vibe/small", "")]);
+    assert!(each[0].reason.contains("the writer's family, anthropic"), "{}", each[0].reason);
+}
+
+#[test]
+fn a_pinned_profile_refuses_its_other_models_as_pinned_not_as_narrowed() {
+    let config = custom(r#"{"pair": {"description": "d", "models": ["claude:haiku", "opencode:litellm-vibe/small"], "tools": {}, "pin": "claude:haiku", "max_spend_usd": 1}}"#).expect("pair");
+    let available = vec![model("claude", "haiku", "anthropic"), model("opencode", "litellm-vibe/small", "mistral")];
+    let each = verdicts(&config.profiles["pair"], &available, "r", None, None, &Standing::default());
+    assert_eq!((each[1].kind, each[1].reason.as_str()), ("pinned", "the profile is pinned to claude:haiku"));
+}
+
+#[test]
+fn a_rule_of_the_profile_as_a_whole_is_refused_once_and_the_listing_agrees_with_it() {
+    let config = custom(r#"{"pair": {"description": "d", "models": ["claude:haiku", "opencode:litellm-vibe/small"], "tools": {}, "distinct_families": 2, "max_spend_usd": 1}}"#).expect("pair");
+    let available = vec![model("claude", "haiku", "anthropic")];
+    // The refusal carries no per-model account: it contradicts nothing.
+    let resolution = resolve_profile(&config.profiles["pair"], &available, "r", None, true);
+    let each = verdicts(&config.profiles["pair"], &available, "r", None, None, &Standing::default());
+    let refusal = resolution.refusal(&each).expect("refused");
+    assert_eq!(refusal, "profile pair needs 2 distinct families but only 1 remain (anthropic)");
+    // `models` says the same of the profile and of its models: none is usable.
+    let listed = json::compact(&list_profiles(&config, &available, "r", &Standing::default()));
+    assert!(listed.contains(r#""models":[]"#) && listed.contains(r#"{"allowed":false,"model":"claude:haiku","kind":"profile","reason":"profile pair needs 2 distinct families"#), "{listed}");
+    assert!(!listed.contains(r#""allowed":true"#), "{listed}");
+    // The writer's family left unnamed is a rule of the profile too, and says no models are allowed after it.
+    let writer = custom(r#"{"pair": {"description": "d", "models": ["claude:haiku"], "tools": {}, "exclude_writer_family": true, "max_spend_usd": 1}}"#).expect("pair");
+    let refused = profile_models(&writer, &decision(&writer, &DataScope::Public { key: "github.com/o/r".to_string() }), "pair", None, &Standing::default()).expect("known").error.expect("refused");
+    assert!(refused.ends_with("narrow.writer_family") && !refused.contains("Would be allowed"), "{refused}");
+}
+
+#[test]
+fn a_run_holds_itself_to_the_same_standing_the_listing_does() {
+    let config = pair_profile();
+    let scope = DataScope::Public { key: "github.com/o/r".to_string() };
+    let decided = decision(&config, &scope);
+    let standing = standing_of(&[("opencode:litellm-vibe/small", "provider-refused", "the provider refused free use: the provider requires payment for free use (HTTP 402)")]);
+    let left = profile_models(&config, &decided, "pair", None, &standing).expect("pair");
+    assert!(!keys(&left.models).contains(&"opencode:litellm-vibe/small".to_string()), "{:?}", keys(&left.models));
+    assert!(!keys(&left.models).is_empty());
+    // A model the ledger holds unavailable is refused to a run that names it, with the short reason.
+    let refused = hold_to_profile(&config, &decided, "pair", None, "opencode", "litellm-vibe/small", None, &standing).expect_err("held unavailable");
+    assert!(refused.message.contains("opencode:litellm-vibe/small (provider-refused: the provider refused free use: the provider requires payment for free use (HTTP 402))"), "{}", refused.message);
+    // The models the standing lets through are listed as allowed in the same message, and the blocked one is not.
+    let allowed = refused.message.rsplit("Would be allowed: ").next().expect("a list");
+    assert!(!allowed.contains("litellm-vibe/small"), "{allowed}");
+    // Everything blocked: the profile has nothing, and every model says why.
+    let all = standing_of(&[
+        ("opencode:litellm-vibe/small", "unavailable", "rate-limited"),
+        ("opencode:litellm-vibe/big", "unavailable", "rate-limited"),
+        ("claude:haiku", "unavailable", "rate-limited"),
+        ("vibe:paid", "unavailable", "rate-limited"),
+    ]);
+    let none = profile_models(&config, &decided, "pair", None, &all).expect("pair");
+    assert!(none.models.is_empty() && none.error.as_deref().is_some_and(|error| error.contains("Would be allowed: none")), "{none:?}");
+}
+
+#[test]
+fn a_profile_model_the_catalogue_does_not_name_is_absent_to_a_run_not_refused_by_the_policy() {
+    let mut config = pair_profile();
+    config.profiles.get_mut("pair").expect("pair").models.push("claude:ghost".to_string());
+    let scope = DataScope::Public { key: "github.com/o/r".to_string() };
+    let decided = decision(&config, &scope);
+    let narrow = Narrowing { models: Some(vec!["claude:ghost".to_string()]), ..Narrowing::default() };
+    let refused = profile_models(&config, &decided, "pair", Some(&narrow), &Standing::default()).expect("pair").error.expect("nothing left");
+    assert!(refused.contains("claude:ghost (absent: "), "{refused}");
+    assert!(!refused.contains("claude:ghost (policy"), "{refused}");
 }

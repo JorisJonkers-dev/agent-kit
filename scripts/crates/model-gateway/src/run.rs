@@ -757,8 +757,9 @@ fn refusal_of(launch: &LaunchExit, error: Option<&ClientError>) -> Option<&'stat
     if is_model_unavailable(&said) {
         return Some("model-unavailable");
     }
-    if crate::health::NEEDLES.iter().any(|needle| contains(&said, needle)) || status == Some(402.0) || launch.exit_code == 402 {
-        // A provider that will not serve the model until billing is set up has refused the model, not the login.
+    // A provider that will not serve the model until billing is set up has refused the model, not the login. A refusal
+    // that also names a limit or a reset is a quota answer, and keeps the reset it named.
+    if (crate::health::PHRASES.iter().any(|(needle, _)| contains(&said, needle)) || status == Some(402.0) || launch.exit_code == 402) && !is_rate_limited(&said) {
         return Some("model-unavailable");
     }
     if is_rate_limited(&said) || status == Some(429.0) || launch.exit_code == 429 {

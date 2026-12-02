@@ -86,7 +86,7 @@ pub fn run(command: Command, _name: &str, input: &Object, runtime: &Runtime) -> 
 }
 
 /// A tier is a chain the gateway walks, named as the model: `tier` stands where `model` stands, and names nothing else.
-fn tier_as_model(input: &Object) -> Result<Object, GatewayError> {
+pub(crate) fn tier_as_model(input: &Object) -> Result<Object, GatewayError> {
     let Some(raw) = input.get("tier") else {
         return Ok(input.clone());
     };
@@ -184,7 +184,9 @@ pub fn gather(input: &Object, runtime: &Runtime, free_only: bool, read_catalogue
         .filter_map(|(id, _)| sources::list_client(runtime, id).map(|listing| (id.clone(), listing)))
         .collect();
     let now = runtime.clock.now_ms();
-    let unavailable = standing_refusals(runtime, now);
+    let refusals = ledger_refusals(runtime, now);
+    let unavailable: Vec<models::SkippedModel> = refusals.iter().map(usage::StandingRefusal::to_skipped_model).collect();
+    let provider_refused: BTreeSet<String> = refusals.iter().filter(|refusal| refusal.provider_refused).map(|refusal| models::model_key(&refusal.client, &refusal.model)).collect();
     let judges = config.clients.iter().any(|(id, client)| installed.contains(id) && client.litellm_route.is_some());
     let reading = if judges || read_catalogue { crate::litellm_catalogue::read_catalogue(runtime) } else { Default::default() };
     let judged = crate::litellm_catalogue::judge_listing(&config, models::list_models(&config, &installed, &listings, &unavailable), reading.catalogue.as_ref());
@@ -201,7 +203,7 @@ pub fn gather(input: &Object, runtime: &Runtime, free_only: bool, read_catalogue
         .map(|model| PolicySubject { client: model.client.clone(), model: model.model.clone(), family: model.family.clone() })
         .collect();
     let decision = policy::decide_policy(&config, &scope, &subjects);
-    let standing = standing_of(&config, &before_free_only, &listing, &decision);
+    let standing = standing_of(&config, &before_free_only, &provider_refused, &listing, &decision);
     let permitted = policy::permitted_models(listing, &decision);
     let available = available_models(&permitted);
     let profiles = list_profiles(&config, &available, &decision.reason, &standing);
@@ -212,7 +214,7 @@ pub fn gather(input: &Object, runtime: &Runtime, free_only: bool, read_catalogue
 /// Why each model a profile names is not usable now, by `<client>:<model>`: the listing says which the machine can run
 /// (`before_free_only` holds every listed model, whatever a free-only listing later drops), and the data policy which
 /// of those a delegation may reach. A model no listing names is stale: the profile names something that left the catalogue.
-fn standing_of(config: &GatewayConfig, before_free_only: &BTreeSet<String>, listing: &models::ModelListing, decision: &policy::PolicyDecision) -> Standing {
+fn standing_of(config: &GatewayConfig, before_free_only: &BTreeSet<String>, provider_refused: &BTreeSet<String>, listing: &models::ModelListing, decision: &policy::PolicyDecision) -> Standing {
     let listed: BTreeSet<String> = listing.models.iter().map(|model| models::model_key(&model.client, &model.model)).collect();
     let mut blocked = BTreeMap::new();
     for key in config.profiles.values().flat_map(|profile| profile.models.iter()) {
@@ -222,7 +224,7 @@ fn standing_of(config: &GatewayConfig, before_free_only: &BTreeSet<String>, list
         let why = if config.disabled.contains(key) {
             Some(Blocked { kind: "unavailable", reason: "this machine's override disables it".to_string() })
         } else if let Some(skipped) = listing.skipped.iter().find(|skipped| skipped.client == client && skipped.model == model) {
-            let kind = if crate::health::is_provider_refusal(&skipped.reason) { "provider-refused" } else { "unavailable" };
+            let kind = if provider_refused.contains(key) { "provider-refused" } else { "unavailable" };
             Some(Blocked { kind, reason: skipped.reason.clone() })
         } else if listed.contains(key) {
             let permitted = decision.permissions.iter().rev().find(|permission| permission.client == client && permission.model == model).is_some_and(|permission| permission.permitted);
@@ -276,11 +278,29 @@ fn read_free(input: &Object) -> Result<bool, GatewayError> {
 
 /// The client models this machine cannot run now, as their own answers said: read from the machine-wide ledger.
 /// A ledger the gateway cannot read knows nothing, so it lists none and the listing still works.
-fn standing_refusals(runtime: &Runtime, now_ms: i64) -> Vec<models::SkippedModel> {
+fn ledger_refusals(runtime: &Runtime, now_ms: i64) -> Vec<usage::StandingRefusal> {
     let Ok(entries) = (LedgerStore { runtime }).read() else {
         return Vec::new();
     };
-    usage::standing_refusals(&caps::run_records(&entries), now_ms).iter().map(usage::StandingRefusal::to_skipped_model).collect()
+    usage::standing_refusals(&caps::run_records(&entries), now_ms)
+}
+
+/// The ledger's standing refusals as a profile holds a model to them, by `<client>:<model>`. The kind comes from what
+/// the ledger recorded, never from the words of a reason.
+fn blocked_by(refusals: &[usage::StandingRefusal]) -> BTreeMap<String, Blocked> {
+    refusals
+        .iter()
+        .map(|refusal| {
+            let kind = if refusal.provider_refused { "provider-refused" } else { "unavailable" };
+            (models::model_key(&refusal.client, &refusal.model), Blocked { kind, reason: refusal.reason.clone() })
+        })
+        .collect()
+}
+
+/// What the machine's ledger says no model can run now, for a run that holds itself to a profile: the same refusals
+/// `models` lists, so a model `models` leaves out is a model a run does not start.
+pub fn ledger_standing(runtime: &Runtime) -> Standing {
+    Standing { blocked: blocked_by(&ledger_refusals(runtime, runtime.clock.now_ms())) }
 }
 
 /// What every client can do now and what it has spent; it settles the reservations whose runs died first.

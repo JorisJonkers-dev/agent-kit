@@ -712,7 +712,7 @@ impl RunCommand<'_> {
                 .map(|model| PolicySubject { client: model.client.clone(), model: model.model.clone(), family: model.family.clone() })
                 .collect();
             let decision = decide_policy(config, &scope, &every);
-            hold_to_profile(config, &decision, profile, input.narrow.as_ref(), &input.client, &input.model, input.provider.as_deref())?;
+            hold_to_profile(config, &decision, profile, input.narrow.as_ref(), &input.client, &input.model, input.provider.as_deref(), &crate::commands::ledger_standing(self.runtime))?;
         }
         Ok(match scope {
             DataScope::Repository { key, .. } | DataScope::Public { key } => Some(key),
@@ -854,7 +854,8 @@ impl RunCommand<'_> {
         // A provider that refuses free use (it wants billing set up) is not a login to retry: the model stands
         // unavailable for a short while, with the provider's own words, and the next runs move on at once.
         let provider_refusal = if delegate_reason.as_deref() == Some("model-unavailable") {
-            crate::health::billing_refusal(&format!("{}\n{}", exit.stderr, output.error.as_ref().map_or("", |error| error.text.as_str())))
+            let status = output.error.as_ref().and_then(|error| error.status).map(|status| status as u16).or_else(|| u16::try_from(exit.exit_code).ok());
+            crate::health::billing_refusal(&format!("{}\n{}", exit.stderr, output.error.as_ref().map_or("", |error| error.text.as_str())), status)
         } else {
             None
         };
@@ -875,7 +876,7 @@ impl RunCommand<'_> {
             None => failure,
         };
         let failure = match &provider_refusal {
-            Some(said) => failure.map(|failure| Failure { reason: said.clone(), ..failure }),
+            Some(said) => failure.map(|failure| Failure { kind: FailureKind::ProviderRefused, reason: said.clone(), ..failure }),
             None => failure,
         };
         let never_started = delegate_reason.as_deref() == Some("launch-failed");
@@ -993,7 +994,7 @@ impl RunCommand<'_> {
         let optional = [
             ("reason", result.reason.as_deref().map(Value::str)),
             ("unavailable_until", result.unavailable_until.as_deref().map(Value::str)),
-            ("detail", result.failure.as_ref().filter(|_| result.reason.as_deref() == Some("model-unavailable")).map(|failure| Value::str(&failure.reason))),
+            ("detail", result.failure.as_ref().filter(|failure| failure.kind == FailureKind::ProviderRefused).map(|failure| Value::str(&failure.reason))),
             ("attempt", result.attempt.map(|attempt| Value::Num(attempt as f64))),
             ("attempt_of", result.attempt_of.as_deref().map(Value::str)),
             // The profile a run was held to and the tool scope it ran with.

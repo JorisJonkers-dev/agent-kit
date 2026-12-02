@@ -609,3 +609,75 @@ fn a_harness_with_no_profile_or_with_a_client_is_refused_for_the_delegation_as_r
     let both = r#"{"id":"a","profile":"role","harness":"claude","client":"claude","model":"claude-sonnet-5-5","mode":"read-only","prompt":"p"}"#.to_string();
     assert_eq!(batch(&machine, &plan(&[both])).expect_err("both").problems[0].code, "invalid-input");
 }
+
+#[test]
+fn a_run_a_provider_refused_for_billing_leaves_a_short_redacted_record_for_an_hour_and_the_model_is_routed_around() {
+    let machine = free_zen_machine();
+    let leaky = "provider.auth: litellm.APIError: Vercel_ai_gatewayException - To use free AI Gateway credit, add a credit card; \
+                 see /Users/me/.litellm/config.yaml at https://gw.internal.example/v1?key=sk-abcdef1234567890 (request req_9f8e7d)";
+    machine.process.answer("opencode", Ok(ProcessResult { stdout: String::new(), stderr: leaky.to_string(), exit_code: 1, timed_out: false }));
+    let started = machine.runtime.clock.now_ms();
+    let input = r#"{"workflow":"w","client":"opencode","model":"opencode/zen-free","mode":"read-only","prompt":"p"}"#;
+    let result = RunCommand { runtime: &machine.runtime }.run(&parse(input).expect("JSON")).expect("a result");
+    assert_eq!(text(&result, "status"), "unavailable");
+    let ledger = machine.ledger_text();
+    let line = ledger.lines().find(|line| line.contains("model-unavailable")).unwrap_or_else(|| panic!("no refused line in {ledger}"));
+    let record = parse(line).expect("a ledger line");
+    let record = record.as_object().expect("an object");
+    let detail = record.get("detail").and_then(Value::as_str).expect("the detail");
+    assert_eq!(detail, "the provider refused free use: the provider requires a payment method for free use");
+    let until = record.get("unavailable_until").and_then(Value::as_str).and_then(crate::timestamps::parse).expect("an hour's mark");
+    assert!((until - started - crate::health::TTL_MS).abs() < 60_000, "{until} from {started}");
+    for leaked in ["/Users", "https://", "sk-", "req_", "internal"] {
+        assert!(!ledger.contains(leaked) && !crate::json::compact(&result).contains(leaked), "{leaked} leaked");
+    }
+    // The next listing leaves the model out, and says why in the same short words.
+    let listed = crate::json::compact(&crate::commands::run(crate::commands::Command::Models, "models", &crate::json::Object::new(), &machine.runtime).expect("models"));
+    assert!(listed.contains("opencode/zen-free") && listed.contains("the provider refused free use: the provider requires a payment method for free use"), "{listed}");
+}
+
+#[test]
+fn a_402_that_says_nothing_recognised_still_lapses_after_the_hour() {
+    let machine = free_zen_machine();
+    machine.process.answer("opencode", Ok(ProcessResult { stdout: String::new(), stderr: "budget key spent".to_string(), exit_code: 402, timed_out: false }));
+    let input = r#"{"workflow":"w","client":"opencode","model":"opencode/zen-free","mode":"read-only","prompt":"p"}"#;
+    RunCommand { runtime: &machine.runtime }.run(&parse(input).expect("JSON")).expect("a result");
+    let ledger = machine.ledger_text();
+    assert!(ledger.contains(r#""unavailable_until":""#) && ledger.contains("(HTTP 402)"), "{ledger}");
+}
+
+#[test]
+fn a_declared_public_delegation_may_not_wait_for_another_whose_output_it_would_be_sent() {
+    let machine = machine();
+    let declared = |id: &str, after: &str| {
+        format!(r#"{{"id":"{id}","client":"claude","model":"claude-sonnet-5-5","mode":"read-only","prompt":"p","data_scope":"public"{after}}}"#)
+    };
+    let error = batch(&machine, &plan(&[delegation("a", "claude", "claude-sonnet-5-5", &[]), declared("b", r#","depends_on":["a"]"#)])).expect_err("a vouch that cannot cover the outputs");
+    assert_eq!(error.code, "invalid-input");
+    assert!(error.message.contains("delegation b") && error.message.contains("depends_on"), "{}", error.message);
+    // With nothing to wait for it is the caller's own prompt, and runs.
+    let result = batch(&machine, &plan(&[declared("b", "")])).expect("a result");
+    assert_eq!(statuses(&delegations(&result)), vec!["done"]);
+}
+
+#[test]
+fn a_tier_with_a_harness_keeps_the_tiers_refusal_in_a_batch() {
+    let machine = role_machine();
+    let both = r#"{"id":"a","tier":"tier-review","profile":"role","harness":"claude","mode":"read-only","prompt":"p"}"#.to_string();
+    let error = batch(&machine, &plan(&[both])).expect_err("a tier names the chain alone");
+    assert_eq!(error.code, "plan-refused");
+    assert_eq!(error.problems[0].code, "invalid-input");
+    assert!(error.problems[0].message.contains("name tier alone"), "{}", error.problems[0].message);
+    assert!(machine.ledger_text().is_empty());
+}
+
+#[test]
+fn an_oversized_plan_is_refused_for_its_size_before_any_role_is_resolved() {
+    let machine = role_machine();
+    machine.write_override(r#"{"settings":{"max_batch_delegations":2}}"#);
+    // No process is stubbed for `vibe`: resolving a role would list the clients and fail differently.
+    let plan_of = plan(&[role("a", "vibe"), role("b", "vibe"), role("c", "vibe")]);
+    let error = batch(&machine, &plan_of).expect_err("too many");
+    assert_eq!(error.code, "plan-refused");
+    assert_eq!(error.problems.iter().map(|problem| problem.code.as_str()).collect::<Vec<_>>(), vec!["too-many-delegations"]);
+}

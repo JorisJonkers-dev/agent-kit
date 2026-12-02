@@ -6,7 +6,7 @@ use crate::chain_config::{ChainConfig, ChainModel, Efforts, TierEntry, PRICINGS}
 use crate::config_parse::load_config;
 use crate::error::GatewayError;
 use crate::json::{object, Object, Value};
-use crate::policy::{resolve_scope, DataScope};
+use crate::policy::{read_data_scope, resolve_declared_scope, DataScope};
 use crate::ports::Runtime;
 use crate::run::RunMode;
 use std::collections::BTreeMap;
@@ -40,8 +40,9 @@ impl Data {
     /// What a repository's data scope comes to for the steps.
     pub fn of_scope(scope: &DataScope) -> Data {
         match scope {
-            DataScope::Outside => Data::Inline,
-            DataScope::Public { .. } | DataScope::Declared => Data::Public,
+            // A declared run carries no repository, like any other repository-less run: inline.
+            DataScope::Outside | DataScope::Declared => Data::Inline,
+            DataScope::Public { .. } => Data::Public,
             DataScope::Repository { entry: Some(_), .. } => Data::Private,
             DataScope::NoRemote | DataScope::Nedap | DataScope::Repository { entry: None, .. } => Data::Refused,
         }
@@ -361,7 +362,8 @@ pub fn plan_command(input: &Object, runtime: &Runtime) -> Result<Value, GatewayE
         Some(other) => return Err(GatewayError::invalid_input(format!("mode must be read-only or write, not {other}"))),
     };
     let repo = text("repo")?;
-    let data = Data::of_scope(&resolve_scope(runtime, repo.as_deref())?);
+    let declared = read_data_scope(input.get("data_scope"))?;
+    let data = Data::of_scope(&resolve_declared_scope(runtime, repo.as_deref(), declared.as_deref())?);
     let conditions = Conditions { mode: Some(mode), effort: text("effort")?, data, blocked: BTreeMap::new() };
     let chain = plan_address(runtime, &address, &conditions)?;
     Ok(object(vec![("status", Value::str("ok")), ("summary", Value::str(&chain.summary())), ("chain", chain.to_json())]))

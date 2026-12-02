@@ -30,30 +30,38 @@ not. `kind` is one of:
   a model the account may not use, with the reset it named), its client is not
   installed or signed in, or this machine's override disables it;
 - `provider-refused`: its provider refused it (see "A free model its provider
-  refuses" in `failures`), with the provider's own words;
+  refuses" in `failures`), in a short fixed sentence;
+- `effort`: the model does not take the effort the run asked for;
+- `pinned`: the profile is pinned to another model;
+- `writer-family` and `profile`: the profile leaves out the writer's family, or a rule of
+  the profile as a whole (its distinct families) leaves it no model, so none of its
+  models is allowed;
 - `not-free`: the listing is `--free` and the catalogue does not mark it free;
 - `absent`: neither the live catalogue nor the client's own list names it, so
   the profile names a model that left it. These are also listed together as the
   profile's `stale` array, which is there only when something is stale.
 
-`scripts/check_profile_models.py` is the CI-runnable form of the `absent` check:
-it reads the proxy models of every profile (`opencode:litellm-free|paid|auto/...`)
-against a catalogue (by default `registry/litellm-catalogue.json`, which CI
-reads; `--live` for this machine's `model-gateway catalog --json`) and exits 1,
-naming each one the catalogue lacks. `--suggest-free <catalog --free --json>`
-prints the hard-tier free candidates, one per lineage. Where the proxy offers a
-stable alias (`auto/<model>`, a group the proxy resolves across providers), a
-profile may name `opencode:litellm-auto/auto/<model>` instead of a provider copy.
+`critique check-routing` is the CI-runnable form of the `absent` check (it is the
+step "Profiles and routing name only models the catalogue can run"): it reads the
+proxy models of every profile (`opencode:litellm-free|paid|auto/...`) against the
+catalogue snapshot, `registry/litellm-catalogue.json`, and exits 1 naming each
+one the catalogue lacks, calls blocked or failed, or, on the free route, does not
+call free. A snapshot with no groups is itself a failure, so the check cannot pass
+by having nothing to read. Where the proxy offers a stable alias (`auto/<model>`,
+a group the proxy resolves across providers), a profile may name
+`opencode:litellm-auto/auto/<model>` instead of a provider copy.
 
-The research profile's free set is chosen that way: of the free chat models the
-live catalogue marks `hard`, the one per lineage most providers serve now, for
-the Gemini, GLM, DeepSeek, Kimi, Qwen, MiMo and Mistral lineages
-(`free/gemini-3.1-pro`, `free/glm-5.3`, `free/deepseek-v4-pro`,
+The research profile's free set was chosen by hand from the models the catalogue
+snapshot lists, taking for each of the Gemini, GLM, DeepSeek, Kimi, Qwen, MiMo and
+Mistral lineages the strongest current model (the `hard` tier models declared in
+`models`: `free/gemini-3.1-pro`, `free/glm-5.3`, `free/deepseek-v4-pro`,
 `free/kimi-k3.1-pro`, `free/qwen4-max`, `free/mimo-v2.6-pro`,
 `free/mistral-large-4`), with `free/deepseek-v4.1-flash` and
-`free/mimo-v2.6-flash` as cheap routine ones. A free model whose provider is
-not serving it is not dropped by hand: it is reported `provider-refused` or
-`unavailable` until its record lapses. OpenCode gives every one of them its web
+`free/mimo-v2.6-flash` as cheap routine ones. The choice does not rank models by how
+many providers serve them: a free group tries every provider that serves it in
+turn, so the count says little about whether a run will succeed. A free model whose
+provider is not serving it is not dropped by hand: it is reported `provider-refused`
+or `unavailable` until its record lapses. OpenCode gives every one of them its web
 tools in a read-only research run (`webfetch`, and `websearch` on the open-web
 reach the profile sets).
 

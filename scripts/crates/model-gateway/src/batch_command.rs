@@ -101,6 +101,10 @@ impl BatchCommand<'_> {
     pub fn run(&self, raw: &Value) -> Result<Value, GatewayError> {
         self.runs.refuse_nested()?;
         let config = load_config(self.runtime)?;
+        // The size cap first: resolving a role lists every client, and a plan the cap refuses is not worth that.
+        if let Some(Value::Arr(items)) = raw.as_object().and_then(|object| object.get("delegations")) {
+            crate::batch::refuse_oversized(items.len(), config.settings.max_batch_delegations)?;
+        }
         let raw = self.resolve_roles(raw)?;
         let input = read_batch_input(&raw, config.settings.max_batch_delegations)?;
         let planned = self.check(&input, &config)?;
@@ -142,7 +146,9 @@ impl BatchCommand<'_> {
                 }
             }
             probe.set("workflow", workflow.clone());
-            match crate::harness::choose(&probe, self.runtime) {
+            // A tier names the chain to walk, alone: with a harness it is refused as `run` refuses it, never dropped.
+            let chosen = crate::commands::tier_as_model(&probe).and_then(|probe| crate::harness::choose(&probe, self.runtime));
+            match chosen {
                 Ok(chosen) => {
                     let mut item = delegation.clone();
                     item.remove("harness");

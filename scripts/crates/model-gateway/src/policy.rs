@@ -120,8 +120,12 @@ fn permission(config: &GatewayConfig, subject: &PolicySubject, scope: &DataScope
         DataScope::Nedap => base(false, NOTHING, false),
         // A public repository is not held to the allowlist: every client, a public-only route among them, with code and history.
         DataScope::Public { .. } => base(false, EVERYTHING, true),
-        // Public material the caller declared: it reaches every client, a public-only route among them, inline.
-        DataScope::Declared => base(true, EVERYTHING, true),
+        // Public material the caller declared: no repository, so inline like any other repository-less run, and to the
+        // same cost classes. What the caller vouches for is that the prompt is public, never that employer money may be spent.
+        DataScope::Declared => {
+            let permitted = config.clients.get(&subject.client).is_some_and(|client| INLINE_COST_CLASSES.contains(&client.cost_class));
+            base(true, EVERYTHING, permitted)
+        }
         DataScope::Repository { entry, .. } => {
             let may_send = match entry {
                 None => NOTHING,
@@ -145,7 +149,7 @@ fn reason_for(scope: &DataScope) -> String {
         DataScope::NoRemote => "the repository has no remote, so nothing is sent".to_string(),
         DataScope::Nedap => "a nedap repository: nothing is sent to any model".to_string(),
         DataScope::Public { key } => format!("{key} is public on GitHub, so the allowlist does not apply: every client, with code and history"),
-        DataScope::Declared => "data_scope public: the caller declares the prompt holds only public material, so every client, a public-only route among them, may be sent it inline".to_string(),
+        DataScope::Declared => "data_scope public: the caller declares the prompt holds only public material, so a public-only route may be sent it inline, to subsidised and metered-personal clients".to_string(),
         DataScope::Repository { key, entry } => match entry {
             None => format!("{key} has no allowlist entry, so nothing is sent"),
             Some(entry) if entry.families.is_empty() => format!("{key}: the entry allows no family"),
@@ -214,15 +218,20 @@ pub fn read_data_scope(value: Option<&crate::json::Value>) -> Result<Option<Stri
 }
 
 /// What a delegation carries when it may declare its content public: `repo` as [`resolve_scope`] has it, except
-/// that a delegation with no repository (or a path in none) that declares `data_scope: "public"` carries declared
-/// public material. A declaration never overrules a repository: one that is not public refuses it.
+/// that a delegation with no repository that declares `data_scope: "public"` carries declared public material.
+/// A declaration never overrules a repository: one that is not public (a private one, a `nedap` one, one with no
+/// remote) refuses it, and so does a `repo` git cannot resolve to a repository, which is not "no repository".
 pub fn resolve_declared_scope(runtime: &Runtime, repo: Option<&str>, declared: Option<&str>) -> Result<DataScope, GatewayError> {
     let scope = resolve_scope(runtime, repo)?;
     if declared.is_none() {
         return Ok(scope);
     }
     match scope {
-        DataScope::Outside => Ok(DataScope::Declared),
+        DataScope::Outside if repo.is_none() => Ok(DataScope::Declared),
+        DataScope::Outside => Err(GatewayError::new(
+            "policy-refused",
+            "data_scope public is refused: the path is in no repository, so nothing shows what it holds, and a declaration covers a prompt, never a directory".to_string(),
+        )),
         DataScope::Public { key } => Ok(DataScope::Public { key }),
         other => Err(GatewayError::new(
             "policy-refused",

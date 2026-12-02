@@ -25,14 +25,17 @@ critique writes decides for every repository that is not public. It lives at `$X
   neither code nor history.
 - A read-only run (or `models` call) with no `repo` may declare
   `"data_scope": "public"`: its prompt holds only public material. The policy
-  then lists every client model, the public-only ones (`litellm-free`,
-  `litellm-auto`, OpenCode's `-free` models) among them, `inline_only` and
-  allowed to send what the caller declares. This is how a public question
+  then lists the client models of the cost classes any run with no repository
+  reaches (subsidised and metered-personal: a declaration never spends employer
+  money), the public-only ones (`litellm-free`, `litellm-auto`, OpenCode's `-free`
+  models) among them, `inline_only` and allowed to send what the caller declares. This is how a public question
   reaches the free route without naming an unrelated public repository as a
   stand-in. The declaration never overrules a repository: with a `repo` that
   GitHub says is public it changes nothing, and with any other (private, a
   `nedap` one, one with no remote) the run is `policy-refused` (`data_scope
-  public is refused: the repository is not public`). Only `"public"` is a
+  public is refused: the repository is not public`), and so is a `repo` that is
+  in no repository (a plain directory) or that git cannot read: only the absence
+  of a `repo` is declarable. Only `"public"` is a
   value, and a writing run cannot declare it (it names its repository). The
   gateway cannot check the declaration: it is the caller's statement that the
   prompt holds nothing private, and the free providers may keep or train on

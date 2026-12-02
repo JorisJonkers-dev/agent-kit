@@ -85,12 +85,17 @@ make in all.
   until billing is set up (`To use free AI Gateway credit, add a credit card in
   the Vercel dashboard`, a 402 or "payment required"). The client reports it as an
   auth failure, but retrying cannot help, so the run's `reason` is
-  `model-unavailable`, not `auth`, its `failure.reason` and the ledger line's
-  `detail` say it in the provider's words (`the provider refused free use: <the
-  upstream sentence>`), and the model stands unavailable for an hour
-  (`unavailable_until`, a short record that lapses by itself). Until then `models`
+  `model-unavailable`, not `auth` (unless the same answer names a limit or a
+  reset, which makes it `rate-limited` with that reset), its `failure.reason`
+  (kind `provider-refused`) and the ledger line's `detail` say it in one short
+  fixed sentence and the HTTP status (`the provider refused free use: the
+  provider requires a payment method for free use (HTTP 402)`), never the
+  provider's own line, which can carry paths, hosts, ids and keys. Any 402, or a
+  recognised billing phrase, stands for one hour (`unavailable_until`, a record
+  that lapses by itself). Until then `models`
   leaves it out, naming it under `skipped` and `model_status` as `provider-refused`
-  with those words, the next delegation moves to another model of its profile, and
+  with those words, a run held to a profile (`run --profile`, `plan`, a batch
+  delegation) leaves it out the same way, the next delegation moves to another model of its profile, and
   a profile that has none left says so in its `profile-refused` or `unavailable`
   message (one line per model, with the reason). A plain refused login or key is
   still `auth`.

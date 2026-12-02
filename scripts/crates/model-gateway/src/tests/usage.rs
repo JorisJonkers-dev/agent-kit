@@ -580,12 +580,14 @@ fn standing_refusals_keeps_an_answer_until_the_moment_it_named() {
                 client: "codex".to_string(),
                 model: "gpt-5.5".to_string(),
                 reason: "rate-limited at 2026-11-04T10:00:00.000Z: unavailable until 2026-11-04T13:00:00.000Z".to_string(),
+                provider_refused: false,
             },
             StandingRefusal {
                 at: "2026-11-04T10:30:00.000Z".to_string(),
                 client: "codex".to_string(),
                 model: "gpt-5.4".to_string(),
                 reason: "model-unavailable at 2026-11-04T10:30:00.000Z".to_string(),
+                provider_refused: false,
             },
         ]
     );
