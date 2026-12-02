@@ -184,14 +184,13 @@ Each attempt of a delegation reserves and settles its own estimate, and only a
 metered-personal attempt reserves at all.
 
 A run with "mode": "write" changes a repository: it needs "repo", "base" (a ref)
-and "check" (a command, run with sh -c in the worktree, or a list of
-{"name","command"} stages run in order that stops at the first to fail). The gateway creates a
+and "check" (a command, run with sh -c in the worktree). The gateway creates a
 worktree off the base on a new branch gateway/<run id> under the repository's
 git common directory, runs the delegate there with write permission, stages
 what it wrote, and then runs the check, so what the check writes is not part of
 the staged diff. The gateway never commits, merges or pushes; a Codex worker may commit inside its worktree. The result adds
 "worktree", "branch", "staged_files" and "check" (command, exit_code and
-output_path, and for a staged check "stages" and "failed_stage"); a check that fails is "failed" with reason "check-failed", and a
+output_path); a check that fails is "failed" with reason "check-failed", and a
 run that times out leaves its worktree unstaged. Every writing worktree is kept
 until worktrees clean removes it, with its branch, for the workflow that ended
 ("workflow") or for all of them ("all": true).
