@@ -291,3 +291,11 @@ fn a_kept_file_that_cannot_be_written_is_an_error_after_the_worktrees_were_remov
     assert_eq!(*calls.lock().expect("the calls"), vec!["remove /r /p".to_string(), "branch /r b".to_string()]);
     assert!(kept_file(&sandbox).contains("\"run_id\":\"a\""), "the file is as it was");
 }
+
+#[test]
+fn a_git_that_records_nothing_seals_and_verifies_nothing() {
+    let git = RecordingGit { calls: Arc::new(Mutex::new(Vec::new())) };
+
+    assert_eq!(git.seal("/repo", "/repo/work"), Ok(()));
+    assert_eq!(git.verify_worktree("/repo/work"), Ok(()));
+}

@@ -372,13 +372,13 @@ fn copy_git_dir(real: &str, common: &str, copy: &str) -> Result<(), String> {
     };
     std::fs::write(format!("{copy}/HEAD"), head).map_err(|error| format!("{copy}/HEAD: {error}"))?;
     // The index is binary: a regular file is copied as it is, anything else there is refused.
-    match std::fs::symlink_metadata(format!("{real}/index")) {
-        Ok(kind) if kind.is_file() => {
+    let index = std::fs::symlink_metadata(format!("{real}/index")).map(Some).or_else(|error| if error.kind() == std::io::ErrorKind::NotFound { Ok(None) } else { Err(error) }).map_err(|error| format!("{real}/index: {error}"))?;
+    match index {
+        Some(kind) if kind.is_file() => {
             std::fs::copy(format!("{real}/index"), format!("{copy}/index")).map_err(|error| format!("{real}/index: {error}"))?;
         }
-        Ok(_) => return Err(format!("{real}/index is not a regular file")),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(format!("{real}/index: {error}")),
+        Some(_) => return Err(format!("{real}/index is not a regular file")),
+        None => {}
     }
     std::fs::write(format!("{copy}/commondir"), format!("{common}\n")).map_err(|error| format!("{copy}/commondir: {error}"))
 }

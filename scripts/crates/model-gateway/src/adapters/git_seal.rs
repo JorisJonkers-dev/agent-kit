@@ -73,15 +73,12 @@ pub fn read_state(path: &str) -> FileState {
         Ok(file) => file,
         Err(error) => return FileState::Other(format!("cannot open: {error}")),
     };
-    match file.metadata() {
-        Ok(opened) if opened.is_file() => {}
-        _ => return FileState::Other("swapped for something that is not a file".to_string()),
-    }
+    // Read only a file that is still a regular one once opened: a file swapped for a device since the check above
+    // is never read.
+    let regular = file.metadata().is_ok_and(|opened| opened.is_file());
     let mut text = String::new();
-    match std::io::Read::read_to_string(&mut file, &mut text) {
-        Ok(_) => FileState::Text(text),
-        Err(error) => FileState::Other(format!("cannot read: {error}")),
-    }
+    let read = if regular { std::io::Read::read_to_string(&mut file, &mut text).map_err(|error| format!("cannot read: {error}")) } else { Err("swapped for something that is not a file".to_string()) };
+    read.map_or_else(FileState::Other, |_| FileState::Text(text))
 }
 
 /// What a worktree's `.git` was when it was recorded.
@@ -189,11 +186,9 @@ fn read_pointer(path: &str) -> Result<Pointer, String> {
     if kind.is_dir() {
         return Ok(Pointer::Directory);
     }
-    match read_state(&dot_git) {
-        FileState::Text(text) => Ok(Pointer::File(text)),
-        FileState::Absent => Err(format!("{dot_git} is gone")),
-        FileState::Other(why) => Err(format!("{dot_git} is neither a file nor a directory ({why})")),
-    }
+    // Gone since the check above is as much no pointer as a swapped file is.
+    let why = match read_state(&dot_git) { FileState::Text(text) => return Ok(Pointer::File(text)), FileState::Absent => "gone".to_string(), FileState::Other(why) => why };
+    Err(format!("{dot_git} is neither a file nor a directory ({why})"))
 }
 
 /// Fails, with `worktree-git-tampered`, when `path`'s `.git` or any watched file is no longer what was recorded.

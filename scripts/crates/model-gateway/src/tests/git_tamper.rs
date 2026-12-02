@@ -4,6 +4,7 @@
 
 use super::scenarios::Sandbox;
 use crate::adapters::git::{SystemGit, TIMEOUT_MS};
+use crate::adapters::git_seal::{forget, record, Parts};
 use crate::ports::Git;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -625,4 +626,240 @@ fn files_a_gitignore_hides_are_not_the_delegates_changes_but_the_gitignore_itsel
 
     assert_eq!(git.stage_all(&text(&rig.worktree)), Ok(()));
     assert_eq!(git.staged_files(&text(&rig.worktree), Some("main")), Ok(vec![".gitignore".to_string()]));
+}
+
+/// The path of a worktree beside the rig's, which does not exist yet.
+fn beside(rig: &Rig, name: &str) -> PathBuf {
+    rig.sandbox.path.join("worktrees").join(name)
+}
+
+/// Every worktree the repository lists, as the paths git prints them.
+fn listed(rig: &Rig) -> String {
+    let output = std::process::Command::new("git").arg("-C").arg(&rig.repo).args(["worktree", "list", "--porcelain"]).output().expect("worktree list");
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// A worktree git refused to make leaves nothing behind: no directory and no registry entry.
+#[test]
+fn a_worktree_git_refuses_to_add_leaves_no_directory_and_no_registration() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    let second = beside(&rig, "second");
+
+    // The branch of the rig's worktree exists already.
+    let error = git.create_worktree(&text(&rig.repo), &text(&second), "gateway/run", "main").expect_err("the branch exists");
+    assert!(error.contains("gateway/run"), "{error}");
+    assert!(!second.exists());
+    assert!(!listed(&rig).contains("second"));
+}
+
+#[test]
+fn a_worktree_that_cannot_be_recorded_is_removed_again_with_its_directory() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    let common = PathBuf::from(git.common_dir(&text(&rig.worktree)).expect("common"));
+    // A file where the gateway's own directory belongs: no copy of a git directory can be made.
+    std::fs::remove_dir_all(common.join("model-gateway")).expect("the seals");
+    std::fs::write(common.join("model-gateway"), "in the way\n").expect("a file");
+    let second = beside(&rig, "second");
+
+    let error = git.create_worktree(&text(&rig.repo), &text(&second), "gateway/second", "main").expect_err("no copy can be made");
+    assert!(!error.is_empty());
+    assert!(!second.exists());
+    assert!(!listed(&rig).contains("second"));
+    assert!(!common.join("worktrees/second").exists());
+}
+
+/// A git that answers like the real one, except where `before` stops it.
+fn racing_with(rig: &Rig, name: &str, before: &str) -> SystemGit {
+    let path = wrapped_git(rig, name, before);
+    with_path(rig, &path)
+}
+
+#[test]
+fn a_git_that_cannot_name_the_empty_tree_leaves_no_worktree() {
+    let rig = Rig::new();
+    let git = racing_with(&rig, "no-empty-tree", "case \"$*\" in *hash-object*) echo 'no hash today' >&2; exit 1;; esac");
+    let second = beside(&rig, "second");
+
+    let error = git.create_worktree(&text(&rig.repo), &text(&second), "gateway/second", "main").expect_err("no empty tree");
+    assert!(error.contains("no hash today"), "{error}");
+    assert!(!second.exists());
+    assert!(!listed(&rig).contains("second"));
+}
+
+#[test]
+fn a_git_that_cannot_name_the_common_directory_leaves_no_worktree() {
+    let rig = Rig::new();
+    let git = racing_with(&rig, "no-common", "case \"$*\" in *--git-common-dir*) echo 'no common today' >&2; exit 1;; esac");
+    let second = beside(&rig, "second");
+
+    let error = git.create_worktree(&text(&rig.repo), &text(&second), "gateway/second", "main").expect_err("no common directory");
+    assert!(error.contains("no common today"), "{error}");
+    assert!(!second.exists());
+    assert!(!listed(&rig).contains("second"));
+}
+
+#[test]
+fn a_base_git_cannot_turn_into_a_commit_is_named_in_the_refusal_whatever_git_says() {
+    let rig = Rig::new();
+    let second = beside(&rig, "second");
+
+    let git = racing_with(&rig, "odd-failure", "case \"$*\" in *\"rev-parse --verify\"*) echo 'odd failure' >&2; exit 128;; esac");
+    let error = git.create_worktree(&text(&rig.repo), &text(&second), "gateway/second", "main").expect_err("git fails oddly");
+    assert_eq!(error, "main: odd failure");
+
+    let git = racing_with(&rig, "no-answer", "case \"$*\" in *\"rev-parse --verify\"*) exit 0;; esac");
+    let error = git.create_worktree(&text(&rig.repo), &text(&second), "gateway/second", "main").expect_err("git answers nothing");
+    assert_eq!(error, "main: git exited 0");
+    assert!(!second.exists());
+}
+
+#[test]
+fn a_repository_git_cannot_list_the_worktrees_of_is_refused() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    let nowhere = rig.sandbox.path.join("not-a-repository");
+    std::fs::create_dir_all(&nowhere).expect("a directory");
+
+    let error = git.list_worktrees(&text(&nowhere)).expect_err("not a repository");
+    assert!(error.contains("not a git repository"), "{error}");
+}
+
+#[test]
+fn a_git_that_cannot_stage_diff_or_read_the_status_says_so() {
+    let rig = Rig::new();
+    let staging = racing_with(&rig, "no-add", "case \"$*\" in *\"add -A\"*) echo 'no room' >&2; exit 1;; esac");
+    assert_eq!(staging.stage_all(&text(&rig.worktree)), Err("no room".to_string()));
+
+    std::fs::write(rig.worktree.join("committed.txt"), "c\n").expect("a file");
+    run(&rig.worktree, &["add", "committed.txt"]);
+    run(&rig.worktree, &["commit", "-q", "-m", "delegate"]);
+    let diffing = racing_with(&rig, "no-diff", "case \"$*\" in *\"diff --name-only\"*) echo 'no diff today' >&2; exit 1;; esac");
+    assert_eq!(diffing.staged_files(&text(&rig.worktree), Some("main")), Err("no diff today".to_string()));
+
+    let reading = racing_with(&rig, "no-status", "case \"$*\" in *\"status --porcelain\"*) echo 'no status today' >&2; exit 1;; esac");
+    assert_eq!(reading.status(&text(&rig.worktree)), Err("no status today".to_string()));
+}
+
+#[test]
+fn a_record_whose_attribute_source_is_empty_is_never_run_against() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    let pinned = rig.sandbox.path.join("pinned");
+    std::fs::create_dir_all(pinned.join(".git")).expect("a repository directory");
+    let admin = real_git_dir(&rig, &git);
+    let parts = Parts { git_dir: text(&admin), real_git_dir: text(&admin), common_dir: text(&rig.sandbox.path.join("elsewhere")), empty_tree: String::new(), base_oid: None, branch: None, copy: None };
+    record(&text(&pinned), parts).expect("recorded");
+
+    let error = git.stage_all(&text(&pinned)).expect_err("nothing to pin attributes to");
+    assert!(error.starts_with("worktree-git-tampered") && error.contains("no attribute source"), "{error}");
+    forget(&text(&pinned));
+}
+
+#[test]
+fn a_git_pointer_that_is_a_symlink_is_no_pointer_to_trust_or_record() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    let other = beside(&rig, "other");
+    run(&rig.repo, &["worktree", "add", "-q", "--detach", &text(&other), "main"]);
+    let pointer = other.join(".git");
+    let target = rig.sandbox.path.join("pointer-target");
+    std::fs::rename(&pointer, &target).expect("moved");
+    std::os::unix::fs::symlink(&target, &pointer).expect("a symlink");
+
+    let error = git.seal(&text(&rig.repo), &text(&other)).expect_err("a symlink");
+    assert!(error.contains("neither a file nor a directory the gateway can read"), "{error}");
+
+    let admin = real_git_dir(&rig, &git);
+    let parts = Parts { git_dir: text(&admin), real_git_dir: text(&admin), common_dir: text(&rig.repo.join(".git")), empty_tree: "x".to_string(), base_oid: None, branch: None, copy: None };
+    let error = record(&text(&other), parts).expect_err("a symlink is not recorded");
+    assert!(error.contains("neither a file nor a directory (a symlink)"), "{error}");
+
+    // The pointer file of a checkout that is gone is no pointer either.
+    std::fs::remove_file(&pointer).expect("removed");
+    let parts = Parts { git_dir: text(&admin), real_git_dir: text(&admin), common_dir: text(&rig.repo.join(".git")), empty_tree: "x".to_string(), base_oid: None, branch: None, copy: None };
+    assert!(record(&text(&other), parts).expect_err("no pointer").contains("/.git:"));
+}
+
+#[test]
+fn a_checkout_the_repository_does_not_register_is_not_sealed_whatever_it_registers_beside_it() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    let common = PathBuf::from(git.common_dir(&text(&rig.worktree)).expect("common"));
+    let stranger = rig.sandbox.path.join("stranger");
+    std::fs::create_dir_all(&stranger).expect("a directory");
+    std::fs::write(stranger.join(".git"), "gitdir: /nowhere/at/all\n").expect("a pointer");
+
+    let error = git.seal(&text(&rig.repo), &text(&stranger)).expect_err("not registered");
+    assert!(error.contains("is not a worktree the repository"), "{error}");
+
+    // A repository that has made no worktree has no registry to look in.
+    let lonely = rig.sandbox.path.join("lonely");
+    std::fs::create_dir_all(&lonely).expect("a directory");
+    run(&lonely, &["init", "-q", "-b", "main"]);
+    let error = git.seal(&text(&lonely), &text(&stranger)).expect_err("registers nothing");
+    assert!(error.contains("is not a worktree the repository"), "{error}");
+
+    // A registry entry that holds no `gitdir` file is passed over, not trusted and not fatal.
+    let other = beside(&rig, "other");
+    run(&rig.repo, &["worktree", "add", "-q", "--detach", &text(&other), "main"]);
+    std::fs::remove_file(common.join("worktrees/other/gitdir")).expect("no gitdir");
+    let error = git.seal(&text(&rig.repo), &text(&other)).expect_err("its entry is unreadable");
+    assert!(error.contains("is not a worktree the repository"), "{error}");
+}
+
+/// A git that, when it is asked its version once the worktree `name` is registered, does `action` to that
+/// worktree's git directory first: the moment between git making it and the gateway copying it.
+fn tampering_after_add(rig: &Rig, name: &str, action: &str) -> SystemGit {
+    let admin = rig.repo.join(".git/worktrees").join(name);
+    racing_with(rig, &format!("bin-{name}"), &format!("case \"$*\" in *--version*) if [ -d {admin} ]; then {action}; fi;; esac", admin = text(&admin)))
+}
+
+#[test]
+fn a_git_directory_that_loses_its_head_or_index_before_it_is_copied_is_refused_or_copied_without() {
+    let rig = Rig::new();
+    let admin = |name: &str| text(&rig.repo.join(".git/worktrees").join(name));
+
+    let git = tampering_after_add(&rig, "headless", &format!("rm -f {}/HEAD", admin("headless")));
+    let error = git.create_worktree(&text(&rig.repo), &text(&beside(&rig, "headless")), "gateway/headless", "main").expect_err("no HEAD");
+    assert!(error.contains("HEAD cannot be read"), "{error}");
+    assert!(!beside(&rig, "headless").exists());
+
+    let git = tampering_after_add(&rig, "odd-index", &format!("rm -f {a}/index; mkdir {a}/index", a = admin("odd-index")));
+    let error = git.create_worktree(&text(&rig.repo), &text(&beside(&rig, "odd-index")), "gateway/odd-index", "main").expect_err("a directory is no index");
+    assert!(error.contains("index is not a regular file"), "{error}");
+    assert!(!beside(&rig, "odd-index").exists());
+
+    // A worktree git made with no index yet is still a worktree: the copy simply holds none.
+    let git = tampering_after_add(&rig, "no-index", &format!("rm -f {}/index", admin("no-index")));
+    assert_eq!(git.create_worktree(&text(&rig.repo), &text(&beside(&rig, "no-index")), "gateway/no-index", "main"), Ok(()));
+    assert!(beside(&rig, "no-index").exists());
+}
+
+#[test]
+fn a_watched_file_that_is_not_text_cannot_be_recorded() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    let common = PathBuf::from(git.common_dir(&text(&rig.worktree)).expect("common"));
+    let other = beside(&rig, "other");
+    run(&rig.repo, &["worktree", "add", "-q", "--detach", &text(&other), "main"]);
+    // Not UTF-8: the gateway cannot read it as the text it keeps to compare, so it cannot say it is unchanged.
+    std::fs::create_dir_all(common.join("objects/info")).expect("info");
+    std::fs::write(common.join("objects/info/alternates"), [0xff, 0xfe, 0x00]).expect("binary alternates");
+    let error = git.seal(&text(&rig.repo), &text(&other)).expect_err("cannot be recorded");
+    assert!(error.contains("cannot be recorded") && error.contains("cannot read"), "{error}");
+}
+
+#[test]
+fn a_path_below_a_file_and_a_symlink_are_not_files_to_read() {
+    use crate::adapters::git_seal::{read_state, FileState};
+    let rig = Rig::new();
+    let file = rig.sandbox.path.join("plain");
+    std::fs::write(&file, "text").expect("a file");
+    assert!(matches!(read_state(&text(&file.join("below"))), FileState::Other(why) if why.contains("cannot inspect")));
+    let link = rig.sandbox.path.join("link");
+    std::os::unix::fs::symlink(&file, &link).expect("a symlink");
+    assert_eq!(read_state(&text(&link)), FileState::Other("a symlink".to_string()));
+    assert_eq!(read_state(&text(&file)), FileState::Text("text".to_string()));
 }

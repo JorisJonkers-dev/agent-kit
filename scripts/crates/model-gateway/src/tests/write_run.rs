@@ -45,6 +45,10 @@ struct GitState {
     staged: Option<Result<Vec<String>, String>>,
     remove: Option<Result<(), String>>,
     branch: Option<Result<(), String>>,
+    /// The answer to recording a watched worktree's git directory.
+    seal: Option<Result<(), String>>,
+    /// The answers of successive checks that a worktree's git is as recorded; the last repeats, none is `Ok`.
+    verifies: Vec<Result<(), String>>,
     calls: Vec<String>,
 }
 
@@ -141,6 +145,21 @@ impl Git for FakeGit {
         let mut state = self.state.lock().expect("the git state");
         state.calls.push(format!("list {repo}"));
         state.worktrees.clone().expect("a worktree listing")
+    }
+
+    fn seal(&self, _repo: &str, path: &str) -> Result<(), String> {
+        let mut state = self.state.lock().expect("the git state");
+        state.calls.push(format!("seal {path}"));
+        state.seal.clone().unwrap_or(Ok(()))
+    }
+
+    fn verify_worktree(&self, _path: &str) -> Result<(), String> {
+        let mut state = self.state.lock().expect("the git state");
+        match state.verifies.len() {
+            0 => Ok(()),
+            1 => state.verifies[0].clone(),
+            _ => state.verifies.remove(0),
+        }
     }
 
     fn status(&self, path: &str) -> Result<String, String> {
@@ -640,6 +659,21 @@ fn a_worktree_whose_status_cannot_be_read_is_refused() {
 }
 
 #[test]
+fn a_worktree_whose_git_directory_cannot_be_recorded_is_refused() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.git.set(|state| {
+        state.worktrees = Some(Ok(vec!["/other".to_string()]));
+        state.seal = Some(Err("pointer rewritten".to_string()));
+    });
+
+    let error = write.run(&claude_write("")).expect_err("the record refuses the run");
+
+    assert_eq!((error.code.as_str(), error.message.as_str()), ("worktree-failed", "/repo: cannot record the git directory of /other: pointer rewritten"));
+    assert!(write.machine.ledger().is_empty());
+}
+
+#[test]
 fn the_gateways_own_worktrees_are_not_watched() {
     let write = machine();
     write.process.answer("claude", answer(CLAUDE_ANSWER));
@@ -760,6 +794,24 @@ fn a_worktree_that_cannot_be_staged_fails_the_run_with_stage_failed() {
     assert_eq!(text(&result, "worktree_error"), "no room");
     // The check still runs, and its report goes out beside the failure.
     assert_eq!(member(check(&result), "exit_code"), Some(&Value::Num(0.0)));
+}
+
+#[test]
+fn a_worktree_whose_git_changes_while_it_is_listed_fails_the_run_as_tampered_and_lists_nothing() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    // The check before staging passes; the one after the last git call does not.
+    write.git.set(|state| {
+        state.staged = Some(Ok(vec!["work.txt".to_string()]));
+        state.verifies = vec![Ok(()), Err("worktree-git-tampered: the pointer changed".to_string())];
+    });
+
+    let result = write.run(&claude_write("")).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "worktree-git-tampered"));
+    assert_eq!(staged(&result), Vec::<String>::new());
+    assert_eq!(text(&result, "worktree_error"), "worktree-git-tampered: the pointer changed");
 }
 
 #[test]
