@@ -96,6 +96,8 @@ impl Files for Tree {
 struct Refusing {
     inner: Tree,
     copy_fails: &'static str,
+    /// A removal of a path ending so is refused.
+    remove_fails: &'static str,
 }
 
 impl Files for Refusing {
@@ -136,6 +138,9 @@ impl Files for Refusing {
         self.inner.temp_dir(parent, prefix)
     }
     fn remove(&self, path: &str) -> Result<(), FsError> {
+        if path.ends_with(self.remove_fails) {
+            return Err(FsError { code: "EPERM".into(), message: "not permitted".into() });
+        }
         self.inner.remove(path)
     }
     fn copy_tree(&self, from: &str, to: &str) -> Result<(), FsError> {
@@ -152,13 +157,21 @@ impl Files for Refusing {
 
 #[test]
 fn a_copy_that_fails_is_a_warning_and_a_half_kept_state_is_not_left_behind() {
-    let home = Refusing { inner: Tree::default().with("/h/sessions/s1.jsonl", "x"), copy_fails: "/h" };
+    let home = Refusing { inner: Tree::default().with("/h/sessions/s1.jsonl", "x"), copy_fails: "/h", remove_fails: "<none>" };
     let warnings = keep(&home, RunClient::Codex, "/h", "/k");
     assert_eq!(warnings, ["the codex state sessions could not be kept for the next round: disk full"]);
     assert!(!home.inner.paths().iter().any(|path| path.starts_with("/k")), "{:?}", home.inner.paths());
-    let kept = Refusing { inner: Tree::default().with("/k/sessions/s1.jsonl", "x"), copy_fails: "/k" };
+    let kept = Refusing { inner: Tree::default().with("/k/sessions/s1.jsonl", "x"), copy_fails: "/k", remove_fails: "<none>" };
     let warnings = restore(&kept, RunClient::Codex, "/k", "/h");
     assert_eq!(warnings, ["the kept codex state sessions could not be restored: disk full"]);
+}
+
+#[test]
+fn a_credential_that_cannot_be_removed_is_a_warning_and_nothing_of_the_copy_stays() {
+    let home = Refusing { inner: Tree::default().with("/h/sessions/s1.jsonl", "x").with("/h/sessions/auth.json", "token"), copy_fails: "<none>", remove_fails: "auth.json" };
+    let warnings = keep(&home, RunClient::Codex, "/h", "/k");
+    assert_eq!(warnings, ["the codex state sessions could not be kept for the next round: not permitted"]);
+    assert!(!home.inner.paths().iter().any(|path| path.starts_with("/k")), "{:?}", home.inner.paths());
 }
 
 #[test]
