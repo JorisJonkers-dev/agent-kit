@@ -13,7 +13,7 @@ use crate::kept_file::KeptStore;
 use crate::launchers::DELEGATION_MARK;
 use crate::locations;
 use crate::ports::{ProcessCommand, ProcessResult};
-use crate::run::{RunInput, RunMode, Worker};
+use crate::run::{Check, CheckStage, RunInput, RunMode, Worker};
 use crate::run_command::{Delegated, RunCommand, Workplace};
 use crate::text::{join, js_slice};
 use crate::timestamps::to_iso;
@@ -34,7 +34,7 @@ pub struct Writing<'a> {
     pub input: &'a RunInput,
     pub repo: &'a str,
     pub base: &'a str,
-    pub check: &'a str,
+    pub check: &'a Check,
 }
 
 /// The input of a writing run, or `None` for a read-only one. The node runner narrows the same way: a run is
@@ -43,7 +43,7 @@ pub fn writing(input: &RunInput) -> Option<Writing<'_>> {
     if input.mode != RunMode::Write {
         return None;
     }
-    Some(Writing { input, repo: input.repo.as_deref()?, base: input.base.as_deref()?, check: input.check.as_deref()? })
+    Some(Writing { input, repo: input.repo.as_deref()?, base: input.base.as_deref()?, check: input.check.as_ref()? })
 }
 
 /// The directory a read-only run's throwaway worktree is made in, by the name `workplace` gives it.
@@ -57,22 +57,57 @@ pub struct WatchedWorktree {
     pub before: String,
 }
 
-/// One check command's outcome.
+/// One stage of a staged check that ran.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StageReport {
+    pub name: String,
+    pub command: String,
+    pub exit_code: i32,
+    /// The file this stage's own output (stdout, then stderr) was written to.
+    pub output_path: String,
+}
+
+impl StageReport {
+    fn to_json(&self) -> Value {
+        json::object(vec![
+            ("name", Value::str(&self.name)),
+            ("command", Value::str(&self.command)),
+            ("exit_code", Value::Num(f64::from(self.exit_code))),
+            ("output_path", Value::str(&self.output_path)),
+        ])
+    }
+}
+
+/// One check's outcome. For a staged check, `command` is the stages' commands joined with ` && `, `exit_code` is
+/// the exit code of the stage that failed (0 when every stage passed), and `output_path` is that stage's output
+/// (the last stage's when all passed); `stages` lists every stage that ran, in order, and the stages after the
+/// first failure are not run and not listed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CheckReport {
     pub command: String,
     pub exit_code: i32,
     /// The file the check's output (stdout, then stderr) was written to.
     pub output_path: String,
+    /// The stages that ran; `None` for a check that is one command string.
+    pub stages: Option<Vec<StageReport>>,
+    /// The name of the stage that failed; `None` for a string check and for a staged one that passed.
+    pub failed_stage: Option<String>,
 }
 
 impl CheckReport {
     fn to_json(&self) -> Value {
-        json::object(vec![
+        let mut members = vec![
             ("command", Value::str(&self.command)),
             ("exit_code", Value::Num(self.exit_code as f64)),
             ("output_path", Value::str(&self.output_path)),
-        ])
+        ];
+        if let Some(stages) = &self.stages {
+            members.push(("stages", Value::Arr(stages.iter().map(StageReport::to_json).collect())));
+        }
+        if let Some(name) = &self.failed_stage {
+            members.push(("failed_stage", Value::str(name)));
+        }
+        json::object(members)
     }
 }
 
@@ -139,10 +174,19 @@ struct Staged {
     error: Option<String>,
 }
 
+/// What is left of a check's time when its next command starts.
+enum CheckTime {
+    Left(u64),
+    GrantSpent,
+    LimitSpent,
+}
+
 /// What one check came to: its report, and what the file system said when the output could not be kept.
 struct CheckOutcome {
     report: CheckReport,
     output_error: Option<String>,
+    /// A staged check whose grant lapsed before its last stage could start.
+    expired: bool,
 }
 
 impl RunCommand<'_> {
@@ -322,6 +366,7 @@ impl RunCommand<'_> {
         let failure = staged.error.clone().or_else(|| check.output_error.clone());
         let reason = staged.reason.clone().or_else(|| match (&check.output_error, check.report.exit_code) {
             (Some(_), _) => Some("check-output-failed".to_string()),
+            (None, 0) if check.expired => Some("grant-expired".to_string()),
             (None, 0) => None,
             (None, _) => Some("check-failed".to_string()),
         });
@@ -379,34 +424,97 @@ impl RunCommand<'_> {
     /// carries the delegation mark, like the delegate, so test code the delegate wrote cannot write a grant or
     /// delegate on. Its output is kept in the run directory, and a check whose output cannot be kept still
     /// reports its exit code; a check that cannot start has exit code 127 and the reason as its output.
+    ///
+    /// A staged check runs its stages in order and stops at the first that fails; each stage is held to the
+    /// time left of the one deadline the whole check shares (`time_limit_s` from when the check starts), and keeps its own output in `check-output-<name>.txt`. `check-output.txt` is
+    /// the output of the stage that failed (the last stage's when all passed). A grant that lapses between
+    /// two stages ends the check there, as `expired`.
     fn run_check(&self, run: &Delegated, write: &Writing) -> Option<CheckOutcome> {
-        let mut timeout_ms = write.input.time_limit_s * 1000.0;
+        let single;
+        let (stages, staged): (&[CheckStage], bool) = match write.check {
+            Check::Command(command) => {
+                single = [CheckStage { name: String::new(), command: command.clone() }];
+                (&single, false)
+            }
+            Check::Stages(stages) => (stages, true),
+        };
+        let mut ran: Vec<StageReport> = Vec::new();
+        let mut output_error = None;
+        let mut last = (0, String::new());
+        let mut expired = false;
+        let main_path = join(&[run.run_dir, "check-output.txt"]);
+        let started_ms = self.runtime.clock.now_ms();
+        for (index, stage) in stages.iter().enumerate() {
+            let result = match self.check_time_left(run, write, started_ms) {
+                CheckTime::Left(timeout_ms) => self.run_stage(run, &stage.command, timeout_ms),
+                CheckTime::GrantSpent if index == 0 => return None,
+                CheckTime::GrantSpent => {
+                    expired = true;
+                    break;
+                }
+                // The check's own time is spent: the stage is not started and fails as a timeout does.
+                CheckTime::LimitSpent => ProcessResult {
+                    stdout: String::new(),
+                    stderr: "the check's time limit was spent before this stage started\n".to_string(),
+                    exit_code: 124,
+                    timed_out: true,
+                },
+            };
+            let output = format!("{}{}", result.stdout, result.stderr);
+            let path = if staged { join(&[run.run_dir, &format!("check-output-{}.txt", stage.name)]) } else { main_path.clone() };
+            if let Err(error) = self.runtime.files.write_text(&path, &output) {
+                output_error.get_or_insert(error.message);
+            }
+            ran.push(StageReport { name: stage.name.clone(), command: stage.command.clone(), exit_code: result.exit_code, output_path: path });
+            last = (result.exit_code, output);
+            if result.exit_code != 0 {
+                break;
+            }
+        }
+        if staged {
+            if let Err(error) = self.runtime.files.write_text(&main_path, &last.1) {
+                output_error.get_or_insert(error.message);
+            }
+        }
+        let failed = ran.iter().find(|stage| stage.exit_code != 0);
+        let report = CheckReport {
+            command: stages.iter().map(|stage| stage.command.as_str()).collect::<Vec<_>>().join(" && "),
+            exit_code: failed.map_or(0, |stage| stage.exit_code),
+            output_path: main_path,
+            failed_stage: failed.filter(|_| staged).map(|stage| stage.name.clone()),
+            stages: staged.then_some(ran),
+        };
+        Some(CheckOutcome { report, output_error, expired })
+    }
+
+    /// The time the next check command may take: what is left of the run's limit for the whole check since it
+    /// started at `started_ms`, held to the time left on its grant and workflow, at least a second.
+    fn check_time_left(&self, run: &Delegated, write: &Writing, started_ms: i64) -> CheckTime {
+        let now_ms = self.runtime.clock.now_ms();
+        let mut timeout_ms = write.input.time_limit_s * 1000.0 - (now_ms - started_ms) as f64;
         if let Some(ends_at) = run.ends_at_ms {
-            let left_ms = (ends_at - self.runtime.clock.now_ms()) as f64;
+            let left_ms = (ends_at - now_ms) as f64;
             if left_ms <= 0.0 {
-                return None;
+                return CheckTime::GrantSpent;
             }
             timeout_ms = timeout_ms.min(left_ms.max(1000.0));
         }
+        if timeout_ms < 1.0 {
+            return CheckTime::LimitSpent;
+        }
+        CheckTime::Left(timeout_ms as u64)
+    }
+
+    /// One check command in the worktree; a command that cannot start has exit code 127 and the reason as its output.
+    fn run_stage(&self, run: &Delegated, command: &str, timeout_ms: u64) -> ProcessResult {
         let command = ProcessCommand {
             command: "sh".to_string(),
-            args: vec!["-c".to_string(), write.check.to_string()],
+            args: vec!["-c".to_string(), command.to_string()],
             cwd: Some(run.work_dir.to_string()),
             env: BTreeMap::from([(DELEGATION_MARK.to_string(), "1".to_string())]),
-            timeout_ms: Some(timeout_ms as u64),
+            timeout_ms: Some(timeout_ms),
             stdin: None,
         };
-        let result = self.runtime.process.run(&command).unwrap_or_else(|message| ProcessResult {
-            stdout: String::new(),
-            stderr: message,
-            exit_code: 127,
-            timed_out: false,
-        });
-        let output_path = join(&[run.run_dir, "check-output.txt"]);
-        let report = CheckReport { command: write.check.to_string(), exit_code: result.exit_code, output_path };
-        match self.runtime.files.write_text(&report.output_path, &format!("{}{}", result.stdout, result.stderr)) {
-            Ok(()) => Some(CheckOutcome { report, output_error: None }),
-            Err(error) => Some(CheckOutcome { report, output_error: Some(error.message) }),
-        }
+        self.runtime.process.run(&command).unwrap_or_else(|message| ProcessResult { stdout: String::new(), stderr: message, exit_code: 127, timed_out: false })
     }
 }

@@ -1,7 +1,8 @@
 ## Writing runs
 
 `"mode": "write"` hands a code change to a client model. It takes `repo`,
-`base` (a ref) and `check` (a command string) besides the usual input; a run
+`base` (a ref) and `check` (a command string, or a list of stages, below)
+besides the usual input; a run
 without `repo` is `write-needs-repository`, and one without `base` or `check`
 is `invalid-input`. `base` and `check` on a read-only run are `invalid-input`
 too. The data policy is the same as for any run that reads a repository: the
@@ -50,9 +51,37 @@ characters). `staged_files` lists everything changed since `base`, committed or
 not. When the git directory cannot be resolved the run falls back to the old
 behaviour: nothing is committed and the gateway stages what is left.
 
+**Staged checks.** `check` may also be a list of stages, run in order and
+stopped at the first that fails, so a one-minute compile stage can fail the run
+before a ten-minute test stage starts:
+
+```json
+"check": [{"name": "compile", "command": "cargo check --workspace"},
+          {"name": "test",    "command": "cargo test --workspace"}]
+```
+
+A stage's `name` is 1 to 40 letters, digits, `-`, `_` or `.` (not starting with
+`.`), unique in the list without regard to case; a check has 1 to 16 stages. Its
+`command` runs exactly like a string `check`. The stages share one deadline,
+`time_limit_s` from when the check starts: each stage is held to what is left of
+it (and of the grant), and a stage that finds the time spent is not started and
+fails with exit code 124. A malformed list is `invalid-input`. Each stage keeps its own output in the run directory
+as `check-output-<name>.txt`; a stage that never ran has no file. The check's
+result then also has `stages`, one `{"name","command","exit_code","output_path"}`
+per stage that ran (the stages after the first failure are not run and not
+listed), and `failed_stage`, the name of the stage that failed (absent when all
+passed). Its `exit_code` is the failing stage's (0 when every stage passed), its
+`command` the stages' commands joined with ` && `, and `check-output.txt` /
+`output_path` is the failing stage's output (the last stage's when all passed),
+so what a retry reads of a failed check is the stage that failed. A string
+`check` is unchanged and has neither `stages` nor `failed_stage`. A grant that
+lapses between two stages ends the check there: `grant-expired`, with the stages
+that ran.
+
 The result is the read-only result and `worktree` (the path), `branch`,
 `staged_files` (relative to the worktree) and `check`
-`{"command","exit_code","output_path"}`. `status` is `ok` only when the
+`{"command","exit_code","output_path"}` (plus `stages` and `failed_stage` for a
+staged check). `status` is `ok` only when the
 delegate finished and the check exited 0; a failing check is `failed` with
 `reason: "check-failed"`, and its worktree is kept and staged all the same. A
 run whose delegate did not finish (`timeout`, `exit-<n>`, `parse-error`, ...)
