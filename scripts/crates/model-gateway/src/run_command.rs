@@ -410,7 +410,7 @@ pub(crate) struct Delegated<'a> {
     pub(crate) ends_at_ms: Option<i64>,
     /// The run's event log, which the launch reports to as it goes.
     pub(crate) events: &'a RunEvents<'a>,
-    /// The ladder this run is a step of: what the step before it left, and where the rounds' sessions are kept.
+    /// The ladder this run is a step of: what the step before it left.
     pub(crate) shared: Option<&'a SharedWork>,
 }
 

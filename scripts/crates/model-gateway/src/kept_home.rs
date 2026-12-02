@@ -2,7 +2,7 @@
 //! when it ends, and on the sbx backend so is its sandbox, so a client asked to resume would find no session. The
 //! gateway therefore keeps what the client needs to resume (its session files, never its credentials) under the
 //! run's own directory when a round ends, and copies it into the next round's fresh home before the client starts.
-//! The kept state goes when the run ends (or the ladder it belongs to ends), like a kept worktree.
+//! The kept state goes when the run ends, like a kept worktree; each step of a ladder is a run of its own.
 //!
 //! Neither keeping nor restoring follows a symlink (a client's own session directory is not trusted: a link in it to
 //! `~/.ssh` would be copied into the kept state and the next home): links are skipped, and a path that leads out of the
@@ -94,6 +94,10 @@ pub fn keep(files: &dyn Files, client: RunClient, home: &str, kept: &str) -> Vec
     for path in state_paths(client) {
         let (from, to) = (join(&[home, path]), join(&[kept, path]));
         if !files.exists(&from).unwrap_or(false) {
+            // The client removed it during the round: what was kept of it is gone too, never offered to `--resume`.
+            if let Err(error) = files.remove(&to) {
+                warnings.push(format!("the {} state {path} kept before could not be removed: {}", client.as_str(), error.message));
+            }
             continue;
         }
         let done = files.remove(&to).and_then(|()| files.copy_tree_confined(&from, home, &to, kept)).map_err(|error| error.message).and_then(|()| scrub(files, &to));
@@ -126,40 +130,16 @@ pub fn restore(files: &dyn Files, client: RunClient, kept: &str, home: &str) -> 
     warnings
 }
 
-/// Removes the kept state, when the run (or the ladder) that holds it ends. A directory that stays is named.
+/// Removes the kept state, when the run that holds it ends. A directory that stays is named.
 pub fn discard(files: &dyn Files, kept: &str) -> Option<String> {
     files.remove(kept).err().map(|error| format!("the kept run home {kept} was not removed: {}", error.message))
 }
 
-/// The prefix of the directory a workflow's ladder keeps its sessions in: `model-gateway-ladder-<workflow>-`, with
-/// every character of the workflow name that is not a letter, a digit, `.`, `_` or `-` spelled `~` and its two hex
-/// digits, so two workflows never share a prefix and the directory is found again by the workflow's name.
-pub fn ladder_prefix(workflow: &str) -> String {
-    let safe: String = workflow.bytes().map(|byte| if byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-') { (byte as char).to_string() } else { format!("~{byte:02x}") }).collect();
-    format!("{LADDER_PREFIX}{safe}-")
-}
-
-/// What every ladder's kept directory starts with.
-pub const LADDER_PREFIX: &str = "model-gateway-ladder-";
-
-/// Removes the kept state a gateway that died left behind: the `kept-home` of each of `run_dirs`, and the ladder
-/// directories in `temp_root` of `workflow` (every ladder's, when none is named). The directories removed, and a
-/// warning for each that stays.
-pub fn discard_left(files: &dyn Files, temp_root: &str, workflow: Option<&str>, run_dirs: &[String]) -> (Vec<String>, Vec<String>) {
+/// Removes the kept state a gateway that died left behind: the `kept-home` of each of `run_dirs`. The directories
+/// removed, and a warning for each that stays.
+pub fn discard_left(files: &dyn Files, run_dirs: &[String]) -> (Vec<String>, Vec<String>) {
     let (mut removed, mut warnings) = (Vec::new(), Vec::new());
-    let mut found: Vec<String> = run_dirs.iter().map(|dir| kept_dir(dir)).filter(|dir| files.exists(dir).unwrap_or(false)).collect();
-    let prefix = workflow.map(ladder_prefix);
-    for name in files.list_dir(temp_root).unwrap_or_default() {
-        let ours = match &prefix {
-            // `mkdtemp` adds exactly six letters or digits: a longer rest belongs to another workflow's name.
-            Some(prefix) => name.strip_prefix(prefix.as_str()).is_some_and(|rest| rest.len() == 6 && rest.bytes().all(|byte| byte.is_ascii_alphanumeric())),
-            None => name.starts_with(LADDER_PREFIX),
-        };
-        if ours {
-            found.push(join(&[temp_root, &name]));
-        }
-    }
-    for dir in found {
+    for dir in run_dirs.iter().map(|dir| kept_dir(dir)).filter(|dir| files.exists(dir).unwrap_or(false)) {
         match discard(files, &dir) {
             None => removed.push(dir),
             Some(warning) => warnings.push(warning),

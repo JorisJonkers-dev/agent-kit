@@ -302,17 +302,13 @@ fn plant_kept_home(sandbox: &Sandbox, run_id: &str) -> String {
     format!("{}/common/model-gateway/runs/{run_id}/kept-home", sandbox.text())
 }
 
-/// A ladder's own directory, as a gateway that died would leave it in the temporary directory.
-fn plant_ladder_home(sandbox: &Sandbox, workflow: &str, suffix: &str) -> String {
-    let dir = format!("{}/tmp/{}{suffix}", sandbox.text(), crate::kept_home::ladder_prefix(workflow));
-    std::fs::create_dir_all(format!("{dir}/sessions")).expect("ladder home");
-    dir
-}
-
 fn with_tmp(sandbox: &Sandbox, runtime: &mut Runtime) {
     std::fs::create_dir_all(format!("{}/tmp", sandbox.text())).expect("tmp");
     runtime.env.insert("TMPDIR".to_string(), format!("{}/tmp", sandbox.text()));
 }
+
+const ID_A: &str = "20261104T100000Z-00000a";
+const ID_B: &str = "20261104T100001Z-00000b";
 
 #[test]
 fn clean_removes_the_kept_homes_a_dead_gateway_left_for_the_workflows_runs() {
@@ -320,39 +316,75 @@ fn clean_removes_the_kept_homes_a_dead_gateway_left_for_the_workflows_runs() {
     let calls = Arc::new(Mutex::new(Vec::new()));
     write_kept(
         &sandbox,
-        r#"{"version":1,"worktrees":[{"run_id":"a","workflow":"w","repo":"/r","path":"/a","branch":"ba"},{"run_id":"b","workflow":"other","repo":"/r","path":"/b","branch":"bb"}]}"#,
+        &format!(r#"{{"version":1,"worktrees":[{{"run_id":"{ID_A}","workflow":"w","repo":"/r","path":"/a","branch":"ba"}},{{"run_id":"{ID_B}","workflow":"other","repo":"/r","path":"/b","branch":"bb"}}]}}"#),
     );
     let mut runtime = runtime(&sandbox, &calls);
     with_tmp(&sandbox, &mut runtime);
-    let (mine, theirs) = (plant_kept_home(&sandbox, "a"), plant_kept_home(&sandbox, "b"));
-    let ladder = plant_ladder_home(&sandbox, "w", "abc123");
-    let other_ladder = plant_ladder_home(&sandbox, "other", "abc123");
-    // `w-x` has `w` as a prefix: its ladder is not `w`'s.
-    let longer = plant_ladder_home(&sandbox, "w-x", "abc123");
+    let (mine, theirs) = (plant_kept_home(&sandbox, ID_A), plant_kept_home(&sandbox, ID_B));
+    // A directory in the temporary directory that only looks like a ladder's is never the gateway's to delete.
+    let stranger = format!("{}/tmp/model-gateway-ladder-w-abc123", sandbox.text());
+    std::fs::create_dir_all(&stranger).expect("a stranger");
 
     let result = clean(&runtime, r#"{"workflow":"w"}"#);
 
-    assert!(!std::path::Path::new(&mine).exists() && !std::path::Path::new(&ladder).exists());
-    assert!(std::path::Path::new(&theirs).exists() && std::path::Path::new(&other_ladder).exists() && std::path::Path::new(&longer).exists());
+    assert!(!std::path::Path::new(&mine).exists());
+    assert!(std::path::Path::new(&theirs).exists());
     let removed = match result.as_object().and_then(|object| object.get("kept_homes_removed")) {
         Some(Value::Arr(items)) => items.len(),
         other => panic!("{other:?}"),
     };
-    assert_eq!(removed, 2);
-    // `all` takes the rest.
+    assert_eq!(removed, 1);
+    // `all` takes the rest, and nothing else.
     clean(&runtime, r#"{"all":true}"#);
-    assert!(!std::path::Path::new(&theirs).exists() && !std::path::Path::new(&other_ladder).exists() && !std::path::Path::new(&longer).exists());
+    assert!(!std::path::Path::new(&theirs).exists());
+    assert!(std::path::Path::new(&stranger).exists());
+}
+
+#[test]
+fn clean_never_builds_a_path_from_an_id_that_is_not_a_run_id() {
+    let sandbox = Sandbox::new();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    write_kept(&sandbox, r#"{"version":1,"worktrees":[{"run_id":"../../x","workflow":"w","repo":"/r","path":"/a","branch":"ba"},{"run_id":"/etc","workflow":"w","repo":"/r","path":"/b","branch":"bb"}]}"#);
+    let mut runtime = runtime(&sandbox, &calls);
+    with_tmp(&sandbox, &mut runtime);
+    let victim = format!("{}/common/x/kept-home", sandbox.text());
+    std::fs::create_dir_all(&victim).expect("a directory an escaping id would reach");
+
+    clean(&runtime, r#"{"workflow":"w"}"#);
+
+    assert!(std::path::Path::new(&victim).exists());
+}
+
+#[test]
+fn a_kept_list_that_cannot_be_read_is_a_warning_and_not_a_silent_nothing() {
+    let sandbox = Sandbox::new();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    write_kept(&sandbox, "not json");
+    let runtime = runtime(&sandbox, &calls);
+
+    let (removed, warnings) = crate::worktrees::discard_kept_homes(&runtime, &crate::worktrees::Selection::All);
+
+    assert!(removed.is_empty());
+    assert!(warnings.iter().any(|warning| warning.contains("could not be listed")), "{warnings:?}");
+}
+
+#[test]
+fn run_ids_are_exactly_the_shape_the_gateway_makes() {
+    let made = crate::run::run_id(1_793_786_400_123, "0a1b2c");
+    assert!(crate::run::is_run_id(&made), "{made}");
+    for bad in ["", "a", "..", "../x", "20261104T100000Z-00000a/x", "20261104T100000Z-00000G", "20261104T100000Z-00000a ", "/20261104T100000Z-00000a"] {
+        assert!(!crate::run::is_run_id(bad), "{bad:?}");
+    }
 }
 
 #[test]
 fn workflow_end_removes_the_kept_homes_of_the_workflows_runs() {
     let sandbox = Sandbox::new();
     let calls = Arc::new(Mutex::new(Vec::new()));
-    write_kept(&sandbox, r#"{"version":1,"worktrees":[{"run_id":"a","workflow":"w","repo":"/r","path":"/a","branch":"ba"}]}"#);
+    write_kept(&sandbox, &format!(r#"{{"version":1,"worktrees":[{{"run_id":"{ID_A}","workflow":"w","repo":"/r","path":"/a","branch":"ba"}}]}}"#));
     let mut runtime = runtime(&sandbox, &calls);
     with_tmp(&sandbox, &mut runtime);
-    let home = plant_kept_home(&sandbox, "a");
-    let ladder = plant_ladder_home(&sandbox, "w", "zzz999");
+    let home = plant_kept_home(&sandbox, ID_A);
     let argv: Vec<String> = ["workflow", "start", "--json", r#"{"name":"w"}"#].iter().map(|word| word.to_string()).collect();
     run_cli(&argv, &runtime);
 
@@ -360,7 +392,7 @@ fn workflow_end_removes_the_kept_homes_of_the_workflows_runs() {
     let result = run_cli(&argv, &runtime);
 
     assert!(result.stdout.contains(r#""status": "ok""#) || result.stdout.contains(r#""status":"ok""#), "{}", result.stdout);
-    assert!(!std::path::Path::new(&home).exists() && !std::path::Path::new(&ladder).exists());
+    assert!(!std::path::Path::new(&home).exists());
     // The worktree itself is still kept for `worktrees clean`.
-    assert!(kept_file(&sandbox).contains(r#""run_id":"a""#));
+    assert!(kept_file(&sandbox).contains(ID_A));
 }

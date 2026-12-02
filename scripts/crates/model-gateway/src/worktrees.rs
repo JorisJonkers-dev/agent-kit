@@ -50,27 +50,41 @@ fn js_string(value: Option<&Value>) -> String {
 }
 
 /// Removes the kept-home directories (the sessions kept between rounds) that a gateway which died left for the chosen
-/// workflow's runs, or for every run: the `kept-home` of each kept worktree's run directory, and the ladders' own
-/// directories. They are not needed once the workflow has ended. Returns the directories removed and a warning
-/// for each that stayed.
+/// workflow's runs, or for every run: the `kept-home` of each kept worktree's run directory. They are not needed once
+/// the workflow has ended. Returns the directories removed and a warning for each that stayed or could not be looked at.
+/// Only an id of the shape the gateway makes names a run directory; any other is skipped.
 pub fn discard_kept_homes(runtime: &Runtime, selection: &Selection) -> (Vec<String>, Vec<String>) {
     let mut run_dirs = Vec::new();
+    let mut warnings = Vec::new();
     let store = KeptStore { runtime };
-    for entry in store.list().unwrap_or_default() {
+    let entries = match store.list() {
+        Ok(entries) => entries,
+        Err(error) => {
+            warnings.push(format!("the kept worktrees could not be listed, so no kept run home was removed: {}", error.message));
+            Vec::new()
+        }
+    };
+    for entry in entries {
         let wanted = match selection {
             Selection::All => true,
             Selection::Workflow(name) => text(&entry, "workflow") == Some(name.as_str()),
         };
         let (Some(repo), Some(run_id)) = (text(&entry, "repo"), text(&entry, "run_id")) else { continue };
-        if let (true, Ok(common)) = (wanted, runtime.git.common_dir(repo)) {
+        if !wanted {
+            continue;
+        }
+        // The gateway never made a run directory under any other name, so no kept home can be there; and a path
+        // built from such an id could climb out of the runs directory.
+        if !crate::run::is_run_id(run_id) {
+            continue;
+        }
+        if let Ok(common) = runtime.git.common_dir(repo) {
             run_dirs.push(crate::text::join(&[&common, "model-gateway", "runs", run_id]));
         }
     }
-    let workflow = match selection {
-        Selection::All => None,
-        Selection::Workflow(name) => Some(name.as_str()),
-    };
-    crate::kept_home::discard_left(runtime.files.as_ref(), &crate::run_command::temp_root(&runtime.env), workflow, &run_dirs)
+    let (removed, more) = crate::kept_home::discard_left(runtime.files.as_ref(), &run_dirs);
+    warnings.extend(more);
+    (removed, warnings)
 }
 
 /// Removes the chosen worktrees and their branches, and forgets the ones that were removed. The kept homes of

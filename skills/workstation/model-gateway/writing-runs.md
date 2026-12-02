@@ -139,8 +139,7 @@ named token, secret or credential) and removing one is a `warnings` entry. The k
 state is deleted when the run ends, whatever it came to; only a run that can
 go on after a round (a repair) keeps any. A gateway that died leaves it behind:
 `workflow end` and `worktrees clean` remove the `kept-home` of the workflow's
-runs (and of a ladder, which keeps its own directory in the temporary
-directory, named `model-gateway-ladder-<workflow>-<random>`); `worktrees clean`
+runs (a ladder's steps are runs of their own); `worktrees clean`
 with `all` removes every one, and names the directories it removed in
 `kept_homes_removed`. The repair prompt of a resumed round
 still names the errors and the staged files, so a round that starts without
