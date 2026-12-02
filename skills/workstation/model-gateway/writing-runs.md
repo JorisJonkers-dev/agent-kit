@@ -74,7 +74,9 @@ worktree**, whose prompt holds the task, the errors (or the interruption) and
 the staged diff so far (cut at 30,000 characters). A client that is asked for a
 session it does not have (`No conversation found`) goes on the same way, in
 the same round, and the round says `resume_refused`; the refused launch's cost
-and tokens count in the run's, and that session id is not offered again, so
+and tokens count in the run's and in its round's `cost_usd`, the new session is held to the price, grant and
+total time that are left (the loop stops with `price-limit`, `grant-expired` or `time-budget` instead of
+launching it), and that session id is not offered again, so
 later rounds start a new session straight away. A `repair.resume` event names
 the session it resumed, and none for a new-session round. Every resume, either way,
 is a `repair.resume` event of the run's log (`round`, `reason`, `via`,
@@ -104,7 +106,9 @@ first round left: a run whose rounds have spent `max_price_usd` stops.
 one budget in all, `settings.repair.total_budget_s` (3600 shipped; 1 to 86400),
 counted from the first launch. Each launch and each check is held to what is
 left of it (never more than `time_limit_s`), and no further round starts with a
-second or less left: the loop ends with `stopped: "time-budget"`. Each step of
+second or less left: the loop ends with `stopped: "time-budget"`. A backoff that
+would leave a second or less for the next round ends the loop the same way, without
+sleeping. Each step of
 an escalation ladder is an attempt of its own and has its own budget. A run
 without `repair` has only `time_limit_s` for its launch and, separately, for
 its check. When a new session needs the diff, the worktree is staged for it at

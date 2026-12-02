@@ -190,14 +190,16 @@ pub fn ensure(process: &dyn Process, files: &dyn Files, clock: &dyn Clock, env: 
         warnings.push(format!("{RECORDS_FILE} cannot be read ({reason}); the images are refreshed"));
         BTreeMap::new()
     });
-    let existing = records.get(client).cloned();
+    // One record per image: `claude-personal` runs the image `claude` does, so they share its record and its refresh.
+    let key = crate::run::harness_of(client);
+    let existing = records.get(key).cloned();
     if let Some(record) = existing.as_ref().filter(|record| fresh(record, clock.now_ms())) {
         return Ok((record.reference(image), warnings));
     }
     match refresh_one(process, clock, image) {
         Ok(record) => {
             let reference = record.reference(image);
-            records.insert(client.to_string(), record);
+            records.insert(key.to_string(), record);
             if let Err(reason) = write_records(files, &path, &records) {
                 warnings.push(format!("{RECORDS_FILE} was not written ({reason})"));
             }
