@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! agent-launcher confine [--check] [--read PATH]... [--run PATH]... [--run-from PROGRAM]...
-//!                        [--write PATH]... [--net-connect PORT]... [--net-loopback] [--keychain] [--preferences] [--env NAME]... -- COMMAND [ARGS...]
+//!                        [--write PATH]... [--net-connect PORT]... [--no-network] [--net-loopback] [--keychain] [--preferences] [--env NAME]... -- COMMAND [ARGS...]
 //! ```
 //!
 //! * `--read`: readable (files read, directories listed), never executable.
@@ -17,6 +17,9 @@
 //!   file that may be read and written (and nothing beside it).
 //! * `--net-connect`: a TCP port a connect may reach; given once or more, no
 //!   other port can be reached and no TCP port can be bound.
+//! * `--no-network`: the command may open no TCP connection and bind no port, and (macOS) cannot even
+//!   ask the resolver for a name, so nothing leaves the machine by name either. It excludes `--net-connect`
+//!   and `--net-loopback`.
 //! * `--net-loopback`: (macOS) the command may also bind, accept and connect on
 //!   loopback (`localhost`) at any port, which a client that serves itself on a
 //!   port chosen at run time needs; with `--net-connect` the rest of the network
@@ -135,6 +138,7 @@ pub struct Spec {
 /// Reads the arguments after `confine`.
 pub fn parse(args: &[OsString]) -> Result<Spec, String> {
     let mut spec = Spec::default();
+    let mut no_network = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let flag = arg.to_string_lossy();
@@ -149,6 +153,10 @@ pub fn parse(args: &[OsString]) -> Result<Spec, String> {
             }
             "--net-loopback" => {
                 spec.loopback = true;
+                continue;
+            }
+            "--no-network" => {
+                no_network = true;
                 continue;
             }
             "--keychain" => {
@@ -173,6 +181,12 @@ pub fn parse(args: &[OsString]) -> Result<Spec, String> {
             "--env" => spec.env.push(env_name(value)?),
             _ => spec.ports.get_or_insert_with(Vec::new).push(port(value)?),
         }
+    }
+    if no_network {
+        if spec.ports.is_some() || spec.loopback {
+            return Err("--no-network excludes --net-connect and --net-loopback".into());
+        }
+        spec.ports = Some(Vec::new());
     }
     if spec.command.is_empty() != spec.check {
         return Err("confine needs a command after --, or --check and no command".into());
@@ -525,7 +539,7 @@ fn confine_from(args: &[OsString], limit: &dyn WriteLimit, first_fd: libc::c_uin
         Ok(spec) => spec,
         Err(message) => {
             eprintln!("{NAME}: {message}");
-            eprintln!("usage: {NAME} confine [--check] [--read PATH]... [--run PATH]... [--run-from PROGRAM]... [--write PATH]... [--net-connect PORT]... [--net-loopback] [--keychain] [--preferences] [--env NAME]... -- COMMAND [ARGS...]");
+            eprintln!("usage: {NAME} confine [--check] [--read PATH]... [--run PATH]... [--run-from PROGRAM]... [--write PATH]... [--net-connect PORT]... [--no-network] [--net-loopback] [--keychain] [--preferences] [--env NAME]... -- COMMAND [ARGS...]");
             return 2;
         }
     };
@@ -582,6 +596,7 @@ fn grants(policy: &Policy) -> String {
 fn summary(policy: &Policy) -> String {
     let reads = policy.reads.as_ref().map_or(0, |r| r.read.len() + r.run.len());
     let net = match &policy.connect_ports {
+        Some(ports) if ports.is_empty() => "no network".into(),
         Some(ports) => format!("TCP connect to port(s) {}", ports.iter().map(u16::to_string).collect::<Vec<_>>().join(", ")),
         None => "network not limited".into(),
     };

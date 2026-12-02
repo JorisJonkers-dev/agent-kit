@@ -77,6 +77,18 @@ fn every_option_is_read_and_the_command_follows_the_dashes() {
 }
 
 #[test]
+fn no_network_is_an_empty_port_list_and_excludes_the_other_network_options() {
+    let spec = parse(&args(&["--no-network", "--", "x"])).unwrap();
+    assert_eq!(spec.ports, Some(Vec::new()));
+    for other in [&["--net-connect", "443"][..], &["--net-loopback"][..]] {
+        let mut words = vec!["--no-network"];
+        words.extend_from_slice(other);
+        words.extend(["--", "x"]);
+        assert!(parse(&args(&words)).unwrap_err().contains("--no-network excludes"));
+    }
+}
+
+#[test]
 fn a_bad_command_line_is_refused_with_the_reason() {
     for (line, reason) in [
         (&["--read"][..], "--read needs a value"),

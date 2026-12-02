@@ -4,23 +4,28 @@
 //!
 //! A worker runs in a Docker Sandbox from the client's stock image (ADR-0019): it holds neither the repository's
 //! toolchain nor its dependencies, so the command cannot run there. It runs on the host, in the worktree, by the
-//! gateway. The two meet in the run's own directory, which the sandbox mounts written: the delegate runs the
-//! shim (`sh <run dir>/inner-check/inner-check.sh`), which leaves a request file there and waits for the answer
+//! gateway, and **confined** (`check_confine`): the command runs what the delegate wrote (`build.rs`, procedural
+//! macros, Makefiles, tests), and its output goes back to the delegate, so it reads the worktree and the toolchain
+//! and nothing else of the machine, writes the worktree and a private temporary directory, and has no network.
+//! A machine that cannot confine it refuses the run with `inner-check-unconfined`. The two sides meet in the
+//! run's own directory, which the sandbox mounts written: the delegate runs the shim
+//! (`sh <run dir>/inner-check/inner-check.sh`), which leaves a request file there and waits for the answer
 //! files; the gateway, while the client runs, picks the request up, runs the command with `sh -c` in the
-//! worktree under the run's time limit, and writes the output (cut to its last characters) and the exit code.
-//! The command is never named by the delegate, so the tool is no shell, and nothing here is an MCP server: the
-//! gateway's own tools are never reachable from a delegate.
+//! worktree under what is left of the run's time limit, and writes the output (cut to its last characters) and
+//! the exit code. The command is never named by the delegate, so the tool is no shell, and nothing here is an MCP
+//! server: the gateway's own tools are never reachable from a delegate. The run directory is the answer channel
+//! and is never given to the check.
 //!
 //! Only the clients that can allow one command and nothing else take it: Claude Code (one `Bash` pattern), Vibe
 //! (a `bash` tool with a one-command allowlist, in an agent file the run's home gets) and OpenCode (one
 //! permission pattern). The others are refused with `inner-check-unsupported`.
 
+use crate::check_confine::{confined_check, probe, CheckRun, UNCONFINED};
 use crate::error::GatewayError;
 use crate::json::{self, Value};
-use crate::launchers::DELEGATION_MARK;
-use crate::ports::{Clock, Files, Process, ProcessCommand};
+use crate::ports::{Clock, Files, Process};
 use crate::text::{join, js_slice};
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -40,20 +45,54 @@ pub const TIMED_OUT_EXIT: i32 = 124;
 /// The exit code of a check that could not start, as `sh` has it.
 pub const CANNOT_START_EXIT: i32 = 127;
 
+/// The exit code of an answer the gateway could not write, as the shim gives it to the delegate.
+pub const CANNOT_ANSWER_EXIT: i32 = 70;
+
+/// The exit code of a check the run has no more of (its count or its time).
+pub const REFUSED_EXIT: i32 = 75;
+
 /// How often the gateway looks for a request while the client runs.
 const POLL_MS: u64 = 100;
 
+/// How many checks one run may have run: the delegate is told to run the check before it finishes, not in a loop.
+pub const MAX_CHECKS: u32 = 100;
+
+/// How many requests past `MAX_CHECKS` are answered with a refusal; the rest are removed unanswered.
+const MAX_REFUSALS: u32 = 50;
+
+/// How often a running check says it is alive to the stall policy, which otherwise sees a client that has written
+/// nothing for as long as the check takes.
+const ACTIVITY_MS: u64 = 1_000;
+
 /// The shim: a request file, then a wait for the answer, whose exit code is the check's. The command is not
-/// in it, and not in any file the delegate can write: the gateway holds it.
-const SHIM: &str = r#"#!/bin/sh
+/// in it, and not in any file the delegate can write: the gateway holds it. It gives up at the run's time limit
+/// (exit 124) and when the answer cannot be read it exits 70, so a gateway that died or could not write its answer
+/// does not leave the delegate waiting.
+pub fn shim(time_limit_s: f64) -> String {
+    let limit = if time_limit_s.is_finite() && time_limit_s >= 1.0 { time_limit_s.ceil() as u64 } else { 1 };
+    format!(
+        r#"#!/bin/sh
 # The repository's inner check, run by the model gateway where the toolchain is. It takes no argument.
 d=$(dirname "$0")
 id="$$-$(date +%s)"
+end=$(( $(date +%s) + {limit} ))
 : > "$d/req-$id.tmp" && mv "$d/req-$id.tmp" "$d/req-$id" || exit 70
-while [ ! -f "$d/res-$id.code" ]; do sleep 0.2; done
-cat "$d/res-$id.out"
-exit "$(cat "$d/res-$id.code")"
-"#;
+while [ ! -f "$d/res-$id.code" ]; do
+  if [ "$(date +%s)" -ge "$end" ]; then
+    rm -f "$d/req-$id"
+    echo "inner check: no answer within the run's time limit" >&2
+    exit 124
+  fi
+  sleep 0.2
+done
+cat "$d/res-$id.out" 2>/dev/null
+code=$(cat "$d/res-$id.code" 2>/dev/null)
+rm -f "$d/res-$id.out" "$d/res-$id.code"
+case "$code" in ''|*[!0-9]*) code=70 ;; esac
+exit "$code"
+"#
+    )
+}
 
 /// Whether the client can allow the delegate that one command and nothing else.
 pub fn supports(client: &str) -> bool {
@@ -111,76 +150,151 @@ pub struct Bridge<'a> {
     pub files: &'a dyn Files,
     pub process: &'a dyn Process,
     pub clock: &'a dyn Clock,
+    /// The gateway's environment: where the toolchain is, which the confined check may read.
+    pub env: &'a HashMap<String, String>,
+    /// Where the check's private temporary directory is made.
+    pub temp: &'a str,
     /// The caller's command, which only the gateway holds.
     pub command: &'a str,
     pub run_dir: &'a str,
     pub work_dir: &'a str,
     pub time_limit_s: f64,
+    /// Told while a check runs, so the stall policy does not take a client waiting on its check for a silent one.
+    pub activity: Option<&'a (dyn Fn() + Sync)>,
+}
+
+/// Sets the flag when it goes out of scope, however the scope ends: a panic in the client's work must still stop
+/// the thread that answers, which a scope would otherwise wait for forever.
+struct Stop<'a>(&'a AtomicBool);
+
+impl Drop for Stop<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
 }
 
 impl Bridge<'_> {
-    /// Puts the shim where the sandbox can reach it.
+    /// Refuses a machine that cannot confine the check (`inner-check-unconfined`), then puts the shim where the
+    /// sandbox can reach it.
     pub fn prepare(&self) -> Result<(), GatewayError> {
-        self.files.write_text(&shim_path(self.run_dir), SHIM).map_err(GatewayError::from_fs)
+        probe(self.process, self.work_dir)?;
+        self.files.write_text(&shim_path(self.run_dir), &shim(self.time_limit_s)).map_err(GatewayError::from_fs)
     }
 
     /// Runs `work` (the client) and answers the delegate's requests while it runs; what the check did comes back
-    /// beside what `work` returned.
+    /// beside what `work` returned. The answer files are gone when it returns.
     pub fn serving<T>(&self, work: impl FnOnce() -> T) -> (T, InnerCheckReport) {
         let stop = AtomicBool::new(false);
         let tally = Mutex::new((0u32, None));
         let started_ms = self.clock.monotonic_ms();
         let value = std::thread::scope(|scope| {
             scope.spawn(|| {
+                let mut refused = 0;
                 while !stop.load(Ordering::SeqCst) {
-                    self.answer_all(started_ms, &tally);
+                    self.answer_all(started_ms, &stop, &tally, &mut refused);
                     std::thread::sleep(Duration::from_millis(POLL_MS));
                 }
             });
-            let value = work();
-            stop.store(true, Ordering::SeqCst);
-            value
+            let _stop = Stop(&stop);
+            work()
         });
+        self.clear();
         let (runs, last_exit_code) = tally.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
         (value, InnerCheckReport { command: self.command.to_string(), runs, last_exit_code })
     }
 
-    /// Every request there is, one at a time.
-    fn answer_all(&self, started_ms: f64, tally: &Mutex<(u32, Option<i32>)>) {
+    /// Removes what is left in the bridge's directory but the shim: requests nobody will answer, answers nobody read.
+    fn clear(&self) {
+        let dir = join(&[self.run_dir, DIR]);
+        for name in self.files.list_dir(&dir).unwrap_or_default() {
+            if name.starts_with("req-") || name.starts_with("res-") {
+                let _ = self.files.remove_file(&join(&[&dir, &name]));
+            }
+        }
+    }
+
+    /// Every request there is, one at a time, until the client has ended.
+    fn answer_all(&self, started_ms: f64, stop: &AtomicBool, tally: &Mutex<(u32, Option<i32>)>, refused: &mut u32) {
         let dir = join(&[self.run_dir, DIR]);
         let names = self.files.list_dir(&dir).unwrap_or_default();
         for name in names {
-            let Some(id) = name.strip_prefix("req-").filter(|id| !id.ends_with(".tmp")) else {
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
+            let Some(id) = name.strip_prefix("req-").filter(|id| !id.ends_with(".tmp") && !id.is_empty()) else {
                 continue;
             };
             // The request goes first: a request that cannot be removed would be answered again.
             if self.files.remove_file(&join(&[&dir, &name])).is_err() {
                 continue;
             }
-            let (output, code) = self.check(started_ms);
-            let _ = self.files.write_text(&join(&[&dir, &format!("res-{id}.out")]), &output);
-            let _ = self.files.write_text(&join(&[&dir, &format!("res-{id}.code")]), &code.to_string());
+            if !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')) {
+                continue;
+            }
+            let used = tally.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0;
+            let (output, code) = if used >= MAX_CHECKS {
+                *refused += 1;
+                if *refused > MAX_REFUSALS {
+                    continue;
+                }
+                (format!("inner check: this run has used its {MAX_CHECKS} checks"), REFUSED_EXIT)
+            } else {
+                if let Some(activity) = self.activity {
+                    activity();
+                }
+                self.check(started_ms)
+            };
+            let code = self.answer(&dir, id, &output, code);
             let mut tally = tally.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             *tally = (tally.0 + 1, Some(code));
         }
     }
 
-    /// One run of the command: its output cut to the last characters, and its exit code.
+    /// Writes the answer, output before exit code (the delegate waits for the code), each through a name of its own
+    /// that is renamed into place, so neither a link nor a file the delegate left at the answer's name is written
+    /// through. An answer that cannot be written is still answered, with an exit code that says so; the exit code
+    /// the delegate got is the one returned.
+    fn answer(&self, dir: &str, id: &str, output: &str, code: i32) -> i32 {
+        let out = self.files.write_atomic(&join(&[dir, &format!("res-{id}.out")]), output);
+        let code = if out.is_ok() { code } else { CANNOT_ANSWER_EXIT };
+        if self.files.write_atomic(&join(&[dir, &format!("res-{id}.code")]), &code.to_string()).is_err() {
+            // The delegate's shim gives up at the run's time limit; there is no second way to tell it.
+            return CANNOT_ANSWER_EXIT;
+        }
+        code
+    }
+
+    /// One run of the command: its output cut to the last characters, and its exit code. The run's time is the
+    /// bound: a check asked for after it has gone is not run.
     fn check(&self, started_ms: f64) -> (String, i32) {
         let left_ms = self.time_limit_s * 1000.0 - (self.clock.monotonic_ms() - started_ms);
-        let timeout_ms = left_ms.max(1000.0);
-        let command = ProcessCommand {
-            command: "sh".to_string(),
-            args: vec!["-c".to_string(), self.command.to_string()],
-            cwd: Some(self.work_dir.to_string()),
-            env: BTreeMap::from([(DELEGATION_MARK.to_string(), "1".to_string())]),
-            timeout_ms: Some(timeout_ms as u64),
-            stdin: None,
-        };
-        let (text, code) = match self.process.run(&command) {
+        if left_ms < 1.0 {
+            return ("inner check: the run's time is spent".to_string(), TIMED_OUT_EXIT);
+        }
+        let run = CheckRun { files: self.files, process: self.process, env: self.env, temp: self.temp, command: self.command, work_dir: self.work_dir, timeout_ms: left_ms as u64, confine: true };
+        let done = AtomicBool::new(false);
+        let outcome = std::thread::scope(|scope| {
+            if let Some(activity) = self.activity {
+                scope.spawn(|| {
+                    while !done.load(Ordering::SeqCst) {
+                        activity();
+                        for _ in 0..ACTIVITY_MS / 50 {
+                            if done.load(Ordering::SeqCst) {
+                                break;
+                            }
+                            std::thread::sleep(Duration::from_millis(50));
+                        }
+                    }
+                });
+            }
+            let _done = Stop(&done);
+            confined_check(&run)
+        });
+        let (text, code) = match outcome {
             Ok(result) if result.timed_out => (format!("{}{}\ninner check: ran out of time", result.stdout, result.stderr), TIMED_OUT_EXIT),
             Ok(result) => (format!("{}{}", result.stdout, result.stderr), result.exit_code),
-            Err(message) => (format!("inner check: cannot start: {message}"), CANNOT_START_EXIT),
+            Err(error) if error.code == UNCONFINED => (format!("inner check: refused, {}: {}", error.code, error.message), CANNOT_START_EXIT),
+            Err(error) => (format!("inner check: cannot start: {}", error.message), CANNOT_START_EXIT),
         };
         let cut = js_slice(&text, -OUTPUT_MAX_CHARS, None);
         if cut == text {

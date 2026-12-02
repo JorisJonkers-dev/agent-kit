@@ -834,15 +834,20 @@ impl RunCommand<'_> {
             git_view: crate::launchers::git_view(self.runtime.git.as_ref(), files, run.work_dir, codex.git_writable.as_deref().unwrap_or_default()),
             git_writable: codex.git_writable,
         };
-        let brief = self.write_brief(run);
+        let (brief, brief_problems) = self.write_brief(run);
+        let temp = temp_root(&self.runtime.env);
+        let activity = || run.events.note_activity();
         let bridge = input.inner_check.as_deref().map(|command| crate::inner_check::Bridge {
             files,
             process: self.runtime.process.as_ref(),
             clock: self.runtime.clock.as_ref(),
+            env: &self.runtime.env,
+            temp: &temp,
             command,
             run_dir: run.run_dir,
             work_dir: run.work_dir,
             time_limit_s: input.time_limit_s,
+            activity: Some(&activity),
         });
         if let Some(bridge) = &bridge {
             bridge.prepare()?;
@@ -875,6 +880,7 @@ impl RunCommand<'_> {
         let finished: Option<FinishedWrite> = writing(input).map(|write| self.finish_write(run, &write, delegate_reason.as_deref()));
         let finished = finished.map(|mut finished| {
             finished.report.brief = brief.as_ref().map(Brief::report);
+            finished.report.brief_error = (!brief_problems.is_empty()).then(|| brief_problems.join("; "));
             finished.report.inner_check = inner_check.clone();
             finished
         });

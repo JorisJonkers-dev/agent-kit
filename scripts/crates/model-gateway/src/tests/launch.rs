@@ -1058,6 +1058,18 @@ fn an_opencode_writing_run_with_an_inner_check_gets_one_allowed_command_in_its_c
 }
 
 #[test]
+fn an_opencode_read_only_run_is_given_no_inner_check_even_when_the_caller_asks() {
+    let process = Fake::answering("");
+    let files = opencode_home();
+    let mut asked = request(RunClient::Opencode, "opencode", "litellm-opencode-go/glm-5.3", RunExtras::default());
+    asked.extras.inner_check = Some(CHECK.to_string());
+    launch(&files, &process, &asked).expect("the launch");
+    let written = files.written.lock().expect("written");
+    let config = written.get("/run/export.client-home/opencode.json").expect("the config");
+    assert!(!config.contains(CHECK) && !config.contains("\"bash\": true"), "{config}");
+}
+
+#[test]
 fn an_opencode_config_that_cannot_be_read_back_or_parsed_fails_the_launch_before_anything_runs() {
     let process = Fake::answering("");
     let unreadable = with_inner_check(request(RunClient::Opencode, "opencode", "litellm-opencode-go/glm-5.3", RunExtras::default()));

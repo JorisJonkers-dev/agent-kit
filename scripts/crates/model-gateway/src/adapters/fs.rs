@@ -211,6 +211,32 @@ impl Files for SystemFiles {
     fn size(&self, path: &str) -> Option<u64> {
         std::fs::metadata(resolve(&self.cwd, path)).ok().map(|meta| meta.len())
     }
+
+    fn kind(&self, path: &str) -> Result<crate::ports::FileKind, FsError> {
+        use crate::ports::FileKind;
+        match std::fs::symlink_metadata(resolve(&self.cwd, path)) {
+            Ok(meta) if meta.file_type().is_symlink() => Ok(FileKind::Symlink),
+            Ok(meta) if meta.is_dir() => Ok(FileKind::Dir),
+            Ok(meta) if meta.is_file() => Ok(FileKind::File),
+            Ok(_) => Ok(FileKind::Other),
+            Err(error) if matches!(error.raw_os_error(), Some(2 | 20)) => Ok(FileKind::Missing),
+            Err(error) => Err(fail(&error, "lstat", Some(path))),
+        }
+    }
+
+    fn canonical(&self, path: &str) -> Result<String, FsError> {
+        std::fs::canonicalize(resolve(&self.cwd, path)).map(|real| real.to_string_lossy().into_owned()).map_err(|error| fail(&error, "realpath", Some(path)))
+    }
+
+    fn read_prefix(&self, path: &str, max_bytes: u64) -> Result<(String, bool), FsError> {
+        let file = std::fs::File::open(resolve(&self.cwd, path)).map_err(|error| fail(&error, "open", Some(path)))?;
+        let mut bytes = Vec::new();
+        // One byte more than asked tells a file that ends there from one that goes on.
+        file.take(max_bytes + 1).read_to_end(&mut bytes).map_err(|error| fail(&error, "read", Some(path)))?;
+        let cut = bytes.len() as u64 > max_bytes;
+        bytes.truncate(max_bytes as usize);
+        Ok((String::from_utf8_lossy(&bytes).into_owned(), cut))
+    }
 }
 
 /// How deep a copied folder may go, which stops a symlink that points back at its own folder.

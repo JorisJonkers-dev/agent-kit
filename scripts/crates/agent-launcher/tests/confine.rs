@@ -196,6 +196,17 @@ fn tcp_reaches_only_the_listed_ports_and_nothing_binds() {
     assert!(free.contains(&format!("c{o}: ok")) && free.contains("b: ok"), "{free}");
 }
 
+#[test]
+fn no_network_refuses_every_connect_and_bind() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let said = net_probe(&["--no-network"], &format!("c{port},b"));
+    assert!(said.contains(&format!("c{port}: {}", REFUSED_NET)), "{said}");
+    assert!(said.contains(&format!("b: {}", REFUSED_NET)), "{said}");
+    // The same probe with no limit reaches the listener, so the refusal above is the limit's doing.
+    assert!(net_probe(&[], &format!("c{port}")).contains(&format!("c{port}: ok")));
+}
+
 /// Whether this kernel's Landlock limits UDP (ABI 10 or newer).
 #[cfg(target_os = "linux")]
 fn landlock_limits_udp() -> bool {

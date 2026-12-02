@@ -8,7 +8,7 @@ use crate::error::GatewayError;
 use crate::escalation_run::AttemptedRun;
 use crate::json::{parse, Value};
 use crate::ports::{Clock, FileStamp, Files, FsError, Git, GitRemote, Process, ProcessCommand, ProcessResult};
-use crate::run::{RunMode, RunTokens};
+use crate::run::{RunMode, RunTokens, BRIEF_CLOSE, BRIEF_OPEN};
 use crate::run_command::{RunCommand, RunResult};
 use crate::inner_check::InnerCheckReport;
 use crate::write_run::{BriefReport, CheckReport, WriteReport};
@@ -46,6 +46,12 @@ struct GitState {
     delegate_brief: Option<String>,
     /// Whether the brief is a directory instead of a file, which cannot be read.
     brief_is_dir: bool,
+    /// Where `delegate-brief.md` is a symbolic link to, instead of a file.
+    delegate_link: Option<String>,
+    /// Where `codex-brief.md` is a symbolic link to, instead of a file.
+    codex_link: Option<String>,
+    /// Whether `delegate-brief.md` is made unreadable.
+    delegate_unreadable: bool,
     stage: Option<Result<(), String>>,
     staged: Option<Result<Vec<String>, String>>,
     remove: Option<Result<(), String>>,
@@ -130,6 +136,16 @@ impl Git for FakeGit {
         }
         if let Some(brief) = &state.delegate_brief {
             std::fs::write(format!("{path}/delegate-brief.md"), brief).expect("the delegate brief");
+            if state.delegate_unreadable {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(format!("{path}/delegate-brief.md"), std::fs::Permissions::from_mode(0o000)).expect("an unreadable brief");
+            }
+        }
+        if let Some(target) = &state.codex_link {
+            std::os::unix::fs::symlink(target, format!("{path}/codex-brief.md")).expect("a codex brief that is a link");
+        }
+        if let Some(target) = &state.delegate_link {
+            std::os::unix::fs::symlink(target, format!("{path}/delegate-brief.md")).expect("a brief that is a link");
         }
         state.create.clone().unwrap_or(Ok(()))
     }
@@ -176,6 +192,8 @@ struct FakeProcess {
     jump: Arc<Mutex<Option<i64>>>,
     /// How many times the client, once launched, runs the inner check's shim named in its prompt.
     shim_runs: Arc<Mutex<u32>>,
+    /// The words the launcher was given for each check it confined, before its `--`.
+    confined: Arc<Mutex<Vec<Vec<String>>>>,
 }
 
 impl FakeProcess {
@@ -232,6 +250,18 @@ impl Process for FakeProcess {
     }
 
     fn run(&self, command: &ProcessCommand) -> Result<ProcessResult, String> {
+        // A check behind the launcher's confinement: the probe is fine, and the check is recorded as the `sh` it is,
+        // with the words the launcher was given kept apart.
+        if command.command.ends_with("agent-launcher") {
+            if command.args.iter().any(|arg| arg == "--check") {
+                return Ok(ProcessResult { stdout: "confine: ok".to_string(), stderr: String::new(), exit_code: 0, timed_out: false });
+            }
+            let at = command.args.iter().position(|arg| arg == "--").expect("a command after the dashes");
+            self.confined.lock().expect("the confinements").push(command.args[..at].to_vec());
+            let inner = ProcessCommand { command: "sh".to_string(), args: command.args[at + 2..].to_vec(), ..command.clone() };
+            self.commands.lock().expect("the launches").push(inner.clone());
+            return self.exec("sh", &[], inner.timeout_ms);
+        }
         let (command, grants) = &super::confined::unwrapped(command);
         self.commands.lock().expect("the launches").push(command.clone());
         if !grants.is_empty() {
@@ -490,10 +520,10 @@ fn a_codex_writing_run_gets_the_git_directories_it_may_write_and_the_brief_cut_a
     assert!(!launch.args.contains(&"--add-dir".to_string()));
     let granted = super::confined::grant_values(&write.process.grants.lock().expect("the grants")[0], "--write");
     assert_eq!(granted[1..1 + dirs.len()], dirs[..]);
-    // The brief comes first, cut at the limit, and the rule says the delegate commits its own change.
+    // The brief follows the caller's prompt, cut at the limit, and the rule says the delegate commits its own change.
     let prompt = write.prompt(&result);
-    assert!(prompt.starts_with(&"x".repeat(20_000)), "{}", &prompt[..40]);
-    assert!(!prompt.starts_with(&"x".repeat(20_001)));
+    assert!(prompt.contains(&format!("\n{}\n{BRIEF_CLOSE}", "x".repeat(20_000))), "{}", &prompt[..40]);
+    assert!(!prompt.contains(&"x".repeat(20_001)));
     assert!(prompt.contains("commit it on the branch you are on"), "{prompt}");
     // The grant holds the check to the time it leaves.
     assert_eq!(write.process.check().timeout_ms, Some(600_000));
@@ -517,7 +547,7 @@ fn a_codex_run_whose_git_directories_cannot_be_read_gets_no_directories_but_stil
     let granted = super::confined::grant_values(&write.process.grants.lock().expect("the grants")[0], "--write");
     assert!(!granted.iter().any(|path| path.contains("/objects") || path.contains("/refs")), "{granted:?}");
     let prompt = write.prompt(&result);
-    assert!(prompt.starts_with("the brief"), "{prompt}");
+    assert!(prompt.contains("\nthe brief\n"), "{prompt}");
     assert!(prompt.contains("Do not commit."), "{prompt}");
 }
 
@@ -932,6 +962,7 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
             staged_files: None,
             worktree_error: Some("bad".into()),
             brief: Some(BriefReport { file: "delegate-brief.md".into(), chars: 3, truncated: false }),
+            brief_error: Some("codex-brief.md: it is a symbolic link; it was not read".into()),
             inner_check: Some(InnerCheckReport { command: "sh x".into(), runs: 2, last_exit_code: None }),
         }),
         attempt: Some(2),
@@ -956,7 +987,7 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
     };
     assert_eq!(
         keys.join(","),
-        "client,cost_usd,family,mode,model,output_path,run_id,status,summary,tokens,workflow,reason,unavailable_until,exit_code,signal,stderr_tail,failure,branch,worktree,foreign_worktree,check,staged_files,worktree_error,brief,inner_check,attempt,attempt_of,cleanup_warning,warnings"
+        "client,cost_usd,family,mode,model,output_path,run_id,status,summary,tokens,workflow,reason,unavailable_until,exit_code,signal,stderr_tail,failure,branch,worktree,foreign_worktree,check,staged_files,worktree_error,brief,brief_error,inner_check,attempt,attempt_of,cleanup_warning,warnings"
     );
     // A report with no foreign change, no check and no error prints only what it has.
     result.write = Some(WriteReport {
@@ -967,6 +998,7 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
         staged_files: Some(vec!["a.txt".into()]),
         worktree_error: None,
         brief: None,
+        brief_error: None,
         inner_check: None,
     });
     assert_eq!(result.check_output_path(), None);
@@ -995,7 +1027,7 @@ fn a_claude_writing_run_starts_with_the_delegate_brief_and_the_result_says_so() 
     let result = write.run(&claude_write("")).expect("a result");
 
     assert_eq!(text(&result, "status"), "ok");
-    assert!(write.prompt(&result).starts_with("Run clippy pedantic.\n\n---\n\np"), "{}", write.prompt(&result));
+    assert!(write.prompt(&result).starts_with(&format!("p\n\n{BRIEF_OPEN}\nRun clippy pedantic.\n{BRIEF_CLOSE}\n\n")), "{}", write.prompt(&result));
     let brief = brief_report(&result).expect("the brief is reported");
     assert_eq!(text(brief, "file"), "delegate-brief.md");
     assert_eq!(member(brief, "chars"), Some(&Value::Num(20.0)));
@@ -1013,7 +1045,7 @@ fn a_delegate_brief_is_cut_at_the_limit_and_the_result_says_it_was() {
     let result = write.run(&claude_write("")).expect("a result");
 
     let prompt = write.prompt(&result);
-    assert!(prompt.starts_with(&"y".repeat(20_000)) && !prompt.starts_with(&"y".repeat(20_001)));
+    assert!(prompt.contains(&"y".repeat(20_000)) && !prompt.contains(&"y".repeat(20_001)));
     let brief = brief_report(&result).expect("the brief is reported");
     assert_eq!(member(brief, "chars"), Some(&Value::Num(20_000.0)));
     assert_eq!(member(brief, "truncated"), Some(&Value::Bool(true)));
@@ -1056,7 +1088,7 @@ fn a_codex_run_prefers_its_codex_brief_and_otherwise_takes_the_delegate_brief() 
         state.delegate_brief = Some("for everyone".to_string());
     });
     let result = write.run(&codex_write("")).expect("a result");
-    assert!(write.prompt(&result).starts_with("codex only\n\n---"), "{}", write.prompt(&result));
+    assert!(write.prompt(&result).contains("\ncodex only\n") && !write.prompt(&result).contains("for everyone"), "{}", write.prompt(&result));
     assert_eq!(text(brief_report(&result).expect("reported"), "file"), "codex-brief.md");
 
     let write = machine();
@@ -1065,7 +1097,7 @@ fn a_codex_run_prefers_its_codex_brief_and_otherwise_takes_the_delegate_brief() 
     write.process.answer("sh", exited(0, "", ""));
     write.git.set(|state| state.delegate_brief = Some("for everyone".to_string()));
     let result = write.run(&codex_write("")).expect("a result");
-    assert!(write.prompt(&result).starts_with("for everyone\n\n---"), "{}", write.prompt(&result));
+    assert!(write.prompt(&result).contains("\nfor everyone\n"), "{}", write.prompt(&result));
     assert_eq!(text(brief_report(&result).expect("reported"), "file"), "delegate-brief.md");
 }
 
@@ -1107,6 +1139,10 @@ fn a_writing_run_with_an_inner_check_serves_the_delegates_runs_and_the_result_co
     let ran: Vec<ProcessCommand> = write.process.commands().into_iter().filter(|command| command.command == "sh").collect();
     assert_eq!(ran.iter().filter(|command| command.args == ["-c", "cargo check"]).count(), 2);
     assert_eq!(ran.iter().filter(|command| command.args == ["-c", "make test"]).count(), 1);
+    // The delegate's runs are confined, with no network; the caller's own check, whose output no model sees, is not.
+    let confined = write.process.confined.lock().expect("the confinements").clone();
+    assert_eq!(confined.len(), 2, "{confined:?}");
+    assert!(confined.iter().all(|words| words.iter().any(|word| word == "--no-network")), "{confined:?}");
     // The prompt names the one command and the client may run it alone.
     let launch = write.process.launch();
     assert!(write.prompt(&result).contains("only command you can run"));
@@ -1136,4 +1172,126 @@ fn a_client_that_cannot_hold_one_command_is_refused_before_anything_is_taken() {
     let error = write.run(&inner_write("codex", "gpt-5.5")).expect_err("refused");
     assert_eq!(error.code, "inner-check-unsupported");
     assert!(write.git.calls().iter().all(|call| !call.starts_with("create")), "{:?}", write.git.calls());
+}
+
+fn secret_dir(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("brief-{name}-{}-{}", std::process::id(), crate::commands::random_suffix()));
+    std::fs::create_dir_all(&dir).expect("a directory");
+    dir
+}
+
+fn claude_with_brief(set: impl FnOnce(&mut GitState)) -> (WriteMachine, Value) {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    write.git.set(set);
+    let result = write.run(&inner_write_plain("claude", "claude-sonnet-5-5")).expect("a result");
+    (write, result)
+}
+
+fn inner_write_plain(client: &str, model: &str) -> String {
+    format!(r#"{{"workflow":"w","client":"{client}","mode":"write","model":"{model}","prompt":"p","repo":"/repo","base":"main","check":"make test","escalate":false}}"#)
+}
+
+#[test]
+fn a_brief_that_is_a_link_to_a_file_outside_the_worktree_is_not_read_and_the_result_says_why() {
+    let outside = secret_dir("file");
+    std::fs::write(outside.join("id_rsa"), "PRIVATE-KEY-MATERIAL").expect("a secret");
+    let target = outside.join("id_rsa").to_string_lossy().into_owned();
+    let (write, result) = claude_with_brief(|state| state.delegate_link = Some(target));
+    let prompt = write.prompt(&result);
+    assert!(!prompt.contains("PRIVATE-KEY-MATERIAL") && !prompt.contains(BRIEF_OPEN), "{prompt}");
+    assert!(brief_report(&result).is_none());
+    let error = text(&result, "brief_error");
+    assert!(error.contains("delegate-brief.md") && error.contains("symbolic link") && error.contains("not read"), "{error}");
+}
+
+#[test]
+fn a_brief_that_is_a_link_to_a_directory_or_to_the_gateways_own_state_is_not_read() {
+    let outside = secret_dir("dir");
+    std::fs::write(outside.join("ledger.json"), "LEDGER-CONTENT").expect("a ledger");
+    for target in [outside.to_string_lossy().into_owned(), outside.join("ledger.json").to_string_lossy().into_owned()] {
+        let (write, result) = claude_with_brief(|state| state.delegate_link = Some(target));
+        let prompt = write.prompt(&result);
+        assert!(!prompt.contains("LEDGER-CONTENT") && !prompt.contains(BRIEF_OPEN), "{prompt}");
+        assert!(text(&result, "brief_error").contains("symbolic link"), "{:?}", result);
+    }
+}
+
+#[test]
+fn a_brief_that_is_a_link_to_a_file_inside_the_worktree_is_refused_too() {
+    let (write, result) = claude_with_brief(|state| {
+        state.brief_file = Some("notes.md".to_string());
+        state.brief = Some("inside".to_string());
+        state.delegate_link = Some("notes.md".to_string());
+    });
+    assert!(!write.prompt(&result).contains(BRIEF_OPEN));
+    assert!(text(&result, "brief_error").contains("symbolic link"));
+}
+
+#[test]
+fn a_codex_brief_that_is_a_link_falls_back_to_the_delegate_brief_and_still_says_so() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("codex", answer(CODEX_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    let outside = secret_dir("codex");
+    std::fs::write(outside.join("k"), "KEY").expect("a secret");
+    let target = outside.join("k").to_string_lossy().into_owned();
+    write.git.set(|state| {
+        state.delegate_brief = Some("for everyone".to_string());
+        state.codex_link = Some(target);
+    });
+    let result = write.run(&codex_write("")).expect("a result");
+    assert!(write.prompt(&result).contains("\nfor everyone\n") && !write.prompt(&result).contains("KEY"), "{}", write.prompt(&result));
+    assert_eq!(text(brief_report(&result).expect("reported"), "file"), "delegate-brief.md");
+    assert!(text(&result, "brief_error").contains("codex-brief.md"), "{:?}", result);
+}
+
+#[test]
+fn an_oversized_brief_is_read_only_up_to_the_cap_and_cut_at_the_limit() {
+    // Far more than the cap, so a read of the whole file would show: the prompt still holds only the limit.
+    let big = format!("{}{}", "a".repeat(20_000), "Q".repeat(5_000_000));
+    let (write, result) = claude_with_brief(|state| state.delegate_brief = Some(big));
+    let prompt = write.prompt(&result);
+    assert!(prompt.contains(&"a".repeat(20_000)) && !prompt.contains('Q'), "{}", prompt.len());
+    let brief = brief_report(&result).expect("the brief is reported");
+    assert_eq!(member(brief, "chars"), Some(&Value::Num(20_000.0)));
+    assert_eq!(member(brief, "truncated"), Some(&Value::Bool(true)));
+}
+
+#[test]
+fn the_limit_counts_characters_not_utf16_units_and_never_splits_one() {
+    // Astral characters are two UTF-16 units each: a cut in units would end on half of one.
+    let text_of = "\u{1F600}".repeat(20_001);
+    let (write, result) = claude_with_brief(|state| state.delegate_brief = Some(text_of));
+    let prompt = write.prompt(&result);
+    assert!(prompt.contains(&"\u{1F600}".repeat(20_000)) && !prompt.contains(&"\u{1F600}".repeat(20_001)));
+    assert!(!prompt.contains('\u{FFFD}'), "a character was split");
+    let brief = brief_report(&result).expect("the brief is reported");
+    assert_eq!(member(brief, "chars"), Some(&Value::Num(20_000.0)));
+    assert_eq!(member(brief, "truncated"), Some(&Value::Bool(true)));
+}
+
+#[test]
+fn a_brief_that_cannot_be_read_is_reported_not_silently_dropped() {
+    // A file made unreadable; the check is skipped for a user who can read anything.
+    let probe = secret_dir("probe").join("p");
+    std::fs::write(&probe, "x").expect("a file");
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&probe, std::fs::Permissions::from_mode(0o000)).expect("chmod");
+    }
+    if std::fs::read_to_string(&probe).is_ok() {
+        eprintln!("skipped: this user reads files it has no permission for");
+        return;
+    }
+    let (write, result) = claude_with_brief(|state| {
+        state.delegate_brief = Some("secret notes".to_string());
+        state.delegate_unreadable = true;
+    });
+    assert!(!write.prompt(&result).contains("secret notes"));
+    let error = text(&result, "brief_error");
+    assert!(error.contains("delegate-brief.md") && error.contains("EACCES"), "{error}");
 }

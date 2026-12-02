@@ -61,6 +61,33 @@ pub trait Files: Send + Sync {
     fn size(&self, _path: &str) -> Option<u64> {
         None
     }
+    /// What the path is, without following a link at its last name; a file system that cannot tell says it is a
+    /// regular file when it is there.
+    fn kind(&self, path: &str) -> Result<FileKind, FsError> {
+        Ok(if self.exists(path)? { FileKind::File } else { FileKind::Missing })
+    }
+    /// The path with every link resolved.
+    fn canonical(&self, path: &str) -> Result<String, FsError> {
+        Ok(path.to_string())
+    }
+    /// At most the first `max_bytes` bytes of the file, as text, and whether the file went on past them. The rest
+    /// of a file is never read.
+    fn read_prefix(&self, path: &str, max_bytes: u64) -> Result<(String, bool), FsError> {
+        let text = self.read_text(path)?;
+        let cut = text.len() as u64 > max_bytes;
+        Ok((String::from_utf8_lossy(&text.as_bytes()[..text.len().min(max_bytes as usize)]).into_owned(), cut))
+    }
+}
+
+/// What a path is, as `lstat` finds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileKind {
+    Missing,
+    File,
+    Dir,
+    Symlink,
+    /// A socket, a pipe, a device.
+    Other,
 }
 
 /// What `stamp` reports of a file, followed through every symlink.

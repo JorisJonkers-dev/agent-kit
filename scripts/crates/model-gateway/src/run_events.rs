@@ -258,6 +258,12 @@ impl<'a> RunEvents<'a> {
         self.emit("diagnostic", json::object(vec![("level", Value::str(level)), ("source", Value::str(source)), ("text", Value::str(&clipped(text)))]));
     }
 
+    /// Counts as the client's activity, for the stall policy: its silence is measured from here. A client that waits
+    /// for the gateway's answer (an inner check that takes minutes) writes nothing, and is not stalled.
+    pub fn note_activity(&self) {
+        self.lock().last_output = Some(Instant::now());
+    }
+
     /// A `heartbeat` line: the client's process id, how long the run has gone, how much it wrote, and how long
     /// ago it last wrote anything (`null` while it wrote nothing).
     pub fn heartbeat(&self) {

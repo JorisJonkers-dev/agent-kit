@@ -130,6 +130,13 @@ The `*:PORT` form was verified for a loopback server (the Pi run against a
 mock) and for an internet host (`curl`, Node `fetch` and `nscurl` to
 `example.com:443`, while `:8080` is refused).
 
+### No network at all
+
+`--no-network` is an empty port list: no connect, no bind, and on macOS not even the mDNSResponder socket, since a
+name looked up is a message sent. It excludes `--net-connect` and `--net-loopback`. The gateway runs a writing
+delegate's inner check with it (`check_confine`), because that check executes what the delegate wrote and returns
+its output to the delegate.
+
 ### Open point: harnesses that reach the internet directly
 
 OpenCode (Zen), `agy`, Claude Code and Codex talk to a model host of their
