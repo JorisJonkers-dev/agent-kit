@@ -351,6 +351,10 @@ fn state_of(ratio: f64, warning_ratio: f64) -> PlanState {
 /// the reset it named when it named one.
 pub fn refusal_reason(record: &LedgerRecord) -> String {
     let said = format!("{} at {}", record.reason.as_deref().unwrap_or("failed"), record.at);
+    let said = match &record.detail {
+        Some(detail) => format!("{said}: {detail}"),
+        None => said,
+    };
     match &record.unavailable_until {
         None => said,
         Some(until) => format!("{said}: unavailable until {until}"),

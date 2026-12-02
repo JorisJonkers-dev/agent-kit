@@ -534,3 +534,18 @@ fn a_lock_that_cannot_be_created_is_reported() {
     let error = lock.run(LOCK, &files, &clock, || Ok("never")).expect_err("the lock cannot be made");
     assert_eq!(error, GatewayError::new("unexpected", format!("EACCES: permission denied, open '{LOCK}'")));
 }
+
+#[test]
+fn a_billing_refusal_keeps_the_upstream_sentence_in_plain_words() {
+    use crate::health::{billing_refusal, is_provider_refusal};
+    let said = billing_refusal("noise\nprovider.auth: litellm.APIError: Vercel_ai_gatewayException - To use free AI Gateway credit, add a credit card in the Vercel dashboard\nmore")
+        .expect("a billing refusal");
+    assert_eq!(said, "the provider refused free use: To use free AI Gateway credit, add a credit card in the Vercel dashboard");
+    assert!(is_provider_refusal(&said));
+    assert_eq!(billing_refusal("invalid api key"), None);
+    assert!(!is_provider_refusal("rate-limited at T"));
+    // A line with no exception name is kept whole, and a long one is cut.
+    assert_eq!(billing_refusal("Payment required").as_deref(), Some("the provider refused free use: Payment required"));
+    let long = billing_refusal(&format!("add a credit card {}", "x".repeat(500))).expect("long");
+    assert_eq!(long.chars().count(), crate::health::MARK.chars().count() + 2 + 240);
+}

@@ -7,7 +7,7 @@ use crate::config::{CostClass, GatewayConfig, Tier, ToolList, ToolScope};
 use crate::config_parse::parse_defaults;
 use crate::json::{self, parse};
 use crate::policy::{decide_policy, DataScope, PolicyDecision, PolicySubject};
-use crate::profiles::{CONFINED_CLIENTS, effective_tools, hold_to_profile, list_profiles, profile_models, require_profile, resolve_profile, run_scope, tools_json, unenforceable, Narrowing, ProfileModel};
+use crate::profiles::{explain, verdicts, Blocked, Standing, CONFINED_CLIENTS, effective_tools, hold_to_profile, list_profiles, profile_models, require_profile, resolve_profile, run_scope, tools_json, unenforceable, Narrowing, ProfileModel};
 
 fn shipped() -> GatewayConfig {
     parse_defaults(&parse(crate::SHIPPED_DEFAULTS).expect("JSON")).expect("the shipped defaults")
@@ -289,12 +289,12 @@ fn the_listing_carries_every_field_a_profile_has_and_why_it_is_empty() {
     )
     .expect("full");
     let available = vec![ProfileModel { client: "opencode".into(), model: "litellm-vibe/small".into(), family: "mistral".into(), tier: Some(Tier::Trivial), cost_class: CostClass::Subsidised }];
-    let listed = crate::json::pretty(&list_profiles(&config, &available, "the policy"));
+    let listed = crate::json::pretty(&list_profiles(&config, &available, "the policy", &Default::default()));
     for expected in ["\"pin\": \"opencode:litellm-vibe/small\"", "\"ladder\": [", "\"distinct_families\": 1", "\"exclude_writer_family\": true", "\"max_spend_usd\": 2", "\"mcp\": \"any\"", "\"plugins\": [\n        \"p\"\n      ]", "\"tier\": \"trivial\""] {
         assert!(listed.contains(expected), "{expected} in {listed}");
     }
     assert!(!listed.contains("\"error\""));
-    let empty = crate::json::pretty(&list_profiles(&config, &[], "the policy"));
+    let empty = crate::json::pretty(&list_profiles(&config, &[], "the policy", &Default::default()));
     assert!(empty.contains("\"models\": []") && empty.contains("\"error\": \"profile full has no allowed model (pinned to opencode:litellm-vibe/small): none of its 1 models is both usable now and permitted by the data policy (the policy)\""));
 }
 
@@ -333,7 +333,7 @@ fn a_client_a_profile_names_as_unenforced_is_held_to_its_models_but_not_to_the_t
     assert!(refused.message.contains("cannot enforce a tool scope"));
     // A confined client still holds the empty scope, and the listing says which clients the profile leaves unenforced.
     assert!(hold_to_profile(&config, &decided, "role", None, "opencode", "litellm-vibe/small", None).is_ok());
-    let listed = json::compact(&list_profiles(&config, &[], "r"));
+    let listed = json::compact(&list_profiles(&config, &[], "r", &Default::default()));
     assert!(listed.contains(r#""unenforced_clients":["claude"]"#));
 }
 
@@ -401,4 +401,169 @@ fn an_opencode_run_on_a_litellm_provider_is_held_to_the_profiles_model_and_runs_
     // A Hermes run on the route's provider is the same OpenCode model.
     let hermes = custom(r#"{"role": {"description": "d", "models": ["opencode:litellm-vibe/small"], "unenforced_clients": ["hermes"]}}"#).expect("role");
     assert!(hold_to_profile(&hermes, &decided, "role", None, "hermes", "small", Some("litellm-vibe")).is_ok());
+}
+
+fn pair_profile() -> GatewayConfig {
+    custom(r#"{"pair": {"description": "d", "models": ["opencode:litellm-vibe/small", "opencode:litellm-vibe/big", "claude:haiku", "vibe:paid"], "tools": {}, "max_spend_usd": 1}}"#).expect("pair")
+}
+
+fn model(client: &str, name: &str, family: &str) -> ProfileModel {
+    ProfileModel { client: client.into(), model: name.into(), family: family.into(), tier: Some(Tier::Routine), cost_class: CostClass::Subsidised }
+}
+
+fn blocked(kind: &'static str, reason: &str) -> Blocked {
+    Blocked { kind, reason: reason.into() }
+}
+
+#[test]
+fn each_model_of_a_profile_is_refused_for_its_own_reason_or_allowed() {
+    let config = pair_profile();
+    let profile = &config.profiles["pair"];
+    let mut standing = Standing::default();
+    standing.blocked.insert("opencode:litellm-vibe/small".to_string(), blocked("unavailable", "rate-limited at T"));
+    standing.blocked.insert("opencode:litellm-vibe/big".to_string(), blocked("provider-refused", "the provider refused free use: add a credit card in the Vercel dashboard"));
+    // The policy permits the Claude model and nothing else.
+    let available = vec![model("claude", "haiku", "anthropic")];
+    let each = verdicts(profile, &available, "no repository", None, None, &standing);
+    let seen: Vec<(&str, bool, &str)> = each.iter().map(|verdict| (verdict.model.as_str(), verdict.allowed, verdict.kind)).collect();
+    assert_eq!(
+        seen,
+        [
+            ("opencode:litellm-vibe/small", false, "unavailable"),
+            ("opencode:litellm-vibe/big", false, "provider-refused"),
+            ("claude:haiku", true, ""),
+            ("vibe:paid", false, "policy"),
+        ]
+    );
+    let text = explain("profile pair has no usable model", &each);
+    for part in [
+        "opencode:litellm-vibe/small (unavailable: rate-limited at T)",
+        "opencode:litellm-vibe/big (provider-refused: the provider refused free use: add a credit card in the Vercel dashboard)",
+        "vibe:paid (policy: not permitted for this run: no repository)",
+        "Would be allowed: claude:haiku",
+    ] {
+        assert!(text.contains(part), "{part} in {text}");
+    }
+}
+
+#[test]
+fn the_harness_the_narrowing_and_the_writer_family_each_refuse_with_their_own_kind() {
+    let config = pair_profile();
+    let profile = &config.profiles["pair"];
+    let available = vec![model("opencode", "litellm-vibe/small", "mistral"), model("opencode", "litellm-vibe/big", "zhipu"), model("claude", "haiku", "anthropic")];
+    let on_claude = verdicts(profile, &available, "r", None, Some("claude"), &Standing::default());
+    let kinds: Vec<&str> = on_claude.iter().map(|verdict| verdict.kind).collect();
+    assert_eq!(kinds, ["not-on-harness", "not-on-harness", "", "policy"]);
+    assert!(on_claude[0].reason.contains("runs on opencode, not on the claude harness"), "{}", on_claude[0].reason);
+    let narrow = Narrowing { models: Some(vec!["claude:haiku".to_string()]), ..Narrowing::default() };
+    let narrowed = verdicts(profile, &available, "r", Some(&narrow), None, &Standing::default());
+    assert_eq!(narrowed.iter().map(|verdict| verdict.kind).collect::<Vec<_>>(), ["not-in-narrow-set", "not-in-narrow-set", "", "not-in-narrow-set"]);
+    let hermes = verdicts(profile, &available, "r", None, Some("hermes"), &Standing::default());
+    assert!(hermes.iter().all(|verdict| !verdict.allowed || verdict.model.starts_with("opencode:")), "{hermes:?}");
+}
+
+#[test]
+fn a_refused_run_lists_every_model_of_the_profile_with_its_reason_and_the_ones_allowed() {
+    let config = shipped();
+    let scope = repository(&["mistral"]);
+    let decision = decision(&config, &scope);
+    let narrow = Narrowing { models: Some(vec!["opencode:litellm-paid/paid/ministral-8b".to_string(), "opencode:litellm-paid/paid/glm-5.3-flash".to_string()]), ..Narrowing::default() };
+    let refused = hold_to_profile(&config, &decision, "cheap-research", Some(&narrow), "claude", "claude-haiku-5-5", None).expect_err("not among the models");
+    assert_eq!(refused.code, "profile-refused");
+    for part in [
+        "claude:claude-haiku-5-5 is not allowed by profile cheap-research here (it is not one of the profile's models). Refused: ",
+        "opencode:litellm-paid/paid/glm-5.3-flash (policy: not permitted for this run: github.com/owner/repo: the entry allows mistral)",
+        "opencode:litellm-paid/paid/qwen3.8-flash (not-in-narrow-set: the request narrows the profile to other models)",
+        "Would be allowed: opencode:litellm-paid/paid/ministral-8b",
+    ] {
+        assert!(refused.message.contains(part), "{part} in {}", refused.message);
+    }
+}
+
+#[test]
+fn the_profile_listing_says_which_models_are_usable_now_and_flags_the_stale_ones() {
+    let config = pair_profile();
+    let available = vec![model("claude", "haiku", "anthropic")];
+    let mut standing = Standing::default();
+    standing.blocked.insert("opencode:litellm-vibe/small".to_string(), blocked("absent", "not in the live catalogue"));
+    standing.blocked.insert("opencode:litellm-vibe/big".to_string(), blocked("unavailable", "rate-limited"));
+    let listed = list_profiles(&config, &available, "the policy", &standing);
+    let text = json::compact(&listed);
+    for part in [
+        r#""stale":["opencode:litellm-vibe/small"]"#,
+        r#"{"allowed":false,"model":"opencode:litellm-vibe/small","kind":"absent","reason":"not in the live catalogue"}"#,
+        r#"{"allowed":true,"model":"claude:haiku"}"#,
+        r#"{"allowed":false,"model":"vibe:paid","kind":"policy","reason":"not permitted for this run: the policy"}"#,
+    ] {
+        assert!(text.contains(part), "{part} in {text}");
+    }
+}
+
+/// A machine whose only client is a live OpenCode that lists `litellm-paid/paid/here` and not `.../gone`, with a profile naming both.
+fn stale_machine() -> super::machine::Machine {
+    let defaults = super::machine::DEFAULTS.replace(
+        r#""opencode": {"binary": "opencode", "cost_class": "metered-personal", "model_source": "declared","#,
+        r#""opencode": {"binary": "opencode", "cost_class": "metered-personal", "model_source": "live","#,
+    );
+    let defaults = defaults.replace(
+        r#"{"client": "opencode", "family": "moonshot", "model": "opencode-go/kimi-k2", "notes": "n", "tier": "hard"}"#,
+        r#"{"client": "opencode", "family": "mistral", "model": "litellm-paid/paid/here", "notes": "n", "tier": "routine"},
+    {"client": "opencode", "family": "mistral", "model": "litellm-paid/paid/gone", "notes": "n", "tier": "routine"}"#,
+    );
+    let defaults = defaults.replace(
+        r#""settings": {"#,
+        r#""profiles": {"seed": {"description": "d", "models": ["opencode:litellm-paid/paid/gone", "opencode:litellm-paid/paid/here"], "tools": {"mcp": [], "plugins": [], "skills": []}, "max_spend_usd": 1}},
+  "settings": {"#,
+    );
+    let machine = super::machine::Machine::new(&defaults);
+    machine.process.install("opencode");
+    machine.process.answer("opencode", Ok(crate::ports::ProcessResult { stdout: "litellm-paid/paid/here\n".to_string(), stderr: String::new(), exit_code: 0, timed_out: false }));
+    machine
+}
+
+#[test]
+fn models_reports_a_profile_model_the_live_catalogue_no_longer_lists_as_stale() {
+    let machine = stale_machine();
+    let result = crate::commands::run(crate::commands::Command::Models, "models", &crate::json::Object::new(), &machine.runtime).expect("models");
+    let text = json::compact(&result);
+    assert!(text.contains(r#""stale":["opencode:litellm-paid/paid/gone"]"#), "{text}");
+    assert!(text.contains(r#"{"allowed":false,"model":"opencode:litellm-paid/paid/gone","kind":"absent","reason":"not in the live catalogue or the client's own list: the profile names a model that left it"}"#), "{text}");
+    assert!(text.contains(r#"{"allowed":true,"model":"opencode:litellm-paid/paid/here"}"#), "{text}");
+}
+
+#[test]
+fn a_run_by_harness_that_finds_no_usable_model_names_each_model_and_why() {
+    let machine = stale_machine();
+    let input = parse(r#"{"profile":"seed","harness":"opencode","workflow":"w","mode":"read-only","prompt":"p"}"#).expect("JSON");
+    let chosen = crate::harness::choose(input.as_object().expect("object"), &machine.runtime).expect("here is listed");
+    assert_eq!(chosen.get("model").and_then(|model| model.as_str()), Some("litellm-paid/paid/here"));
+    // On a harness that runs none of them, every model is refused with its own reason.
+    let refused = crate::harness::choose(parse(r#"{"profile":"seed","harness":"claude","workflow":"w","mode":"read-only","prompt":"p"}"#).expect("JSON").as_object().expect("object"), &machine.runtime).expect_err("no claude model");
+    assert_eq!(refused.code, "profile-refused");
+    assert!(refused.message.contains("opencode:litellm-paid/paid/gone (absent: "), "{}", refused.message);
+    assert!(refused.message.contains("opencode:litellm-paid/paid/here (not-on-harness: it runs on opencode, not on the claude harness)"), "{}", refused.message);
+    assert!(refused.message.ends_with("Would be allowed: none"), "{}", refused.message);
+}
+
+#[test]
+fn a_model_whose_provider_refused_free_use_is_unavailable_in_the_providers_words_until_the_record_lapses() {
+    let machine = stale_machine();
+    let now = machine.runtime.clock.now_ms();
+    let line = |at: i64, until: i64| {
+        format!(
+            r#"{{"at":"{}","client":"opencode","cost_class":"metered-personal","cost_usd":0,"detail":"the provider refused free use: add a credit card in the Vercel dashboard","model":"litellm-paid/paid/here","outcome":"failed","reason":"model-unavailable","run_id":"r1","unavailable_until":"{}","workflow":"w"}}"#,
+            crate::timestamps::to_iso(at),
+            crate::timestamps::to_iso(until)
+        )
+    };
+    machine.write_ledger(&[line(now - 60_000, now + crate::health::TTL_MS)]);
+    let listed = |machine: &super::machine::Machine| {
+        json::compact(&crate::commands::run(crate::commands::Command::Models, "models", &crate::json::Object::new(), &machine.runtime).expect("models"))
+    };
+    let text = listed(&machine);
+    assert!(text.contains(r#""model":"opencode:litellm-paid/paid/here","kind":"provider-refused","reason":"model-unavailable at "#), "{text}");
+    assert!(text.contains("the provider refused free use: add a credit card in the Vercel dashboard"), "{text}");
+    // Once the record's hour has passed the model is tried again.
+    machine.write_ledger(&[line(now - 2 * crate::health::TTL_MS, now - crate::health::TTL_MS)]);
+    assert!(listed(&machine).contains(r#"{"allowed":true,"model":"opencode:litellm-paid/paid/here"}"#));
 }

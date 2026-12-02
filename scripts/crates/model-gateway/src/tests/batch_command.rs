@@ -540,3 +540,72 @@ fn a_free_run_that_fails_never_climbs_to_a_client_that_bills_unless_the_input_sa
     let machine = free_zen_machine();
     assert_eq!(text(&run(&machine, r#","escalate":true"#), "client"), "claude");
 }
+
+/// The batch machine with a profile `role`: a subsidised Claude model, and a priced OpenCode one that bills the caps.
+fn role_machine() -> Machine {
+    let defaults = DEFAULTS
+        .replace(
+            r#"{"client": "opencode", "family": "moonshot", "model": "opencode-go/kimi-k2", "notes": "n", "tier": "hard"}"#,
+            r#"{"client": "opencode", "family": "moonshot", "model": "litellm-paid/paid/kimi-k2", "notes": "n", "tier": "hard", "prices": {"input": 3, "cached_input": 0.3, "output": 15}}"#,
+        )
+        .replace(
+            r#""settings": {"#,
+            r#""profiles": {"role": {"description": "d", "models": ["claude:claude-sonnet-5-5", "opencode:litellm-paid/paid/kimi-k2"], "tools": {"mcp": [], "plugins": [], "skills": []}, "max_spend_usd": 1}},
+  "settings": {"#,
+        );
+    let machine = Machine::new(&defaults);
+    machine.process.install("claude");
+    machine.process.install("opencode");
+    machine.process.answer("claude", answer(CLAUDE_ANSWER));
+    let tmp = format!("{}/tmp", machine.sandbox.text());
+    std::fs::create_dir_all(&tmp).expect("tmp");
+    let mut machine = machine;
+    machine.runtime.env.insert("TMPDIR".to_string(), tmp);
+    machine
+}
+
+fn role(id: &str, harness: &str) -> String {
+    format!(r#"{{"id":"{id}","profile":"role","harness":"{harness}","mode":"read-only","prompt":"TASK-{id}","escalate":false}}"#)
+}
+
+#[test]
+fn a_delegation_names_a_profile_and_a_harness_and_runs_on_the_model_the_profile_leaves_there() {
+    let machine = role_machine();
+    let result = batch(&machine, &plan(&[role("a", "claude")])).expect("a result");
+    let reports = delegations(&result);
+    assert_eq!(statuses(&reports), vec!["done"]);
+    assert_eq!((text(&reports[0], "client"), text(&reports[0], "model")), ("claude", "claude-sonnet-5-5"));
+    assert!(machine.ledger_text().contains(r#""profile":"role""#), "{}", machine.ledger_text());
+}
+
+#[test]
+fn the_price_and_the_reservation_of_a_role_delegation_are_made_on_the_resolved_model() {
+    let machine = role_machine();
+    machine.write_override(r#"{"settings":{"metered_personal_caps":{"per_day_usd":0.0001,"per_workflow_usd":0.0001}}}"#);
+    // On the claude harness the model is subsidised and costs the caps nothing; on opencode it is the priced one.
+    let error = batch(&machine, &plan(&[role("cheap", "claude"), role("priced", "opencode")])).expect_err("the caps");
+    assert_eq!(error.code, "plan-refused");
+    assert_eq!(error.problems.iter().map(|problem| (problem.id.as_str(), problem.code.as_str())).collect::<Vec<_>>(), vec![("priced", "cap-exceeded")]);
+    assert!(machine.reservations().is_empty(), "{}", machine.ledger_text());
+}
+
+#[test]
+fn a_role_delegation_no_model_serves_refuses_the_plan_naming_the_delegation_and_each_models_reason() {
+    let machine = role_machine();
+    let error = batch(&machine, &plan(&[role("a", "claude"), role("b", "vibe")])).expect_err("no vibe model");
+    assert_eq!(error.code, "plan-refused");
+    assert_eq!(error.problems.len(), 1);
+    assert_eq!((error.problems[0].id.as_str(), error.problems[0].code.as_str()), ("b", "profile-refused"));
+    assert!(error.problems[0].message.contains("claude:claude-sonnet-5-5 (not-on-harness: it runs on claude, not on the vibe harness)"), "{}", error.problems[0].message);
+    assert!(machine.ledger_text().is_empty());
+}
+
+#[test]
+fn a_harness_with_no_profile_or_with_a_client_is_refused_for_the_delegation_as_run_refuses_it() {
+    let machine = role_machine();
+    let bare = r#"{"id":"a","harness":"claude","mode":"read-only","prompt":"p"}"#.to_string();
+    let error = batch(&machine, &plan(&[bare])).expect_err("a harness needs a profile");
+    assert_eq!(error.problems[0].code, "invalid-input");
+    let both = r#"{"id":"a","profile":"role","harness":"claude","client":"claude","model":"claude-sonnet-5-5","mode":"read-only","prompt":"p"}"#.to_string();
+    assert_eq!(batch(&machine, &plan(&[both])).expect_err("both").problems[0].code, "invalid-input");
+}

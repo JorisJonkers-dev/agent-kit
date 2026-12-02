@@ -16,6 +16,7 @@ fn record(run_id: &str, at: &str, cost_usd: f64, cost_class: Option<CostClass>) 
         allowance_usd: None,
         litellm_cost_usd: None,
         litellm_model_id: None,
+        detail: None,
         at: at.to_string(),
         client: "codex".to_string(),
         cost_class,

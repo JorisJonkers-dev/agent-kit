@@ -12,7 +12,9 @@ model-gateway run --input <file.json>
 
 The input is `workflow`, `client`, `model` (an alias `models` listed), `mode`,
 `prompt`, and optionally `repo`, `carries` (`{"code":bool,"history":bool}`,
-only for an inline run), `time_limit_s` (default 900), `max_price_usd` and
+only for an inline run), `data_scope` (`"public"`: a read-only run with no `repo` states that its
+prompt holds only public material, which lets it reach the free route; a `repo` that is not public
+refuses it, see `policy`), `time_limit_s` (default 900), `max_price_usd` and
 `provider` (which a Hermes run must name, and which this machine must allow),
 `escalate` (default `true`; `false` turns off the retry, the climb and the
 fall-through below), `family_binding` (default `true`; see below), `free_fallback` (default `true`:

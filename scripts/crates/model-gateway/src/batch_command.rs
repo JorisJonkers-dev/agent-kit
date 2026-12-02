@@ -101,7 +101,8 @@ impl BatchCommand<'_> {
     pub fn run(&self, raw: &Value) -> Result<Value, GatewayError> {
         self.runs.refuse_nested()?;
         let config = load_config(self.runtime)?;
-        let input = read_batch_input(raw, config.settings.max_batch_delegations)?;
+        let raw = self.resolve_roles(raw)?;
+        let input = read_batch_input(&raw, config.settings.max_batch_delegations)?;
         let planned = self.check(&input, &config)?;
         let held = self.reserve(&input, &planned, &config)?;
         let batch_id = self.batch_id();
@@ -112,6 +113,55 @@ impl BatchCommand<'_> {
         let reports = self.execute(&input, &config, &held, &batch_id);
         self.release_quietly(&unrun);
         Ok(self.result(&batch_id, &input, &reports, &unrun))
+    }
+
+    /// A delegation that names a `profile` and a `harness` (as `run --profile --harness` does) stands for the model the
+    /// profile leaves on that harness for its repository: it is resolved here, exactly as `run` resolves it, so the
+    /// plan's checks, its price and its slot reservation are all made on the resolved client and model. A delegation
+    /// that names a client and a model (a `profile` among them) is left as it is. Every delegation that cannot be
+    /// resolved is a problem of the plan, which is then refused whole.
+    fn resolve_roles(&self, raw: &Value) -> Result<Value, GatewayError> {
+        let Some(object) = raw.as_object() else {
+            return Ok(raw.clone());
+        };
+        let (Some(Value::Arr(items)), Some(workflow)) = (object.get("delegations"), object.get("workflow")) else {
+            return Ok(raw.clone());
+        };
+        let mut problems: Vec<PlanProblem> = Vec::new();
+        let mut resolved: Vec<Value> = Vec::new();
+        for item in items {
+            let Some(delegation) = item.as_object().filter(|delegation| delegation.get("harness").is_some()) else {
+                resolved.push(item.clone());
+                continue;
+            };
+            let id = delegation.get("id").and_then(Value::as_str).unwrap_or("(no id)").to_string();
+            let mut probe = Object::new();
+            for (key, value) in delegation.entries() {
+                if key != "id" && key != "depends_on" {
+                    probe.set(key, value.clone());
+                }
+            }
+            probe.set("workflow", workflow.clone());
+            match crate::harness::choose(&probe, self.runtime) {
+                Ok(chosen) => {
+                    let mut item = delegation.clone();
+                    item.remove("harness");
+                    for key in ["client", "model", "provider"] {
+                        if let Some(value) = chosen.get(key) {
+                            item.set(key, value.clone());
+                        }
+                    }
+                    resolved.push(Value::Obj(item));
+                }
+                Err(error) => problems.push(PlanProblem { code: error.code.clone(), id, message: error.message.clone() }),
+            }
+        }
+        if !problems.is_empty() {
+            return Err(plan_refused(problems));
+        }
+        let mut out = object.clone();
+        out.set("delegations", Value::Arr(resolved));
+        Ok(Value::Obj(out))
     }
 
     /// Every delegation's problems before anything is launched: the plan's dependencies, and for each delegation

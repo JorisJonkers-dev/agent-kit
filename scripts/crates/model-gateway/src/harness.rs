@@ -9,7 +9,7 @@ use crate::config::DelegationProfile;
 use crate::error::GatewayError;
 use crate::json::{Object, Value};
 use crate::ports::Runtime;
-use crate::profiles::{read_narrowing, require_narrowing, require_profile, resolve_profile, Narrowing, ProfileModel};
+use crate::profiles::{explain, read_narrowing, require_narrowing, require_profile, resolve_profile, verdicts, Narrowing, ProfileModel, Standing};
 
 /// Whether a client is the harness the caller named.
 pub fn on_harness(client: &str, harness: &str) -> bool {
@@ -39,7 +39,7 @@ pub fn choose(input: &Object, runtime: &Runtime) -> Result<Object, GatewayError>
     let gathered = gather(input, runtime, false, false)?;
     let found = require_profile(&gathered.config, profile)?;
     require_narrowing(found, narrow.as_ref())?;
-    let (chosen, provider) = pick(&available_models(&gathered.permitted), &gathered.policy_reason, harness, narrow.as_ref(), found)?;
+    let (chosen, provider) = pick(&available_models(&gathered.permitted), &gathered.policy_reason, harness, narrow.as_ref(), found, &gathered.standing)?;
     let mut object = input.clone();
     object.remove("harness");
     object.set("client", Value::str(&chosen.client));
@@ -62,13 +62,14 @@ fn pick(
     harness: &str,
     narrow: Option<&Narrowing>,
     profile: &DelegationProfile,
+    standing: &Standing,
 ) -> Result<(ProfileModel, Option<String>), GatewayError> {
     let name = &profile.name;
+    let each = verdicts(profile, available, reason, narrow, Some(harness), standing);
     let resolution = resolve_profile(profile, available, reason, narrow, true);
     if let Some(error) = resolution.error {
-        return Err(GatewayError::new("profile-refused", error));
+        return Err(GatewayError::new("profile-refused", explain(&error, &each)));
     }
-    let left: Vec<String> = resolution.models.iter().map(|model| format!("{}:{}", model.client, model.model)).collect();
     let found = if harness == crate::run::HERMES {
         resolution.models.into_iter().filter(|model| model.client == "opencode").find_map(|model| {
             let (provider, group) = model.model.split_once('/')?;
@@ -84,10 +85,7 @@ fn pick(
     found.ok_or_else(|| {
         GatewayError::new(
             "profile-refused",
-            format!(
-                "profile {name} has no usable model on harness {harness} here (hermes takes an opencode model of a LiteLLM route for any data): the profile and the data policy leave {}",
-                left.join(", ")
-            ),
+            explain(&format!("profile {name} has no usable model on harness {harness} here (hermes takes an opencode model of a LiteLLM route for any data)"), &each),
         )
     })
 }

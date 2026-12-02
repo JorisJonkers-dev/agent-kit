@@ -81,6 +81,7 @@ fn record(at: &str, client: &str, cost_usd: f64, workflow: &str, reported: Optio
         allowance_usd: None,
         litellm_cost_usd: None,
         litellm_model_id: None,
+        detail: None,
     }
 }
 

@@ -16,7 +16,7 @@ use crate::launchers::DELEGATION_MARK;
 use crate::locations;
 use crate::models::{self, ClientListing};
 use crate::policy::{self, PolicySubject};
-use crate::profiles::{list_profiles, ProfileModel};
+use crate::profiles::{list_profiles, Blocked, ProfileModel, Standing};
 use crate::ports::Runtime;
 use crate::sources;
 use crate::state_file::Workflows;
@@ -149,6 +149,8 @@ pub struct Gathered {
     pub policy_reason: String,
     /// What each listed client model says of its effort levels, as `models` prints it, by client and model.
     pub effort: BTreeMap<(String, String), Value>,
+    /// Why each model a profile names is not usable now.
+    pub standing: Standing,
 }
 
 /// Lists every client model this machine can use now for the repository the caller works in, and the clients it cannot.
@@ -187,21 +189,56 @@ pub fn gather(input: &Object, runtime: &Runtime, free_only: bool, read_catalogue
     let reading = if judges || read_catalogue { crate::litellm_catalogue::read_catalogue(runtime) } else { Default::default() };
     let judged = crate::litellm_catalogue::judge_listing(&config, models::list_models(&config, &installed, &listings, &unavailable), reading.catalogue.as_ref());
     let mut listing = sources::hold_to_free(sources::mark_free(&config, reading.catalogue.as_ref(), judged));
+    let before_free_only: BTreeSet<String> = listing.models.iter().map(|model| models::model_key(&model.client, &model.model)).collect();
     if free_only {
         listing.models.retain(|model| model.free);
     }
-    let scope = policy::resolve_scope(runtime, repo.as_deref())?;
+    let declared = policy::read_data_scope(input.get("data_scope"))?;
+    let scope = policy::resolve_declared_scope(runtime, repo.as_deref(), declared.as_deref())?;
     let subjects: Vec<PolicySubject> = listing
         .models
         .iter()
         .map(|model| PolicySubject { client: model.client.clone(), model: model.model.clone(), family: model.family.clone() })
         .collect();
     let decision = policy::decide_policy(&config, &scope, &subjects);
+    let standing = standing_of(&config, &before_free_only, &listing, &decision);
     let permitted = policy::permitted_models(listing, &decision);
     let available = available_models(&permitted);
-    let profiles = list_profiles(&config, &available, &decision.reason);
+    let profiles = list_profiles(&config, &available, &decision.reason, &standing);
     let effort = crate::effort::of_models(runtime, permitted.models.iter().map(|model| (model.listed.client.as_str(), model.listed.model.as_str())));
-    Ok(Gathered { config, reading, permitted, profiles, policy_reason: decision.reason, effort })
+    Ok(Gathered { config, reading, permitted, profiles, policy_reason: decision.reason, effort, standing })
+}
+
+/// Why each model a profile names is not usable now, by `<client>:<model>`: the listing says which the machine can run
+/// (`before_free_only` holds every listed model, whatever a free-only listing later drops), and the data policy which
+/// of those a delegation may reach. A model no listing names is stale: the profile names something that left the catalogue.
+fn standing_of(config: &GatewayConfig, before_free_only: &BTreeSet<String>, listing: &models::ModelListing, decision: &policy::PolicyDecision) -> Standing {
+    let listed: BTreeSet<String> = listing.models.iter().map(|model| models::model_key(&model.client, &model.model)).collect();
+    let mut blocked = BTreeMap::new();
+    for key in config.profiles.values().flat_map(|profile| profile.models.iter()) {
+        let Some((client, model)) = key.split_once(':') else {
+            continue;
+        };
+        let why = if config.disabled.contains(key) {
+            Some(Blocked { kind: "unavailable", reason: "this machine's override disables it".to_string() })
+        } else if let Some(skipped) = listing.skipped.iter().find(|skipped| skipped.client == client && skipped.model == model) {
+            let kind = if crate::health::is_provider_refusal(&skipped.reason) { "provider-refused" } else { "unavailable" };
+            Some(Blocked { kind, reason: skipped.reason.clone() })
+        } else if listed.contains(key) {
+            let permitted = decision.permissions.iter().rev().find(|permission| permission.client == client && permission.model == model).is_some_and(|permission| permission.permitted);
+            (!permitted).then(|| Blocked { kind: "policy", reason: decision.reason.clone() })
+        } else if before_free_only.contains(key) {
+            Some(Blocked { kind: "not-free", reason: "the listing is free models only, and the catalogue does not mark it free".to_string() })
+        } else if let Some(missing) = listing.missing.iter().find(|missing| missing.client == client) {
+            Some(Blocked { kind: "unavailable", reason: format!("{client} is not usable here: {}", missing.reason) })
+        } else {
+            Some(Blocked { kind: "absent", reason: "not in the live catalogue or the client's own list: the profile names a model that left it".to_string() })
+        };
+        if let Some(why) = why {
+            blocked.insert(key.clone(), why);
+        }
+    }
+    Standing { blocked }
 }
 
 /// The models of a permitted listing as a profile picks among them.

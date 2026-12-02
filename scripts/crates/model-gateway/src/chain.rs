@@ -41,7 +41,7 @@ impl Data {
     pub fn of_scope(scope: &DataScope) -> Data {
         match scope {
             DataScope::Outside => Data::Inline,
-            DataScope::Public { .. } => Data::Public,
+            DataScope::Public { .. } | DataScope::Declared => Data::Public,
             DataScope::Repository { entry: Some(_), .. } => Data::Private,
             DataScope::NoRemote | DataScope::Nedap | DataScope::Repository { entry: None, .. } => Data::Refused,
         }

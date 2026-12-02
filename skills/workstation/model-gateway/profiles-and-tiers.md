@@ -19,6 +19,44 @@ class, then tier, then the profile's own order): the delegate picks the first
 that covers the task. When none is left the profile carries an `error` saying
 why, and an empty `models`.
 
+**A profile does not go stale silently.** Beside `models`, each profile carries
+`model_status`: every model the profile names, `{"model", "allowed": true}` when
+it is usable now, or `{"model", "allowed": false, "kind", "reason"}` when it is
+not. `kind` is one of:
+
+- `policy`: the repository's data policy does not permit it (the reason is the
+  policy line);
+- `unavailable`: it cannot run now: its own last answer said so (a rate limit,
+  a model the account may not use, with the reset it named), its client is not
+  installed or signed in, or this machine's override disables it;
+- `provider-refused`: its provider refused it (see "A free model its provider
+  refuses" in `failures`), with the provider's own words;
+- `not-free`: the listing is `--free` and the catalogue does not mark it free;
+- `absent`: neither the live catalogue nor the client's own list names it, so
+  the profile names a model that left it. These are also listed together as the
+  profile's `stale` array, which is there only when something is stale.
+
+`scripts/check_profile_models.py` is the CI-runnable form of the `absent` check:
+it reads the proxy models of every profile (`opencode:litellm-free|paid|auto/...`)
+against a catalogue (by default `registry/litellm-catalogue.json`, which CI
+reads; `--live` for this machine's `model-gateway catalog --json`) and exits 1,
+naming each one the catalogue lacks. `--suggest-free <catalog --free --json>`
+prints the hard-tier free candidates, one per lineage. Where the proxy offers a
+stable alias (`auto/<model>`, a group the proxy resolves across providers), a
+profile may name `opencode:litellm-auto/auto/<model>` instead of a provider copy.
+
+The research profile's free set is chosen that way: of the free chat models the
+live catalogue marks `hard`, the one per lineage most providers serve now, for
+the Gemini, GLM, DeepSeek, Kimi, Qwen, MiMo and Mistral lineages
+(`free/gemini-3.1-pro`, `free/glm-5.3`, `free/deepseek-v4-pro`,
+`free/kimi-k3.1-pro`, `free/qwen4-max`, `free/mimo-v2.6-pro`,
+`free/mistral-large-4`), with `free/deepseek-v4.1-flash` and
+`free/mimo-v2.6-flash` as cheap routine ones. A free model whose provider is
+not serving it is not dropped by hand: it is reported `provider-refused` or
+`unavailable` until its record lapses. OpenCode gives every one of them its web
+tools in a read-only research run (`webfetch`, and `websearch` on the open-web
+reach the profile sets).
+
 `run` (and a batch delegation) takes `profile`, the name of a profile, and an
 optional `narrow` object that may only take something away:
 
@@ -38,6 +76,10 @@ sent only a repository GitHub says is public; a nedap repository reaches no
 model, a public one every model, and a private one only the families its entry
 names. A delegation that fails stays inside its profile:
 the retry, the climb and the fall-through use only its models.
+
+A read-only run with no `repo` that carries only public material states
+`"data_scope": "public"` to reach the free route (see `policy`); a `repo` that
+is not public refuses the declaration.
 
 ### Roles and harnesses
 
@@ -65,7 +107,26 @@ model-gateway run --profile research --harness hermes --json '{...}'
 the flags win) replace `client` and `model`: the gateway resolves the profile's
 models for the repository exactly as `models` lists them, keeps those on the
 harness and runs the cheapest. `claude`, `codex`, `agy`, `vibe`, `opencode` and `hermes` name themselves. When the profile leaves no model on the harness the run
-is `profile-refused` and the message lists what it does leave. `hermes` has no
+is `profile-refused`.
+
+**What a refusal says.** A `profile-refused` (and an `unavailable` result of a
+run held to a profile) lists each of the profile's models with the reason it was
+refused, then the ones that would be allowed:
+
+```
+profile research has no usable model on harness claude here (...). Refused:
+opencode:litellm-free/free/glm-5.3 (unavailable: rate-limited at 2026-12-02T10:00:00.000Z: unavailable until ...);
+opencode:litellm-free/free/gemini-3.1-pro (provider-refused: the provider refused free use: To use free AI Gateway credit, add a credit card in the Vercel dashboard);
+agy:gemini-3.8-flash-low (not-on-harness: it runs on agy, not on the claude harness);
+codex:gpt-5.5 (policy: not permitted for this run: ...). Would be allowed: claude:claude-haiku-5-5
+```
+
+The kinds are the ones `model_status` uses, and also `not-on-harness` (it runs on
+another client than the harness named, and `hermes` takes only an OpenCode model of
+a LiteLLM route for any data), `not-in-narrow-set` (the request's `narrow.models`
+leaves it out, or the profile is `pin`ned to another), and `writer-family` (the
+critic profile leaves out the writer's family). A model that is none of the
+profile's is said so (`it is not one of the profile's models`). `hermes` has no
 model in any profile (its model is its own configuration, not the catalogue's),
 so it is refused until one is configured. `harness` needs `profile`, and cannot
 be given with `client` or `model`.

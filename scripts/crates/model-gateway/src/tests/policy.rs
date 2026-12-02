@@ -9,7 +9,7 @@ use crate::config_parse::parse_defaults;
 use crate::error::GatewayError;
 use crate::json::{parse, pretty, Value};
 use crate::models::{ListedModel, MissingClient, ModelListing, SkippedModel};
-use crate::policy::{decide_policy, models_result_json, permitted_model_json, permitted_models, resolve_scope, DataScope, PolicyDecision, PolicySubject};
+use crate::policy::{decide_policy, models_result_json, permitted_model_json, permitted_models, read_data_scope, resolve_declared_scope, resolve_scope, DataScope, PolicyDecision, PolicySubject};
 use std::collections::HashMap;
 
 /// Four clients, one of each cost class plus a configured one, with a model each.
@@ -505,4 +505,47 @@ fn the_proxys_addresses_follow_the_repository_policy_public_free_and_auto_privat
         // A private repository reaches the paid chain alone: the free and auto chains can send a prompt to a provider that trains on it.
         assert_eq!(shipped_permits(&private, client, model, family), model.starts_with("litellm-paid/"), "{client}:{model} in a private repository");
     }
+}
+
+#[test]
+fn a_declared_public_scope_reaches_a_public_only_client_inline() {
+    let config = public_only_config();
+    let permission = claude_permission(&config, &DataScope::Declared);
+    assert!(permission.permitted && permission.inline_only);
+    assert_eq!((permission.may_send.code, permission.may_send.history), (true, true));
+    let decision = decide_policy(&config, &DataScope::Declared, &subjects(&config));
+    assert!(decision.reason.starts_with("data_scope public: the caller declares"), "{}", decision.reason);
+    // A repository that is not public never gets this: the declaration is not a scope of its own there.
+    let private = DataScope::Repository { key: "github.com/acme/widgets".to_string(), entry: Some(entry(&["anthropic"], true, true)) };
+    assert!(!claude_permission(&config, &private).permitted);
+}
+
+#[test]
+fn data_scope_is_public_or_left_out() {
+    assert_eq!(read_data_scope(None), Ok(None));
+    assert_eq!(read_data_scope(Some(&Value::str("public"))), Ok(Some("public".to_string())));
+    for bad in [Value::str("private"), Value::Bool(true), Value::str("")] {
+        assert_eq!(read_data_scope(Some(&bad)).expect_err("refused").code, "invalid-input");
+    }
+}
+
+#[test]
+fn a_declaration_with_no_repository_is_declared_public_and_without_one_it_is_not() {
+    let runtime = runtime(StubFiles::new(), StubGit::new(None, &[]), home_env("/home/me"));
+    assert_eq!(resolve_declared_scope(&runtime, None, Some("public")), Ok(DataScope::Declared));
+    assert_eq!(resolve_declared_scope(&runtime, None, None), Ok(DataScope::Outside));
+    // A path in no repository is no repository.
+    assert_eq!(resolve_declared_scope(&runtime, Some("/tmp/nowhere"), Some("public")), Ok(DataScope::Declared));
+}
+
+#[test]
+fn a_declaration_never_overrules_a_repository_that_is_not_public() {
+    let git = StubGit::new(Some(REPO), &[("origin", "git@github.com:JorisJonkers-dev/agent-kit.git")]);
+    let runtime = runtime(allowlist_file(r#""anthropic""#, true, false), git, home_env("/home/me"));
+    let refused = resolve_declared_scope(&runtime, Some(REPO), Some("public")).expect_err("a private repository");
+    assert_eq!(refused.code, "policy-refused");
+    assert!(refused.message.contains("data_scope public is refused: the repository is not public"), "{}", refused.message);
+    let nedap = StubGit::new(Some(REPO), &[("origin", "git@github.com:nedap/agent-kit.git")]);
+    let runtime = super::config::runtime(StubFiles::new(), nedap, home_env("/home/me"));
+    assert_eq!(resolve_declared_scope(&runtime, Some(REPO), Some("public")).expect_err("nedap").code, "policy-refused");
 }

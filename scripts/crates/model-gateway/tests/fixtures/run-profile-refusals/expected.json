@@ -17,8 +17,8 @@
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"profile-refused\",\"message\":\"opencode:litellm-vibe/glm-5.3 is not allowed by profile cheap-research here: the profile and the data policy leave opencode:litellm-paid/paid/ministral-8b, opencode:litellm-paid/paid/mistral-small, opencode:litellm-paid/paid/glm-5.3-flash, opencode:litellm-paid/paid/qwen3.8-flash\"}\n",
-      "stderr": "model-gateway run: opencode:litellm-vibe/glm-5.3 is not allowed by profile cheap-research here: the profile and the data policy leave opencode:litellm-paid/paid/ministral-8b, opencode:litellm-paid/paid/mistral-small, opencode:litellm-paid/paid/glm-5.3-flash, opencode:litellm-paid/paid/qwen3.8-flash\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"profile-refused\",\"message\":\"opencode:litellm-vibe/glm-5.3 is not allowed by profile cheap-research here (it is not one of the profile's models). Refused: none. Would be allowed: opencode:litellm-paid/paid/ministral-8b, opencode:litellm-paid/paid/mistral-small, opencode:litellm-paid/paid/glm-5.3-flash, opencode:litellm-paid/paid/qwen3.8-flash\"}\n",
+      "stderr": "model-gateway run: opencode:litellm-vibe/glm-5.3 is not allowed by profile cheap-research here (it is not one of the profile's models). Refused: none. Would be allowed: opencode:litellm-paid/paid/ministral-8b, opencode:litellm-paid/paid/mistral-small, opencode:litellm-paid/paid/glm-5.3-flash, opencode:litellm-paid/paid/qwen3.8-flash\n",
       "files": {
         "home/": null,
         "work/": null,
@@ -77,8 +77,8 @@
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"profile-refused\",\"message\":\"profile cross-critic leaves out the writer's family, so the request must name it as narrow.writer_family\"}\n",
-      "stderr": "model-gateway run: profile cross-critic leaves out the writer's family, so the request must name it as narrow.writer_family\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"profile-refused\",\"message\":\"profile cross-critic leaves out the writer's family, so the request must name it as narrow.writer_family. Refused: none. Would be allowed: opencode:litellm-paid/paid/deepseek-v4.1-flash, opencode:litellm-paid/paid/glm-5.3-flash, opencode:litellm-paid/paid/mistral-large-4, opencode:litellm-paid/paid/qwen3.8-flash\"}\n",
+      "stderr": "model-gateway run: profile cross-critic leaves out the writer's family, so the request must name it as narrow.writer_family. Refused: none. Would be allowed: opencode:litellm-paid/paid/deepseek-v4.1-flash, opencode:litellm-paid/paid/glm-5.3-flash, opencode:litellm-paid/paid/mistral-large-4, opencode:litellm-paid/paid/qwen3.8-flash\n",
       "files": {
         "home/": null,
         "work/": null,
@@ -107,8 +107,8 @@
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"profile-refused\",\"message\":\"profile cross-critic needs 2 distinct families but only 1 remain (zhipu)\"}\n",
-      "stderr": "model-gateway run: profile cross-critic needs 2 distinct families but only 1 remain (zhipu)\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"profile-refused\",\"message\":\"profile cross-critic needs 2 distinct families but only 1 remain (zhipu). Refused: opencode:litellm-paid/paid/deepseek-v4.1-flash (policy: not permitted for this run: github.com/jorisjonkers-dev/demo: the entry allows zhipu); opencode:litellm-paid/paid/mistral-large-4 (policy: not permitted for this run: github.com/jorisjonkers-dev/demo: the entry allows zhipu); opencode:litellm-paid/paid/qwen3.8-flash (policy: not permitted for this run: github.com/jorisjonkers-dev/demo: the entry allows zhipu). Would be allowed: opencode:litellm-paid/paid/glm-5.3-flash\"}\n",
+      "stderr": "model-gateway run: profile cross-critic needs 2 distinct families but only 1 remain (zhipu). Refused: opencode:litellm-paid/paid/deepseek-v4.1-flash (policy: not permitted for this run: github.com/jorisjonkers-dev/demo: the entry allows zhipu); opencode:litellm-paid/paid/mistral-large-4 (policy: not permitted for this run: github.com/jorisjonkers-dev/demo: the entry allows zhipu); opencode:litellm-paid/paid/qwen3.8-flash (policy: not permitted for this run: github.com/jorisjonkers-dev/demo: the entry allows zhipu). Would be allowed: opencode:litellm-paid/paid/glm-5.3-flash\n",
       "files": {
         "home/": null,
         "home/.config/": null,

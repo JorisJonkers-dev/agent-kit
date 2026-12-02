@@ -26,7 +26,7 @@ use crate::ledger_file::LedgerStore;
 use crate::locations;
 use crate::models::family_of_model_id;
 use crate::outputs::ClientOutput;
-use crate::policy::{decide_policy, resolve_scope, DataScope, ModelPermission, PolicySubject};
+use crate::policy::{decide_policy, resolve_declared_scope, DataScope, ModelPermission, PolicySubject};
 use crate::ports::{ProcessResult, Runtime};
 use crate::proof::read_proof_files;
 use crate::network::{NetworkScope, Reach};
@@ -681,7 +681,7 @@ impl RunCommand<'_> {
     /// reads it, so it carries code whatever the caller marks; an inline run carries only what the caller declares.
     /// The result is the repository the ledger keys the run by.
     fn permission(&self, input: &RunInput, config: &GatewayConfig, family: &str) -> Result<Option<String>, GatewayError> {
-        let scope = resolve_scope(self.runtime, input.repo.as_deref())?;
+        let scope = resolve_declared_scope(self.runtime, input.repo.as_deref(), input.data_scope.as_deref())?;
         let subject = PolicySubject { client: input.client.clone(), model: input.model.clone(), family: family.to_string() };
         let decision = decide_policy(config, &scope, std::slice::from_ref(&subject));
         let permission: Option<&ModelPermission> = decision.permissions.first().filter(|permission| permission.permitted);
@@ -851,9 +851,17 @@ impl RunCommand<'_> {
             None => delegate_reason.clone(),
         };
         let refused = matches!(delegate_reason.as_deref(), Some("rate-limited" | "model-unavailable"));
+        // A provider that refuses free use (it wants billing set up) is not a login to retry: the model stands
+        // unavailable for a short while, with the provider's own words, and the next runs move on at once.
+        let provider_refusal = if delegate_reason.as_deref() == Some("model-unavailable") {
+            crate::health::billing_refusal(&format!("{}\n{}", exit.stderr, output.error.as_ref().map_or("", |error| error.text.as_str())))
+        } else {
+            None
+        };
         let unavailable_until = if refused {
             let elapsed = self.runtime.clock.monotonic_ms() - run.started_ms;
-            named_reset(&exit, output.error.as_ref(), run.started_at + elapsed as i64).map(to_iso)
+            let now = run.started_at + elapsed as i64;
+            named_reset(&exit, output.error.as_ref(), now).or_else(|| provider_refusal.as_ref().map(|_| now + crate::health::TTL_MS)).map(to_iso)
         } else {
             None
         };
@@ -864,6 +872,10 @@ impl RunCommand<'_> {
         let failure = delegate_reason.as_deref().map(|why| failure_of(why, &result, &ending, output.error.as_ref().map(|error| error.text.as_str())));
         let failure = match cancelled {
             Some(why) => failure.map(|failure| Failure { kind: FailureKind::Cancelled, reason: if why.is_empty() { "cancelled".to_string() } else { why }, ..failure }),
+            None => failure,
+        };
+        let failure = match &provider_refusal {
+            Some(said) => failure.map(|failure| Failure { reason: said.clone(), ..failure }),
             None => failure,
         };
         let never_started = delegate_reason.as_deref() == Some("launch-failed");
@@ -905,7 +917,7 @@ impl RunCommand<'_> {
     fn network_scope(&self, run: &Delegated) -> NetworkScope {
         let profile = run.input.profile.as_deref().and_then(|name| run.config.profiles.get(name));
         let wants_open_web = profile.is_some_and(|profile| profile.network == Some(Reach::OpenWeb));
-        let public = !wants_open_web || matches!(resolve_scope(self.runtime, run.repo), Ok(DataScope::Public { .. } | DataScope::Outside));
+        let public = !wants_open_web || matches!(resolve_declared_scope(self.runtime, run.repo, run.input.data_scope.as_deref()), Ok(DataScope::Public { .. } | DataScope::Outside | DataScope::Declared));
         NetworkScope::of(profile, public)
     }
 
@@ -981,6 +993,7 @@ impl RunCommand<'_> {
         let optional = [
             ("reason", result.reason.as_deref().map(Value::str)),
             ("unavailable_until", result.unavailable_until.as_deref().map(Value::str)),
+            ("detail", result.failure.as_ref().filter(|_| result.reason.as_deref() == Some("model-unavailable")).map(|failure| Value::str(&failure.reason))),
             ("attempt", result.attempt.map(|attempt| Value::Num(attempt as f64))),
             ("attempt_of", result.attempt_of.as_deref().map(Value::str)),
             // The profile a run was held to and the tool scope it ran with.
