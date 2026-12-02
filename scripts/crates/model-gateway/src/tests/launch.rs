@@ -25,6 +25,7 @@ struct Memory {
     files: HashMap<String, String>,
     exists_fails: Vec<String>,
     read_fails: Vec<String>,
+    write_fails: Vec<String>,
     /// What a launch wrote privately (its run home), and what it removed.
     written: Mutex<BTreeMap<String, String>>,
     removed: Mutex<Vec<String>>,
@@ -43,6 +44,11 @@ impl Memory {
 
     fn unreadable(mut self, path: &str) -> Memory {
         self.read_fails.push(path.to_string());
+        self
+    }
+
+    fn unwritable(mut self, path: &str) -> Memory {
+        self.write_fails.push(path.to_string());
         self
     }
 }
@@ -111,6 +117,9 @@ impl Files for Memory {
     }
 
     fn write_private(&self, path: &str, content: &str) -> Result<(), FsError> {
+        if self.write_fails.iter().any(|failing| failing == path) {
+            return Err(denied(path));
+        }
         self.written.lock().expect("written").insert(path.to_string(), content.to_string());
         Ok(())
     }
@@ -1087,6 +1096,16 @@ fn a_vibe_writing_run_with_an_inner_check_runs_through_an_agent_of_its_own_home_
     // No MCP server is attached beside it.
     assert!(!process.first().env.contains_key("VIBE_MCP_SERVERS"));
     assert_eq!(process.first().env.get("VIBE_ENABLE_MCP").map(String::as_str), Some("false"));
+}
+
+#[test]
+fn a_vibe_agent_that_cannot_be_written_fails_the_launch_before_anything_runs() {
+    let process = Fake::answering("");
+    let files = Memory::default().unwritable("/run/export.client-home/vibe/agents/delegate-write-check.toml");
+    let error = gateway(launch(&files, &process, &with_inner_check(vibe(RunExtras::default()))).expect_err("refused"));
+    assert_eq!(error.code, "unconfined");
+    assert!(error.message.contains("cannot write the inner check's agent"), "{}", error.message);
+    assert_eq!(process.count(), 0);
 }
 
 #[test]
