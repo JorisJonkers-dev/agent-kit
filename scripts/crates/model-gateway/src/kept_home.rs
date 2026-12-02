@@ -36,31 +36,54 @@ pub fn state_paths(client: RunClient) -> &'static [&'static str] {
         RunClient::Codex => &["sessions"],
         RunClient::Opencode => &[".local/share/opencode"],
         RunClient::Vibe => &["vibe/logs/session"],
-        RunClient::Claude => &[CLAUDE_STATE],
+        RunClient::Claude | RunClient::ClaudePersonal => &[CLAUDE_STATE],
         _ => &[],
     }
+}
+
+/// Refuses a kept directory that is not the `kept-home` of the run's own directory: the gateway removes it before it
+/// copies into it, so a path that names anything else (or climbs out with `..`) must never reach `keep`.
+pub fn require_own(kept: &str, run_dir: Option<&str>) -> Result<(), crate::error::GatewayError> {
+    let own = run_dir.filter(|dir| !dir.is_empty() && !dir.split('/').any(|part| part == "..")).map(kept_dir);
+    if own.as_deref() == Some(kept) {
+        return Ok(());
+    }
+    Err(crate::error::GatewayError::new("invalid-input", format!("the kept run home must be {KEPT_HOME} in the run's own directory, not {kept}")))
 }
 
 /// Whether a file name is a credential, which is never kept: Claude Code's `.credentials.json`, Codex's and
 /// OpenCode's `auth.json`, and anything else that names itself a credential, a token or a key.
 pub fn is_credential(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
-    name.contains("credential") || name.contains("token") || name.contains("auth") || name.ends_with(".key") || name.ends_with(".pem") || name == ".env" || name.contains("secret")
+    name.contains("credential")
+        || name.contains("token")
+        || name.contains("auth")
+        || name.contains("secret")
+        || name.ends_with(".key")
+        || name.ends_with(".pem")
+        || name.ends_with(".p12")
+        || name.ends_with(".pfx")
+        || name == ".netrc"
+        || name == ".env"
+        || name.starts_with(".env.")
+        || ["id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"].iter().any(|key| name.starts_with(key))
 }
 
-/// Removes every credential under `path`, whatever its depth.
-fn scrub(files: &dyn Files, path: &str) -> Result<(), String> {
+/// Removes every credential under `path`, whatever its depth; how many it removed.
+fn scrub(files: &dyn Files, path: &str) -> Result<usize, String> {
     // A file lists as an error: there is nothing under it.
-    let Ok(names) = files.list_dir(path) else { return Ok(()) };
+    let Ok(names) = files.list_dir(path) else { return Ok(0) };
+    let mut removed = 0;
     for name in names {
         let child = join(&[path, &name]);
         if is_credential(&name) {
             files.remove(&child).map_err(|error| error.message)?;
+            removed += 1;
         } else {
-            scrub(files, &child)?;
+            removed += scrub(files, &child)?;
         }
     }
-    Ok(())
+    Ok(removed)
 }
 
 /// Keeps the sessions of the run home `home` of `client` in `kept`, without any credential. What was kept before
@@ -74,6 +97,11 @@ pub fn keep(files: &dyn Files, client: RunClient, home: &str, kept: &str) -> Vec
             continue;
         }
         let done = files.remove(&to).and_then(|()| files.copy_tree_confined(&from, home, &to, kept)).map_err(|error| error.message).and_then(|()| scrub(files, &to));
+        match &done {
+            Ok(0) => {}
+            Ok(count) => warnings.push(format!("{count} credential file(s) in the {} state {path} were not kept", client.as_str())),
+            Err(_) => {}
+        }
         if let Err(message) = done {
             // Half a copy may hold a credential: nothing of it stays.
             let _ = files.remove(&to);

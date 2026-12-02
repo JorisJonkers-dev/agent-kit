@@ -97,7 +97,7 @@ fn only_sessions_are_kept_and_a_credential_under_them_is_not() {
     let home = Tree::default().with("/run/client-home/sessions/2026/s1.jsonl", "round 1").with("/run/client-home/sessions/2026/auth.json", "token").with("/run/client-home/auth.json", "tokens").with("/run/client-home/.credentials.json", "secret");
     let kept = kept_dir("/run");
     assert_eq!(kept, "/run/kept-home");
-    assert!(keep(&home, RunClient::Codex, "/run/client-home", &kept).is_empty());
+    assert_eq!(keep(&home, RunClient::Codex, "/run/client-home", &kept), ["1 credential file(s) in the codex state sessions were not kept"]);
     assert_eq!(home.paths().into_iter().filter(|path| path.starts_with("/run/kept-home")).collect::<Vec<_>>(), ["/run/kept-home/sessions/2026/s1.jsonl"]);
     // A client with no session state, and a home without it, keep nothing.
     assert!(state_paths(RunClient::Agy).is_empty());
@@ -306,5 +306,61 @@ mod links {
         assert!(warnings[0].contains("could not be restored"), "{warnings:?}");
         assert!(!Path::new(&format!("{home}/sessions")).exists());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_link_to_a_device_a_fifo_and_a_tree_that_is_too_large_are_not_copied() {
+        let root = scratch("devices");
+        let files = SystemFiles { cwd: root.clone() };
+        let (home, kept) = (format!("{root}/home"), format!("{root}/kept"));
+        std::fs::create_dir_all(format!("{home}/sessions")).expect("sessions");
+        std::fs::write(format!("{home}/sessions/s1.jsonl"), "round 1").expect("a session");
+        // A link to /dev/zero would fill the disk if it were followed; a fifo would hang the copy that opened it.
+        std::os::unix::fs::symlink("/dev/zero", format!("{home}/sessions/zero")).expect("a link to a device");
+        assert!(std::process::Command::new("mkfifo").arg(format!("{home}/sessions/pipe")).status().expect("mkfifo").success());
+
+        assert!(keep(&files, RunClient::Codex, &home, &kept).is_empty());
+
+        assert!(Path::new(&format!("{kept}/sessions/s1.jsonl")).is_file());
+        assert!(std::fs::symlink_metadata(format!("{kept}/sessions/zero")).is_err() && std::fs::symlink_metadata(format!("{kept}/sessions/pipe")).is_err());
+        // More files than a copy may take is refused, and nothing of it stays.
+        for at in 0..60 {
+            std::fs::write(format!("{home}/sessions/f{at}"), "x").expect("a file");
+        }
+        let warnings = keep(&files, RunClient::Codex, &home, &kept);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(!Path::new(&format!("{kept}/sessions")).exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[test]
+fn only_the_runs_own_kept_directory_may_be_kept_into() {
+    use crate::kept_home::require_own;
+    assert!(require_own("/runs/r1/kept-home", Some("/runs/r1")).is_ok());
+    for (kept, run) in [("/home/me/.ssh", Some("/runs/r1")), ("/runs/r1/kept-home/../../x", Some("/runs/r1")), ("/runs/r1/kept-home", None), ("/runs/r2/kept-home", Some("/runs/r1")), ("/runs/r1/../r1/kept-home", Some("/runs/r1/../r1"))] {
+        assert_eq!(require_own(kept, run).expect_err(kept).code, "invalid-input", "{kept}");
+    }
+}
+
+#[test]
+fn more_sign_in_files_are_credentials_and_scrubbing_one_is_a_warning() {
+    for name in [".netrc", "id_rsa", "id_rsa.pub", "id_ed25519", "id_ecdsa", ".env.local", "cert.p12", "bundle.pfx"] {
+        assert!(is_credential(name), "{name}");
+    }
+    assert!(!is_credential("environment.json") && !is_credential("session-1.jsonl"));
+    let home = Tree::default().with("/run/client-home/sessions/s1.jsonl", "x").with("/run/client-home/sessions/id_rsa", "key").with("/run/client-home/sessions/sub/.netrc", "n");
+    let warnings = keep(&home, RunClient::Codex, "/run/client-home", "/run/kept-home");
+    assert_eq!(warnings, ["2 credential file(s) in the codex state sessions were not kept"]);
+    assert!(home.has("/run/kept-home/sessions/s1.jsonl") && !home.has("/run/kept-home/sessions/id_rsa"));
+}
+
+#[test]
+fn the_sandbox_copies_never_follow_a_link_and_drop_what_is_not_a_file_or_a_directory() {
+    for into in [true, false] {
+        let sbx = crate::sbx_launch::SbxLaunch { name: "n".into(), program: "claude", image: String::new(), env_file: String::new(), plan: Default::default(), args: Vec::new(), env: Default::default(), allow: Vec::new(), deny: Vec::new(), credential: None, reach: String::new(), state: Some("/run/claude-state".to_string()) };
+        let args = sbx.state_args("/run/claude-state", into);
+        let script = &args[4];
+        assert!(script.contains("cp -RP") && !script.contains("cp -R ") && script.contains("find") && script.contains("! -type f ! -type d -delete"), "{script}");
     }
 }

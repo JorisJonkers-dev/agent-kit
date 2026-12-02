@@ -272,14 +272,13 @@ pub struct RunOptions<'a> {
 }
 
 /// What the steps of an escalation ladder share: the worktree the first step made (a later step works in it and
-/// makes none of its own), what the step before left in it (its errors and its diff), and the directory the
-/// sessions of the steps' rounds are kept in until the ladder ends.
+/// makes none of its own), and what the step before left in it (its errors and its diff). Each step
+/// keeps its own sessions, in its own run directory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SharedWork {
     pub dir: String,
     pub branch: String,
     pub seed: Option<(String, String)>,
-    pub kept_home: String,
 }
 
 /// What a run that is a step of a chain writes into its own log: the chain's events so far, then `step.start`, and
@@ -341,9 +340,6 @@ pub(crate) struct GatedTask<'a> {
     pub(crate) worker: Option<&'a Worker>,
     /// The errors and the diff so far of an attempt that came before, which a new model starts from.
     pub(crate) seed: Option<Seed>,
-    /// The directory the sessions of the attempt's rounds are kept in, when the caller (a ladder) keeps them across
-    /// several attempts and removes them itself; none keeps them in the run's own directory and ends them with the run.
-    pub(crate) kept_home: Option<&'a str>,
 }
 
 /// What an earlier attempt left on the worktree: its failure, in words, and the diff it made.
@@ -907,7 +903,7 @@ impl RunCommand<'_> {
         let input_text = format!("{}\n", json::pretty(&input_json(input)));
         files.write_text(&join(&[run.run_dir, "input.json"]), &input_text).map_err(GatewayError::from_fs)?;
         let network = self.network_scope(run);
-        let gated = self.gated_attempt(run, &GatedTask { task: &input.prompt, paths: &paths, network: &network, worker: codex.worker.as_ref(), seed: run.shared.and_then(|shared| shared.seed.as_ref()).map(|(problem, diff)| Seed { problem: problem.clone(), diff: diff.clone() }), kept_home: run.shared.map(|shared| shared.kept_home.as_str()) });
+        let gated = self.gated_attempt(run, &GatedTask { task: &input.prompt, paths: &paths, network: &network, worker: codex.worker.as_ref(), seed: run.shared.and_then(|shared| shared.seed.as_ref()).map(|(problem, diff)| Seed { problem: problem.clone(), diff: diff.clone() }) });
         // The kept sessions of the run's rounds end with the run, whatever it came to.
         let kept_warning = crate::kept_home::discard(files, &crate::kept_home::kept_dir(run.run_dir));
         let mut gated = gated?;
@@ -1016,7 +1012,9 @@ impl RunCommand<'_> {
         let mut prompt_path = task.paths.prompt_path.clone();
         // A run that can go on after a round (a repair, or a ladder's next step) keeps its client's sessions between launches.
         let own_kept = crate::kept_home::kept_dir(run.run_dir);
-        let kept = task.kept_home.map(str::to_string).or_else(|| repair.is_some().then_some(own_kept));
+        // Each attempt keeps its own sessions: a ladder's next step is a new model (maybe another account) and a new session, so
+        // nothing one step's client wrote is ever restored for another's.
+        let kept = repair.is_some().then_some(own_kept);
         let (mut via, mut reason, mut waited_s, mut resume) = (crate::repair::Via::Initial, "initial", None, None::<String>);
         let mut session: Option<String> = None;
         let mut records: Vec<crate::repair::RoundRecord> = Vec::new();

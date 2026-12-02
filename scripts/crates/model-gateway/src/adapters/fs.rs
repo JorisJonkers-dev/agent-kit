@@ -256,10 +256,24 @@ fn confined_copy(from: &std::path::Path, from_root: &std::path::Path, to: &std::
     if !real_parent.starts_with(&root) {
         return Err(escape("the destination", to));
     }
-    copy_no_links(from, to, 0)
+    let mut budget = CopyBudget { files: 0, bytes: 0 };
+    copy_no_links(from, to, 0, &mut budget)
 }
 
-fn copy_no_links(from: &std::path::Path, to: &std::path::Path, depth: usize) -> std::io::Result<()> {
+/// The most a confined copy takes: a planted file of an enormous size, or a tree of a million entries, fails the copy
+/// instead of filling the disk.
+#[cfg(not(test))]
+const COPY_MAX_FILES: u64 = 20_000;
+#[cfg(test)]
+const COPY_MAX_FILES: u64 = 50;
+const COPY_MAX_BYTES: u64 = 512 * 1024 * 1024;
+
+struct CopyBudget {
+    files: u64,
+    bytes: u64,
+}
+
+fn copy_no_links(from: &std::path::Path, to: &std::path::Path, depth: usize, budget: &mut CopyBudget) -> std::io::Result<()> {
     if depth > COPY_DEPTH {
         return Err(std::io::Error::other("too deep"));
     }
@@ -275,11 +289,16 @@ fn copy_no_links(from: &std::path::Path, to: &std::path::Path, depth: usize) -> 
         std::fs::create_dir_all(to)?;
         for entry in std::fs::read_dir(from)? {
             let entry = entry?;
-            copy_no_links(&entry.path(), &to.join(entry.file_name()), depth + 1)?;
+            copy_no_links(&entry.path(), &to.join(entry.file_name()), depth + 1, budget)?;
         }
         return Ok(());
     }
     if kind.is_file() {
+        budget.files += 1;
+        budget.bytes += std::fs::symlink_metadata(from)?.len();
+        if budget.files > COPY_MAX_FILES || budget.bytes > COPY_MAX_BYTES {
+            return Err(std::io::Error::other("too large to keep"));
+        }
         std::fs::copy(from, to)?;
     }
     Ok(())

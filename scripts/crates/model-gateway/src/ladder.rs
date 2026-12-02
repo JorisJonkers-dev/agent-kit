@@ -385,9 +385,6 @@ impl RunCommand<'_> {
         for (at, report) in reports.iter_mut().enumerate().filter(|(_, report)| report.status == Status::Skipped) {
             report.reason = Some(if at < start { skip_reason.clone() } else if at > last { "above escalate.stop_at".to_string() } else { "not needed".to_string() });
         }
-        // The steps: the sessions of their rounds are kept in one directory until the last of them ends.
-        let files = self.runtime.files.as_ref();
-        let kept_home = files.temp_dir(&crate::run_command::temp_root(&self.runtime.env), &crate::kept_home::ladder_prefix(&input.workflow)).map_err(GatewayError::from_fs)?;
         let write = writing(&input).expect("a ladder runs a writing run");
         let (mut shared, mut spent, mut tokens, mut last_run): (Option<SharedWork>, f64, RunTokens, Option<crate::run_command::RunResult>) = (None, 0.0, crate::run::NO_TOKENS, None);
         let mut ended = None::<&str>;
@@ -417,14 +414,18 @@ impl RunCommand<'_> {
             spent += run.cost_usd;
             tokens = RunTokens { cached: tokens.cached + run.tokens.cached, input: tokens.input + run.tokens.input, output: tokens.output + run.tokens.output };
             reports[at].status = if run.ok { Status::Passed } else { Status::Failed };
-            reports[at].reason = run.reason.clone();
+            // A step whose client never started says why (a missing login, say), not only that the launch failed.
+            reports[at].reason = match (run.reason.as_deref(), run.stderr_tail.as_deref().map(str::trim).filter(|tail| !tail.is_empty())) {
+                (Some("launch-failed"), Some(tail)) => Some(format!("launch-failed: {tail}")),
+                _ => run.reason.clone(),
+            };
             reports[at].run = Some(run.to_json());
             let (passed, stop) = (run.ok, ends_ladder(run.reason.as_deref()));
             if let Some(report) = &run.write {
                 // The next step works in this worktree, told what is wrong with it.
                 self.stage(&report.worktree, write.base);
                 let diff = self.runtime.git.staged_diff(&report.worktree, write.base).unwrap_or_else(|message| format!("(the diff could not be read: {message})"));
-                shared = Some(SharedWork { dir: report.worktree.clone(), branch: report.branch.clone(), seed: Some((problem_of(self, &input.prompt, &run), diff)), kept_home: kept_home.clone() });
+                shared = Some(SharedWork { dir: report.worktree.clone(), branch: report.branch.clone(), seed: Some((problem_of(self, &input.prompt, &run), diff)) });
             }
             last_run = Some(run);
             if passed {
@@ -435,8 +436,6 @@ impl RunCommand<'_> {
                 break;
             }
         }
-        // The kept sessions end with the ladder.
-        let kept_warning = crate::kept_home::discard(files, &kept_home);
         for report in reports.iter_mut().filter(|report| report.status == Status::Skipped && report.reason.as_deref() == Some("not needed")) {
             report.reason = Some("an earlier step ended the ladder".to_string());
         }
@@ -450,7 +449,7 @@ impl RunCommand<'_> {
         };
         result.set("status", Value::str(if ok { "ok" } else { "failed" }));
         result.set("cost_usd", Value::Num(spent));
-        result.set("tokens", json::object(vec![("cached_input", Value::Num(tokens.cached)), ("input", Value::Num(tokens.input)), ("output", Value::Num(tokens.output))]));
+        result.set("tokens", json::object(vec![("cached", Value::Num(tokens.cached)), ("input", Value::Num(tokens.input)), ("output", Value::Num(tokens.output))]));
         if ok {
             result.remove("reason");
         } else if let Some(stopped) = ended {
@@ -459,13 +458,12 @@ impl RunCommand<'_> {
             result.set("reason", Value::str("no-step-ran"));
         }
         let listed: Vec<Value> = reports.iter().enumerate().map(|(at, report)| report.to_json(at + 1)).collect();
-        let mut ladder = vec![
+        let ladder = vec![
             ("steps", Value::Arr(listed)),
             ("start", Value::count(start + 1)),
             ("start_by", Value::str(if named_start.is_some() { "start_at" } else { "task-tier" })),
             ("task_tier", Value::str(task_tier.as_str())),
         ];
-        ladder.extend(kept_warning.map(|warning| ("warning", Value::str(&warning))));
         result.set("ladder", json::object(ladder));
         Ok(Value::Obj(result))
     }

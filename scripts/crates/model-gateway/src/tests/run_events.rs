@@ -549,4 +549,6 @@ fn a_later_launch_of_the_run_starts_with_no_half_line_of_the_last_and_a_fresh_st
     // No output yet from the launch now running: the silence is counted from its start, not from the last launch's output.
     let beat = lines.iter().find(|line| member(line, "type").as_str() == Some("heartbeat")).expect("a heartbeat");
     assert_eq!(data(beat, "last_output_age_s"), &Value::Null);
+    // The last launch's process is not this one's.
+    assert_eq!(data(beat, "pid"), &Value::Null);
 }

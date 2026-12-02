@@ -228,6 +228,11 @@ impl<'a> RunEvents<'a> {
         state.last_output = None;
         state.launched = Some(Instant::now());
         state.stall_warned = false;
+        // The last launch's process is gone: its pid, its cancel and kill, and its count of stderr lines are not this one's.
+        state.pid = None;
+        state.cancelled_at = None;
+        state.killed = false;
+        state.stderr_lines = 0;
     }
 
     /// Tells a client that is driven (ACP) what to ask it: the prompt, and the directory it works in.

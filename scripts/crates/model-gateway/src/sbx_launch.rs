@@ -38,7 +38,7 @@ pub fn program_of(client: RunClient) -> Option<&'static str> {
     match client {
         RunClient::Opencode => Some("opencode"),
         RunClient::Vibe => Some("vibe"),
-        RunClient::Claude => Some("claude"),
+        RunClient::Claude | RunClient::ClaudePersonal => Some("claude"),
         RunClient::Codex => Some("codex"),
         RunClient::Hermes => Some("hermes"),
         _ => None,
@@ -191,9 +191,11 @@ impl SbxLaunch {
     /// directory is the script's argument, never part of its text. Only the sessions move, never a credential.
     pub fn state_args(&self, state: &str, into: bool) -> Vec<String> {
         let script = if into {
-            r#"mkdir -p "$HOME/.claude/projects" && cp -R "$1"/. "$HOME/.claude/projects"/"#
+            r#"mkdir -p "$HOME/.claude/projects" && cp -RP "$1"/. "$HOME/.claude/projects"/ && find "$HOME/.claude/projects" ! -type f ! -type d -delete"#
         } else {
-            r#"mkdir -p "$1" && cp -R "$HOME/.claude/projects"/. "$1"/"#
+            // A link the client (or a shell it ran) planted is copied as a link (`-P`) and then deleted, with every
+            // other entry that is not a file or a directory: the host never reads through one.
+            r#"mkdir -p "$1" && cp -RP "$HOME/.claude/projects"/. "$1"/ && find "$1" ! -type f ! -type d -delete"#
         };
         strings(&["exec", &self.name, "sh", "-c", script, "sh", state])
     }
@@ -381,6 +383,7 @@ pub fn run(process: &dyn Process, files: &dyn Files, sbx: &SbxLaunch, command: &
     let created = create.and_then(|()| sbx_call(process, &sbx.policy_args()));
     let created = created.and_then(|()| sbx.deny_args().map_or(Ok(()), |args| sbx_call(process, &args)));
     let created = created.and_then(|()| sbx.secret_args().map_or(Ok(()), |args| store_key(process, sbx, &args)));
+    let mut copy_in_warning = None;
     let ran = created.and_then(|()| {
         watch.sandbox(&sbx.name);
         watch.note(&format!("sandbox {} (sbx): {} from {}", sbx.name, sbx.program, sbx.image));
@@ -390,6 +393,7 @@ pub fn run(process: &dyn Process, files: &dyn Files, sbx: &SbxLaunch, command: &
             if files.exists(state).unwrap_or(false) {
                 if let Err(problem) = sbx_call(process, &sbx.state_args(state, true)) {
                     watch.note(&format!("the kept session state could not be copied into the sandbox: {problem}"));
+                    copy_in_warning = Some(format!("the kept session state could not be copied into sandbox {}: {problem}; the round starts without its earlier session", sbx.name));
                 }
             }
         }
@@ -407,12 +411,14 @@ pub fn run(process: &dyn Process, files: &dyn Files, sbx: &SbxLaunch, command: &
     }
     let made = created_ok;
     let mut state_warning = None;
-    if let (Some(state), Ok(_)) = (&sbx.state, &ran) {
+    // A client that never started (sbx's own 125 and 127) has written no session: nothing is copied out.
+    let started = ran.as_ref().is_ok_and(|launched| !matches!(launched.result.exit_code, 125 | 127));
+    if let (Some(state), true) = (&sbx.state, started) {
         // The sandbox goes next: what the client wrote to its sessions is copied out first, into the run home.
         state_warning = sbx_call(process, &sbx.state_args(state, false)).err().map(|problem| format!("the session state of sandbox {} could not be copied out for the next round: {problem}", sbx.name));
     }
     let removed = process.exec(SBX, &["rm", "--force", &sbx.name], Some(SBX_TIMEOUT_MS));
-    let mut warnings: Vec<String> = env_file_warning.into_iter().chain(state_warning).collect();
+    let mut warnings: Vec<String> = env_file_warning.into_iter().chain(copy_in_warning).chain(state_warning).collect();
     warnings.extend(match removed {
         Ok(result) if result.exit_code == 0 => Vec::new(),
         // A sandbox `sbx create` refused was never made: there is nothing left to warn about.
