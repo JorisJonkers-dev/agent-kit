@@ -182,3 +182,49 @@ fn the_session_of_round_one_is_in_the_home_of_round_two_and_no_credential_is_kep
     launch(&request(None));
     assert!(!disk.paths().iter().any(|path| path.starts_with("/run/kept-home")));
 }
+
+/// An OpenCode that writes a session and its sign-in under its data directory in round one, and records what that
+/// directory holds at the start of every launch.
+struct OpenCode {
+    files: Tree,
+    seen: Mutex<Vec<Vec<String>>>,
+}
+
+impl Process for OpenCode {
+    fn resolve(&self, _binary: &str) -> Option<String> {
+        None
+    }
+    fn exec(&self, _command: &str, _args: &[&str], _timeout_ms: Option<u64>) -> Result<ProcessResult, String> {
+        Err("no program".into())
+    }
+    fn run(&self, command: &ProcessCommand) -> Result<ProcessResult, String> {
+        let data = format!("{}/opencode", command.env.get("XDG_DATA_HOME").cloned().expect("opencode keeps its data in its home"));
+        let held: Vec<String> = self.files.paths().into_iter().filter(|path| path.starts_with(&data)).collect();
+        let first = self.seen.lock().unwrap().is_empty();
+        self.seen.lock().unwrap().push(held);
+        if first {
+            self.files.write_private(&format!("{data}/storage/session/ses_1.json"), "round 1").unwrap();
+            self.files.write_private(&format!("{data}/auth.json"), "token").unwrap();
+        }
+        Ok(ProcessResult { stdout: String::new(), stderr: String::new(), exit_code: 0, timed_out: false })
+    }
+}
+
+#[test]
+fn an_opencode_session_in_its_run_home_is_in_the_next_rounds_home_and_its_sign_in_is_not() {
+    let disk = Tree::default();
+    let env = HashMap::from([("HOME".to_string(), "/home/me".to_string()), ("AGENT_KIT_SANDBOX".to_string(), "host".to_string())]);
+    let client = OpenCode { files: disk.clone(), seen: Mutex::new(Vec::new()) };
+    let launch = || {
+        let mut asked = request(Some(kept_dir("/run")));
+        asked.client = RunClient::Opencode;
+        asked.launch.model = "opencode-go/kimi".into();
+        ClientRun { process: &client, files: &disk, clock: &crate::adapters::clock::SystemClock, env: &env }.launch(&asked).expect("a launch")
+    };
+    launch();
+    assert_eq!(disk.paths().into_iter().filter(|path| path.starts_with("/run/kept-home")).collect::<Vec<_>>(), ["/run/kept-home/.local/share/opencode/storage/session/ses_1.json"]);
+    launch();
+    let seen = client.seen.lock().unwrap().clone();
+    assert!(seen[0].is_empty(), "{seen:?}");
+    assert_eq!(seen[1], ["/run/client-home/.local/share/opencode/storage/session/ses_1.json"]);
+}

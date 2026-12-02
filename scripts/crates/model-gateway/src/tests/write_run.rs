@@ -182,7 +182,11 @@ struct FakeProcess {
     checks: Arc<Mutex<HashMap<String, Result<ProcessResult, String>>>>,
     /// The answers each program gives in turn, before its steady answer.
     queues: Arc<Mutex<HashMap<String, VecDeque<Answer>>>>,
+    /// Called with each launch of a client before it answers, as the client's own work in its home would be.
+    on_launch: Arc<Mutex<Option<LaunchHook>>>,
 }
+
+type LaunchHook = Arc<dyn Fn(&ProcessCommand) + Send + Sync>;
 
 impl FakeProcess {
     /// Makes the program `command` answer `result` once, after the answers queued before it.
@@ -245,6 +249,10 @@ impl Process for FakeProcess {
             self.grants.lock().expect("the grants").push(grants.clone());
         }
         if command.command != "sh" {
+            let hook = self.on_launch.lock().expect("the hook").clone();
+            if let Some(hook) = hook {
+                hook(command);
+            }
             let jump = *self.jump.lock().expect("the jump");
             if let Some(at) = jump {
                 self.clock.store(at, Ordering::SeqCst);
@@ -267,6 +275,8 @@ impl Process for FakeProcess {
 struct RefusingFiles {
     inner: SystemFiles,
     refuse: String,
+    /// A removal of a path that ends with this fails after it is done, as a directory that cannot be fully removed would.
+    refuse_remove: String,
 }
 
 impl Files for RefusingFiles {
@@ -301,7 +311,7 @@ impl Files for RefusingFiles {
         self.inner.write_private(path, content)
     }
     fn write_text(&self, path: &str, content: &str) -> Result<(), FsError> {
-        if path.ends_with(&self.refuse) {
+        if !self.refuse.is_empty() && path.ends_with(&self.refuse) {
             return Err(FsError { code: "EACCES".to_string(), message: format!("EACCES: permission denied, open '{path}'") });
         }
         self.inner.write_text(path, content)
@@ -310,7 +320,17 @@ impl Files for RefusingFiles {
         self.inner.temp_dir(parent, prefix)
     }
     fn remove(&self, path: &str) -> Result<(), FsError> {
-        self.inner.remove(path)
+        self.inner.remove(path)?;
+        if !self.refuse_remove.is_empty() && path.ends_with(&self.refuse_remove) {
+            return Err(FsError { code: "EBUSY".to_string(), message: format!("EBUSY: {path}") });
+        }
+        Ok(())
+    }
+    fn copy_tree(&self, from: &str, to: &str) -> Result<(), FsError> {
+        self.inner.copy_tree(from, to)
+    }
+    fn list_dir(&self, path: &str) -> Result<Vec<String>, FsError> {
+        self.inner.list_dir(path)
     }
 }
 
@@ -935,7 +955,7 @@ fn a_check_whose_output_cannot_be_kept_still_reports_its_exit_code() {
     write.process.answer("claude", answer(CLAUDE_ANSWER));
     write.process.answer("sh", exited(0, "fine\n", ""));
     let root = write.machine.sandbox.text();
-    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output.txt".to_string() });
+    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output.txt".to_string(), refuse_remove: String::new() });
 
     let result = write.run(&claude_write("")).expect("a result");
 
@@ -1433,4 +1453,68 @@ fn a_ladder_is_for_writing_runs_and_escalate_as_a_flag_is_not_one() {
     assert_eq!(auto_start(&ladder, &tiers, &all, 0, 3, crate::config::Tier::Frontier), Some(3));
     assert_eq!(auto_start(&ladder, &tiers, &[true, true, true, false], 0, 3, crate::config::Tier::Frontier), Some(2));
     assert_eq!(auto_start(&ladder, &tiers, &[false; 4], 0, 3, crate::config::Tier::Trivial), None);
+}
+
+// The run home kept between rounds, end to end: a client's session is where its next round finds it.
+
+const CODEX_SESSION_ANSWER: &str = concat!(
+    r#"{"type":"thread.started","thread_id":"T1"}"#,
+    "\n",
+    "{\"item\":{\"id\":\"item_0\",\"text\":\"done\\nSUMMARY: fine\",\"type\":\"agent_message\"},\"type\":\"item.completed\"}\n{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}"
+);
+
+#[test]
+fn a_codex_run_resumes_a_session_its_first_round_left_in_its_run_home() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    // Codex keeps its sessions in its run home, which is new for every launch: round one writes a session and a
+    // credential there; round two finds what round one kept, and no credential.
+    let seen: Arc<Mutex<Vec<(bool, bool)>>> = Arc::default();
+    let record = Arc::clone(&seen);
+    *write.process.on_launch.lock().expect("hook") = Some(Arc::new(move |command: &ProcessCommand| {
+        let home = command.env.get("CODEX_HOME").cloned().expect("codex runs in its own home");
+        let (session, auth) = (format!("{home}/sessions/2026/rollout-T1.jsonl"), format!("{home}/sessions/2026/auth.json"));
+        let mut record = record.lock().expect("the record");
+        record.push((std::path::Path::new(&session).is_file(), std::path::Path::new(&auth).is_file()));
+        if record.len() == 1 {
+            std::fs::create_dir_all(format!("{home}/sessions/2026")).expect("sessions");
+            std::fs::write(&session, "round 1").expect("a session");
+            std::fs::write(&auth, "token").expect("a credential");
+        }
+    }));
+    write.process.queue("codex", answer(CODEX_SESSION_ANSWER));
+    write.process.queue("codex", answer(CODEX_SESSION_ANSWER));
+    write.process.queue("sh", exited(101, "error[E0308]: mismatched types\n", ""));
+    write.process.queue("sh", exited(0, "ok\n", ""));
+
+    let result = write.run(&codex_write(r#","repair":{"max_rounds":2}"#)).expect("a result");
+
+    assert_eq!((text(&result, "status"), member(&result, "reason")), ("ok", None));
+    let launches = write.process.launches();
+    assert_eq!(launches.len(), 2);
+    assert!(launches[1].args.windows(3).any(|words| words == ["exec", "resume", "T1"]), "{:?}", launches[1].args);
+    assert_eq!(*seen.lock().expect("the record"), [(false, false), (true, false)]);
+    // The kept state goes with the run.
+    let kept = format!("{}/model-gateway/runs/{}/kept-home", write.common(), text(&result, "run_id"));
+    assert!(!std::path::Path::new(&kept).exists(), "{kept}");
+}
+
+#[test]
+fn the_warnings_of_every_round_reach_the_result() {
+    let mut write = machine();
+    let root = write.machine.sandbox.text();
+    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: String::new(), refuse_remove: "client-home".to_string() });
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(101, "error[E0308]: mismatched types\n", ""));
+    write.process.queue("sh", exited(0, "ok\n", ""));
+
+    let result = write.run(&repairing(2)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let warnings: Vec<&str> = match member(&result, "warnings") {
+        Some(Value::Arr(lines)) => lines.iter().filter_map(Value::as_str).collect(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(warnings.iter().filter(|line| line.contains("client-home") && line.contains("was not removed")).count(), 2, "{warnings:?}");
 }

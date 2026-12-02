@@ -978,6 +978,8 @@ impl RunCommand<'_> {
         let mut paths = task.paths.clone();
         paths.prompt_path = prompt_path.to_string();
         files.write_text(&paths.prompt_path, prompt).map_err(GatewayError::from_fs)?;
+        // A later launch of the run starts with a clean stall clock and no half-read line of the last.
+        run.events.next_launch();
         // A client the gateway drives over ACP is told what to ask it.
         run.events.drive(prompt, &paths.work_dir);
         let (launched, output, failure, warnings, routing) = run.events.beating(|| self.launch(run.binary, input, &paths, prompt, task.network.clone(), run.events, (resume, keep_home)));
@@ -1022,6 +1024,8 @@ impl RunCommand<'_> {
         let mut transient_repairs = 0u32;
         let mut round = 0usize;
         let mut pending_fallback: Option<String> = None;
+        // What the launches of earlier rounds warned of (an unremovable run home, say): the result carries it.
+        let mut earlier_warnings: Vec<String> = Vec::new();
         loop {
             // A later round is held to what is left of the price the run was given.
             let held;
@@ -1039,6 +1043,7 @@ impl RunCommand<'_> {
                 refused = Some(crate::run_failure::tail(played.launched.0.stderr.trim(), 300));
                 via = crate::repair::Via::NewSession;
                 self.archive_round(run, round, &played, true)?;
+                earlier_warnings.append(&mut played.warnings);
                 if let Some(fresh) = pending_fallback.take() {
                     prompt = wrap(&fresh, task.worker);
                 }
@@ -1080,8 +1085,11 @@ impl RunCommand<'_> {
                 && gate_reason.is_some()
                 && gate_reason == played.delegate_reason
                 && crate::repair::is_transient(played.delegate_reason.as_deref(), stderr, error);
-            let done = |played: GatedRound, finished: Option<FinishedWrite>, stopped| Gated {
-                last: played,
+            let done = |mut played: GatedRound, finished: Option<FinishedWrite>, stopped| Gated {
+                last: {
+                    played.warnings.splice(0..0, earlier_warnings.iter().cloned());
+                    played
+                },
                 finished,
                 tokens,
                 cost_usd,
@@ -1100,6 +1108,7 @@ impl RunCommand<'_> {
             if run.ends_at_ms.is_some_and(|ends| ends - self.runtime.clock.now_ms() <= 1000) {
                 return Ok(done(played, finished, Some("grant-expired")));
             }
+            earlier_warnings.extend(played.warnings.iter().cloned());
             // The next round: what the model is told, resumed or in a new session.
             let write = write.as_ref().expect("a repair loop runs only for a writing run");
             let why = drop_note(&played, stderr);
