@@ -29,7 +29,8 @@ model-gateway run --json '{"workflow":"spec-293","client":"claude","model":"clau
    accept-edits`, OpenCode with its edit tools and no shell, Codex with `-s
    workspace-write`. The prompt adds "Edit only
    files inside the working directory. Do not commit." A Codex writing run
-   differs: see "Codex worktree workers" below.
+   differs: see "Codex worktree workers" below. The prompt starts with the
+   repository's brief when there is one: see "Repository brief" below.
 3. When the delegate has finished, the gateway stages everything in the
    worktree with `git add -A` and lists what that staged, and only then runs
    `check` there with `sh -c` (held to `time_limit_s`; its output, stdout then
@@ -39,6 +40,20 @@ model-gateway run --json '{"workflow":"spec-293","client":"claude","model":"clau
    unstaged change in the worktree. The gateway never commits, merges or
    pushes itself (a Codex worker may commit inside its worktree, above): the
    worktree and the branch are the caller's to take.
+
+**Repository brief.** Cheap models repeat the same repository-specific mistakes:
+the lint rules that fire most, a test harness API they guess wrong, file
+patterns they do not follow. A repository that keeps a `delegate-brief.md` at
+the root of the worktree (so, committed on `base`) has it prepended, then a
+`---` line, to the prompt of every writing run, whatever the client. The brief
+is cut at 20000 characters; a blank or unreadable file (a directory, say) is no
+brief. A Codex run that finds a `codex-brief.md` carries that one instead, so
+existing `codex-brief.md` files keep working. A read-only run never carries a
+brief. The result says that the brief was used:
+`"brief": {"file": "delegate-brief.md", "chars": 812, "truncated": false}`
+(`chars` is what was sent, `truncated` is true when the file was cut); without
+a brief the result has no `brief` member. Keep the brief short: it is paid for
+on every run.
 
 **Repair loop.** A writing run takes `repair`, off unless it is given:
 
@@ -113,8 +128,7 @@ adds it with `--add-dir`, together with the repository's `objects`, `refs` and
 `logs` directories (never the common directory itself, so `hooks` and `config`
 stay read-only). The prompt then tells the worker to commit on its branch with a
 Conventional Commits message and never push, and starts with the repository's
-own brief when the worktree holds a `codex-brief.md` at its root (cut at 20000
-characters). `staged_files` lists everything changed since `base`, committed or
+brief (see above; `codex-brief.md` first, then `delegate-brief.md`). `staged_files` lists everything changed since `base`, committed or
 not. When the git directory cannot be resolved the run falls back to the old
 behaviour: nothing is committed and the gateway stages what is left.
 

@@ -47,7 +47,7 @@ use crate::adapters::process::signal_name;
 use crate::ports::{Ending, LaunchWatch};
 use crate::run_events::{finished_data, recover_lost, RunEvents, RunIdentity, RunStart};
 use crate::run_failure::{failure_of, tail, Failure, FailureKind, TAIL_BYTES};
-use crate::write_run::{writing, FinishedWrite, WatchedWorktree, WriteReport};
+use crate::write_run::{writing, Brief, FinishedWrite, WatchedWorktree, WriteReport};
 use std::collections::BTreeMap;
 
 /// What one delegation came to: a short result, with the full output left in its run directory.
@@ -996,9 +996,11 @@ impl RunCommand<'_> {
         let repair = input.repair.as_ref().filter(|_| write.is_some());
         let (limit, capped) = repair.map_or((0, false), |repair| repair.limit(&settings.repair));
         let client = RunClient::parse(&input.client);
-        let worker_without_brief = task.worker.map(|_| Worker { brief: None });
-        let wrap = |text: &str, worker: Option<&Worker>| wrapped_prompt(text, settings.summary_max_chars, input.mode, worker);
-        let mut prompt = wrap(task.task, task.worker);
+        // The repository's brief starts every prompt of a new session; a resumed one already carries it.
+        let brief = self.write_brief(run);
+        let brief_text = brief.as_ref().map(|brief| brief.text.as_str());
+        let wrap = |text: &str, brief: Option<&str>| wrapped_prompt(text, settings.summary_max_chars, input.mode, task.worker, brief);
+        let mut prompt = wrap(task.task, brief_text);
         let mut prompt_path = task.paths.prompt_path.clone();
         // A run that can go on after a round (a repair) keeps its client's sessions between launches.
         let kept = repair.is_some().then(|| crate::kept_home::kept_dir(run.run_dir));
@@ -1029,7 +1031,7 @@ impl RunCommand<'_> {
                 self.archive_round(run, round, &played, true)?;
                 remember_warnings(&mut warnings, &played.warnings);
                 // A resumed round always has the prompt of a new session ready beside it.
-                prompt = wrap(&pending_fallback.take().expect("a resumed round has a fallback"), task.worker);
+                prompt = wrap(&pending_fallback.take().expect("a resumed round has a fallback"), brief_text);
                 prompt_path = join(&[run.run_dir, &format!("prompt-repair-{round}-new-session.md")]);
                 played = self.launch_round(run, round_input, task, &prompt_path, &prompt, (None, kept.as_deref()))?;
             }
@@ -1071,7 +1073,10 @@ impl RunCommand<'_> {
                 && crate::repair::is_transient(played.delegate_reason.as_deref(), stderr, error);
             let done = |played: GatedRound, finished: Option<FinishedWrite>, stopped| Gated {
                 last: played,
-                finished,
+                finished: finished.map(|mut finished| {
+                    finished.report.brief = brief.as_ref().map(Brief::report);
+                    finished
+                }),
                 tokens,
                 cost_usd,
                 answer: answer.clone(),
@@ -1121,12 +1126,12 @@ impl RunCommand<'_> {
             if can && session.is_some() {
                 via = crate::repair::Via::Resumed;
                 resume = session.clone();
-                prompt = wrap(&resume_text, worker_without_brief.as_ref());
+                prompt = wrap(&resume_text, None);
                 pending_fallback = Some(fallback_text);
             } else {
                 via = crate::repair::Via::NewSession;
                 resume = None;
-                prompt = wrap(&fallback_text, task.worker);
+                prompt = wrap(&fallback_text, brief_text);
                 pending_fallback = None;
             }
             prompt_path = join(&[run.run_dir, &format!("prompt-repair-{round}.md")]);
