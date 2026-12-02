@@ -110,7 +110,7 @@ impl RunResult {
         Value::Obj(self.to_object())
     }
 
-    fn to_object(&self) -> Object {
+    pub(crate) fn to_object(&self) -> Object {
         let mut members = vec![
             ("client", Value::str(&self.client)),
             ("cost_usd", Value::Num(self.cost_usd)),
