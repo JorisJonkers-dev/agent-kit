@@ -146,7 +146,7 @@ run adds a `reason`: `timeout`, `parse-error`, `exit-<n>`, `rate-limited`,
 client's own output reports an error), `failed` (Hermes' own usage report
 counts the run as failed) or, for a writing run, `check-failed`,
 `check-output-failed`, `stage-failed` or `worktree-git-tampered` (the
-delegate rewrote its worktree's `.git` pointer or git directory; see
+delegate rewrote its worktree's `.git` pointer, git directory or branch; see
 `writing-runs.md`). `rate-limited` and `auth` are what the
 client's own error channel — its stderr, the error its structured output
 carries, or its exit code — said, never the delegate's answer, and they are
@@ -157,11 +157,13 @@ adds `warnings` to the result, the same lines `usage` prints for it.
 What a writing run's sandbox can reach of git: the worktree itself, which holds
 the `.git` pointer file, is writable, so a delegate can rewrite the pointer.
 The worktree's git directory (`<common>/worktrees/<name>`) is mounted read-only,
-except for a Codex writing run, which may write it (and the repository's
-`objects`, `refs` and `logs`); the common directory's `config` and `hooks` are
-never writable. Both are why the gateway records the git directory itself and
-checks the pointer and the git directory's `commondir`, `gitdir` and
-`config.worktree` before it runs git (`worktree-git-tampered`; see
+except for a Codex writing run, which may write it, the repository's `objects`
+and the refs and reflogs of the `gateway` branches (never the owner's refs,
+`packed-refs`, `info`, `config` or `hooks`). None of it is trusted: the gateway
+runs git against a copy of the git directory it keeps outside every grant
+(`<common>/model-gateway/git-seals/`), and checks the pointer, the git directory's
+`commondir`, `gitdir` and `config.worktree` and the object store's alternates
+before and after every git call (`worktree-git-tampered`; see
 `writing-runs.md`), instead of relying on the mounts alone.
 
 A run with a `repo` keeps its directory in that repository's git common

@@ -23,10 +23,11 @@ pub const FAILURE_TAIL_CHARS: usize = 1000;
 /// codes are listed here as well so one that surfaces as a result's reason (the caps and the grants) is still
 /// never retried. A run whose delegate tampered with its worktree's git is listed too: a second attempt, or a
 /// stronger model, would only be a second try at it.
-const REFUSAL_REASONS: [&str; 20] = [
+const REFUSAL_REASONS: [&str; 21] = [
     "cancelled",
     "cap-exceeded",
     "effort-refused",
+    "git-too-old",
     "grant-expiring",
     "no-grant",
     "invalid-config",

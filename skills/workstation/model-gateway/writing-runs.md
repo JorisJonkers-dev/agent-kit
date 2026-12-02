@@ -67,43 +67,87 @@ than an empty list, which would read as a delegate that changed nothing.
 
 **What the gateway trusts, and what it does not.** A delegate can write files
 in its worktree, and that includes the worktree's `.git` pointer file and any
-`.gitattributes` or nested `.git` directory. The gateway never lets git find a
-worktree it made through that pointer. When it creates the worktree it records
-the per-worktree git directory (`<common>/worktrees/<name>`), the common
-directory, the text of `.git` and the files beside the git directory that name
-another directory (`commondir`, `gitdir`, `config.worktree`). After the delegate
-ends and before anything is staged it checks all of them; if any differs the run
-is `failed` with `reason: "worktree-git-tampered"` (never retried or climbed),
-nothing is staged, the check is not started, git is not run in the worktree at
-all, and the worktree and branch are kept for inspection. Do not run `git` in
-such a worktree yourself: delete it with `worktrees clean`, which removes it
-without running anything in it.
+`.gitattributes` or nested `.git` directory; a Codex delegate may also write the
+worktree's own git directory (`<common>/worktrees/<name>`: `HEAD`, `index`,
+`commondir`, `config.worktree`, `info`). The gateway trusts nothing a delegate
+can write, and never lets git find a worktree it made through the pointer:
 
-Every git call the gateway makes passes `--git-dir`, `--work-tree` and
-`GIT_COMMON_DIR` explicitly from that record, drops every `GIT_*` variable of
-its caller, and sets `core.fsmonitor=false`, `core.hooksPath=/dev/null`,
-`core.pager=cat`, `core.sshCommand=`, `core.askPass=`, `core.editor=true`,
-`diff.external=`, `credential.helper=` and `protocol.allow=never` at command
-level (`GIT_CONFIG_COUNT`, outranking every config file), plus
-`diff.ignoreSubmodules=dirty`, so git never starts a submodule's own git. In
-the worktree it also passes `--attr-source=<empty tree>`, so no `.gitattributes`
-in the worktree (or in a subfolder) can select a clean, smudge, textconv or
-diff driver. A nested `.git` directory is therefore only data: `git add -A`
-stages it as an embedded repository and starts nothing. This needs git 2.40 or
-later (`--attr-source`); an older git fails the call, which fails the run.
+- When it creates the worktree it resolves `base` to a commit id once, before the
+  delegate starts, and compares everything with that id, never with a ref a
+  delegate could move (a Codex delegate cannot write the owner's `main`, and
+  moving it would change nothing).
+- It copies the worktree's `HEAD` and `index` into a directory of its own,
+  `<common>/model-gateway/git-seals/` (mode 0700, a path no sandbox grant names),
+  with a `commondir` file naming the real common directory. Every later git call
+  runs against that copy (`--git-dir=<copy> --work-tree=<worktree>`), so no file
+  git reads (`config.worktree`, `info/attributes`, an index, a `commondir`) is
+  one a delegate wrote, and no `GIT_COMMON_DIR` variable is passed for git's own
+  children to inherit. The copy is removed with the worktree.
+- A checkout it only watches (another worktree of the repository) is found
+  through the repository's own registry of worktrees, never through its `.git`;
+  a `.git` that disagrees with the registry is refused (`worktree-failed`).
+- A path the gateway recorded nothing for is refused by every call that reads or
+  writes a worktree: `status`, `stage`, `staged files` and the check
+  (`worktree-git-unrecorded`). There is no fallback to discovery.
+- The delegate's own `.git` pointer, the files beside the real git directory
+  (`commondir`, `gitdir`, `config.worktree`) and the object store's
+  `objects/info/alternates` are compared with what was recorded before and after
+  every git call, because the worktree is kept for the caller, whose git would
+  follow them. A change is the run's `reason: "worktree-git-tampered"` (never
+  retried or climbed, whatever git call noticed it), nothing is staged, the check
+  is not started, and the worktree and branch are kept for inspection. Do not run
+  `git` in such a worktree yourself: delete it with `worktrees clean`, which
+  removes it without running anything in it. A file that cannot be read, or is a
+  FIFO or a directory, counts as changed; reading never blocks.
+- The files a run lists are those staged against the recorded base commit plus
+  those its branch committed since; the branch must still descend from that
+  commit, or the run is `worktree-git-tampered`.
+
+Every git call also drops every `GIT_*` variable of its caller and sets
+`core.fsmonitor=false`, `core.hooksPath=/dev/null`, `core.pager=cat`,
+`core.sshCommand=`, `core.askPass=`, `core.editor=true`,
+`core.attributesFile=/dev/null`, `core.commitGraph=false`, `diff.external=`,
+`credential.helper=`, `protocol.allow=never` and `protocol.<file|git|http|https|ssh|ext>.allow=never`
+(plus `GIT_ALLOW_PROTOCOL=none`), `submodule.recurse=false` and
+`diff.ignoreSubmodules=dirty` at command level (`GIT_CONFIG_COUNT`, outranking
+every config file), and `GIT_ATTR_NOSYSTEM=1`, so git never starts a submodule's
+own git. In the worktree it also passes `--attr-source=<empty tree>`, so no
+`.gitattributes` in the worktree (or in a subfolder) can select a clean, smudge,
+textconv or diff driver; `status` ignores submodules altogether. A nested `.git`
+directory is therefore only data: `git add -A` stages it as an embedded
+repository and starts nothing. This needs git 2.40 or later (`--attr-source`); an
+older git is refused up front, before a worktree is made, with the code
+`git-too-old`, which is never retried.
+
+A Codex writing run's sandbox may write only what committing on its own branch
+needs: the worktree's real git directory (which the gateway never reads), the
+repository's `objects`, and the refs and reflogs of the `gateway` branches. It
+never gets the owner's refs, `packed-refs`, `info`, the common directory, `config`
+or `hooks`. The other `gateway/*` branches are within that grant; a delegate that
+moves another run's branch is caught when that run ends, because its branch no
+longer descends from its base.
 
 The gateway does trust the owner's own config files (repository, global,
 system): a delegate's sandbox does not reach them, and ignoring them would
 change what a run stages (`core.excludesFile`, `core.autocrlf`). A filter or
-textconv driver they define is never selected by anything in the worktree.
-The cost: `.gitattributes` in the worktree is not applied when the gateway
-stages, so a text normalisation it asks for (`eol`, `text=auto`) is not
-applied to the staged files, and a repository that relies on Git LFS's
-attribute-driven clean filter would have its large files staged as they are.
-What stays outside this: the caller's `check` is the caller's own shell
-command and runs wherever it is told to, and a delegate that can write the
-repository's own `.git/config` or `hooks` (no gateway sandbox grants that) is
-outside the model.
+textconv driver they define is never selected by anything in the worktree. The
+cost: `.gitattributes` in the worktree (and the global attributes file) is not
+applied when the gateway stages, so a text normalisation it asks for (`eol`,
+`text=auto`) is not applied to the staged files, and a repository that relies on
+Git LFS's attribute-driven clean filter would have its large files staged as they
+are.
+
+Ignored files are not the delegate's changes: `git add -A` honours `.gitignore`
+(build output and caches are not a diff). A delegate can therefore leave a file
+that a `.gitignore` it wrote hides, but that `.gitignore` is itself a staged
+change and is listed in `staged_files`; read it before taking the worktree.
+
+What stays outside this: the caller's `check` is the caller's own shell command
+and runs wherever it is told to, with the delegate's files as its input, so it is
+not a boundary against a delegate; a delegate that can write the repository's own
+`.git/config` or `hooks` (no gateway sandbox grants that) is outside the model;
+and a process a delegate starts in its own session (`setsid`) survives the group
+kill, but it can write nothing git reads.
 
 Every writing worktree is entered in `kept-worktrees.json` in the gateway's
 state directory (`$XDG_STATE_HOME/agent-kit/model-gateway/`, else

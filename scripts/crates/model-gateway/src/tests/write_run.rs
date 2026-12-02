@@ -454,6 +454,8 @@ fn a_codex_writing_run_gets_the_git_directories_it_may_write_and_the_brief_cut_a
     write.process.answer("codex", answer(CODEX_ANSWER));
     write.process.answer("sh", exited(0, "", ""));
     let common = write.common();
+    // The reflog directory of the `gateway` branches exists once a branch was made there; it is granted only then.
+    std::fs::create_dir_all(format!("{common}/logs/refs/heads/gateway")).expect("the reflog directory");
     write.git.set(|state| {
         state.git_dir = Some(Ok(format!("{common}/repo/.git/worktrees/one")));
         state.brief = Some("x".repeat(20_001));
@@ -466,13 +468,16 @@ fn a_codex_writing_run_gets_the_git_directories_it_may_write_and_the_brief_cut_a
     let dirs = [
         format!("{common}/repo/.git/worktrees/one"),
         format!("{common}/objects"),
-        format!("{common}/refs"),
-        format!("{common}/logs"),
+        format!("{common}/refs/heads/gateway"),
+        format!("{common}/logs/refs/heads/gateway"),
     ];
     // Codex's own sandbox is off inside the launcher's, which is told the worktree and these git directories are writable.
     assert!(!launch.args.contains(&"--add-dir".to_string()));
     let granted = super::confined::grant_values(&write.process.grants.lock().expect("the grants")[0], "--write");
     assert_eq!(granted[1..1 + dirs.len()], dirs[..]);
+    // Never the owner's refs, the packed refs, `info`, or the common directory: the run can only move its own branch.
+    assert!(granted.iter().all(|path| path != &format!("{common}/refs") && path != &format!("{common}/logs") && path != &common), "{granted:?}");
+    assert!(!granted.iter().any(|path| path.ends_with("/packed-refs") || path.ends_with("/info") || path.ends_with("/refs/heads")), "{granted:?}");
     // The brief comes first, cut at the limit, and the rule says the delegate commits its own change.
     let prompt = write.prompt(&result);
     assert!(prompt.starts_with(&"x".repeat(20_000)), "{}", &prompt[..40]);
@@ -1025,6 +1030,12 @@ fn plant_every_attack(worktree: &str, markers: &str) {
     std::fs::write(format!("{plant}/config"), config).expect("config");
     std::fs::create_dir_all(format!("{plant}/hooks")).expect("hooks");
     std::fs::write(format!("{plant}/hooks/post-index-change"), format!("#!/bin/sh\n{}\n", touch("hook"))).expect("hook");
+    // Executable, so that git would run it were it ever to follow the pointer.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(format!("{plant}/hooks/post-index-change"), std::fs::Permissions::from_mode(0o755)).expect("executable");
+    }
     std::fs::write(format!("{worktree}/.gitattributes"), "* filter=x\n").expect("attributes");
     std::fs::write(format!("{worktree}/.git"), format!("gitdir: {plant}\n")).expect("the pointer");
 }

@@ -166,10 +166,11 @@ impl RunCommand<'_> {
             if kept.iter().any(|dir| path == *dir || path.starts_with(&format!("{dir}/"))) || is_throwaway(&path) {
                 continue;
             }
-            // Pinned now, before the delegate runs: the status read after it uses this record, not the checkout's `.git`.
+            // Pinned now, before the delegate runs, from the repository's own registry of worktrees: the status read
+            // after it uses this record, never the checkout's `.git`.
             self.runtime
                 .git
-                .seal(&path)
+                .seal(repo, &path)
                 .map_err(|message| GatewayError::new("worktree-failed", format!("{repo}: cannot record the git directory of {path}: {message}")))?;
             let before = self
                 .runtime
@@ -191,7 +192,9 @@ impl RunCommand<'_> {
         let branch = format!("gateway/{id}");
         if let Err(message) = self.runtime.git.create_worktree(root, &dir, &branch, write.base) {
             self.runtime.files.remove(&dir).map_err(GatewayError::from_fs)?;
-            return Err(GatewayError::new("worktree-failed", format!("{root}: cannot create a worktree off {}: {message}", write.base)));
+            // A git too old to pin a worktree is refused under its own code, before anything runs.
+            let code = if message.starts_with("git-too-old") { "git-too-old" } else { "worktree-failed" };
+            return Err(GatewayError::new(code, format!("{root}: cannot create a worktree off {}: {message}", write.base)));
         }
         let entry = json::object(vec![
             ("at", Value::Str(to_iso(at))),
@@ -226,17 +229,26 @@ impl RunCommand<'_> {
         CodexWorker { git_writable: Some(git_writable), worker: Some(Worker { brief: self.codex_brief(run.work_dir) }) }
     }
 
-    /// The git directories a Codex writing run may write: the worktree's own git directory, which sits outside
-    /// the worktree, and the repository's shared object, ref and log directories. The common directory itself is
-    /// never named, so `.git/hooks` and `.git/config` stay read-only. `None` when git cannot say where they are:
-    /// the run then goes on as it did before, and the gateway stages whatever the delegate left uncommitted.
+    /// The git directories a Codex writing run may write, so it can commit on its own branch: the worktree's own
+    /// git directory (which the gateway never reads, it runs against its own copy), the repository's shared
+    /// objects, and the refs and logs of the `gateway` branches, where its own branch is. Never the owner's refs
+    /// (`refs/heads/main`, tags), `packed-refs`, `info`, or the common directory itself, so `.git/hooks` and
+    /// `.git/config` stay read-only and the owner's branches cannot be moved. `None` when git cannot say where
+    /// they are: the run then goes on as it did before, and the gateway stages whatever the delegate left
+    /// uncommitted.
     fn codex_git_writable(&self, work_dir: &str, repo: &str) -> Option<Vec<String>> {
         let git_dir = self.runtime.git.git_dir(work_dir).ok()?;
         let common = self.common_dir(repo).ok()?;
         if git_dir == common {
             return None;
         }
-        Some(vec![git_dir, join(&[&common, "objects"]), join(&[&common, "refs"]), join(&[&common, "logs"])])
+        let mut dirs = vec![git_dir, join(&[&common, "objects"]), join(&[&common, "refs", "heads", "gateway"])];
+        // Only a reflog directory that exists is named: a grant of a path that is not there is no grant.
+        let logs = join(&[&common, "logs", "refs", "heads", "gateway"]);
+        if self.runtime.files.exists(&logs).unwrap_or(false) {
+            dirs.push(logs);
+        }
+        Some(dirs)
     }
 
     /// The brief the worktree keeps for a Codex writing run, cut at the limit; `None` when it keeps none.
@@ -332,17 +344,26 @@ impl RunCommand<'_> {
     /// leaves the worktree staged but unlisted, which the result says with `null` rather than an empty list that
     /// would read as a delegate that changed nothing.
     fn stage(&self, work_dir: &str, base: &str) -> Staged {
-        // The delegate may have rewritten the worktree's `.git`: git is not run in a worktree whose pointer or git
-        // directory is no longer what the gateway recorded, and nothing in it is staged.
+        // A worktree whose git the delegate changed, or that the gateway holds no record of, is not staged: git is
+        // not run in it, and the run is never retried. A tamper met by the git calls themselves is the same.
+        let failed = |message: String, reason: &str, files: Option<Vec<String>>| {
+            let reason = if message.contains(WORKTREE_GIT_TAMPERED) { WORKTREE_GIT_TAMPERED } else { reason };
+            Staged { files, reason: Some(reason.to_string()), error: Some(message) }
+        };
         if let Err(message) = self.runtime.git.verify_worktree(work_dir) {
             return Staged { files: Some(Vec::new()), reason: Some(WORKTREE_GIT_TAMPERED.to_string()), error: Some(message) };
         }
         if let Err(message) = self.runtime.git.stage_all(work_dir) {
-            return Staged { files: Some(Vec::new()), reason: Some("stage-failed".to_string()), error: Some(message) };
+            return failed(message, "stage-failed", Some(Vec::new()));
         }
-        match self.runtime.git.staged_files(work_dir, Some(base)) {
+        let listed = self.runtime.git.staged_files(work_dir, Some(base));
+        // Checked again after the last git call, so a change made while git ran is not taken for a result.
+        if let Err(message) = self.runtime.git.verify_worktree(work_dir) {
+            return Staged { files: Some(Vec::new()), reason: Some(WORKTREE_GIT_TAMPERED.to_string()), error: Some(message) };
+        }
+        match listed {
             Ok(files) => Staged { files: Some(files), reason: None, error: None },
-            Err(message) => Staged { files: None, reason: Some("stage-list-failed".to_string()), error: Some(message) },
+            Err(message) => failed(message, "stage-list-failed", None),
         }
     }
 

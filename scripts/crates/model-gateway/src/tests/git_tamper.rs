@@ -316,6 +316,313 @@ fn a_worktree_the_gateway_did_not_make_is_never_staged() {
     let error = git.stage_all(&text(&other)).expect_err("not recorded");
     assert!(error.contains("recorded no git directory"), "{error}");
     // Watched checkouts are recorded by `seal` while nothing else has written them.
-    assert_eq!(git.seal(&text(&other)), Ok(()));
+    assert_eq!(git.seal(&text(&rig.repo), &text(&other)), Ok(()));
     assert_eq!(git.status(&text(&other)), Ok(String::new()));
+}
+
+/// The worktree's own git directory, as the gateway names it to a delegate's sandbox.
+fn real_git_dir(rig: &Rig, git: &SystemGit) -> PathBuf {
+    PathBuf::from(git.git_dir(&text(&rig.worktree)).expect("git dir"))
+}
+
+/// A directory with a `git` that does what `before` says (a shell fragment, given the arguments) and then runs
+/// the real git, and the PATH that finds it first.
+fn wrapped_git(rig: &Rig, name: &str, before: &str) -> String {
+    let real = std::process::Command::new("sh").args(["-c", "command -v git"]).output().expect("which git");
+    let real = String::from_utf8_lossy(&real.stdout).trim().to_string();
+    let bin = rig.sandbox.path.join(name);
+    std::fs::create_dir_all(&bin).expect("bin");
+    let script = bin.join("git");
+    std::fs::write(&script, format!("#!/bin/sh\n{before}\nexec {real} \"$@\"\n")).expect("wrapper");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("executable");
+    }
+    format!("{}:{}", text(&bin), std::env::var("PATH").unwrap_or_default())
+}
+
+fn with_path(rig: &Rig, path: &str) -> SystemGit {
+    SystemGit { env: HashMap::from([("PATH".to_string(), path.to_string()), ("HOME".to_string(), rig.sandbox.text())]), timeout_ms: TIMEOUT_MS }
+}
+
+#[test]
+fn an_attribute_filter_chosen_by_info_attributes_in_the_worktrees_git_directory_runs_nothing() {
+    let rig = Rig::new();
+    run(&rig.repo, &["config", "filter.owned.clean", &rig.touch("owned-clean")]);
+    let git = rig.git(&[]);
+    let admin = real_git_dir(&rig, &git);
+    std::fs::create_dir_all(admin.join("info")).expect("info");
+    std::fs::write(admin.join("info/attributes"), "* filter=owned diff=owned\n").expect("info attributes");
+    std::fs::write(rig.worktree.join("new.txt"), "n\n").expect("a file");
+
+    assert_eq!(git.stage_all(&text(&rig.worktree)), Ok(()));
+    assert_eq!(git.staged_files(&text(&rig.worktree), Some("main")), Ok(vec!["new.txt".to_string()]));
+    assert_eq!(rig.markers(), Vec::<String>::new());
+}
+
+#[test]
+fn a_config_worktree_written_after_the_check_runs_nothing_and_is_caught() {
+    let rig = Rig::new();
+    run(&rig.repo, &["config", "extensions.worktreeConfig", "true"]);
+    let git = rig.git(&[]);
+    let admin = real_git_dir(&rig, &git);
+    let planted = format!(
+        "[core]\n\tattributesFile = {work}/attrs\n\tfsmonitor = {fsm}\n[filter \"x\"]\n\tclean = {clean}\n",
+        work = text(&rig.worktree),
+        fsm = rig.touch("race-fsmonitor"),
+        clean = rig.touch("race-clean")
+    );
+    std::fs::write(rig.worktree.join("attrs"), "* filter=x\n").expect("attributes");
+    std::fs::write(rig.worktree.join("new.txt"), "n\n").expect("a file");
+
+    // Control: git run in the worktree by the book follows the real git directory's `config.worktree`.
+    std::fs::write(admin.join("config.worktree"), &planted).expect("config.worktree");
+    let _ = std::process::Command::new("git").arg("-C").arg(&rig.worktree).args(["add", "-A"]).env("GIT_CONFIG_GLOBAL", "/dev/null").output();
+    assert!(rig.markers().contains(&"race-clean".to_string()), "the planted config did not run, so the test proves nothing: {:?}", rig.markers());
+    run(&rig.worktree, &["reset", "-q"]);
+    std::fs::remove_file(admin.join("config.worktree")).expect("removed");
+    rig.clear_markers();
+
+    // The race: the file appears after the gateway's check and before its git reads anything.
+    let path = wrapped_git(&rig, "race", &format!("case \"$*\" in *\"add -A\"*) printf '%s' '{}' > {}/config.worktree;; esac", planted.replace('\'', ""), text(&admin)));
+    let racing = with_path(&rig, &path);
+    racing.seal(&text(&rig.repo), &text(&rig.worktree)).expect("the record is kept");
+    let error = racing.stage_all(&text(&rig.worktree)).expect_err("the change is noticed");
+    assert!(error.starts_with("worktree-git-tampered"), "{error}");
+    assert_eq!(rig.markers(), Vec::<String>::new());
+}
+
+#[test]
+fn a_delegate_that_moves_the_owners_main_changes_neither_the_base_nor_what_is_listed() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    std::fs::write(rig.worktree.join("kept.txt"), "changed\n").expect("a change");
+    // As a Codex delegate with write access to the refs would: commit on its branch, then move the owner's `main` onto it.
+    run(&rig.worktree, &["add", "kept.txt"]);
+    run(&rig.worktree, &["commit", "-q", "-m", "delegate"]);
+    run(&rig.worktree, &["update-ref", "refs/heads/main", "HEAD"]);
+    std::fs::write(rig.worktree.join("extra.txt"), "extra\n").expect("a second file");
+
+    assert_eq!(git.stage_all(&text(&rig.worktree)), Ok(()));
+    let mut staged = git.staged_files(&text(&rig.worktree), Some("main")).expect("listed");
+    staged.sort();
+    assert_eq!(staged, vec!["extra.txt", "kept.txt"]);
+}
+
+#[test]
+fn a_delegate_that_commits_and_leaves_nothing_to_stage_is_still_listed() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    std::fs::write(rig.worktree.join("committed.txt"), "c\n").expect("a file");
+    run(&rig.worktree, &["add", "committed.txt"]);
+    run(&rig.worktree, &["commit", "-q", "-m", "delegate"]);
+    // The commit is reset out of the worktree's files, as a delegate hiding it would: the branch still carries it.
+    std::fs::remove_file(rig.worktree.join("committed.txt")).expect("removed");
+
+    assert_eq!(git.stage_all(&text(&rig.worktree)), Ok(()));
+    assert_eq!(git.staged_files(&text(&rig.worktree), Some("main")), Ok(vec!["committed.txt".to_string()]));
+}
+
+#[test]
+fn a_branch_rewritten_off_the_base_is_tampering_and_a_deleted_one_too() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    let tree = std::process::Command::new("git").arg("-C").arg(&rig.worktree).args(["write-tree"]).env("GIT_CONFIG_GLOBAL", "/dev/null").output().expect("tree");
+    let tree = String::from_utf8_lossy(&tree.stdout).trim().to_string();
+    let orphan = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&rig.worktree)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "commit-tree", &tree, "-m", "unrelated"])
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .expect("orphan");
+    let orphan = String::from_utf8_lossy(&orphan.stdout).trim().to_string();
+    run(&rig.worktree, &["update-ref", "refs/heads/gateway/run", &orphan]);
+
+    assert_eq!(git.stage_all(&text(&rig.worktree)), Ok(()));
+    let error = git.staged_files(&text(&rig.worktree), Some("main")).expect_err("history rewritten");
+    assert!(error.starts_with("worktree-git-tampered"), "{error}");
+
+    run(&rig.worktree, &["update-ref", "-d", "refs/heads/gateway/run"]);
+    let error = git.staged_files(&text(&rig.worktree), Some("main")).expect_err("branch gone");
+    assert!(error.starts_with("worktree-git-tampered"), "{error}");
+}
+
+#[test]
+fn a_worktree_with_no_record_is_refused_by_every_call_that_reads_it() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    let other = rig.sandbox.path.join("other");
+    run(&rig.repo, &["worktree", "add", "-q", "--detach", &text(&other), "main"]);
+    let path = text(&other);
+    for answer in [
+        git.stage_all(&path).map(|()| String::new()),
+        git.staged_files(&path, Some("main")).map(|_| String::new()),
+        git.status(&path),
+        git.verify_worktree(&path).map(|()| String::new()),
+    ] {
+        let error = answer.expect_err("no record");
+        assert!(error.contains("worktree-git-unrecorded"), "{error}");
+    }
+    assert_eq!(rig.markers(), Vec::<String>::new());
+}
+
+#[test]
+fn a_git_older_than_2_40_is_refused_before_a_worktree_is_made() {
+    let rig = Rig::new();
+    let old = wrapped_git(&rig, "old", "case \"$*\" in *--version*) echo 'git version 2.39.5'; exit 0;; esac");
+    let git = with_path(&rig, &old);
+    let target = rig.sandbox.path.join("worktrees").join("old");
+
+    let error = git.create_worktree(&text(&rig.repo), &text(&target), "gateway/old", "main").expect_err("too old");
+    assert!(error.starts_with("git-too-old"), "{error}");
+    assert!(!target.exists());
+    let branches = std::process::Command::new("git").arg("-C").arg(&rig.repo).args(["branch", "--list", "gateway/old"]).output().expect("branches");
+    assert!(branches.stdout.is_empty(), "no branch is left behind");
+    assert!(git.add_worktree(&text(&rig.repo), &text(&target)).expect_err("too old").starts_with("git-too-old"));
+    let other = rig.sandbox.path.join("other");
+    run(&rig.repo, &["worktree", "add", "-q", "--detach", &text(&other), "main"]);
+    assert!(git.seal(&text(&rig.repo), &text(&other)).expect_err("too old").starts_with("git-too-old"));
+
+    let odd = wrapped_git(&rig, "odd", "case \"$*\" in *--version*) echo 'not a version'; exit 0;; esac");
+    assert!(with_path(&rig, &odd).seal(&text(&rig.repo), &text(&other)).expect_err("unreadable").starts_with("git-too-old"));
+}
+
+#[test]
+fn every_git_call_carries_the_protocol_submodule_and_attribute_settings() {
+    let rig = Rig::new();
+    let dump = rig.sandbox.path.join("env.txt");
+    let path = wrapped_git(&rig, "dump", &format!("case \"$*\" in *\"add -A\"*) env > {};; esac", text(&dump)));
+    let git = with_path(&rig, &path);
+    git.seal(&text(&rig.repo), &text(&rig.worktree)).expect("recorded");
+    git.stage_all(&text(&rig.worktree)).expect("staged");
+    let env = std::fs::read_to_string(&dump).expect("the environment git was given");
+    let pairs: Vec<(String, String)> = (0..40)
+        .filter_map(|index| Some((env.lines().find_map(|line| line.strip_prefix(&format!("GIT_CONFIG_KEY_{index}=")))?.to_string(), env.lines().find_map(|line| line.strip_prefix(&format!("GIT_CONFIG_VALUE_{index}=")))?.to_string())))
+        .collect();
+    for (key, value) in [
+        ("protocol.allow", "never"),
+        ("protocol.file.allow", "never"),
+        ("protocol.git.allow", "never"),
+        ("protocol.http.allow", "never"),
+        ("protocol.https.allow", "never"),
+        ("protocol.ssh.allow", "never"),
+        ("protocol.ext.allow", "never"),
+        ("submodule.recurse", "false"),
+        ("diff.ignoreSubmodules", "dirty"),
+        ("core.attributesFile", "/dev/null"),
+    ] {
+        assert!(pairs.contains(&(key.to_string(), value.to_string())), "{key}={value} missing from {pairs:?}");
+    }
+    assert!(env.lines().any(|line| line == "GIT_ATTR_NOSYSTEM=1"), "{env}");
+    assert!(env.lines().any(|line| line == "GIT_ALLOW_PROTOCOL=none"), "{env}");
+    assert!(!env.lines().any(|line| line.starts_with("GIT_COMMON_DIR=")), "the common directory is a file of the copy, never an inherited variable");
+}
+
+#[test]
+fn a_watched_checkout_whose_pointer_was_rewritten_before_it_was_recorded_is_not_trusted() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    let other = rig.sandbox.path.join("other");
+    run(&rig.repo, &["worktree", "add", "-q", "--detach", &text(&other), "main"]);
+    // The checkout's `.git` now names a git directory somebody wrote, whose config runs a program.
+    let plant = other.join(".planted");
+    run(&other, &["init", "-q", "--bare", &text(&plant)]);
+    std::fs::write(plant.join("config"), format!("[core]\n\tbare = false\n\tfsmonitor = {}\n", rig.touch("foreign-fsmonitor"))).expect("config");
+    std::fs::write(other.join(".git"), format!("gitdir: {}\n", text(&plant))).expect("repointed");
+
+    let error = git.seal(&text(&rig.repo), &text(&other)).expect_err("not the registered git directory");
+    assert!(error.contains("registers") || error.contains("not a worktree the repository"), "{error}");
+    assert!(git.status(&text(&other)).expect_err("nothing recorded").contains("worktree-git-unrecorded"));
+    assert_eq!(rig.markers(), Vec::<String>::new());
+
+    // Pointing it at another worktree's registered directory is no better.
+    let admin = real_git_dir(&rig, &git);
+    std::fs::write(other.join(".git"), format!("gitdir: {}\n", text(&admin))).expect("repointed");
+    let error = git.seal(&text(&rig.repo), &text(&other)).expect_err("another worktree's directory");
+    assert!(error.contains("registers"), "{error}");
+}
+
+#[test]
+fn a_recorded_worktree_is_never_recorded_again_from_what_it_holds_now() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    let before = std::fs::read_to_string(rig.worktree.join(".git")).expect("pointer");
+    rig.repoint();
+    let error = git.seal(&text(&rig.repo), &text(&rig.worktree)).expect_err("checked, not re-recorded");
+    assert!(error.starts_with("worktree-git-tampered"), "{error}");
+    std::fs::write(rig.worktree.join(".git"), before).expect("restored");
+    assert_eq!(git.seal(&text(&rig.repo), &text(&rig.worktree)), Ok(()));
+}
+
+#[test]
+fn a_fifo_or_an_unreadable_file_in_the_git_directory_neither_hangs_nor_hides() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    let admin = real_git_dir(&rig, &git);
+    let fifo = admin.join("config.worktree");
+    let made = std::process::Command::new("mkfifo").arg(&fifo).status().expect("mkfifo");
+    assert!(made.success());
+    let error = git.verify_worktree(&text(&rig.worktree)).expect_err("a FIFO is not what was recorded");
+    assert!(error.starts_with("worktree-git-tampered"), "{error}");
+    std::fs::remove_file(&fifo).expect("removed");
+
+    let hidden = admin.join("commondir");
+    let original = std::fs::read_to_string(&hidden).expect("commondir");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hidden, std::fs::Permissions::from_mode(0o000)).expect("unreadable");
+        let error = git.verify_worktree(&text(&rig.worktree)).expect_err("unreadable is not unchanged");
+        assert!(error.starts_with("worktree-git-tampered"), "{error}");
+        std::fs::set_permissions(&hidden, std::fs::Permissions::from_mode(0o644)).expect("readable");
+    }
+    assert_eq!(std::fs::read_to_string(&hidden).expect("commondir"), original);
+    assert_eq!(git.verify_worktree(&text(&rig.worktree)), Ok(()));
+}
+
+#[test]
+fn an_alternates_file_planted_in_the_object_store_is_caught() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    let common = PathBuf::from(git.common_dir(&text(&rig.worktree)).expect("common"));
+    std::fs::write(common.join("objects/info/alternates"), "/somewhere/else/objects\n").expect("alternates");
+    let error = git.stage_all(&text(&rig.worktree)).expect_err("alternates appeared");
+    assert!(error.starts_with("worktree-git-tampered"), "{error}");
+}
+
+#[test]
+fn the_copy_of_the_git_directory_is_private_and_outside_everything_a_sandbox_is_given() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    let common = PathBuf::from(git.common_dir(&text(&rig.worktree)).expect("common"));
+    let seals = common.join("model-gateway/git-seals");
+    let copies: Vec<PathBuf> = std::fs::read_dir(&seals).expect("seals").map(|entry| entry.expect("entry").path()).collect();
+    assert_eq!(copies.len(), 1);
+    let admin = real_git_dir(&rig, &git);
+    assert!(!copies[0].starts_with(&admin) && !copies[0].starts_with(&rig.worktree) && !copies[0].starts_with(common.join("objects")) && !copies[0].starts_with(common.join("refs")));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&copies[0]).expect("copy").permissions().mode() & 0o777, 0o700);
+        assert_eq!(std::fs::metadata(&seals).expect("seals").permissions().mode() & 0o777, 0o700);
+    }
+    let mut held: Vec<String> = std::fs::read_dir(&copies[0]).expect("copy").map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned()).collect();
+    held.sort();
+    assert_eq!(held, vec!["HEAD", "commondir", "index"]);
+    // Removing the worktree removes the copy.
+    assert_eq!(git.remove_worktree(&text(&rig.repo), &text(&rig.worktree)), Ok(()));
+    assert!(!copies[0].exists());
+}
+
+#[test]
+fn files_a_gitignore_hides_are_not_the_delegates_changes_but_the_gitignore_itself_is_listed() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    std::fs::write(rig.worktree.join("payload.sh"), "echo\n").expect("payload");
+    std::fs::write(rig.worktree.join(".gitignore"), "payload.sh\n").expect("ignore");
+
+    assert_eq!(git.stage_all(&text(&rig.worktree)), Ok(()));
+    assert_eq!(git.staged_files(&text(&rig.worktree), Some("main")), Ok(vec![".gitignore".to_string()]));
 }
