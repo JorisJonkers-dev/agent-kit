@@ -26,6 +26,9 @@ struct Memory {
     exists_fails: Vec<String>,
     read_fails: Vec<String>,
     write_fails: Vec<String>,
+    /// Paths whose first private write is garbled, and paths whose rewrite fails.
+    garbled: Vec<String>,
+    rewrite_fails: Vec<String>,
     /// What a launch wrote privately (its run home), and what it removed.
     written: Mutex<BTreeMap<String, String>>,
     removed: Mutex<Vec<String>>,
@@ -49,6 +52,16 @@ impl Memory {
 
     fn unwritable(mut self, path: &str) -> Memory {
         self.write_fails.push(path.to_string());
+        self
+    }
+
+    fn garbled(mut self, path: &str) -> Memory {
+        self.garbled.push(path.to_string());
+        self
+    }
+
+    fn unrewritable(mut self, path: &str) -> Memory {
+        self.rewrite_fails.push(path.to_string());
         self
     }
 }
@@ -120,7 +133,12 @@ impl Files for Memory {
         if self.write_fails.iter().any(|failing| failing == path) {
             return Err(denied(path));
         }
-        self.written.lock().expect("written").insert(path.to_string(), content.to_string());
+        let mut written = self.written.lock().expect("written");
+        if self.rewrite_fails.iter().any(|failing| failing == path) && written.contains_key(path) {
+            return Err(denied(path));
+        }
+        let content = if self.garbled.iter().any(|garbled| garbled == path) && !written.contains_key(path) { "{not json" } else { content };
+        written.insert(path.to_string(), content.to_string());
         Ok(())
     }
 
@@ -1117,6 +1135,20 @@ fn an_opencode_writing_run_with_an_inner_check_gets_one_allowed_command_in_its_c
     let config = written.get("/run/export.client-home/opencode.json").expect("the config");
     assert!(config.contains(CHECK) && config.contains("\"bash\": true"), "{config}");
     assert!(!config.contains("\"mcp\""), "{config}");
+}
+
+#[test]
+fn an_opencode_config_that_does_not_parse_or_cannot_be_rewritten_fails_the_launch_before_anything_runs() {
+    let process = Fake::answering("");
+    let asked = with_inner_check(request(RunClient::Opencode, "opencode", "litellm-opencode-go/glm-5.3", RunExtras::default()));
+    let garbled = opencode_home().garbled("/run/export.client-home/opencode.json");
+    let error = gateway(launch(&garbled, &process, &asked).expect_err("refused"));
+    assert_eq!(error.code, "unconfined");
+    assert!(error.message.contains("does not parse"), "{}", error.message);
+    let locked = opencode_home().unrewritable("/run/export.client-home/opencode.json");
+    let error = gateway(launch(&locked, &process, &asked).expect_err("refused"));
+    assert!(error.message.contains("cannot write /run/export.client-home/opencode.json"), "{}", error.message);
+    assert_eq!(process.count(), 0);
 }
 
 #[test]
