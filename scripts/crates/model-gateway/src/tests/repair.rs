@@ -94,3 +94,11 @@ fn the_report_lists_each_round_and_why_the_loop_stopped() {
         r#"{"max_rounds":2,"rounds":[{"round":1,"reason":"check-failed","via":"resumed","check_exit_code":1,"cost_usd":0.5,"session_id":"s","failed_stage":"test"}],"capped":true,"stopped":"max-rounds"}"#
     );
 }
+
+#[test]
+fn the_warnings_of_every_launch_are_kept_once_in_the_order_they_were_said() {
+    let mut all = vec!["a".to_string()];
+    crate::run_command::remember_warnings(&mut all, &["b".to_string(), "a".to_string()]);
+    crate::run_command::remember_warnings(&mut all, &["c".to_string(), "b".to_string()]);
+    assert_eq!(all, ["a", "b", "c"]);
+}

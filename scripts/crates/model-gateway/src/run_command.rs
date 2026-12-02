@@ -355,6 +355,17 @@ pub(crate) struct Gated {
     /// The last answer any round gave.
     pub(crate) answer: Option<String>,
     pub(crate) repair: Option<crate::repair::RepairReport>,
+    /// What every launch of the attempt warned of, each once, in the order it was said.
+    pub(crate) warnings: Vec<String>,
+}
+
+/// Adds the warnings of one launch to those of the attempt, each once.
+pub(crate) fn remember_warnings(all: &mut Vec<String>, more: &[String]) {
+    for warning in more {
+        if !all.contains(warning) {
+            all.push(warning.clone());
+        }
+    }
 }
 
 /// One line on why a round ended: what its stderr or its own error said last, else its reason.
@@ -883,8 +894,8 @@ impl RunCommand<'_> {
         files.write_text(&join(&[run.run_dir, "input.json"]), &input_text).map_err(GatewayError::from_fs)?;
         let network = self.network_scope(run);
         let gated = self.gated_attempt(run, &GatedTask { task: &input.prompt, paths: &paths, network: &network, worker: codex.worker.as_ref(), seed: None })?;
-        let Gated { last, finished, tokens, cost_usd, answer, repair } = gated;
-        let GatedRound { launched: (result, ending), output, warnings: launch_warnings, routing, delegate_reason, cancelled, .. } = last;
+        let Gated { last, finished, tokens, cost_usd, answer, repair, warnings: launch_warnings } = gated;
+        let GatedRound { launched: (result, ending), output, routing, delegate_reason, cancelled, .. } = last;
         let reason = match &finished {
             Some(finished) => finished.reason.clone(),
             None => delegate_reason.clone(),
@@ -947,6 +958,7 @@ impl RunCommand<'_> {
         let mut paths = task.paths.clone();
         paths.prompt_path = prompt_path.to_string();
         files.write_text(&paths.prompt_path, prompt).map_err(GatewayError::from_fs)?;
+        run.events.begin_launch();
         // A client the gateway drives over ACP is told what to ask it.
         run.events.drive(prompt, &paths.work_dir);
         let (launched, output, failure, warnings, routing) = run.events.beating(|| self.launch(run.binary, input, &paths, prompt, task.network.clone(), run.events, resume));
@@ -988,6 +1000,7 @@ impl RunCommand<'_> {
         let mut transient_repairs = 0u32;
         let mut round = 0usize;
         let mut pending_fallback: Option<String> = None;
+        let mut warnings: Vec<String> = Vec::new();
         loop {
             // A later round is held to what is left of the price the run was given.
             let held;
@@ -1005,12 +1018,14 @@ impl RunCommand<'_> {
                 refused = Some(crate::run_failure::tail(played.launched.0.stderr.trim(), 300));
                 via = crate::repair::Via::NewSession;
                 self.archive_round(run, round, &played, true)?;
+                remember_warnings(&mut warnings, &played.warnings);
                 if let Some(fresh) = pending_fallback.take() {
                     prompt = wrap(&fresh, task.worker);
                 }
                 prompt_path = join(&[run.run_dir, &format!("prompt-repair-{round}-new-session.md")]);
                 played = self.launch_round(run, round_input, task, &prompt_path, &prompt, None)?;
             }
+            remember_warnings(&mut warnings, &played.warnings);
             let round_cost = price_run(played.output.charged, played.output.tokens, run.entry.and_then(|entry| entry.prices.as_ref()));
             cost_usd += round_cost;
             tokens = RunTokens { cached: tokens.cached + played.output.tokens.cached, input: tokens.input + played.output.tokens.input, output: tokens.output + played.output.tokens.output };
@@ -1052,6 +1067,7 @@ impl RunCommand<'_> {
                 tokens,
                 cost_usd,
                 answer: answer.clone(),
+                warnings: warnings.clone(),
                 repair: repair.map(|_| crate::repair::RepairReport { max_rounds: limit, capped, rounds: records.clone(), stopped }),
             };
             if !(check_failed || dropped) {
