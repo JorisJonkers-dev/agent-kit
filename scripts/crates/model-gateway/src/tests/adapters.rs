@@ -709,6 +709,8 @@ fn git_stages_everything_and_lists_what_it_staged_against_a_base() {
     std::fs::create_dir_all(repo.join("b")).expect("a folder");
     std::fs::write(repo.join("b/c.txt"), "two").expect("a file");
 
+    assert!(repositories.stage_all(&text(&repo)).expect_err("a checkout nobody recorded").contains("recorded no git directory"));
+    assert_eq!(repositories.seal(&text(&repo)), Ok(()));
     assert_eq!(repositories.stage_all(&text(&repo)), Ok(()));
     let mut against_base = repositories.staged_files(&text(&repo), Some("main")).expect("listed");
     against_base.sort();
@@ -787,8 +789,10 @@ fn git_reads_the_staged_names_it_is_given_and_drops_the_empty_ones() {
     let bin = sandbox.path.join("bin");
     std::fs::create_dir_all(&bin).expect("bin folder");
     let _guard = serialised();
-    script(&bin, "git", "#!/bin/sh\nprintf 'a.txt\\0\\0b/c.txt\\0'\n");
+    script(&bin, "git", "#!/bin/sh\ncase \"$*\" in *rev-parse*|*hash-object*) echo /pinned;; *) printf 'a.txt\\0\\0b/c.txt\\0';; esac\n");
+    std::fs::create_dir_all(sandbox.path.join(".git")).expect("a checkout");
     let repositories = SystemGit { env: env_with_path(&text(&bin)), timeout_ms: TIMEOUT_MS };
+    assert_eq!(repositories.seal(&sandbox.text()), Ok(()));
 
     assert_eq!(repositories.staged_files(&sandbox.text(), Some("main")), Ok(vec!["a.txt".to_string(), "b/c.txt".to_string()]));
 }
@@ -817,8 +821,9 @@ fn git_repeats_its_own_words_for_the_worktree_and_staging_commands() {
 
     assert_eq!(repositories.git_dir(&path), Err("fatal: boom".to_string()));
     assert_eq!(repositories.create_worktree(&path, "w", "b", "main"), Err("fatal: boom".to_string()));
-    assert_eq!(repositories.stage_all(&path), Err("fatal: boom".to_string()));
-    assert_eq!(repositories.staged_files(&path, None), Err("fatal: boom".to_string()));
+    assert_eq!(repositories.seal(&path), Err("fatal: boom".to_string()));
+    assert!(repositories.stage_all(&path).expect_err("not recorded").contains("recorded no git directory"));
+    assert!(repositories.staged_files(&path, None).expect_err("not recorded").contains("recorded no git directory"));
     assert_eq!(repositories.list_worktrees(&path), Err("fatal: boom".to_string()));
     assert_eq!(repositories.status(&path), Err("fatal: boom".to_string()));
 }
@@ -832,8 +837,8 @@ fn git_worktree_and_staging_commands_say_when_git_cannot_run() {
 
     assert_eq!(repositories.git_dir(&path), Err("cannot run git: spawn git ENOENT".to_string()));
     assert_eq!(repositories.create_worktree(&path, "w", "b", "main"), Err("cannot run git: spawn git ENOENT".to_string()));
-    assert_eq!(repositories.stage_all(&path), Err("cannot run git: spawn git ENOENT".to_string()));
-    assert_eq!(repositories.staged_files(&path, Some("main")), Err("cannot run git: spawn git ENOENT".to_string()));
+    assert_eq!(repositories.seal(&path), Err("cannot run git: spawn git ENOENT".to_string()));
+    assert!(repositories.stage_all(&path).expect_err("not recorded").contains("recorded no git directory"));
     assert_eq!(repositories.list_worktrees(&path), Err("cannot run git: spawn git ENOENT".to_string()));
     assert_eq!(repositories.status(&path), Err("cannot run git: spawn git ENOENT".to_string()));
 }

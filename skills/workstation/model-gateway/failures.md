@@ -14,6 +14,12 @@ make in all.
   errors before anything is launched and are never retried. The raw or partial output stays in
   the run directory (`output.json`, `stderr.txt` and `events.jsonl`) beside the
   `reason` and `failure` in `result.json`.
+- **`worktree-git-tampered`** is a writing run whose delegate rewrote its
+  worktree's `.git` pointer, or a file of the worktree's git directory that
+  names another directory. It is never retried or climbed: nothing was staged,
+  no check ran, git was not run in the worktree, and the worktree is kept for
+  inspection (`worktree_error` says what changed). Remove it with
+  `worktrees clean`; do not run `git` inside it.
 - **Retry.** The first failure is retried once on the same client model. The
   retry's prompt is the caller's prompt plus `A previous attempt failed:
   <reason>; <the last 1,000 characters of the check's output for a failed

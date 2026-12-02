@@ -25,6 +25,10 @@ pub const CODEX_BRIEF_FILE: &str = "codex-brief.md";
 /// How much of that brief a run carries: a longer one is cut here.
 pub const CODEX_BRIEF_MAX_CHARS: f64 = 20_000.0;
 
+/// The reason of a run whose worktree's `.git` or git directory the delegate changed: nothing was staged, no check
+/// was run, and git was not run in the worktree, which is kept for inspection.
+pub const WORKTREE_GIT_TAMPERED: &str = "worktree-git-tampered";
+
 /// A writing run's input, narrowed: its repository, base and check are all named.
 pub struct Writing<'a> {
     pub input: &'a RunInput,
@@ -162,6 +166,11 @@ impl RunCommand<'_> {
             if kept.iter().any(|dir| path == *dir || path.starts_with(&format!("{dir}/"))) || is_throwaway(&path) {
                 continue;
             }
+            // Pinned now, before the delegate runs: the status read after it uses this record, not the checkout's `.git`.
+            self.runtime
+                .git
+                .seal(&path)
+                .map_err(|message| GatewayError::new("worktree-failed", format!("{repo}: cannot record the git directory of {path}: {message}")))?;
             let before = self
                 .runtime
                 .git
@@ -278,6 +287,13 @@ impl RunCommand<'_> {
                 report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: Some(Vec::new()), worktree_error: None },
             };
         };
+        if staged.reason.as_deref() == Some(WORKTREE_GIT_TAMPERED) {
+            // The check would run in a worktree whose git is not the gateway's: it is not started.
+            return FinishedWrite {
+                reason: staged.reason,
+                report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: staged.files, worktree_error: staged.error },
+            };
+        }
         let Some(check) = self.run_check(run, write) else {
             return FinishedWrite {
                 reason: Some("grant-expired".to_string()),
@@ -316,6 +332,11 @@ impl RunCommand<'_> {
     /// leaves the worktree staged but unlisted, which the result says with `null` rather than an empty list that
     /// would read as a delegate that changed nothing.
     fn stage(&self, work_dir: &str, base: &str) -> Staged {
+        // The delegate may have rewritten the worktree's `.git`: git is not run in a worktree whose pointer or git
+        // directory is no longer what the gateway recorded, and nothing in it is staged.
+        if let Err(message) = self.runtime.git.verify_worktree(work_dir) {
+            return Staged { files: Some(Vec::new()), reason: Some(WORKTREE_GIT_TAMPERED.to_string()), error: Some(message) };
+        }
         if let Err(message) = self.runtime.git.stage_all(work_dir) {
             return Staged { files: Some(Vec::new()), reason: Some("stage-failed".to_string()), error: Some(message) };
         }

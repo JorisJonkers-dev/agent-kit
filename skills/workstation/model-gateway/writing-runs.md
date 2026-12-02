@@ -60,10 +60,50 @@ leaves its worktree unstaged and kept, runs no check and has no `check` in its
 result. If the gateway itself fails after the delegate ran (git cannot stage the
 worktree, git cannot list what it staged, or the check's output cannot be
 written), the run is `failed` with `reason: "stage-failed"`,
-`"stage-list-failed"` or `"check-output-failed"`, the worktree and branch in
+`"stage-list-failed"`, `"check-output-failed"` or `"worktree-git-tampered"`, the worktree and branch in
 the result and git's or the file system's message in `worktree_error`. A run
 whose staged files git could not list says so with `staged_files: null` rather
 than an empty list, which would read as a delegate that changed nothing.
+
+**What the gateway trusts, and what it does not.** A delegate can write files
+in its worktree, and that includes the worktree's `.git` pointer file and any
+`.gitattributes` or nested `.git` directory. The gateway never lets git find a
+worktree it made through that pointer. When it creates the worktree it records
+the per-worktree git directory (`<common>/worktrees/<name>`), the common
+directory, the text of `.git` and the files beside the git directory that name
+another directory (`commondir`, `gitdir`, `config.worktree`). After the delegate
+ends and before anything is staged it checks all of them; if any differs the run
+is `failed` with `reason: "worktree-git-tampered"` (never retried or climbed),
+nothing is staged, the check is not started, git is not run in the worktree at
+all, and the worktree and branch are kept for inspection. Do not run `git` in
+such a worktree yourself: delete it with `worktrees clean`, which removes it
+without running anything in it.
+
+Every git call the gateway makes passes `--git-dir`, `--work-tree` and
+`GIT_COMMON_DIR` explicitly from that record, drops every `GIT_*` variable of
+its caller, and sets `core.fsmonitor=false`, `core.hooksPath=/dev/null`,
+`core.pager=cat`, `core.sshCommand=`, `core.askPass=`, `core.editor=true`,
+`diff.external=`, `credential.helper=` and `protocol.allow=never` at command
+level (`GIT_CONFIG_COUNT`, outranking every config file), plus
+`diff.ignoreSubmodules=dirty`, so git never starts a submodule's own git. In
+the worktree it also passes `--attr-source=<empty tree>`, so no `.gitattributes`
+in the worktree (or in a subfolder) can select a clean, smudge, textconv or
+diff driver. A nested `.git` directory is therefore only data: `git add -A`
+stages it as an embedded repository and starts nothing. This needs git 2.40 or
+later (`--attr-source`); an older git fails the call, which fails the run.
+
+The gateway does trust the owner's own config files (repository, global,
+system): a delegate's sandbox does not reach them, and ignoring them would
+change what a run stages (`core.excludesFile`, `core.autocrlf`). A filter or
+textconv driver they define is never selected by anything in the worktree.
+The cost: `.gitattributes` in the worktree is not applied when the gateway
+stages, so a text normalisation it asks for (`eol`, `text=auto`) is not
+applied to the staged files, and a repository that relies on Git LFS's
+attribute-driven clean filter would have its large files staged as they are.
+What stays outside this: the caller's `check` is the caller's own shell
+command and runs wherever it is told to, and a delegate that can write the
+repository's own `.git/config` or `hooks` (no gateway sandbox grants that) is
+outside the model.
 
 Every writing worktree is entered in `kept-worktrees.json` in the gateway's
 state directory (`$XDG_STATE_HOME/agent-kit/model-gateway/`, else

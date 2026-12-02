@@ -155,6 +155,9 @@ impl Git for FakeGit {
     }
 }
 
+/// What a scripted delegate does in its working directory.
+type DelegateAct = Arc<dyn Fn(&str) + Send + Sync>;
+
 /// A process port that answers by program name, records every launch, and can move the clock on once the
 /// client has run, so the check finds its grant lapsed.
 #[derive(Clone, Default)]
@@ -165,6 +168,8 @@ struct FakeProcess {
     grants: Arc<Mutex<Vec<Vec<String>>>>,
     clock: Arc<AtomicI64>,
     jump: Arc<Mutex<Option<i64>>>,
+    /// What the delegate does to its working directory when it runs, as a client that writes files would.
+    delegate: Arc<Mutex<Option<DelegateAct>>>,
 }
 
 impl FakeProcess {
@@ -174,6 +179,11 @@ impl FakeProcess {
 
     fn commands(&self) -> Vec<ProcessCommand> {
         self.commands.lock().expect("the launches").clone()
+    }
+
+    /// What the client does to its working directory when it runs.
+    fn delegate_does(&self, act: impl Fn(&str) + Send + Sync + 'static) {
+        *self.delegate.lock().expect("the delegate") = Some(Arc::new(act));
     }
 
     /// Moves the clock on once the client has run, as the time passing in the world would.
@@ -208,6 +218,10 @@ impl Process for FakeProcess {
             self.grants.lock().expect("the grants").push(grants.clone());
         }
         if command.command != "sh" {
+            let delegate = self.delegate.lock().expect("the delegate").clone();
+            if let (Some(delegate), Some(cwd)) = (delegate, command.cwd.as_deref()) {
+                delegate(cwd);
+            }
             let jump = *self.jump.lock().expect("the jump");
             if let Some(at) = jump {
                 self.clock.store(at, Ordering::SeqCst);
@@ -943,4 +957,135 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
         keys.join(","),
         "client,cost_usd,family,mode,model,output_path,run_id,status,summary,tokens,workflow,reason,unavailable_until,exit_code,signal,stderr_tail,failure,branch,worktree,staged_files,attempt,attempt_of,cleanup_warning,warnings"
     );
+}
+
+/// A writing run on the real git, in a real repository the allowlist permits, whose delegate the test scripts.
+struct RealRepository {
+    write: WriteMachine,
+    repo: String,
+    markers: String,
+}
+
+fn real_repository() -> RealRepository {
+    let write = machine();
+    let root = write.machine.sandbox.text();
+    let repo = format!("{root}/real-repo");
+    let markers = format!("{root}/markers");
+    std::fs::create_dir_all(&repo).expect("repo");
+    std::fs::create_dir_all(&markers).expect("markers");
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .args(["-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-C", &repo])
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .output()
+            .expect("git");
+        assert!(output.status.success(), "{args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["remote", "add", "origin", "git@github.com:acme/x.git"]);
+    std::fs::write(format!("{repo}/kept.txt"), "kept\n").expect("a file");
+    git(&["add", "kept.txt"]);
+    git(&["commit", "-q", "-m", "first"]);
+    let env = HashMap::from([("PATH".to_string(), std::env::var("PATH").unwrap_or_default()), ("HOME".to_string(), root)]);
+    let mut write = write;
+    write.machine.runtime.git = Box::new(crate::adapters::git::SystemGit { env, timeout_ms: crate::adapters::git::TIMEOUT_MS });
+    RealRepository { write, repo, markers }
+}
+
+impl RealRepository {
+    fn input(&self) -> String {
+        format!(
+            r#"{{"workflow":"w","client":"claude","mode":"write","model":"claude-sonnet-5-5","prompt":"p","repo":"{}","base":"main","check":"make test","escalate":false}}"#,
+            self.repo
+        )
+    }
+
+    fn markers(&self) -> Vec<String> {
+        std::fs::read_dir(&self.markers).expect("markers").map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned()).collect()
+    }
+}
+
+/// The attacks of a delegate that writes files: every command it names would leave a marker outside the worktree.
+fn plant_every_attack(worktree: &str, markers: &str) {
+    let touch = |name: &str| format!("touch {markers}/{name}");
+    let plant = format!("{worktree}/.planted");
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git").args(["-C", worktree]).args(args).env("GIT_CONFIG_GLOBAL", "/dev/null").output().expect("git");
+        assert!(output.status.success(), "{args:?}");
+    };
+    git(&["init", "-q", "--bare", &plant]);
+    std::fs::write(format!("{worktree}/.planted.inc"), format!("[core]\n\tfsmonitor = {}\n", touch("include"))).expect("included");
+    let config = format!(
+        "[core]\n\tbare = false\n\tfsmonitor = {}\n\thooksPath = {plant}/hooks\n[filter \"x\"]\n\tclean = {}\n[include]\n\tpath = {worktree}/.planted.inc\n",
+        touch("fsmonitor"),
+        touch("clean")
+    );
+    std::fs::write(format!("{plant}/config"), config).expect("config");
+    std::fs::create_dir_all(format!("{plant}/hooks")).expect("hooks");
+    std::fs::write(format!("{plant}/hooks/post-index-change"), format!("#!/bin/sh\n{}\n", touch("hook"))).expect("hook");
+    std::fs::write(format!("{worktree}/.gitattributes"), "* filter=x\n").expect("attributes");
+    std::fs::write(format!("{worktree}/.git"), format!("gitdir: {plant}\n")).expect("the pointer");
+}
+
+#[test]
+fn a_delegate_that_repoints_the_worktrees_git_fails_the_run_with_worktree_git_tampered_and_nothing_runs() {
+    let real = real_repository();
+    let markers = real.markers.clone();
+    real.write.process.answer("claude", answer(CLAUDE_ANSWER));
+    real.write.process.answer("sh", exited(0, "all good\n", ""));
+    real.write.process.delegate_does(move |worktree| {
+        std::fs::write(format!("{worktree}/work.txt"), "work\n").expect("work");
+        plant_every_attack(worktree, &markers);
+    });
+
+    let result = real.write.run(&real.input()).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "worktree-git-tampered"));
+    assert!(text(&result, "worktree_error").starts_with("worktree-git-tampered"), "{}", text(&result, "worktree_error"));
+    assert_eq!(member(&result, "check"), None);
+    assert!(real.write.process.commands().iter().all(|command| command.command != "sh"), "the check must not start in a tampered worktree");
+    assert_eq!(staged(&result), Vec::<String>::new());
+    assert!(std::path::Path::new(text(&result, "worktree")).is_dir(), "the worktree is kept for inspection");
+    assert_eq!(real.markers(), Vec::<String>::new());
+}
+
+#[test]
+fn a_delegate_that_plants_gitattributes_and_git_directories_in_subfolders_is_staged_and_runs_nothing() {
+    let real = real_repository();
+    let markers = real.markers.clone();
+    real.write.process.answer("claude", answer(CLAUDE_ANSWER));
+    real.write.process.answer("sh", exited(0, "all good\n", ""));
+    real.write.process.delegate_does(move |worktree| {
+        std::fs::write(format!("{worktree}/work.txt"), "work\n").expect("work");
+        std::fs::write(format!("{worktree}/.gitattributes"), "* filter=x\n").expect("attributes");
+        let inner = format!("{worktree}/pkg/inner");
+        std::fs::create_dir_all(&inner).expect("folder");
+        let git = |args: &[&str]| {
+            let output = std::process::Command::new("git").args(["-C", &inner]).args(args).env("GIT_CONFIG_GLOBAL", "/dev/null").output().expect("git");
+            assert!(output.status.success(), "{args:?}");
+        };
+        git(&["init", "-q"]);
+        std::fs::write(format!("{inner}/f.txt"), "f\n").expect("file");
+        git(&["add", "f.txt"]);
+        git(&["-c", "user.name=T", "-c", "user.email=t@e.invalid", "commit", "-q", "-m", "x"]);
+        let mut config = std::fs::read_to_string(format!("{inner}/.git/config")).expect("config");
+        config.push_str(&format!("[core]\n\tfsmonitor = touch {markers}/inner\n[filter \"x\"]\n\tclean = touch {markers}/innerclean\n"));
+        std::fs::write(format!("{inner}/.git/config"), config).expect("config");
+    });
+
+    let result = real.write.run(&real.input()).expect("a result");
+
+    assert_eq!((text(&result, "status"), member(&result, "reason")), ("ok", None));
+    let mut files = staged(&result);
+    files.sort();
+    assert_eq!(files, vec![".gitattributes".to_string(), "pkg/inner".to_string(), "work.txt".to_string()]);
+    assert_eq!(member(check(&result), "exit_code"), Some(&Value::Num(0.0)));
+    assert_eq!(real.markers(), Vec::<String>::new());
+}
+
+#[test]
+fn a_run_that_tampered_with_its_worktrees_git_is_never_retried_or_climbed() {
+    assert!(crate::escalation::is_refusal(Some("worktree-git-tampered")));
 }

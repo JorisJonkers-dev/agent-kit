@@ -229,6 +229,16 @@ pub trait Git: Send + Sync {
     fn staged_files(&self, path: &str, base: Option<&str>) -> Result<Vec<String>, String>;
     /// Every worktree of `repo`, without the blocks git marks `prunable`: a worktree whose directory is gone.
     fn list_worktrees(&self, repo: &str) -> Result<Vec<String>, String>;
+    /// Pins `path`'s git directory, common directory and `.git` as they are now, so that every later call in it
+    /// uses them and never the `.git` pointer a delegate could rewrite. A git that cannot pin leaves it unpinned.
+    fn seal(&self, _path: &str) -> Result<(), String> {
+        Ok(())
+    }
+    /// `Err` (starting `worktree-git-tampered`) when a worktree pinned by `seal`, or made by `create_worktree` or
+    /// `add_worktree`, no longer has the `.git` and git directory that were recorded. It runs no git.
+    fn verify_worktree(&self, _path: &str) -> Result<(), String> {
+        Ok(())
+    }
     /// `git status --porcelain`, as git printed it.
     fn status(&self, path: &str) -> Result<String, String>;
     /// `git --exec-path`: where the `git` on `PATH` keeps its programs, which tells its install. A git that cannot
