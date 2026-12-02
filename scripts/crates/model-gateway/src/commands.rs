@@ -116,7 +116,13 @@ fn workflow_end(input: &Object, runtime: &Runtime) -> Result<Value, GatewayError
     let name = read_workflow_input(input)?;
     let now = runtime.clock.now_ms();
     let workflow = Workflows { runtime }.update(|current| workflows::end(current, &name, now))?;
-    Ok(ok_object("workflow", workflows::view(&workflow, now)))
+    // What a gateway that died left of the workflow's repair runs' sessions is not needed any more.
+    let (_, warnings) = crate::worktrees::discard_kept_homes(runtime, &crate::worktrees::Selection::Workflow(name));
+    let mut result = ok_object("workflow", workflows::view(&workflow, now));
+    if let (false, Value::Obj(members)) = (warnings.is_empty(), &mut result) {
+        members.set("warnings", Value::Arr(warnings.iter().map(|warning| Value::str(warning)).collect()));
+    }
+    Ok(result)
 }
 
 /// Lists every workflow this machine has started, with the 24-hour end worked out from the clock.

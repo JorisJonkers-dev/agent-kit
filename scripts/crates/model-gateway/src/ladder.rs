@@ -387,7 +387,7 @@ impl RunCommand<'_> {
         }
         // The steps: the sessions of their rounds are kept in one directory until the last of them ends.
         let files = self.runtime.files.as_ref();
-        let kept_home = files.temp_dir(&crate::run_command::temp_root(&self.runtime.env), "model-gateway-ladder-").map_err(GatewayError::from_fs)?;
+        let kept_home = files.temp_dir(&crate::run_command::temp_root(&self.runtime.env), &crate::kept_home::ladder_prefix(&input.workflow)).map_err(GatewayError::from_fs)?;
         let write = writing(&input).expect("a ladder runs a writing run");
         let (mut shared, mut spent, mut tokens, mut last_run): (Option<SharedWork>, f64, RunTokens, Option<crate::run_command::RunResult>) = (None, 0.0, crate::run::NO_TOKENS, None);
         let mut ended = None::<&str>;

@@ -13,11 +13,14 @@ use std::sync::{Arc, Mutex};
 /// A git that answers for no repository, fails the paths and branches it is told to, and notes every call.
 struct RecordingGit {
     calls: Arc<Mutex<Vec<String>>>,
+    /// The common directory every repository has.
+    common: String,
 }
 
 impl Git for RecordingGit {
     fn common_dir(&self, _path: &str) -> Result<String, String> {
-        unreachable!("the test asks for no common directory")
+        // Asked only for the run directories of the sessions kept between rounds.
+        Ok(self.common.clone())
     }
 
     fn add_worktree(&self, _repo: &str, _path: &str) -> Result<(), String> {
@@ -82,7 +85,7 @@ fn runtime(sandbox: &Sandbox, calls: &Arc<Mutex<Vec<String>>>) -> Runtime {
         files: Box::new(SystemFiles { cwd: root }),
         lock: LockTimings::default(),
         process: Box::new(crate::adapters::process::SystemProcess { env: env.clone() }),
-        git: Box::new(RecordingGit { calls: Arc::clone(calls) }),
+        git: Box::new(RecordingGit { calls: Arc::clone(calls), common: format!("{}/common", sandbox.text()) }),
         env,
         defaults: crate::SHIPPED_DEFAULTS.to_string(),
         defaults_path: "defaults.json".to_string(),
@@ -290,4 +293,74 @@ fn a_kept_file_that_cannot_be_written_is_an_error_after_the_worktrees_were_remov
     assert_eq!(object.get("message").and_then(Value::as_str), Some("ENOSPC: no space left on device, write"));
     assert_eq!(*calls.lock().expect("the calls"), vec!["remove /r /p".to_string(), "branch /r b".to_string()]);
     assert!(kept_file(&sandbox).contains("\"run_id\":\"a\""), "the file is as it was");
+}
+
+fn plant_kept_home(sandbox: &Sandbox, run_id: &str) -> String {
+    let dir = format!("{}/common/model-gateway/runs/{run_id}/kept-home/sessions", sandbox.text());
+    std::fs::create_dir_all(&dir).expect("kept home");
+    std::fs::write(format!("{dir}/s1.jsonl"), "round 1").expect("a session");
+    format!("{}/common/model-gateway/runs/{run_id}/kept-home", sandbox.text())
+}
+
+/// A ladder's own directory, as a gateway that died would leave it in the temporary directory.
+fn plant_ladder_home(sandbox: &Sandbox, workflow: &str, suffix: &str) -> String {
+    let dir = format!("{}/tmp/{}{suffix}", sandbox.text(), crate::kept_home::ladder_prefix(workflow));
+    std::fs::create_dir_all(format!("{dir}/sessions")).expect("ladder home");
+    dir
+}
+
+fn with_tmp(sandbox: &Sandbox, runtime: &mut Runtime) {
+    std::fs::create_dir_all(format!("{}/tmp", sandbox.text())).expect("tmp");
+    runtime.env.insert("TMPDIR".to_string(), format!("{}/tmp", sandbox.text()));
+}
+
+#[test]
+fn clean_removes_the_kept_homes_a_dead_gateway_left_for_the_workflows_runs() {
+    let sandbox = Sandbox::new();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    write_kept(
+        &sandbox,
+        r#"{"version":1,"worktrees":[{"run_id":"a","workflow":"w","repo":"/r","path":"/a","branch":"ba"},{"run_id":"b","workflow":"other","repo":"/r","path":"/b","branch":"bb"}]}"#,
+    );
+    let mut runtime = runtime(&sandbox, &calls);
+    with_tmp(&sandbox, &mut runtime);
+    let (mine, theirs) = (plant_kept_home(&sandbox, "a"), plant_kept_home(&sandbox, "b"));
+    let ladder = plant_ladder_home(&sandbox, "w", "abc123");
+    let other_ladder = plant_ladder_home(&sandbox, "other", "abc123");
+    // `w-x` has `w` as a prefix: its ladder is not `w`'s.
+    let longer = plant_ladder_home(&sandbox, "w-x", "abc123");
+
+    let result = clean(&runtime, r#"{"workflow":"w"}"#);
+
+    assert!(!std::path::Path::new(&mine).exists() && !std::path::Path::new(&ladder).exists());
+    assert!(std::path::Path::new(&theirs).exists() && std::path::Path::new(&other_ladder).exists() && std::path::Path::new(&longer).exists());
+    let removed = match result.as_object().and_then(|object| object.get("kept_homes_removed")) {
+        Some(Value::Arr(items)) => items.len(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(removed, 2);
+    // `all` takes the rest.
+    clean(&runtime, r#"{"all":true}"#);
+    assert!(!std::path::Path::new(&theirs).exists() && !std::path::Path::new(&other_ladder).exists() && !std::path::Path::new(&longer).exists());
+}
+
+#[test]
+fn workflow_end_removes_the_kept_homes_of_the_workflows_runs() {
+    let sandbox = Sandbox::new();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    write_kept(&sandbox, r#"{"version":1,"worktrees":[{"run_id":"a","workflow":"w","repo":"/r","path":"/a","branch":"ba"}]}"#);
+    let mut runtime = runtime(&sandbox, &calls);
+    with_tmp(&sandbox, &mut runtime);
+    let home = plant_kept_home(&sandbox, "a");
+    let ladder = plant_ladder_home(&sandbox, "w", "zzz999");
+    let argv: Vec<String> = ["workflow", "start", "--json", r#"{"name":"w"}"#].iter().map(|word| word.to_string()).collect();
+    run_cli(&argv, &runtime);
+
+    let argv: Vec<String> = ["workflow", "end", "--json", r#"{"name":"w"}"#].iter().map(|word| word.to_string()).collect();
+    let result = run_cli(&argv, &runtime);
+
+    assert!(result.stdout.contains(r#""status": "ok""#) || result.stdout.contains(r#""status":"ok""#), "{}", result.stdout);
+    assert!(!std::path::Path::new(&home).exists() && !std::path::Path::new(&ladder).exists());
+    // The worktree itself is still kept for `worktrees clean`.
+    assert!(kept_file(&sandbox).contains(r#""run_id":"a""#));
 }

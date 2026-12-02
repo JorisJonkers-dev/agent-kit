@@ -49,9 +49,35 @@ fn js_string(value: Option<&Value>) -> String {
     }
 }
 
-/// Removes the chosen worktrees and their branches, and forgets the ones that were removed.
+/// Removes the kept-home directories (the sessions kept between rounds) that a gateway which died left for the chosen
+/// workflow's runs, or for every run: the `kept-home` of each kept worktree's run directory, and the ladders' own
+/// directories. They are not needed once the workflow has ended. Returns the directories removed and a warning
+/// for each that stayed.
+pub fn discard_kept_homes(runtime: &Runtime, selection: &Selection) -> (Vec<String>, Vec<String>) {
+    let mut run_dirs = Vec::new();
+    let store = KeptStore { runtime };
+    for entry in store.list().unwrap_or_default() {
+        let wanted = match selection {
+            Selection::All => true,
+            Selection::Workflow(name) => text(&entry, "workflow") == Some(name.as_str()),
+        };
+        let (Some(repo), Some(run_id)) = (text(&entry, "repo"), text(&entry, "run_id")) else { continue };
+        if let (true, Ok(common)) = (wanted, runtime.git.common_dir(repo)) {
+            run_dirs.push(crate::text::join(&[&common, "model-gateway", "runs", run_id]));
+        }
+    }
+    let workflow = match selection {
+        Selection::All => None,
+        Selection::Workflow(name) => Some(name.as_str()),
+    };
+    crate::kept_home::discard_left(runtime.files.as_ref(), &crate::run_command::temp_root(&runtime.env), workflow, &run_dirs)
+}
+
+/// Removes the chosen worktrees and their branches, and forgets the ones that were removed. The kept homes of
+/// their runs go too, whether or not a worktree could be removed.
 pub fn clean(input: &Object, runtime: &Runtime) -> Result<Value, GatewayError> {
     let selection = read_selection(input)?;
+    let (homes_removed, homes_warnings) = discard_kept_homes(runtime, &selection);
     let store = KeptStore { runtime };
     let chosen: Vec<Value> = store
         .list()?
@@ -92,6 +118,12 @@ pub fn clean(input: &Object, runtime: &Runtime) -> Result<Value, GatewayError> {
     object.set("branch_kept", Value::Arr(branch_kept));
     object.set("failed", Value::Arr(failed));
     object.set("removed", Value::Arr(removed));
+    if !homes_removed.is_empty() {
+        object.set("kept_homes_removed", Value::Arr(homes_removed.iter().map(|dir| Value::str(dir)).collect()));
+    }
+    if !homes_warnings.is_empty() {
+        object.set("warnings", Value::Arr(homes_warnings.iter().map(|warning| Value::str(warning)).collect()));
+    }
     object.set("status", Value::str("ok"));
     Ok(Value::Obj(object))
 }
