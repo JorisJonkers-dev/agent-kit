@@ -581,3 +581,19 @@ fn a_new_launch_counts_its_silence_from_its_start() {
     let beat = lines.iter().find(|line| member(line, "type").as_str() == Some("heartbeat")).expect("a heartbeat");
     assert_eq!(data(beat, "last_output_age_s"), &Value::Num(0.0));
 }
+
+#[test]
+fn a_file_system_that_holds_no_append_handle_gets_the_log_and_both_outputs_by_path() {
+    let sandbox = Sandbox::new();
+    std::fs::create_dir(sandbox.path.join("r1")).expect("run dir");
+    let files = super::write_run::RefusingFiles { inner: SystemFiles { cwd: sandbox.text() }, refuse: "never".to_string(), elsewhere: None };
+    let clock = FixedClock(0);
+    let events = RunEvents::start(&files, &clock, &format!("{}/r1", sandbox.text()), identity(), &start());
+    events.output(Stream::Stdout, b"{\"type\":\"text\"}\n");
+    events.output(Stream::Stderr, b"a line\n");
+    events.finish(Value::Null);
+    drop(events);
+    assert_eq!(types(&lines(&sandbox, "r1")), ["run.started", "message", "diagnostic", "run.finished"]);
+    assert_eq!(std::fs::read_to_string(sandbox.path.join("r1/output.json")).expect("output"), "{\"type\":\"text\"}\n");
+    assert_eq!(std::fs::read_to_string(sandbox.path.join("r1/stderr.txt")).expect("stderr"), "a line\n");
+}

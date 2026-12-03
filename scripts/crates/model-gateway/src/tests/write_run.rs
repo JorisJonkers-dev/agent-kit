@@ -55,6 +55,8 @@ struct GitState {
     codex_link: Option<String>,
     /// Whether `delegate-brief.md` is made unreadable.
     delegate_unreadable: bool,
+    /// Whether `delegate-brief.md` is a named pipe, which is no regular file.
+    delegate_fifo: bool,
     /// The staged diff the fake git prints.
     diff: Option<Result<String, String>>,
     stage: Option<Result<(), String>>,
@@ -149,6 +151,11 @@ impl Git for FakeGit {
                 use std::os::unix::fs::PermissionsExt;
                 std::fs::set_permissions(format!("{path}/delegate-brief.md"), std::fs::Permissions::from_mode(0o000)).expect("an unreadable brief");
             }
+        }
+        if state.delegate_fifo {
+            let name = std::ffi::CString::new(format!("{path}/delegate-brief.md")).expect("a name");
+            // SAFETY: a NUL-terminated name and a plain mode.
+            assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0, "a named pipe");
         }
         if let Some(target) = &state.codex_link {
             std::os::unix::fs::symlink(target, format!("{path}/codex-brief.md")).expect("a codex brief that is a link");
@@ -367,9 +374,11 @@ impl Process for FakeProcess {
 }
 
 /// The real files, with one path's write refused: the only way to make the gateway's own write fail.
-struct RefusingFiles {
-    inner: SystemFiles,
-    refuse: String,
+pub(super) struct RefusingFiles {
+    pub(super) inner: SystemFiles,
+    pub(super) refuse: String,
+    /// Where a path's real path is said to be, whatever it is: a file swapped for a link after it was looked at.
+    pub(super) elsewhere: Option<String>,
 }
 
 impl Files for RefusingFiles {
@@ -414,6 +423,18 @@ impl Files for RefusingFiles {
     }
     fn remove(&self, path: &str) -> Result<(), FsError> {
         self.inner.remove(path)
+    }
+    fn kind(&self, path: &str) -> Result<crate::ports::FileKind, FsError> {
+        self.inner.kind(path)
+    }
+    fn canonical(&self, path: &str) -> Result<String, FsError> {
+        match (&self.elsewhere, path.ends_with("delegate-brief.md")) {
+            (Some(real), true) => Ok(real.clone()),
+            _ => self.inner.canonical(path),
+        }
+    }
+    fn read_prefix(&self, path: &str, max_bytes: u64) -> Result<(String, bool), FsError> {
+        self.inner.read_prefix(path, max_bytes)
     }
 }
 
@@ -1137,7 +1158,7 @@ fn a_check_whose_output_cannot_be_kept_still_reports_its_exit_code() {
     write.process.answer("claude", answer(CLAUDE_ANSWER));
     write.process.answer("sh", exited(0, "fine\n", ""));
     let root = write.machine.sandbox.text();
-    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output.txt".to_string() });
+    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output.txt".to_string(), elsewhere: None });
 
     let result = write.run(&claude_write("")).expect("a result");
 
@@ -1154,7 +1175,7 @@ fn a_staged_check_whose_run_output_cannot_be_kept_still_reports_its_stages() {
     write.process.answer_check("cargo check", exited(0, "compiled\n", ""));
     write.process.answer_check("cargo test", exited(0, "tests pass\n", ""));
     let root = write.machine.sandbox.text();
-    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output.txt".to_string() });
+    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output.txt".to_string(), elsewhere: None });
 
     let result = write.run(&staged_write()).expect("a result");
 
@@ -1809,7 +1830,7 @@ fn a_staged_check_of_a_repairing_run_keeps_each_rounds_stage_files_and_says_when
     write.process.answer_check("cargo check", exited(0, "compiled\n", ""));
     write.process.answer_check("cargo test", exited(0, "tests pass\n", ""));
     let root = write.machine.sandbox.text();
-    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output-r0.txt".to_string() });
+    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output-r0.txt".to_string(), elsewhere: None });
 
     let input = claude_write(r#","check":[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}],"repair":{"max_rounds":1}"#).replace(r#""check":"make test","#, "");
     let result = write.run(&input).expect("a result");
@@ -2095,7 +2116,7 @@ fn a_step_that_may_not_run_is_passed_over_and_a_price_that_is_spent_ends_the_lad
 fn a_step_the_gateway_cannot_run_is_listed_failed_with_its_message_and_a_ladder_that_ran_none_says_so() {
     let mut write = machine();
     let root = write.machine.sandbox.text();
-    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "input.json".to_string() });
+    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "input.json".to_string(), elsewhere: None });
     let result = write.run(&laddered(CLAUDE_STEPS, "")).expect("a result");
     assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "no-step-ran"));
     assert_eq!(statuses(&result), ["failed", "failed", "failed"]);
@@ -2284,6 +2305,29 @@ fn a_brief_that_is_a_link_to_a_file_inside_the_worktree_is_refused_too() {
     });
     assert!(!write.prompt(&result).contains(BRIEF_OPEN));
     assert!(text(&result, "brief_error").contains("symbolic link"));
+}
+
+#[test]
+fn a_brief_that_is_no_regular_file_is_not_opened_and_the_result_says_why() {
+    let (write, result) = claude_with_brief(|state| state.delegate_fifo = true);
+    assert!(!write.prompt(&result).contains(BRIEF_OPEN));
+    let error = text(&result, "brief_error");
+    assert!(error.contains("delegate-brief.md") && error.contains("not a regular file"), "{error}");
+}
+
+#[test]
+fn a_brief_that_turns_out_to_resolve_outside_the_worktree_is_not_read() {
+    let mut write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    write.git.set(|state| state.delegate_brief = Some("SECRET".to_string()));
+    let root = write.machine.sandbox.text();
+    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "never".to_string(), elsewhere: Some("/outside/delegate-brief.md".to_string()) });
+    let result = write.run(&inner_write_plain("claude", "claude-sonnet-5-5")).expect("a result");
+    assert!(!write.prompt(&result).contains("SECRET"));
+    let error = text(&result, "brief_error");
+    assert!(error.contains("resolves to /outside/delegate-brief.md, outside the worktree"), "{error}");
 }
 
 #[test]

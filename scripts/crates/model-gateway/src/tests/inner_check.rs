@@ -724,3 +724,95 @@ fn the_shim_names_each_request_with_a_random_id_and_an_answer_file_is_made_new()
     assert_eq!(answer.0, "real");
     assert_eq!(std::fs::read_to_string(&target).expect("the target"), "untouched");
 }
+
+#[test]
+fn a_request_with_a_name_that_is_no_id_is_removed_and_not_answered() {
+    let files = SystemFiles { cwd: "/".to_string() };
+    let run_dir = temp();
+    let process = Answers::new(done("", "", 0, false));
+    let bridge = bridge(&files, &process, &run_dir);
+    bridge.prepare().expect("the shim");
+    let dir = format!("{run_dir}/inner-check");
+    std::fs::write(format!("{dir}/req-has.a.dot"), "").expect("a request");
+    let (_, report) = bridge.serving(|| {
+        for _ in 0..400 {
+            if !std::path::Path::new(&format!("{dir}/req-has.a.dot")).exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    });
+    assert_eq!(report.runs, 0);
+    assert!(process.asked.lock().expect("the asks").is_empty());
+    assert!(!std::path::Path::new(&format!("{dir}/req-has.a.dot")).exists(), "the request is removed");
+    assert!(!std::fs::read_dir(&dir).expect("the directory").any(|entry| entry.expect("an entry").file_name().to_string_lossy().starts_with("res-")));
+}
+
+#[test]
+fn requests_past_the_refusals_are_removed_and_not_answered_at_all() {
+    let files = SystemFiles { cwd: "/".to_string() };
+    let run_dir = temp();
+    let process = Answers::new(done("ok", "", 0, false));
+    let bridge = bridge(&files, &process, &run_dir);
+    bridge.prepare().expect("the shim");
+    let dir = format!("{run_dir}/inner-check");
+    let total = MAX_CHECKS + 50 + 3;
+    let count = |name: &dyn Fn(u32) -> String| (0..total).filter(|n| std::path::Path::new(&name(*n)).exists()).count() as u32;
+    // The answer files go when the run ends, so they are counted while it runs.
+    let (answered, _) = bridge.serving(|| {
+        for n in 0..total {
+            std::fs::write(format!("{dir}/req-{n:04}"), "").expect("a request");
+        }
+        for _ in 0..400 {
+            if count(&|n| format!("{dir}/req-{n:04}")) == 0 && count(&|n| format!("{dir}/res-{n:04}.code")) == MAX_CHECKS + 50 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        (count(&|n| format!("{dir}/req-{n:04}")), count(&|n| format!("{dir}/res-{n:04}.code")))
+    });
+    assert_eq!(answered, (0, MAX_CHECKS + 50), "every request is taken, and the three past the refusals get no answer");
+}
+
+#[test]
+fn an_exit_code_that_cannot_be_written_is_the_last_the_delegate_could_be_told_and_it_gets_none() {
+    let files = NoAnswers { inner: SystemFiles { cwd: "/".to_string() }, fail: ".code" };
+    let run_dir = temp();
+    let process = Answers::new(done("out", "", 0, false));
+    let bridge = bridge(&files, &process, &run_dir);
+    bridge.prepare().expect("the shim");
+    let dir = format!("{run_dir}/inner-check");
+    let (_, report) = bridge.serving(|| {
+        std::fs::write(format!("{dir}/req-w"), "").expect("a request");
+        // The output is written first, and the exit code that then cannot be written is the last thing the run does.
+        for _ in 0..400 {
+            if std::path::Path::new(&format!("{dir}/res-w.out")).exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    });
+    assert_eq!(report.last_exit_code, Some(CANNOT_ANSWER_EXIT));
+    assert!(!std::path::Path::new(&format!("{dir}/res-w.code")).exists());
+}
+
+#[test]
+fn a_channel_directory_that_is_a_link_is_refused_when_the_run_starts() {
+    let files = SystemFiles { cwd: "/".to_string() };
+    let run_dir = temp();
+    let elsewhere = temp();
+    std::os::unix::fs::symlink(&elsewhere, format!("{run_dir}/inner-check")).expect("a planted link");
+    let process = Answers::new(done("", "", 0, false));
+    assert!(bridge(&files, &process, &run_dir).prepare().is_err());
+}
+
+#[test]
+fn a_bridge_that_was_never_prepared_answers_nothing() {
+    let files = SystemFiles { cwd: "/".to_string() };
+    let process = Answers::new(done("", "", 0, false));
+    let (value, report) = bridge(&files, &process, "/never/prepared").serving(|| 7);
+    assert_eq!((value, report.runs, report.last_exit_code), (7, 0, None));
+}

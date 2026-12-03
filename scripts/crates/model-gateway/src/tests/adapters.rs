@@ -1224,3 +1224,48 @@ fn git_prints_the_staged_change_against_a_base_and_says_why_it_cannot() {
     let error = repositories.staged_diff(&text(&repo), "no-such-ref").expect_err("no such base");
     assert!(error.contains("no-such-ref"), "{error}");
 }
+
+#[test]
+fn a_path_that_is_no_file_directory_or_link_is_other_and_one_that_cannot_be_looked_at_says_why() {
+    use crate::ports::FileKind;
+    let dir = scratch_dir("kind");
+    let files = SystemFiles { cwd: "/".to_string() };
+    let pipe = std::ffi::CString::new(dir.join("pipe").to_string_lossy().as_bytes()).expect("a name");
+    // SAFETY: a NUL-terminated name and a plain mode.
+    assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
+    assert_eq!(files.kind(&dir.join("pipe").to_string_lossy()), Ok(FileKind::Other));
+    // A name no file system takes is neither missing nor a kind: the failure is named.
+    let long = dir.join("n".repeat(300));
+    let error = files.kind(&long.to_string_lossy()).expect_err("a name too long to look at");
+    assert!(error.message.contains("lstat"), "{}", error.message);
+    std::fs::remove_dir_all(&dir).expect("clean up");
+}
+
+#[test]
+fn a_directory_handle_on_something_that_cannot_be_listed_names_nothing() {
+    use crate::ports::Directory;
+    let dir = scratch_dir("notadir");
+    let file = std::fs::File::create(dir.join("plain")).expect("a file");
+    let handle = crate::adapters::fs::NoFollowDir { fd: std::os::fd::OwnedFd::from(file), path: "plain".to_string(), identity: (0, 0) };
+    assert!(handle.names().is_empty());
+    std::fs::remove_dir_all(&dir).expect("clean up");
+}
+
+#[test]
+fn an_answer_that_cannot_be_made_or_put_in_place_leaves_nothing_behind_and_says_why() {
+    let dir = scratch_dir("answers");
+    let held = dir.join("channel");
+    std::fs::create_dir_all(&held).expect("the channel");
+    let files = SystemFiles { cwd: "/".to_string() };
+    let handle = files.open_dir(&held.to_string_lossy()).expect("open");
+    // The name is a directory, so the finished file cannot take its place; the temporary file is removed again.
+    std::fs::create_dir(held.join("res-a.out")).expect("a directory in the way");
+    let error = handle.write_atomic("res-a.out", "x").expect_err("cannot rename over a directory");
+    assert!(error.message.contains("rename"), "{}", error.message);
+    assert_eq!(handle.names(), ["res-a.out"], "no temporary file is left");
+    // The directory is gone: the temporary file cannot be made at all.
+    std::fs::remove_dir_all(&held).expect("remove the channel");
+    let error = handle.write_atomic("res-b.out", "x").expect_err("nowhere to write");
+    assert!(error.message.contains("open"), "{}", error.message);
+    std::fs::remove_dir_all(&dir).expect("clean up");
+}

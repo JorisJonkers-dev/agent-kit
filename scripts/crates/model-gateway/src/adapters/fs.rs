@@ -315,10 +315,10 @@ impl Appender for AppendFile {
 /// A directory held by a descriptor, opened without following a link at its name. Every call is an `*at` call on
 /// that descriptor, so a delegate that swaps the directory for a link (or moves it away) cannot move the gateway's
 /// reads, removals and writes anywhere else.
-struct NoFollowDir {
-    fd: std::os::fd::OwnedFd,
-    path: String,
-    identity: (u64, u64),
+pub(crate) struct NoFollowDir {
+    pub(crate) fd: std::os::fd::OwnedFd,
+    pub(crate) path: String,
+    pub(crate) identity: (u64, u64),
 }
 
 impl NoFollowDir {
