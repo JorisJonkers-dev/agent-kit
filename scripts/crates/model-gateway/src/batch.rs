@@ -113,6 +113,15 @@ fn read_delegation(raw: &Value, index: usize, workflow: &str) -> Result<BatchDel
             "delegation {id} names {forbidden}: the workflow is the batch's, and a delegation inside a batch cannot be a batch"
         )));
     }
+    // A ladder moves one delegation across clients and models, but a batch takes its reservations, its per-client
+    // slots and its ledger tag for the one client model a delegation names, before anything runs; a ladder run
+    // inside it would spend on models the batch never reserved or counted. So it is refused, not run.
+    if matches!(object.get("escalate"), Some(Value::Obj(_))) {
+        return Err(GatewayError::new(
+            "ladder-in-batch",
+            format!("delegation {id}: escalate as an object (the escalation ladder) is not allowed inside a batch: the batch reserves the price and a client slot of the one model each delegation names, and a ladder would spend on others; run the ladder with `run`, or give the delegation its own client and model and escalate true or false"),
+        ));
+    }
     let depends_on = read_depends_on(object.get("depends_on")).map_err(|error| named(&id, error))?;
     let mut input = Object::new();
     for (key, value) in object.entries() {

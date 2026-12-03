@@ -116,7 +116,13 @@ fn workflow_end(input: &Object, runtime: &Runtime) -> Result<Value, GatewayError
     let name = read_workflow_input(input)?;
     let now = runtime.clock.now_ms();
     let workflow = Workflows { runtime }.update(|current| workflows::end(current, &name, now))?;
-    Ok(ok_object("workflow", workflows::view(&workflow, now)))
+    // What a gateway that died left of the workflow's repair runs' sessions is not needed any more.
+    let (_, warnings) = crate::worktrees::discard_kept_homes(runtime, &crate::worktrees::Selection::Workflow(name));
+    let mut result = ok_object("workflow", workflows::view(&workflow, now));
+    if let (false, Value::Obj(members)) = (warnings.is_empty(), &mut result) {
+        members.set("warnings", Value::Arr(warnings.iter().map(|warning| Value::str(warning)).collect()));
+    }
+    Ok(result)
 }
 
 /// Lists every workflow this machine has started, with the 24-hour end worked out from the clock.
@@ -171,9 +177,15 @@ pub fn gather(input: &Object, runtime: &Runtime, free_only: bool, read_catalogue
     let repo = read_repo(input)?;
     let config = load_config(runtime)?;
     let mut installed = BTreeSet::new();
+    let mut why_not: BTreeMap<String, String> = BTreeMap::new();
     for (id, client) in &config.clients {
-        if runtime.process.resolve(&client.binary).is_some() {
-            installed.insert(id.clone());
+        match crate::claude_accounts::unavailable_reason(runtime.process.as_ref(), runtime.files.as_ref(), &runtime.env, runtime.clock.now_ms(), id, &client.binary) {
+            None => {
+                installed.insert(id.clone());
+            }
+            Some(reason) => {
+                why_not.insert(id.clone(), reason);
+            }
         }
     }
     // The installed clients that list their own models, each with the listing the gateway has a source for.
@@ -189,7 +201,14 @@ pub fn gather(input: &Object, runtime: &Runtime, free_only: bool, read_catalogue
     let provider_refused: BTreeSet<String> = refusals.iter().filter(|refusal| refusal.provider_refused).map(|refusal| models::model_key(&refusal.client, &refusal.model)).collect();
     let judges = config.clients.iter().any(|(id, client)| installed.contains(id) && client.litellm_route.is_some());
     let reading = if judges || read_catalogue { crate::litellm_catalogue::read_catalogue(runtime) } else { Default::default() };
-    let judged = crate::litellm_catalogue::judge_listing(&config, models::list_models(&config, &installed, &listings, &unavailable), reading.catalogue.as_ref());
+    let mut listed = models::list_models(&config, &installed, &listings, &unavailable);
+    // A client that is on PATH but cannot start (the personal login has expired) says so, not "not installed".
+    for missing in &mut listed.missing {
+        if let Some(reason) = why_not.get(&missing.client) {
+            missing.reason = reason.clone();
+        }
+    }
+    let judged = crate::litellm_catalogue::judge_listing(&config, listed, reading.catalogue.as_ref());
     let mut listing = sources::hold_to_free(sources::mark_free(&config, reading.catalogue.as_ref(), judged));
     let before_free_only: BTreeSet<String> = listing.models.iter().map(|model| models::model_key(&model.client, &model.model)).collect();
     if free_only {

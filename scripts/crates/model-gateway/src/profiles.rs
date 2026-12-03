@@ -219,7 +219,7 @@ pub fn unenforceable(profile: &str, client: &str, tools: &ToolScope) -> Option<S
     if restricted.is_empty() {
         return None;
     }
-    if CONFINED_CLIENTS.contains(&client) {
+    if CONFINED_CLIENTS.contains(&crate::run::harness_of(client)) {
         let granted: Vec<&str> = TOOL_KINDS.into_iter().filter(|kind| matches!(tools.of(kind), ToolList::Only(items) if !items.is_empty())).collect();
         if granted.is_empty() {
             return None;

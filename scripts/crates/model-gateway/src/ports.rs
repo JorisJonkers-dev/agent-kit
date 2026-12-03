@@ -49,6 +49,20 @@ pub trait Files: Send + Sync {
     fn copy_tree(&self, _from: &str, _to: &str) -> Result<(), FsError> {
         Err(FsError { code: "ENOSYS".into(), message: "ENOSYS: this file system cannot copy".into() })
     }
+    /// Copies a file or folder like `copy_tree`, but never follows a symlink: a symlink anywhere in `from` is
+    /// skipped (copied as nothing), and the copy is refused when `from` is not inside `from_root` or `to` is not
+    /// inside `to_root` once their symlinks are resolved. For state a client wrote, which may hold a link planted
+    /// to read or overwrite a file elsewhere. A file system that cannot confine
+    /// a copy says so: kept state is never copied by the symlink-following `copy_tree`.
+    fn copy_tree_confined(&self, _from: &str, _from_root: &str, _to: &str, _to_root: &str) -> Result<(), FsError> {
+        Err(FsError { code: "ENOSYS".into(), message: "ENOSYS: this file system cannot copy without following links".into() })
+    }
+    /// The path with `.`, `..`, repeated and trailing slashes resolved and every symlink followed; `None` when it
+    /// cannot be resolved (it is not there, or is a relative path no working directory is known for). A file system
+    /// with no links resolves an absolute path by its text.
+    fn canonical(&self, path: &str) -> Option<String> {
+        lexical_absolute(path)
+    }
     /// The names in a directory, sorted; a file system that cannot list says so.
     fn list_dir(&self, _path: &str) -> Result<Vec<String>, FsError> {
         Err(FsError { code: "ENOSYS".into(), message: "ENOSYS: this file system cannot list".into() })
@@ -61,6 +75,25 @@ pub trait Files: Send + Sync {
     fn size(&self, _path: &str) -> Option<u64> {
         None
     }
+}
+
+/// An absolute path with `.`, `..` and repeated or trailing slashes resolved by its text alone; `None` for a path that
+/// is not absolute or climbs above the root.
+pub fn lexical_absolute(path: &str) -> Option<String> {
+    if !path.starts_with('/') {
+        return None;
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            name => parts.push(name),
+        }
+    }
+    Some(format!("/{}", parts.join("/")))
 }
 
 /// What `stamp` reports of a file, followed through every symlink.

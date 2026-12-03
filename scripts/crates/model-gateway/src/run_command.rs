@@ -1073,40 +1073,67 @@ impl RunCommand<'_> {
         let (mut cost_usd, mut tokens, mut answer) = (0.0, NO_TOKENS, None::<String>);
         let mut transient_repairs = 0u32;
         let mut round = 0usize;
-        let mut pending_fallback: Option<String> = None;
+        // What went wrong in a round that resumed the session: the new-session prompt that takes its place if the
+        // client refuses the session is made then, from the worktree as it is then.
+        let mut pending_problem: Option<String> = None;
+        // The session id a client refused: it is never offered again, so a later round goes straight to a new session.
+        let mut refused_session: Option<String> = None;
+        // One budget in all for the rounds of this attempt (a ladder step has its own): no round or check outlives it.
+        let budget_end_ms = repair.map(|_| self.runtime.clock.now_ms() + (settings.repair.total_budget_s * 1000.0) as i64);
+        let hold = |round: usize, cost_usd: f64| RunInput {
+            max_price_usd: input.max_price_usd.filter(|_| round > 0 || cost_usd > 0.0).map(|max| (max - cost_usd).max(0.0)).or(input.max_price_usd),
+            time_limit_s: budget_end_ms.map_or(input.time_limit_s, |end| input.time_limit_s.min(((end - self.runtime.clock.now_ms()) as f64 / 1000.0).max(1.0))),
+            ..input.clone()
+        };
+        // What the launches of earlier rounds warned of (an unremovable run home, say): the result carries it.
         let mut warnings: Vec<String> = Vec::new();
         loop {
-            // A later round is held to what is left of the price the run was given.
-            let held;
-            let round_input = match input.max_price_usd {
-                Some(max) if round > 0 => {
-                    held = RunInput { max_price_usd: Some((max - cost_usd).max(0.0)), ..input.clone() };
-                    &held
-                }
-                _ => input,
-            };
+            // A later round is held to what is left of the price the run was given, and every round to what is
+            // left of the attempt's total time.
+            let held = hold(round, cost_usd);
+            let round_input = &held;
             let mut refused = None;
+            let (mut refused_cost, mut stop_after_refusal) = (0.0, None::<&'static str>);
             let mut played = self.launch_round(run, round_input, task, &prompt_path, &prompt, (resume.as_deref(), kept.as_deref()))?;
             if via == crate::repair::Via::Resumed && played.output.answer.is_none() && played.delegate_reason.is_some() && crate::repair::session_missing(&played.launched.0.stderr) {
                 // The client does not have the session: the round goes on as a new session on the same worktree.
                 refused = Some(crate::run_failure::tail(played.launched.0.stderr.trim(), 300));
                 via = crate::repair::Via::NewSession;
                 self.archive_round(run, round, &played, true)?;
+                // The refused launch was a launch: what it cost and used counts, as part of this round.
+                refused_cost = price_run(played.output.charged, played.output.tokens, run.entry.and_then(|entry| entry.prices.as_ref()));
+                cost_usd += refused_cost;
+                tokens = RunTokens { cached: tokens.cached + played.output.tokens.cached, input: tokens.input + played.output.tokens.input, output: tokens.output + played.output.tokens.output };
+                refused_session = resume.clone();
                 remember_warnings(&mut warnings, &played.warnings);
-                // A resumed round always has the prompt of a new session ready beside it.
-                prompt = wrap(&pending_fallback.take().expect("a resumed round has a fallback"), brief_text);
-                prompt_path = join(&[run.run_dir, &format!("prompt-repair-{round}-new-session.md")]);
-                played = self.launch_round(run, round_input, task, &prompt_path, &prompt, (None, kept.as_deref()))?;
+                // The refused launch used time and money: the new session is a launch like any other, so the stops
+                // that guard a next round guard it too, and it is held to what is left.
+                stop_after_refusal = self.stop_before_launch(run, input, cost_usd, budget_end_ms);
+                if stop_after_refusal.is_none() {
+                    // A resumed round always has what went wrong beside it: the prompt of the new session is made from it.
+                    let problem = pending_problem.take().expect("a resumed round has the problem its new session is told");
+                    let (fresh, warning) = self.new_session_prompt(run, write.as_ref().expect("a repair loop runs only for a writing run"), task.task, &problem);
+                    warnings.extend(warning);
+                    prompt = wrap(&fresh, brief_text);
+                    prompt_path = join(&[run.run_dir, &format!("prompt-repair-{round}-new-session.md")]);
+                    let held = hold(round, cost_usd);
+                    played = self.launch_round(run, &held, task, &prompt_path, &prompt, (None, kept.as_deref()))?;
+                }
             }
             remember_warnings(&mut warnings, &played.warnings);
-            let round_cost = price_run(played.output.charged, played.output.tokens, run.entry.and_then(|entry| entry.prices.as_ref()));
-            cost_usd += round_cost;
-            tokens = RunTokens { cached: tokens.cached + played.output.tokens.cached, input: tokens.input + played.output.tokens.input, output: tokens.output + played.output.tokens.output };
+            // A round stopped after its refused launch has only that launch, which is counted already.
+            let counted = stop_after_refusal.is_some();
+            let launch_cost = if counted { 0.0 } else { price_run(played.output.charged, played.output.tokens, run.entry.and_then(|entry| entry.prices.as_ref())) };
+            let round_cost = refused_cost + launch_cost;
+            cost_usd += launch_cost;
+            if !counted {
+                tokens = RunTokens { cached: tokens.cached + played.output.tokens.cached, input: tokens.input + played.output.tokens.input, output: tokens.output + played.output.tokens.output };
+            }
             if played.output.answer.is_some() {
                 answer = played.output.answer.clone();
             }
             session = played.output.session_id.clone().or(session);
-            let finished = write.as_ref().map(|write| self.finish_write(run, write, played.delegate_reason.as_deref(), repair.map(|_| round)));
+            let finished = write.as_ref().map(|write| self.finish_write(run, write, played.delegate_reason.as_deref(), repair.map(|_| round), budget_end_ms));
             let gate_reason = finished.as_ref().map_or(played.delegate_reason.clone(), |finished| finished.reason.clone());
             let check = finished.as_ref().and_then(|finished| finished.report.check.as_ref());
             if repair.is_some() {
@@ -1146,17 +1173,22 @@ impl RunCommand<'_> {
                 warnings: warnings.clone(),
                 repair: repair.map(|_| crate::repair::RepairReport { max_rounds: limit, capped, rounds: records.clone(), stopped }),
             };
+            if let Some(stop) = stop_after_refusal {
+                return Ok(done(played, finished, Some(stop)));
+            }
             if !(check_failed || dropped) {
                 return Ok(done(played, finished, None));
             }
             if round >= limit as usize {
                 return Ok(done(played, finished, Some("max-rounds")));
             }
-            if input.max_price_usd.is_some_and(|max| cost_usd >= max) {
-                return Ok(done(played, finished, Some("price-limit")));
+            if let Some(stop) = self.stop_before_launch(run, input, cost_usd, budget_end_ms) {
+                return Ok(done(played, finished, Some(stop)));
             }
-            if run.ends_at_ms.is_some_and(|ends| ends - self.runtime.clock.now_ms() <= 1000) {
-                return Ok(done(played, finished, Some("grant-expired")));
+            // The wait before a dropped run's next round is part of the total budget: one that would leave no time for
+            // that round ends the run instead of sleeping past the budget.
+            if dropped && budget_end_ms.is_some_and(|end| end - self.runtime.clock.now_ms() - settings.repair.backoff_ms(transient_repairs + 1) as i64 <= 1000) {
+                return Ok(done(played, finished, Some("time-budget")));
             }
             // The next round: what the model is told, resumed or in a new session.
             let write = write.as_ref().expect("a repair loop runs only for a writing run");
@@ -1181,21 +1213,19 @@ impl RunCommand<'_> {
             reason = if check_failed { "check-failed" } else { "transient" };
             round += 1;
             let can = client.is_some_and(crate::repair::can_resume);
-            let fallback_text = {
-                self.stage(run.work_dir, write.base);
-                let diff = self.runtime.git.staged_diff(run.work_dir, write.base).unwrap_or_else(|message| format!("(the diff could not be read: {message})"));
-                crate::repair::new_session(task.task, &diff, &problem)
-            };
-            if can && session.is_some() {
+            if can && session.is_some() && session != refused_session {
                 via = crate::repair::Via::Resumed;
                 resume = session.clone();
                 prompt = wrap(&resume_text, None);
-                pending_fallback = Some(fallback_text);
+                pending_problem = Some(problem);
             } else {
+                // Only a new session needs the diff, so it is read (and the worktree staged) only here.
+                let (fresh, warning) = self.new_session_prompt(run, write, task.task, &problem);
+                warnings.extend(warning);
                 via = crate::repair::Via::NewSession;
                 resume = None;
-                prompt = wrap(&fallback_text, brief_text);
-                pending_fallback = None;
+                prompt = wrap(&fresh, brief_text);
+                pending_problem = None;
             }
             prompt_path = join(&[run.run_dir, &format!("prompt-repair-{round}.md")]);
             run.events.record(
@@ -1204,13 +1234,39 @@ impl RunCommand<'_> {
                     ("round", Value::count(round)),
                     ("reason", Value::str(reason)),
                     ("via", Value::str(via.as_str())),
-                    ("session_id", session.as_deref().map_or(Value::Null, Value::str)),
+                    ("session_id", if via == crate::repair::Via::Resumed { session.as_deref().map_or(Value::Null, Value::str) } else { Value::Null }),
                     ("waited_s", waited_s.map_or(Value::Null, Value::Num)),
                     ("of_run_id", Value::str(run.id)),
                 ]),
             );
             self.reset_output(run)?;
         }
+    }
+
+    /// The stop that ends a repair loop before another launch: the price spent, the grant or workflow about to lapse,
+    /// or the attempt's total time used up. `None` when the launch may go ahead.
+    fn stop_before_launch(&self, run: &Delegated, input: &RunInput, cost_usd: f64, budget_end_ms: Option<i64>) -> Option<&'static str> {
+        let now = self.runtime.clock.now_ms();
+        if input.max_price_usd.is_some_and(|max| cost_usd >= max) {
+            return Some("price-limit");
+        }
+        if run.ends_at_ms.is_some_and(|ends| ends - now <= 1000) {
+            return Some("grant-expired");
+        }
+        if budget_end_ms.is_some_and(|end| end - now <= 1000) {
+            return Some("time-budget");
+        }
+        None
+    }
+
+    /// The prompt of a new session on the worktree an earlier session worked in: the task, `problem` and the diff
+    /// so far. The worktree is staged first so the diff holds the earlier session's new files; a git that cannot
+    /// stage or read the diff says so in the prompt and in a warning, never silently gives a thinner diff.
+    fn new_session_prompt(&self, run: &Delegated, write: &crate::write_run::Writing, task: &str, problem: &str) -> (String, Option<String>) {
+        let staged = self.stage(run.work_dir, write.base);
+        let diff = self.runtime.git.staged_diff(run.work_dir, write.base).unwrap_or_else(|message| format!("(the diff could not be read: {message})"));
+        let warning = staged.error.map(|error| format!("the worktree could not be fully staged for a new session ({error}); the diff it was given may be incomplete"));
+        (crate::repair::new_session(task, &diff, problem), warning)
     }
 
     /// The error lines of the output of the stage that failed (the check's output for a string check).

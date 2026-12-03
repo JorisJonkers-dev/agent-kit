@@ -84,6 +84,18 @@ keychain has no item (Linux), the gateway takes its own `CLAUDE_CODE_OAUTH_TOKEN
 `~/.claude/.credentials.json`), read outside the sandbox; a login whose `expiresAt` has passed is refused
 (`credential-expired`). A Claude launch signs in with the subscription login only: `ANTHROPIC_API_KEY` and
 `ANTHROPIC_AUTH_TOKEN` are dropped from its variables.
+**`claude-personal`** is the same harness and image as `claude`, billed to the personal account, and
+the two never mix. Its login is the personal profile's own: the keychain item Claude Code names after
+`~/.claude-personal` (`Claude Code-credentials-<first 8 hex digits of the SHA-256 of that path>`), else
+`~/.claude-personal/.credentials.json`; never the work item, `CLAUDE_CODE_OAUTH_TOKEN` or `~/.claude`. With no login
+of its own the launch is refused (`credential-missing`) and `models` lists the client as missing, since the
+client would otherwise ask the keychain itself and find the work account's. A login that has expired makes
+the client unavailable too (`models` and `usage` say so). A `CLAUDE_CONFIG_DIR` that names the
+personal directory, however it is spelled (`..`, `.`, a relative path, a symlink, a trailing slash), is never
+read for `claude` either, and one that cannot be resolved is refused (`credential-missing`) and not read. No retry, climb or swap moves a run from one account to the
+other (a run on `claude-personal` is only ever swapped among its own models, and nothing but a run that names it
+reaches it); an expired personal login is refused by name. Each is a client of its own in the ledger, the caps and
+the policy; `claude-personal` is for the personal estate, and the work profile's boundary is the `claude` client.
 Codex signs in with the copy of `auth.json` in its run home (the home is mounted written, the owner's
 file never is), reaches `chatgpt.com`, `api.openai.com` and `auth.openai.com` on 443, runs with its own sandbox off
 (`-s danger-full-access`, the microVM is the sandbox), and the tokens it refreshed go back to the owner's file

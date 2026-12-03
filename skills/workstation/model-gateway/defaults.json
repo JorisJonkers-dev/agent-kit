@@ -4,6 +4,7 @@
     "vibe":   { "binary": "vibe", "cost_class": "subsidised",       "model_source": "live", "litellm_route": "vibe"},
     "agy":    {"binary": "agy",    "cost_class": "subsidised",       "model_source": "live", "families": ["google"]},
     "claude": {"binary": "claude", "cost_class": "subsidised",       "model_source": "declared"},
+    "claude-personal": {"binary": "claude", "cost_class": "subsidised", "model_source": "declared"},
     "hermes": {"binary": "hermes", "cost_class": "metered-personal", "model_source": "config", "providers": ["litellm-vibe", "litellm-vibe-study", "litellm-opencode-go", "litellm-paid", "litellm-local"], "provider_cost_classes": {"litellm-paid": "subsidised", "litellm-vibe": "subsidised", "litellm-vibe-study": "subsidised", "litellm-opencode-go": "subsidised", "litellm-local": "subsidised"}},
     "opencode": {"binary": "opencode", "cost_class": "metered-personal", "model_source": "live", "provider_cost_classes": {"opencode-go": "subsidised", "litellm-paid": "subsidised", "litellm-opencode-go": "subsidised", "litellm-vibe": "subsidised", "litellm-vibe-study": "subsidised", "litellm-vibe-api": "metered-personal", "litellm-free": "subsidised", "litellm-local": "subsidised"}, "litellm_route": "opencode-go"},
     "codex":  {"binary": "codex",  "cost_class": "metered-employer", "model_source": "declared"}
@@ -12,6 +13,9 @@
     {"client": "claude", "model": "claude-opus-5-5",   "family": "anthropic", "tier": "frontier", "notes": "Strongest Claude; design, hard debugging, review of risky changes."},
     {"client": "claude", "model": "claude-sonnet-5-5", "family": "anthropic", "tier": "hard",     "notes": "Strong general coding and refactoring."},
     {"client": "claude", "model": "claude-haiku-5-5",  "family": "anthropic", "tier": "routine",  "notes": "Fast and cheap; mechanical edits, summaries, lookups."},
+    {"client": "claude-personal", "model": "claude-opus-5-5",   "family": "anthropic", "tier": "frontier", "notes": "Claude Opus on the personal account; same model as claude, billed to the personal login. Never reached by a climb or swap: name it."},
+    {"client": "claude-personal", "model": "claude-sonnet-5-5", "family": "anthropic", "tier": "hard",     "notes": "Claude Sonnet on the personal account."},
+    {"client": "claude-personal", "model": "claude-haiku-5-5",  "family": "anthropic", "tier": "routine",  "notes": "Claude Haiku on the personal account."},
     {"client": "codex",  "model": "gpt-5.5",           "family": "openai",    "tier": "frontier", "notes": "Strong implementation and review; metered on the nedap account, grant needed.", "prices": {"input": 1.25, "cached_input": 0.125, "output": 10}},
     {"client": "vibe",   "model": "deepseek-v4-1-flash-1017", "family": "deepseek", "tier": "routine", "notes": "Cheap and quick; good at well-specified code changes and review. A first-choice critic: it raised almost only real gaps in measured critique runs.", "prices": {"input": 0.3, "cached_input": 0.03, "output": 1.2}},
     {"client": "vibe",   "model": "glm-5-3",           "names": ["zai-glm-5-3"],          "family": "zhipu",     "tier": "hard",     "notes": "Strong code review and integration reasoning.", "prices": {"input": 1.4, "cached_input": 0.14, "output": 4.4}},
@@ -297,7 +301,7 @@
     "availability_window_minutes": 60,
     "metered_personal_caps": {"per_workflow_usd": 2, "per_day_usd": 5},
     "retry_wait": {"max_retries": 3, "max_total_wait_s": 60, "margin_s": 1},
-    "repair": {"max_rounds_cap": 5, "backoff_s": 5, "backoff_max_s": 60},
+    "repair": {"max_rounds_cap": 5, "backoff_s": 5, "backoff_max_s": 60, "total_budget_s": 3600},
     "ladder": {"steps": [
       "vibe:zai-glm-5-3-flash",
       "vibe:deepseek-v4-1-flash-1017",
