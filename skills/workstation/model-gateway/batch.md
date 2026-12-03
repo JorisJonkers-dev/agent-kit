@@ -16,8 +16,23 @@ model-gateway batch --input <plan.json>
 The input is `workflow` (the batch is one workflow) and `delegations`, a
 non-empty list. Each delegation has a unique `id` (`[A-Za-z0-9._-]{1,40}`), an
 optional `depends_on` (a list of ids), and the fields of a `run`: `client`,
-`model`, `mode`, `prompt`, and optionally `repo`, `base`, `check`, `carries`,
-`time_limit_s`, `escalate`, `max_attempts` and `effort`. A delegation names no `workflow`
+`model`, `mode`, `prompt`, and optionally `repo`, `base`, `check` (a string or a list of stages), `carries`,
+`time_limit_s`, `escalate`, `max_attempts`, `effort` and `data_scope`. `escalate` in
+a delegation is `true` or `false`; **`escalate` as an object (the escalation
+ladder) is refused with `ladder-in-batch`**, because a batch reserves the price
+and a client slot of the one model each delegation names before anything runs,
+and a ladder moves across clients and models it never reserved or counted. Run a
+ladder with `run`. A delegation may
+instead name a delegation role, as `run` does: `profile` with `harness` (`{"id":"scan",
+"profile":"research","harness":"opencode","mode":"read-only","prompt":"..."}`) in place of `client`
+and `model`, and `narrow` with a profile. The gateway resolves it exactly as `run --profile
+--harness` does (the profile's cheapest model on that harness for the delegation's `repo` and
+`data_scope`, its narrowing and writer family applied) before the plan is checked, so the
+policy and grant checks, the price estimate, the reservation against the caps and the
+per-client slot are all made on the resolved client and model, and the delegation's report names
+them. A delegation that cannot be resolved is a problem of the plan (`profile-refused`, `unknown-profile`
+or `invalid-input`, as `run` gives it), naming the delegation and listing each of the profile's
+models with why it was refused. `harness` needs `profile` and cannot be given with `client`, `model` or `tier`. A delegation with `depends_on` cannot declare `data_scope`: it is launched with the outputs of the delegations it waits for, which the caller did not vouch for. The plan's size cap is checked before any role is resolved. A delegation names no `workflow`
 of its own, and it cannot carry `delegations`: a batch never nests. A plan
 with a shape problem (a missing `id`, two delegations with one id, a bad field)
 is `invalid-input` and names the delegation.

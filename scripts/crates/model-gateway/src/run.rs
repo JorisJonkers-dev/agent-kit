@@ -28,8 +28,21 @@ impl RunMode {
     }
 }
 
-/// The clients a delegation can be handed to: Vibe, Antigravity, Claude Code, OpenCode, Hermes and Codex.
-pub const RUN_CLIENTS: [&str; 6] = ["vibe", "agy", "claude", "opencode", "hermes", "codex"];
+/// The clients a delegation can be handed to: Vibe, Antigravity, Claude Code, OpenCode, Hermes, Codex, and
+/// `claude-personal`, which is Claude Code billed to the personal account (its own login, never the work account's).
+pub const RUN_CLIENTS: [&str; 7] = ["vibe", "agy", "claude", "opencode", "hermes", "codex", "claude-personal"];
+
+/// The client id of Claude Code on the personal account: the same harness as `claude`, another account.
+pub const CLAUDE_PERSONAL: &str = "claude-personal";
+
+/// The harness a client id runs through: `claude-personal` is Claude Code like `claude`; every other id is its own.
+pub fn harness_of(client: &str) -> &str {
+    if client == CLAUDE_PERSONAL {
+        "claude"
+    } else {
+        client
+    }
+}
 
 /// The launcher a client id runs through: one of `RUN_CLIENTS`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,14 +53,30 @@ pub enum RunClient {
     Opencode,
     Hermes,
     Codex,
+    /// Claude Code on the personal account.
+    ClaudePersonal,
 }
 
 impl RunClient {
     /// Every client a run can be handed to.
-    pub const ALL: [RunClient; 6] = [RunClient::Vibe, RunClient::Agy, RunClient::Claude, RunClient::Opencode, RunClient::Hermes, RunClient::Codex];
+    pub const ALL: [RunClient; 7] = [RunClient::Vibe, RunClient::Agy, RunClient::Claude, RunClient::Opencode, RunClient::Hermes, RunClient::Codex, RunClient::ClaudePersonal];
 
     pub fn as_str(self) -> &'static str {
         RUN_CLIENTS[self as usize]
+    }
+
+    /// The client whose launcher, recipe and image this one uses: `claude-personal` runs as `claude`.
+    pub fn harness(self) -> RunClient {
+        if self == RunClient::ClaudePersonal {
+            RunClient::Claude
+        } else {
+            self
+        }
+    }
+
+    /// Whether this is Claude Code, on either account.
+    pub fn is_claude(self) -> bool {
+        self.harness() == RunClient::Claude
     }
 
     /// The launcher a client id runs through; `None` when no run can launch it.
@@ -101,6 +130,65 @@ pub struct Carries {
     pub history: bool,
 }
 
+/// A writing run's check: one command, or stages run in order that stop at the first to fail.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Check {
+    /// A command string, exactly as callers have always sent it.
+    Command(String),
+    /// Named stages, `[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}]`.
+    Stages(Vec<CheckStage>),
+}
+
+/// One stage of a staged check.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckStage {
+    pub name: String,
+    pub command: String,
+}
+
+impl Check {
+    pub fn to_json(&self) -> Value {
+        match self {
+            Check::Command(command) => Value::str(command),
+            Check::Stages(stages) => Value::Arr(stages.iter().map(|stage| json::object(vec![("command", Value::str(&stage.command)), ("name", Value::str(&stage.name))])).collect()),
+        }
+    }
+}
+
+/// What a check that is a malformed list of stages is refused with.
+const CHECK_STAGES_SHAPE: &str = "a staged check is a list of 1 to 16 {name, command} stages with distinct names (compared without regard to case) of 1 to 40 letters, digits, '-', '_' or '.'";
+
+/// The most stages one check may have, and the longest a stage's name may be (it names a file in the run directory).
+const MAX_CHECK_STAGES: usize = 16;
+const MAX_STAGE_NAME: usize = 40;
+
+/// Reads a check: a non-empty string, or a non-empty list of `{name, command}` stages.
+fn read_check(value: &Value) -> Result<Check, GatewayError> {
+    match value {
+        Value::Str(check) if !check.is_empty() => Ok(Check::Command(check.clone())),
+        Value::Arr(items) if items.is_empty() || items.len() > MAX_CHECK_STAGES => Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE)),
+        Value::Arr(items) => {
+            let mut stages: Vec<CheckStage> = Vec::new();
+            for item in items {
+                let stage = item.as_object().ok_or_else(|| GatewayError::invalid_input(CHECK_STAGES_SHAPE))?;
+                if stage.entries().into_iter().any(|(key, _)| key != "name" && key != "command") {
+                    return Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE));
+                }
+                let (Some(Value::Str(name)), Some(Value::Str(command))) = (stage.get("name"), stage.get("command")) else {
+                    return Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE));
+                };
+                let plain = !name.is_empty() && name.len() <= MAX_STAGE_NAME && name.chars().all(|letter| letter.is_ascii_alphanumeric() || matches!(letter, '-' | '_' | '.')) && !name.starts_with('.');
+                if !plain || command.is_empty() || stages.iter().any(|seen| seen.name.eq_ignore_ascii_case(name)) {
+                    return Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE));
+                }
+                stages.push(CheckStage { name: name.clone(), command: command.clone() });
+            }
+            Ok(Check::Stages(stages))
+        }
+        _ => Err(GatewayError::invalid_input("a writing run must name its check, a command that tests the change")),
+    }
+}
+
 /// One delegation: a named workflow's task handed to one client model. The
 /// input is exactly what the caller sends; everything optional has a default
 /// the run applies, never a second way to say the same thing. The numbers stay
@@ -118,8 +206,11 @@ pub struct RunInput {
     pub max_price_usd: Option<f64>,
     /// A writing run's starting point: the ref its worktree is created off.
     pub base: Option<String>,
-    /// A writing run's check: a command the gateway runs with `sh -c` in the worktree once the delegate ends.
-    pub check: Option<String>,
+    /// A writing run's check: a command, or a list of named stages, the gateway runs with `sh -c` in the
+    /// worktree once the delegate ends.
+    pub check: Option<Check>,
+    /// A writing run's repair loop: resume the session with the check's errors, and after a dropped run; off unless asked.
+    pub repair: Option<crate::repair::Repair>,
     /// A writing run's inner check: one command the delegate may run itself, through one allowlisted tool.
     pub inner_check: Option<String>,
     /// The provider a client that runs on one must use; the machine file decides which are allowed.
@@ -152,6 +243,9 @@ pub struct RunInput {
     /// against the levels the client model lists before anything starts, and passed to the client as it was
     /// asked: never rounded, mapped, dropped or changed, by a retry, a climb or a swap.
     pub effort: Option<String>,
+    /// `"public"` declares that the prompt holds only public material, which a read-only run with no repository may do
+    /// to reach the public-only (free) routes. It never overrules a repository: one that is not public refuses it.
+    pub data_scope: Option<String>,
     /// The members that sit last in the object the node runner holds, in order: an attempt on a candidate moves
     /// `provider` there, and a reservation adds `max_price_usd` there when the caller named none.
     pub tail: Vec<&'static str>,
@@ -213,6 +307,13 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
         value => Some(required_number_above_0(value, "max_price_usd")?),
     };
     let (base, check) = read_writing(raw, mode, repo.as_deref())?;
+    let repair = if mode == RunMode::Write {
+        crate::repair::read_repair(raw)?
+    } else if raw.get("repair").is_some() {
+        return Err(GatewayError::invalid_input("repair is for writing runs only"));
+    } else {
+        None
+    };
     let inner_check = read_inner_check(raw, mode)?;
     let provider = read_optional_string(raw.get("provider"), "provider")?;
     let Escalation { escalate, family_binding, max_attempts } = read_escalation(raw)?;
@@ -230,6 +331,10 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
     let free_fallback = read_flag(raw.get("free_fallback"), "free_fallback")?;
     let client_pinned = read_flag(raw.get("client_pinned"), "client_pinned")?.or_else(|| addressed.is_some().then_some(true));
     let effort = read_optional_string(raw.get("effort"), "effort")?;
+    let data_scope = crate::policy::read_data_scope(raw.get("data_scope"))?;
+    if data_scope.is_some() && mode != RunMode::ReadOnly {
+        return Err(GatewayError::invalid_input("data_scope public is for read-only runs: a run that writes names its repository"));
+    }
     Ok(RunInput {
         workflow,
         client,
@@ -242,6 +347,7 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
         max_price_usd,
         base,
         check,
+        repair,
         inner_check,
         provider,
         escalate,
@@ -254,6 +360,7 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
         free_fallback,
         client_pinned,
         effort,
+        data_scope,
         tail: Vec::new(),
     })
 }
@@ -281,7 +388,8 @@ pub fn input_json(input: &RunInput) -> Value {
             optional("family_binding", input.family_binding.map(Value::Bool)),
             optional("max_attempts", input.max_attempts.map(Value::Num)),
             optional("base", input.base.as_deref().map(Value::str)),
-            optional("check", input.check.as_deref().map(Value::str)),
+            optional("check", input.check.as_ref().map(Check::to_json)),
+            optional("repair", input.repair.as_ref().map(crate::repair::Repair::to_json)),
             optional("inner_check", input.inner_check.as_deref().map(Value::str)),
             optional("headless", input.headless.map(Value::Bool)),
             optional("profile", input.profile.as_deref().map(Value::str)),
@@ -290,6 +398,7 @@ pub fn input_json(input: &RunInput) -> Value {
             optional("free_fallback", input.free_fallback.map(Value::Bool)),
             optional("client_pinned", input.client_pinned.map(Value::Bool)),
             optional("effort", input.effort.as_deref().map(Value::str)),
+            optional("data_scope", input.data_scope.as_deref().map(Value::str)),
         ]
         .into_iter()
         .flatten(),
@@ -332,7 +441,7 @@ fn read_escalation(raw: &Object) -> Result<Escalation, GatewayError> {
 /// What a writing run adds to the input: its base and its check, and a
 /// repository to work in. A read-only run has neither, and one that names
 /// them is refused rather than having them ignored.
-fn read_writing(raw: &Object, mode: RunMode, repo: Option<&str>) -> Result<(Option<String>, Option<String>), GatewayError> {
+fn read_writing(raw: &Object, mode: RunMode, repo: Option<&str>) -> Result<(Option<String>, Option<Check>), GatewayError> {
     if mode != RunMode::Write {
         if raw.get("base").is_some() || raw.get("check").is_some() {
             return Err(GatewayError::invalid_input("base and check are for writing runs only"));
@@ -345,10 +454,10 @@ fn read_writing(raw: &Object, mode: RunMode, repo: Option<&str>) -> Result<(Opti
     let Some(Value::Str(base)) = raw.get("base").filter(|value| value.as_str() != Some("")) else {
         return Err(GatewayError::invalid_input("a writing run must name its base, a ref the worktree starts from"));
     };
-    let Some(Value::Str(check)) = raw.get("check").filter(|value| value.as_str() != Some("")) else {
+    let Some(check) = raw.get("check") else {
         return Err(GatewayError::invalid_input("a writing run must name its check, a command that tests the change"));
     };
-    Ok((Some(base.clone()), Some(check.clone())))
+    Ok((Some(base.clone()), Some(read_check(check)?)))
 }
 
 /// A writing run's inner check: a non-empty command string. A read-only run has no worktree to run it in, and one
@@ -766,6 +875,11 @@ fn refusal_of(launch: &LaunchExit, error: Option<&ClientError>) -> Option<&'stat
     if is_model_unavailable(&said) {
         return Some("model-unavailable");
     }
+    // A provider that will not serve the model until billing is set up has refused the model, not the login. A refusal
+    // that also names a limit or a reset is a quota answer, and keeps the reset it named.
+    if (crate::health::PHRASES.iter().any(|(needle, _)| contains(&said, needle)) || status == Some(402.0) || launch.exit_code == 402) && !is_rate_limited(&said) {
+        return Some("model-unavailable");
+    }
     if is_rate_limited(&said) || status == Some(429.0) || launch.exit_code == 429 {
         return Some("rate-limited");
     }
@@ -819,6 +933,15 @@ pub fn compact_timestamp(at_ms: i64) -> String {
 /// A run's id: the UTC moment it started, and a short suffix that keeps two runs of one second apart.
 pub fn run_id(at_ms: i64, suffix: &str) -> String {
     format!("{}-{suffix}", compact_timestamp(at_ms))
+}
+
+/// Whether `id` may name a run's directory: one path component of letters, digits, `.`, `_` and `-` that starts with a
+/// letter or digit (what `run_id` makes, `20260101T120000Z-0a1b2c`, and nothing that climbs out or names another path).
+pub fn is_run_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id.bytes().next().is_some_and(|byte| byte.is_ascii_alphanumeric())
+        && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        && !id.contains("..")
 }
 
 /// Whether a client model has a read-only proof that passed on this machine.

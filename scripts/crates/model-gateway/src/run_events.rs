@@ -253,6 +253,23 @@ impl<'a> RunEvents<'a> {
         }
     }
 
+    /// Readies the log for another launch of the client within the same run (a repair round): the silence is
+    /// counted from now, not from the last byte of the launch before, no process is known until the next one
+    /// starts, and a line the earlier launch was cut off in is not joined to the first line of the next. A
+    /// stderr line left unended is a diagnostic of its own; an unended stdout line is not a whole event, so it
+    /// is dropped.
+    pub fn begin_launch(&self) {
+        let mut state = self.lock();
+        self.stderr_lines(&mut state, true);
+        state.line.clear();
+        state.pid = None;
+        state.last_output = Some(Instant::now());
+        state.stall_warned = false;
+        state.cancelled_at = None;
+        state.killed = false;
+        state.stderr_lines = 0;
+    }
+
     /// A `diagnostic` line: `source` is `stderr` or `gateway`.
     pub fn diagnostic(&self, source: &str, level: &str, text: &str) {
         self.emit("diagnostic", json::object(vec![("level", Value::str(level)), ("source", Value::str(source)), ("text", Value::str(&clipped(text)))]));

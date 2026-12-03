@@ -49,6 +49,20 @@ pub trait Files: Send + Sync {
     fn copy_tree(&self, _from: &str, _to: &str) -> Result<(), FsError> {
         Err(FsError { code: "ENOSYS".into(), message: "ENOSYS: this file system cannot copy".into() })
     }
+    /// Copies a file or folder like `copy_tree`, but never follows a symlink: a symlink anywhere in `from` is
+    /// skipped (copied as nothing), and the copy is refused when `from` is not inside `from_root` or `to` is not
+    /// inside `to_root` once their symlinks are resolved. For state a client wrote, which may hold a link planted
+    /// to read or overwrite a file elsewhere. A file system that cannot confine
+    /// a copy says so: kept state is never copied by the symlink-following `copy_tree`.
+    fn copy_tree_confined(&self, _from: &str, _from_root: &str, _to: &str, _to_root: &str) -> Result<(), FsError> {
+        Err(FsError { code: "ENOSYS".into(), message: "ENOSYS: this file system cannot copy without following links".into() })
+    }
+    /// The path with `.`, `..`, repeated and trailing slashes resolved and every symlink followed; `None` when it
+    /// cannot be resolved (it is not there, or is a relative path no working directory is known for). A file system
+    /// with no links resolves an absolute path by its text.
+    fn canonical(&self, path: &str) -> Option<String> {
+        lexical_absolute(path)
+    }
     /// The names in a directory, sorted; a file system that cannot list says so.
     fn list_dir(&self, _path: &str) -> Result<Vec<String>, FsError> {
         Err(FsError { code: "ENOSYS".into(), message: "ENOSYS: this file system cannot list".into() })
@@ -61,6 +75,25 @@ pub trait Files: Send + Sync {
     fn size(&self, _path: &str) -> Option<u64> {
         None
     }
+}
+
+/// An absolute path with `.`, `..` and repeated or trailing slashes resolved by its text alone; `None` for a path that
+/// is not absolute or climbs above the root.
+pub fn lexical_absolute(path: &str) -> Option<String> {
+    if !path.starts_with('/') {
+        return None;
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            name => parts.push(name),
+        }
+    }
+    Some(format!("/{}", parts.join("/")))
 }
 
 /// What `stamp` reports of a file, followed through every symlink.
@@ -224,17 +257,35 @@ pub trait Git: Send + Sync {
     fn common_dir(&self, path: &str) -> Result<String, String>;
     /// A detached worktree of the repository's HEAD at `path`, which may be an empty directory already.
     fn add_worktree(&self, repo: &str, path: &str) -> Result<(), String>;
-    /// The git directory of `path`'s worktree as an absolute path, which sits outside the worktree itself.
+    /// The git directory of `path`'s worktree as its own `.git` names it, an absolute path outside the worktree. It is
+    /// the one a delegate's sandbox is given; the gateway's own git never runs against it.
     fn git_dir(&self, path: &str) -> Result<String, String>;
-    /// A worktree of `repo` at `path`, on a branch of its own named `branch`, created off `base`.
+    /// A worktree of `repo` at `path`, on a branch of its own named `branch`, created off `base`, which is resolved
+    /// to a commit once, before the delegate runs.
     fn create_worktree(&self, repo: &str, path: &str, branch: &str, base: &str) -> Result<(), String>;
     /// `git add -A`: everything in the worktree, staged.
     fn stage_all(&self, path: &str) -> Result<(), String>;
-    /// The files staged in `path`, against `base` when one is named, so a change committed on the worktree's
-    /// branch is listed too.
+    /// The files staged in `path`, against the commit the run's base named when the worktree was made (a worktree
+    /// the gateway did not make takes `base` as it is given), and the files its branch committed since.
     fn staged_files(&self, path: &str, base: Option<&str>) -> Result<Vec<String>, String>;
+    /// The staged change in `path` as a diff against `base`, as git prints it; a git that cannot print one says so.
+    fn staged_diff(&self, _path: &str, _base: &str) -> Result<String, String> {
+        Err("this git cannot print a diff".to_string())
+    }
     /// Every worktree of `repo`, without the blocks git marks `prunable`: a worktree whose directory is gone.
     fn list_worktrees(&self, repo: &str) -> Result<Vec<String>, String>;
+    /// Records a checkout of `repo` the gateway only watches, as the repository's own registry of worktrees has
+    /// it, before a delegate runs; a `.git` that disagrees with the registry is refused. Every later `status` of
+    /// it runs against that record. The default does nothing, for the test doubles.
+    fn seal(&self, _repo: &str, _path: &str) -> Result<(), String> {
+        Ok(())
+    }
+    /// `Err` (starting `worktree-git-tampered`) when a worktree made by `create_worktree` or `add_worktree`, or
+    /// sealed by `seal`, no longer is what was recorded, and `Err` (`worktree-git-unrecorded`) for a path with no
+    /// record. It runs no git. The default passes, for the test doubles; the real git overrides it.
+    fn verify_worktree(&self, _path: &str) -> Result<(), String> {
+        Ok(())
+    }
     /// `git status --porcelain`, as git printed it.
     fn status(&self, path: &str) -> Result<String, String>;
     /// `git --exec-path`: where the `git` on `PATH` keeps its programs, which tells its install. A git that cannot

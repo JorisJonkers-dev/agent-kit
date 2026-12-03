@@ -25,6 +25,10 @@ struct Memory {
     files: HashMap<String, String>,
     exists_fails: Vec<String>,
     read_fails: Vec<String>,
+    write_fails: Vec<String>,
+    /// Paths whose first private write is garbled, and paths whose rewrite fails.
+    garbled: Vec<String>,
+    rewrite_fails: Vec<String>,
     /// What a launch wrote privately (its run home), and what it removed.
     written: Mutex<BTreeMap<String, String>>,
     removed: Mutex<Vec<String>>,
@@ -43,6 +47,21 @@ impl Memory {
 
     fn unreadable(mut self, path: &str) -> Memory {
         self.read_fails.push(path.to_string());
+        self
+    }
+
+    fn unwritable(mut self, path: &str) -> Memory {
+        self.write_fails.push(path.to_string());
+        self
+    }
+
+    fn garbled(mut self, path: &str) -> Memory {
+        self.garbled.push(path.to_string());
+        self
+    }
+
+    fn unrewritable(mut self, path: &str) -> Memory {
+        self.rewrite_fails.push(path.to_string());
         self
     }
 }
@@ -111,7 +130,15 @@ impl Files for Memory {
     }
 
     fn write_private(&self, path: &str, content: &str) -> Result<(), FsError> {
-        self.written.lock().expect("written").insert(path.to_string(), content.to_string());
+        if self.write_fails.iter().any(|failing| failing == path) {
+            return Err(denied(path));
+        }
+        let mut written = self.written.lock().expect("written");
+        if self.rewrite_fails.iter().any(|failing| failing == path) && written.contains_key(path) {
+            return Err(denied(path));
+        }
+        let content = if self.garbled.iter().any(|garbled| garbled == path) && !written.contains_key(path) { "{not json" } else { content };
+        written.insert(path.to_string(), content.to_string());
         Ok(())
     }
 
@@ -559,6 +586,8 @@ fn checks_every_extra_name_against_the_client() {
         sandbox: Some(SandboxProfile::ReadOnly),
         schema: Some("s".to_string()),
         tools: Some(Vec::new()),
+        resume: None,
+        keep_home: None,
         inner_check: None,
     };
     // Each client's first refusal is the first extra it cannot apply, in the order the names are listed.
@@ -1011,6 +1040,48 @@ fn vibe_cannot_reach_a_server_by_url_but_opencode_takes_an_attached_server() {
     crate::client_run::require_supported_extras(RunClient::Opencode, &attached).expect("OpenCode declares attached servers in its run home");
 }
 
+#[test]
+fn a_repair_round_continues_the_session_of_a_client_that_can_resume_and_no_other() {
+    let extras = crate::launchers::LaunchExtras { resume: Some("S-1".to_string()), ..crate::launchers::LaunchExtras::default() };
+    let write = LaunchRequest { mode: Some(crate::run::RunMode::Write), ..launch_request("m") };
+    let args = |client: RunClient, extras: Option<&crate::launchers::LaunchExtras>| (crate::launchers::launcher(client).command)("bin", &write, &paths(), "p", extras).args;
+    // Claude Code: `--resume <id>`; the prompt stays on stdin.
+    let claude = args(RunClient::Claude, Some(&extras));
+    let at = claude.iter().position(|arg| arg == "--resume").expect("--resume");
+    assert_eq!(claude[at + 1], "S-1");
+    // OpenCode: `--session <id>` before the message.
+    let opencode = args(RunClient::Opencode, Some(&extras));
+    let at = opencode.iter().position(|arg| arg == "--session").expect("--session");
+    assert_eq!((opencode[at + 1].as_str(), opencode.last().map(String::as_str)), ("S-1", Some("p")));
+    // Codex: `exec resume <id>`, which takes no `-s` or `-C`: the sandbox is configuration and the prompt is stdin.
+    let codex = args(RunClient::Codex, Some(&extras));
+    assert_eq!(&codex[..3], ["exec", "resume", "S-1"]);
+    assert!(codex.contains(&"sandbox_mode=\"workspace-write\"".to_string()) && !codex.contains(&"-s".to_string()) && !codex.contains(&"-C".to_string()), "{codex:?}");
+    assert_eq!(codex.last().map(String::as_str), Some("-"));
+    // A launch that is not a resume is what it always was; a client that cannot resume ignores the session.
+    for client in [RunClient::Claude, RunClient::Opencode, RunClient::Codex] {
+        let plain = args(client, None);
+        assert!(!plain.iter().any(|arg| arg == "--resume" || arg == "--session" || arg == "resume"), "{plain:?}");
+    }
+    for client in [RunClient::Vibe, RunClient::Agy, RunClient::Hermes] {
+        assert_eq!(args(client, Some(&extras)), args(client, None), "{}", client.as_str());
+    }
+}
+
+#[test]
+fn a_resumed_codex_round_in_a_worktree_with_a_git_directory_outside_it_may_write_there() {
+    let extras = crate::launchers::LaunchExtras { resume: Some("S-1".to_string()), ..crate::launchers::LaunchExtras::default() };
+    let write = LaunchRequest { mode: Some(crate::run::RunMode::Write), ..launch_request("m") };
+    let paths = LaunchPaths { git_writable: Some(vec!["/repo/.git/worktrees/w".to_string()]), ..paths() };
+    let codex = (crate::launchers::launcher(RunClient::Codex).command)("bin", &write, &paths, "p", Some(&extras)).args;
+    assert!(codex.contains(&r#"sandbox_workspace_write.writable_roots=["/repo/.git/worktrees/w"]"#.to_string()), "{codex:?}");
+    assert!(!codex.contains(&"--add-dir".to_string()), "{codex:?}");
+    // A read-only round has nothing to write, so it is given no roots.
+    let read = LaunchRequest { mode: Some(crate::run::RunMode::ReadOnly), ..launch_request("m") };
+    let codex = (crate::launchers::launcher(RunClient::Codex).command)("bin", &read, &paths, "p", Some(&extras)).args;
+    assert!(codex.contains(&"sandbox_mode=\"read-only\"".to_string()) && !codex.iter().any(|arg| arg.contains("writable_roots")), "{codex:?}");
+}
+
 const CHECK: &str = "sh /run/inner-check/inner-check.sh";
 
 fn with_inner_check(mut request: ClientRunRequest) -> ClientRunRequest {
@@ -1047,6 +1118,16 @@ fn a_vibe_writing_run_with_an_inner_check_runs_through_an_agent_of_its_own_home_
 }
 
 #[test]
+fn a_vibe_agent_that_cannot_be_written_fails_the_launch_before_anything_runs() {
+    let process = Fake::answering("");
+    let files = Memory::default().unwritable("/run/export.client-home/vibe/agents/delegate-write-check.toml");
+    let error = gateway(launch(&files, &process, &with_inner_check(vibe(RunExtras::default()))).expect_err("refused"));
+    assert_eq!(error.code, "unconfined");
+    assert!(error.message.contains("cannot write the inner check's agent"), "{}", error.message);
+    assert_eq!(process.count(), 0);
+}
+
+#[test]
 fn an_opencode_writing_run_with_an_inner_check_gets_one_allowed_command_in_its_config_and_no_server() {
     let process = Fake::answering("");
     let files = opencode_home();
@@ -1055,6 +1136,20 @@ fn an_opencode_writing_run_with_an_inner_check_gets_one_allowed_command_in_its_c
     let config = written.get("/run/export.client-home/opencode.json").expect("the config");
     assert!(config.contains(CHECK) && config.contains("\"bash\": true"), "{config}");
     assert!(!config.contains("\"mcp\""), "{config}");
+}
+
+#[test]
+fn an_opencode_config_that_does_not_parse_or_cannot_be_rewritten_fails_the_launch_before_anything_runs() {
+    let process = Fake::answering("");
+    let asked = with_inner_check(request(RunClient::Opencode, "opencode", "litellm-opencode-go/glm-5.3", RunExtras::default()));
+    let garbled = opencode_home().garbled("/run/export.client-home/opencode.json");
+    let error = gateway(launch(&garbled, &process, &asked).expect_err("refused"));
+    assert_eq!(error.code, "unconfined");
+    assert!(error.message.contains("does not parse"), "{}", error.message);
+    let locked = opencode_home().unrewritable("/run/export.client-home/opencode.json");
+    let error = gateway(launch(&locked, &process, &asked).expect_err("refused"));
+    assert!(error.message.contains("cannot write /run/export.client-home/opencode.json"), "{}", error.message);
+    assert_eq!(process.count(), 0);
 }
 
 #[test]

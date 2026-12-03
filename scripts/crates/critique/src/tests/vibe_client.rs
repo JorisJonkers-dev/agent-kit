@@ -733,7 +733,7 @@ fn a_gateway_client_the_gateway_does_not_run_is_refused() {
         asked(&runtime, &question(), &config),
         Err(CritiqueError::new(
             "not-supported-yet",
-            "only vibe, agy, claude, opencode, hermes, codex can run a delegation, not gemini"
+            "only vibe, agy, claude, opencode, hermes, codex, claude-personal can run a delegation, not gemini"
         ))
     );
     assert!(process.commands().is_empty());

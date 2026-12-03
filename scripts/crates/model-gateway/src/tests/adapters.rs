@@ -709,6 +709,8 @@ fn git_stages_everything_and_lists_what_it_staged_against_a_base() {
     std::fs::create_dir_all(repo.join("b")).expect("a folder");
     std::fs::write(repo.join("b/c.txt"), "two").expect("a file");
 
+    assert!(repositories.stage_all(&text(&repo)).expect_err("a checkout nobody recorded").contains("recorded no git directory"));
+    assert_eq!(repositories.seal(&text(&repo), &text(&repo)), Ok(()));
     assert_eq!(repositories.stage_all(&text(&repo)), Ok(()));
     let mut against_base = repositories.staged_files(&text(&repo), Some("main")).expect("listed");
     against_base.sort();
@@ -747,6 +749,8 @@ fn git_reads_the_status_of_a_worktree_as_git_prints_it() {
     let repo = repository_with_a_commit(&sandbox);
     let repositories = SystemGit { env: env_with_path(&real_path()), timeout_ms: TIMEOUT_MS };
 
+    assert!(repositories.status(&text(&repo)).expect_err("a checkout nobody recorded").contains("recorded no git directory"));
+    assert_eq!(repositories.seal(&text(&repo), &text(&repo)), Ok(()));
     assert_eq!(repositories.status(&text(&repo)), Ok(String::new()));
     std::fs::write(repo.join("new.txt"), "x").expect("a file");
     assert_eq!(repositories.status(&text(&repo)), Ok("?? new.txt\n".to_string()));
@@ -787,8 +791,15 @@ fn git_reads_the_staged_names_it_is_given_and_drops_the_empty_ones() {
     let bin = sandbox.path.join("bin");
     std::fs::create_dir_all(&bin).expect("bin folder");
     let _guard = serialised();
-    script(&bin, "git", "#!/bin/sh\nprintf 'a.txt\\0\\0b/c.txt\\0'\n");
+    std::fs::create_dir_all(sandbox.path.join(".git")).expect("a checkout");
+    let common = canonical(&sandbox.path.join(".git"));
+    script(
+        &bin,
+        "git",
+        &format!("#!/bin/sh\ncase \"$*\" in *--version*) echo 'git version 2.50.0';; *--git-common-dir*) echo '{common}';; *hash-object*) echo 4b825dc642cb6eb9a060e54bf8d69288fbee4904;; *) printf 'a.txt\\0\\0b/c.txt\\0';; esac\n"),
+    );
     let repositories = SystemGit { env: env_with_path(&text(&bin)), timeout_ms: TIMEOUT_MS };
+    assert_eq!(repositories.seal(&sandbox.text(), &sandbox.text()), Ok(()));
 
     assert_eq!(repositories.staged_files(&sandbox.text(), Some("main")), Ok(vec!["a.txt".to_string(), "b/c.txt".to_string()]));
 }
@@ -817,10 +828,11 @@ fn git_repeats_its_own_words_for_the_worktree_and_staging_commands() {
 
     assert_eq!(repositories.git_dir(&path), Err("fatal: boom".to_string()));
     assert_eq!(repositories.create_worktree(&path, "w", "b", "main"), Err("fatal: boom".to_string()));
-    assert_eq!(repositories.stage_all(&path), Err("fatal: boom".to_string()));
-    assert_eq!(repositories.staged_files(&path, None), Err("fatal: boom".to_string()));
+    assert_eq!(repositories.seal(&path, &path), Err("fatal: boom".to_string()));
+    assert!(repositories.stage_all(&path).expect_err("not recorded").contains("recorded no git directory"));
+    assert!(repositories.staged_files(&path, None).expect_err("not recorded").contains("recorded no git directory"));
     assert_eq!(repositories.list_worktrees(&path), Err("fatal: boom".to_string()));
-    assert_eq!(repositories.status(&path), Err("fatal: boom".to_string()));
+    assert!(repositories.status(&path).expect_err("not recorded").contains("recorded no git directory"));
 }
 
 #[test]
@@ -832,10 +844,10 @@ fn git_worktree_and_staging_commands_say_when_git_cannot_run() {
 
     assert_eq!(repositories.git_dir(&path), Err("cannot run git: spawn git ENOENT".to_string()));
     assert_eq!(repositories.create_worktree(&path, "w", "b", "main"), Err("cannot run git: spawn git ENOENT".to_string()));
-    assert_eq!(repositories.stage_all(&path), Err("cannot run git: spawn git ENOENT".to_string()));
-    assert_eq!(repositories.staged_files(&path, Some("main")), Err("cannot run git: spawn git ENOENT".to_string()));
+    assert_eq!(repositories.seal(&path, &path), Err("cannot run git: spawn git ENOENT".to_string()));
+    assert!(repositories.stage_all(&path).expect_err("not recorded").contains("recorded no git directory"));
     assert_eq!(repositories.list_worktrees(&path), Err("cannot run git: spawn git ENOENT".to_string()));
-    assert_eq!(repositories.status(&path), Err("cannot run git: spawn git ENOENT".to_string()));
+    assert!(repositories.status(&path).expect_err("not recorded").contains("recorded no git directory"));
 }
 
 #[test]
@@ -1053,7 +1065,7 @@ fn clearing_stale_worktree_entries_reports_what_git_could_not_do() {
             timeout_ms: TIMEOUT_MS,
         }
     };
-    let no_listing = with("a", "#!/bin/sh\necho \"fatal: $*\" >&2\nexit 128\n");
+    let no_listing = with("a", "#!/bin/sh\ncase \"$*\" in *--version*) echo 'git version 2.50.0'; exit 0;; esac\necho \"fatal: $*\" >&2\nexit 128\n");
     assert_eq!(
         no_listing.add_worktree(&text(&repo), &target),
         Err(format!(
@@ -1062,7 +1074,7 @@ fn clearing_stale_worktree_entries_reports_what_git_could_not_do() {
         ))
     );
 
-    let no_unlock = with("b", "#!/bin/sh\ncase \"$*\" in *list*) printf 'worktree /nowhere/stale\\nlocked initializing\\n';; *) echo \"fatal: $*\" >&2; exit 128;; esac\n");
+    let no_unlock = with("b", "#!/bin/sh\ncase \"$*\" in *--version*) echo 'git version 2.50.0'; exit 0;; esac\ncase \"$*\" in *list*) printf 'worktree /nowhere/stale\\nlocked initializing\\n';; *) echo \"fatal: $*\" >&2; exit 128;; esac\n");
     assert_eq!(
         no_unlock.create_worktree(&text(&repo), &target, "b", "main"),
         Err(format!(
@@ -1071,9 +1083,64 @@ fn clearing_stale_worktree_entries_reports_what_git_could_not_do() {
         ))
     );
 
-    let no_prune = with("c", "#!/bin/sh\ncase \"$*\" in *list*) printf 'worktree /here\\n\\n';; *) echo \"fatal: $*\" >&2; exit 128;; esac\n");
+    let no_prune = with("c", "#!/bin/sh\ncase \"$*\" in *--version*) echo 'git version 2.50.0'; exit 0;; esac\ncase \"$*\" in *list*) printf 'worktree /here\\n\\n';; *) echo \"fatal: $*\" >&2; exit 128;; esac\n");
     assert_eq!(
         no_prune.add_worktree(&text(&repo), &target),
         Err(format!("fatal: -C {} worktree prune", text(&repo)))
     );
+}
+
+#[test]
+fn git_prints_the_staged_change_against_a_base_and_says_why_it_cannot() {
+    let sandbox = Sandbox::new();
+    let _guard = serialised();
+    let repo = repository_with_a_commit(&sandbox);
+    let repositories = SystemGit { env: env_with_path(&real_path()), timeout_ms: TIMEOUT_MS };
+    std::fs::write(repo.join("a.txt"), "one\n").expect("a file");
+    assert_eq!(repositories.seal(&text(&repo), &text(&repo)), Ok(()));
+    assert_eq!(repositories.stage_all(&text(&repo)), Ok(()));
+
+    let diff = repositories.staged_diff(&text(&repo), "main").expect("a diff");
+    assert!(diff.contains("+++ b/a.txt") && diff.contains("+one"), "{diff}");
+    let error = repositories.staged_diff(&text(&repo), "no-such-ref").expect_err("no such base");
+    assert!(error.contains("no-such-ref"), "{error}");
+}
+
+#[test]
+fn the_personal_profiles_directory_is_recognised_however_it_is_written() {
+    use crate::claude_accounts::names_personal_dir;
+    let sandbox = Sandbox::new();
+    let root = sandbox.text();
+    let files = SystemFiles { cwd: format!("{root}/home") };
+    std::fs::create_dir_all(format!("{root}/home/.claude-personal")).expect("personal");
+    std::fs::create_dir_all(format!("{root}/home/.claude")).expect("work");
+    std::os::unix::fs::symlink(format!("{root}/home/.claude-personal"), format!("{root}/link-to-personal")).expect("link");
+    std::os::unix::fs::symlink(format!("{root}/home"), format!("{root}/link-to-home")).expect("link to home");
+    let env: HashMap<String, String> = [("HOME".to_string(), format!("{root}/home"))].into_iter().collect();
+    for spelled in [
+        format!("{root}/home/.claude-personal"),
+        format!("{root}/home/.claude-personal/"),
+        format!("{root}/home//.claude-personal//"),
+        format!("{root}/home/./.claude-personal"),
+        format!("{root}/home/.claude/../.claude-personal"),
+        format!("{root}/home/../home/.claude-personal"),
+        format!("{root}/link-to-personal"),
+        format!("{root}/link-to-home/.claude-personal"),
+        ".claude-personal".to_string(),
+        "./.claude-personal/".to_string(),
+        ".claude/../.claude-personal".to_string(),
+    ] {
+        assert_eq!(names_personal_dir(&files, &env, &spelled), Some(true), "{spelled}");
+    }
+    for other in [format!("{root}/home/.claude"), format!("{root}/home/.claude/"), ".claude".to_string(), format!("{root}/link-to-home/.claude")] {
+        assert_eq!(names_personal_dir(&files, &env, &other), Some(false), "{other}");
+    }
+    // A directory that is not there cannot be resolved: suspicious, never read.
+    assert_eq!(names_personal_dir(&files, &env, &format!("{root}/home/.claude-gone")), None);
+    assert_eq!(names_personal_dir(&files, &env, "nowhere"), None);
+    // The personal directory may not be made yet: what names it is then compared as it is written.
+    std::fs::create_dir_all(format!("{root}/bare/.claude")).expect("a home with only the work profile");
+    let bare = SystemFiles { cwd: format!("{root}/bare") };
+    let bare_env: HashMap<String, String> = [("HOME".to_string(), format!("{root}/bare"))].into_iter().collect();
+    assert_eq!(names_personal_dir(&bare, &bare_env, &format!("{root}/bare/.claude")), Some(false));
 }

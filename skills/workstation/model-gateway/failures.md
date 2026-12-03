@@ -14,10 +14,33 @@ make in all.
   errors before anything is launched and are never retried. The raw or partial output stays in
   the run directory (`output.json`, `stderr.txt` and `events.jsonl`) beside the
   `reason` and `failure` in `result.json`.
+- **Repair.** A writing run that asked for `repair` (writing-runs.md) first
+  puts a failed check or a dropped run right inside the same attempt: it
+  resumes the client's session (or starts a new one on the same worktree) with
+  the failing stage's errors, up to `max_rounds` rounds, before the failure
+  reaches the retry below. The result lists the rounds.
+- **Escalation ladder.** A writing run whose `escalate` is an object
+  (writing-runs.md) moves up a ladder of models on one worktree, one attempt
+  per model, instead of the retry below. Two codes refuse it before anything
+  runs: `claude-account-required` (a Claude step names neither `claude` nor
+  `claude-personal`, and the run set no `account`) and `no-ladder-step` (policy,
+  the caps or the client refuse every step in the window; the message lists each
+  reason). A step that is refused on its own is listed as `refused` and skipped.
+  Inside a `batch` the ladder is refused with `ladder-in-batch` (batch.md says why).
+- **`worktree-git-tampered`** is a writing run whose delegate rewrote its
+  worktree's `.git` pointer, a file of the worktree's git directory that names
+  another directory, the object store's `objects/info/alternates`, or its own
+  branch (deleted, or no longer descending from the run's base commit). Whichever
+  git call noticed it, it is never retried or climbed: nothing was staged, no
+  check ran, and the worktree is kept for inspection (`worktree_error` says what
+  changed). Remove it with `worktrees clean`; do not run `git` inside it.
+  **`worktree-git-unrecorded`** is the same refusal for a path the gateway
+  recorded nothing for. **`git-too-old`** is a refusal before the worktree is
+  made: the git on `PATH` is older than 2.40.
 - **Retry.** The first failure is retried once on the same client model. The
   retry's prompt is the caller's prompt plus `A previous attempt failed:
   <reason>; <the last 1,000 characters of the check's output for a failed
-  check, else of the client's stderr, else of its output>`. A writing run's
+  check (the stage that failed, for a staged check), else of the client's stderr, else of its output>`. A writing run's
   retry gets a fresh worktree; the failed one is kept like any other until the
   workflow ends.
 - **Climb.** A second failure moves to the next stronger subsidised model: a
@@ -79,6 +102,26 @@ make in all.
   that `"escalate": true` is what allows a billed client, and `alternatives`,
   the free `{client, model}` pairs the policy still allows. Only an explicit
   `"escalate": true` lifts this; `auto/<model>` is not free-only.
+
+- **A free model its provider refuses.** A free model the catalogue marks free
+  can still be refused upstream: the provider will not serve its free credit
+  until billing is set up (`To use free AI Gateway credit, add a credit card in
+  the Vercel dashboard`, a 402 or "payment required"). The client reports it as an
+  auth failure, but retrying cannot help, so the run's `reason` is
+  `model-unavailable`, not `auth` (unless the same answer names a limit or a
+  reset, which makes it `rate-limited` with that reset), its `failure.reason`
+  (kind `provider-refused`) and the ledger line's `detail` say it in one short
+  fixed sentence and the HTTP status (`the provider refused free use: the
+  provider requires a payment method for free use (HTTP 402)`), never the
+  provider's own line, which can carry paths, hosts, ids and keys. Any 402, or a
+  recognised billing phrase, stands for one hour (`unavailable_until`, a record
+  that lapses by itself). Until then `models`
+  leaves it out, naming it under `skipped` and `model_status` as `provider-refused`
+  with those words, a run held to a profile (`run --profile`, `plan`, a batch
+  delegation) leaves it out the same way, the next delegation moves to another model of its profile, and
+  a profile that has none left says so in its `profile-refused` or `unavailable`
+  message (one line per model, with the reason). A plain refused login or key is
+  still `auth`.
 
 The result of a delegation is the last run's result plus `attempts`, a short
 list of `{run_id, client, model, status, reason?}` in order (one entry when

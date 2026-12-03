@@ -102,7 +102,8 @@ its status, run id, workflow, client model, family, mode, tokens, cost, the
 path of its full output and a summary of at most "summary_max_chars"
 characters. It takes "workflow", "client" (vibe, agy, claude, opencode or
 hermes), "model", "mode", "prompt", and optionally "repo", "carries" (code and
-history), "time_limit_s" (900 by default), "max_price_usd" (Vibe only),
+history), "data_scope" ("public": a read-only run with no repo says its prompt holds only public
+material and reaches the free route; a repo that is not public refuses it), "time_limit_s" (900 by default), "max_price_usd" (Vibe only),
 "provider" (which a hermes run must name, and which this machine must allow),
 "escalate", "family_binding", "max_attempts" and "effort".
 "effort" sets the reasoning effort in the client's own word, given to the client as it was asked (only
@@ -200,7 +201,8 @@ result. It takes "workflow" and "delegations": each delegation has a unique
 "id" (letters, digits and . _ - only, at most 40), optionally "depends_on" (ids
 it waits for), and the fields of a run (client, model, mode, prompt, repo,
 base, check, carries, time_limit_s, escalate and so on, but not workflow): the
-caller names each delegation's client model, the gateway chooses no tier. The
+caller names each delegation's client model, or a profile with a harness as run does
+(resolved before the plan is checked, so its price and slot are those of the resolved model). The
 whole plan is checked before anything runs, and a plan with a cycle, a
 "depends_on" naming no delegation, an unknown client model or one the data
 policy forbids for its repository, a metered-employer delegation no live grant
