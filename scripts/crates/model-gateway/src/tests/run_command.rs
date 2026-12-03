@@ -74,6 +74,9 @@ fn git(common: Result<String, String>, add: Result<(), String>, remove: Result<(
 
 const CLAUDE_ANSWER: &str = r#"{"type":"result","result":"done\nSUMMARY: fine","usage":{"input_tokens":10,"output_tokens":5}}"#;
 
+/// What a LiteLLM deployment in cooldown makes OpenCode print: one `retry` line, and then nothing while it waits.
+const OPENCODE_COOLDOWN: &str = "{\"type\":\"step_start\"}\n{\"type\":\"retry\",\"attempt\":1,\"error\":{\"name\":\"ProviderResponseError\",\"data\":{\"message\":\"litellm: all_deployments_in_cooldown for provider.rate-limit (HTTP 429)\",\"isRetryable\":true,\"statusCode\":429}},\"retryAfterMs\":900000}\n";
+
 fn answer(stdout: &str) -> Result<ProcessResult, String> {
     Ok(ProcessResult { stdout: stdout.to_string(), stderr: String::new(), exit_code: 0, timed_out: false })
 }
@@ -113,6 +116,39 @@ fn a_client_the_configuration_does_not_declare_is_refused() {
     let machine = machine();
     let error = run(&machine, r#"{"workflow":"w","client":"agy","mode":"read-only","model":"m","prompt":"p","escalate":false}"#).expect_err("unknown");
     assert_eq!((error.code.as_str(), error.message.as_str()), ("unknown-model", "the gateway knows no client agy"));
+}
+
+/// The shipped defaults with OpenCode's own free model in the catalogue, and OpenCode installed.
+fn zen_machine() -> Machine {
+    let defaults = DEFAULTS.replace(
+        r#"{"client": "opencode", "family": "moonshot""#,
+        r#"{"client": "opencode", "family": "opencode", "model": "opencode/zen-free", "notes": "n", "tier": "routine"},
+    {"client": "opencode", "family": "moonshot""#,
+    );
+    let machine = Machine::new(&defaults);
+    machine.process.install("opencode");
+    std::fs::create_dir_all(format!("{}/tmp", machine.sandbox.text())).expect("tmp");
+    machine
+}
+
+/// An OpenCode run whose deployment is in cooldown: the client's own retry line ends the attempt as `rate-limited`
+/// with the provider's words, rather than being waited out until the stall policy cancels the run (#1113).
+#[test]
+fn an_opencode_run_whose_deployment_is_in_cooldown_ends_rate_limited_with_the_providers_words() {
+    let machine = with_tmp(zen_machine());
+    machine.process.answer("opencode", answer(OPENCODE_COOLDOWN));
+    let input = r#"{"workflow":"w","client":"opencode","mode":"read-only","model":"opencode/zen-free","prompt":"p","escalate":false}"#;
+    let result = run(&machine, input).expect("a result");
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "rate-limited"));
+    assert_eq!(text(&result, "client"), "opencode");
+    let failure = result.as_object().and_then(|object| object.get("failure")).and_then(Value::as_object).expect("a failure");
+    assert_eq!(failure.get("kind").and_then(Value::as_str), Some("harness-error"));
+    let reason = failure.get("reason").and_then(Value::as_str).unwrap_or_default();
+    assert!(reason.contains("all_deployments_in_cooldown"), "{reason}");
+    // The run is remembered as rate-limited, so the next attempt of a chain moves on rather than waiting.
+    let ledger = machine.ledger_text();
+    assert!(ledger.contains("\"reason\":\"rate-limited\"") && ledger.contains("\"outcome\":\"failed\""), "{ledger}");
+    assert!(events_of(&machine, &result).contains("\"type\":\"stop\""), "the log says the client was stopped");
 }
 
 #[test]

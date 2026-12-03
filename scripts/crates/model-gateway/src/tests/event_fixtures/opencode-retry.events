@@ -1,0 +1,2 @@
+{"type":"message","data":{"role":"assistant","kind":"text","text":"Looking it up."}}
+{"type":"diagnostic","data":{"level":"error","source":"harness","text":"litellm: all deployments are in cooldown for provider.rate-limit (HTTP 429); the first is back in 900.0s"}}

@@ -1249,6 +1249,56 @@ fn a_file_system_that_cannot_tell_does_not_say_a_link_is_a_regular_file_or_read_
 }
 
 #[test]
+fn a_file_system_with_no_links_resolves_an_absolute_path_by_its_text_alone() {
+    struct NoLinks;
+    impl Files for NoLinks {
+        fn read_text(&self, path: &str) -> Result<String, crate::ports::FsError> {
+            Err(crate::ports::FsError { code: "ENOENT".into(), message: format!("ENOENT: {path}") })
+        }
+        fn write_atomic(&self, _: &str, _: &str) -> Result<(), crate::ports::FsError> {
+            Ok(())
+        }
+        fn mkdir_all(&self, _: &str) -> Result<(), crate::ports::FsError> {
+            Ok(())
+        }
+        fn create_exclusive(&self, _: &str) -> Result<bool, crate::ports::FsError> {
+            Ok(true)
+        }
+        fn remove_file(&self, _: &str) -> Result<(), crate::ports::FsError> {
+            Ok(())
+        }
+        fn modified_ms(&self, _: &str) -> Option<i64> {
+            None
+        }
+        fn exists(&self, _: &str) -> Result<bool, crate::ports::FsError> {
+            Ok(false)
+        }
+        fn append(&self, _: &str, _: &str) -> Result<(), crate::ports::FsError> {
+            Ok(())
+        }
+        fn stamp(&self, _: &str) -> Option<crate::ports::FileStamp> {
+            None
+        }
+        fn write_private(&self, _: &str, _: &str) -> Result<(), crate::ports::FsError> {
+            Ok(())
+        }
+        fn write_text(&self, _: &str, _: &str) -> Result<(), crate::ports::FsError> {
+            Ok(())
+        }
+        fn temp_dir(&self, parent: &str, _: &str) -> Result<String, crate::ports::FsError> {
+            Ok(parent.to_string())
+        }
+        fn remove(&self, _: &str) -> Result<(), crate::ports::FsError> {
+            Ok(())
+        }
+    }
+    // The default `canonical`: no link is followed, so `.`, `..` and repeated slashes are resolved by the text alone,
+    // and a path that is not absolute has no working directory to be resolved against.
+    assert_eq!(NoLinks.canonical("/work/./app/../app//"), Some("/work/app".to_string()));
+    assert_eq!(NoLinks.canonical("work/app"), None);
+}
+
+#[test]
 fn git_prints_the_staged_change_against_a_base_and_says_why_it_cannot() {
     let sandbox = Sandbox::new();
     let _guard = serialised();

@@ -38,6 +38,14 @@ pub struct AdapterEvent {
     pub data: Value,
 }
 
+/// What a harness's own output says ends the attempt now: the reason the run finishes with, and the words of whoever
+/// refused it, which the result's failure repeats.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stop {
+    pub reason: &'static str,
+    pub text: String,
+}
+
 /// Reads one harness's stdout a line at a time.
 pub trait Adapter: Send {
     /// The events one non-blank stdout line is.
@@ -60,6 +68,13 @@ pub trait Adapter: Send {
     fn outgoing(&mut self) -> Reply {
         Reply::default()
     }
+    /// The stall policy's threshold, for an adapter that reads how long a harness says it will wait.
+    fn stall_ms(&mut self, _stall_ms: u64) {}
+    /// What the harness's own output says ends the attempt now, taken once: the client is stopped and the run
+    /// finishes with it. `None` while the harness says nothing of the kind.
+    fn stop(&mut self) -> Option<Stop> {
+        None
+    }
 }
 
 /// The adapter for a client of the gateway, `None` for one whose output is not read into events.
@@ -67,7 +82,7 @@ pub fn for_client(client: &str) -> Option<Box<dyn Adapter>> {
     Some(match crate::run::harness_of(client) {
         "claude" => Box::new(Lines(claude::Claude::default())),
         "codex" => Box::new(Lines(codex::Codex)),
-        "opencode" => Box::new(Lines(opencode::OpenCode)),
+        "opencode" => Box::new(Lines(opencode::OpenCode::default())),
         "vibe" => Box::new(Lines(vibe::Vibe)),
         "agy" => Box::new(Lines(agy::Agy::default())),
         "hermes" => Box::new(acp::Acp::default()),
@@ -79,6 +94,12 @@ pub fn for_client(client: &str) -> Option<Box<dyn Adapter>> {
 pub trait Mapper: Send {
     /// The events the object is; `None` when it is none the mapper knows, which becomes a diagnostic.
     fn map(&mut self, event: &Object) -> Option<Vec<AdapterEvent>>;
+    /// The stall policy's threshold, for a mapper that reads how long a harness says it will wait.
+    fn stall_ms(&mut self, _stall_ms: u64) {}
+    /// What the harness's own output says ends the attempt now, taken once.
+    fn stop(&mut self) -> Option<Stop> {
+        None
+    }
 }
 
 /// A native JSON stream: a line that is not an object, or that the mapper does not know, is a diagnostic.
@@ -90,6 +111,14 @@ impl<M: Mapper> Adapter for Lines<M> {
             Ok(Value::Obj(event)) => self.0.map(&event).unwrap_or_else(|| vec![diagnostic(&format!("unrecognised output line: {}", clip(text, LINE_CHARS)))]),
             _ => vec![diagnostic(&format!("output line is not a JSON object: {}", clip(text, LINE_CHARS)))],
         }
+    }
+
+    fn stall_ms(&mut self, stall_ms: u64) {
+        self.0.stall_ms(stall_ms);
+    }
+
+    fn stop(&mut self) -> Option<Stop> {
+        self.0.stop()
     }
 }
 

@@ -13,10 +13,16 @@ pub struct Tmp(pub PathBuf);
 impl Tmp {
     pub fn new() -> Tmp {
         let dir = std::env::temp_dir().join(format!(
-            "ci-helpers-test-{}-{}",
+            "ci-helpers-test-{}-{}-{}",
             std::process::id(),
-            NEXT.fetch_add(1, Ordering::SeqCst)
+            NEXT.fetch_add(1, Ordering::SeqCst),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
         ));
+        // A run that was killed leaves its directories behind, and this process
+        // may have been given its id again: start empty rather than inherit it.
+        let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         Tmp(dir)
     }

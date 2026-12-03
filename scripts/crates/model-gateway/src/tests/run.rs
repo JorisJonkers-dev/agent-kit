@@ -57,6 +57,7 @@ fn reads_the_input_a_caller_sends_with_the_default_time_limit() {
             max_price_usd: None,
             base: None,
             check: None,
+            allow_no_changes: None,
             repair: None,
             advisor: None,
             inner_check: None,
@@ -177,6 +178,14 @@ fn refuses_a_repo_a_carries_mark_a_time_limit_or_a_price_that_is_not_what_it_say
 fn reads_a_writing_run_with_its_base_and_check() {
     let read = read_run_input(&input(r#"{"base":"main","check":"npm test","mode":"write","repo":"/work/agent-kit"}"#)).expect("writing");
     assert_eq!((read.mode, read.base.as_deref(), read.check, read.repo.as_deref()), (RunMode::Write, Some("main"), Some(Check::Command("npm test".to_string())), Some("/work/agent-kit")));
+    // A run reports no empty diff as done unless its caller says so, and then only for `true`.
+    assert_eq!(read.allow_no_changes, None);
+    let allowing = read_run_input(&input(r#"{"base":"main","check":"npm test","mode":"write","repo":"/work/agent-kit","allow_no_changes":true}"#)).expect("allowing");
+    assert_eq!(allowing.allow_no_changes, Some(true));
+    assert!(crate::json::compact(&input_json(&allowing)).contains(r#""allow_no_changes":true"#));
+    assert_eq!(read_run_input(&input(r#"{"allow_no_changes":false}"#)).expect("read-only").allow_no_changes, Some(false));
+    assert_eq!(code(r#"{"allow_no_changes":"true"}"#), "invalid-input");
+    assert_eq!(message(r#"{"allow_no_changes":"true"}"#), "allow_no_changes must be true or false");
 }
 
 #[test]
@@ -482,7 +491,7 @@ fn names_a_refusal_the_clients_own_error_channel_reported_before_its_exit_code()
 fn reads_the_refusal_patterns_as_the_javascript_expressions_do() {
     let said = |stderr: &str| reason(&exit(1, stderr), None, None).unwrap_or_default();
     // rate.?limit: one optional character that is not a line terminator, ASCII case folded.
-    for text in ["rate limit", "RateLimit", "rate-limited", "rate_limit", "rate\u{e9}limit", "Quota Exceeded", "quota reached", "RESOURCE_EXHAUSTED", "too many requests"] {
+    for text in ["rate limit", "RateLimit", "rate-limited", "rate_limit", "rate\u{e9}limit", "Quota Exceeded", "quota reached", "RESOURCE_EXHAUSTED", "too many requests", "all_deployments_in_cooldown", "All deployments are in cooldown"] {
         assert_eq!(said(text), "rate-limited", "{text}");
     }
     for text in ["rate\nlimit", "rate\u{1F600}limit", "rate  limit", "quota  reached", "rat limit"] {
@@ -505,6 +514,13 @@ fn names_a_quota_the_account_is_out_of_and_a_model_the_account_cannot_use_before
     assert_eq!(reason(&exit(3, ""), None, Some(&quota)).as_deref(), Some("rate-limited"));
     let hosted = exit(1, "This Go model is hosted outside Europe and the United States. Select Global");
     assert_eq!(reason(&hosted, None, None).as_deref(), Some("model-unavailable"));
+}
+
+#[test]
+fn reads_a_providers_own_words_for_being_out_of_allowance_for_now() {
+    assert!(says_rate_limited("litellm: all deployments are in cooldown for provider.rate-limit"));
+    assert!(says_rate_limited("all_deployments_in_cooldown"));
+    assert!(!says_rate_limited("the request timed out"));
 }
 
 const AT: i64 = 1_793_789_535_000; // 2026-11-04T10:52:15Z

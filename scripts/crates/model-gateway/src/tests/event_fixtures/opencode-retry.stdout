@@ -1,0 +1,3 @@
+{"type":"step_start","timestamp":1795859660319,"sessionID":"ses_litellm","part":{"id":"prt_1","sessionID":"ses_litellm","messageID":"msg_1","type":"step-start"}}
+{"type":"text","timestamp":1795859660519,"sessionID":"ses_litellm","part":{"id":"prt_2","sessionID":"ses_litellm","messageID":"msg_1","type":"text","text":"Looking it up.","time":{"start":1795859660500,"end":1795859660519}}}
+{"type":"retry","timestamp":1795859662319,"sessionID":"ses_litellm","attempt":1,"error":{"name":"ProviderResponseError","data":{"message":"litellm: all deployments are in cooldown for provider.rate-limit (HTTP 429); the first is back in 900.0s","isRetryable":true,"statusCode":429}},"retryAfterMs":900000}
