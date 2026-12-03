@@ -148,7 +148,15 @@ included. Kept are Claude Code's `~/.claude/projects` (copied out of the
 sandbox before it is removed and back in after the next is made), Codex's
 `sessions`, OpenCode's data directory and Vibe's session log. Credentials
 (`.credentials.json`, `auth.json`, anything named a token, a key or a secret)
-are never kept: they come from the normal launch path every round. Each
+are never kept: they come from the normal launch path every round. A run home
+is made for one launch and never reused: every launch of a run (each repair round,
+and the new session a refused resume falls back to) has a home of its own
+(`client-home`, then `client-home-1`, `client-home-2`, ...) in the run directory, so a
+home that could not be removed after a round (the result's `warnings` say so) never
+blocks the next round. A launch the gateway itself cannot make in a later round
+(a refused home, sandbox or grant) ends the run with reason `gateway-error` and
+failure kind `gateway-error`: it is not a failed launch of the model, so the model
+is not marked, retried or swapped for another. Each
 step of a ladder keeps its own sessions in its own run directory, never shared
 with another step, so nothing one model or account wrote is restored for
 another. Keeping and restoring copy only regular files and directories: they

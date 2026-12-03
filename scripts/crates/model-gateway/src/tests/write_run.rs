@@ -3159,3 +3159,206 @@ fn a_check_that_writes_the_worktrees_git_pointer_in_a_repair_round_or_a_ladder_s
         }
     }
 }
+
+// A repair round has a run home of its own (#1092): a home an earlier launch left behind never blocks the next one.
+
+/// The real files, except that a home the launch made cannot be removed (it stays, as on the machine whose `rm`
+/// answered EACCES), and that a path of the tests' choosing is said to be there already.
+struct StuckHomes {
+    inner: SystemFiles,
+    /// A path that is removed from nobody: the one the launches made first.
+    stuck: &'static str,
+    /// A path that looks occupied, whatever is there.
+    occupied: &'static str,
+}
+
+impl Files for StuckHomes {
+    fn read_text(&self, path: &str) -> Result<String, FsError> {
+        self.inner.read_text(path)
+    }
+    fn write_atomic(&self, path: &str, content: &str) -> Result<(), FsError> {
+        self.inner.write_atomic(path, content)
+    }
+    fn mkdir_all(&self, path: &str) -> Result<(), FsError> {
+        self.inner.mkdir_all(path)
+    }
+    fn create_exclusive(&self, path: &str) -> Result<bool, FsError> {
+        self.inner.create_exclusive(path)
+    }
+    fn remove_file(&self, path: &str) -> Result<(), FsError> {
+        self.inner.remove_file(path)
+    }
+    fn modified_ms(&self, path: &str) -> Option<i64> {
+        self.inner.modified_ms(path)
+    }
+    fn exists(&self, path: &str) -> Result<bool, FsError> {
+        if !self.occupied.is_empty() && path.ends_with(self.occupied) {
+            return Ok(true);
+        }
+        self.inner.exists(path)
+    }
+    fn append(&self, path: &str, content: &str) -> Result<(), FsError> {
+        self.inner.append(path, content)
+    }
+    fn stamp(&self, path: &str) -> Option<FileStamp> {
+        self.inner.stamp(path)
+    }
+    fn write_private(&self, path: &str, content: &str) -> Result<(), FsError> {
+        self.inner.write_private(path, content)
+    }
+    fn write_text(&self, path: &str, content: &str) -> Result<(), FsError> {
+        self.inner.write_text(path, content)
+    }
+    fn temp_dir(&self, parent: &str, prefix: &str) -> Result<String, FsError> {
+        self.inner.temp_dir(parent, prefix)
+    }
+    fn remove(&self, path: &str) -> Result<(), FsError> {
+        if !self.stuck.is_empty() && path.ends_with(self.stuck) {
+            return Err(FsError { code: "EACCES".to_string(), message: format!("EACCES: permission denied, rm '{path}'") });
+        }
+        self.inner.remove(path)
+    }
+    fn copy_tree_confined(&self, from: &str, from_root: &str, to: &str, to_root: &str) -> Result<(), FsError> {
+        self.inner.copy_tree_confined(from, from_root, to, to_root)
+    }
+    fn list_dir(&self, path: &str) -> Result<Vec<String>, FsError> {
+        self.inner.list_dir(path)
+    }
+    fn kind(&self, path: &str) -> Result<crate::ports::FileKind, FsError> {
+        self.inner.kind(path)
+    }
+    fn real_path(&self, path: &str) -> Result<String, FsError> {
+        self.inner.real_path(path)
+    }
+    fn read_prefix(&self, path: &str, max_bytes: u64) -> Result<(String, bool), FsError> {
+        self.inner.read_prefix(path, max_bytes)
+    }
+}
+
+fn homes(write: &mut WriteMachine, stuck: &'static str, occupied: &'static str) {
+    let root = write.machine.sandbox.text();
+    write.machine.runtime.files = Box::new(StuckHomes { inner: SystemFiles { cwd: root }, stuck, occupied });
+}
+
+/// The run homes a launch was pointed at, by the numbers of their names (`client-home` is 0).
+fn home_of_launch(launch: &ProcessCommand) -> Vec<String> {
+    // A keyed client (OpenCode on a LiteLLM route) is given its home's variables as `env NAME=value` arguments.
+    let mut found: Vec<String> = launch.env.values().chain(launch.args.iter()).filter_map(|value| value.find("/client-home").map(|at| value[at + 1..].split('/').next().unwrap_or_default().to_string())).collect();
+    found.dedup();
+    found
+}
+
+const OPENCODE_SESSION_ANSWER: &str = concat!(
+    r#"{"type":"step_start","sessionID":"ses_1","part":{}}"#,
+    "\n",
+    r#"{"part":{"text":"done\nSUMMARY: fine"},"type":"text"}"#
+);
+const OPENCODE_ANSWER: &str = r#"{"part":{"text":"done\nSUMMARY: fine"},"type":"text"}"#;
+const VIBE_ANSWER: &str = r#"[{"type":"message","role":"assistant","content":[{"text":"done\nSUMMARY: fine"}]}]"#;
+
+/// Each client, the program the fake answers for it, its run's input, and what it prints with and without a session.
+fn repair_clients(write: &WriteMachine) -> Vec<(&'static str, String, &'static str, &'static str)> {
+    write.machine.write_override(r#"{"clients":{"claude-personal":{"binary":"claude","cost_class":"subsidised","model_source":"declared"}},"models":[{"client":"claude-personal","family":"anthropic","model":"claude-sonnet-5-5","notes":"n","tier":"hard"},{"client":"opencode","family":"moonshot","model":"litellm-opencode-go/kimi-k2","notes":"n","tier":"hard","prices":{"input":1,"cached_input":0.1,"output":3}}]}"#);
+    let home = format!("{}/home/.claude-personal", write.machine.sandbox.text());
+    std::fs::create_dir_all(&home).expect("the personal profile");
+    std::fs::write(format!("{home}/.credentials.json"), r#"{"claudeAiOauth":{"accessToken":"personal-token-for-the-test"}}"#).expect("its login");
+    // OpenCode runs on a LiteLLM route, which the owner's own OpenCode config declares.
+    let route = r#"{"npm":"@ai-sdk/openai-compatible","options":{"baseURL":"https://litellm.example/v1"},"models":{}}"#;
+    write.machine.write_at(&format!("{}/home/.config/opencode/opencode.json", write.machine.sandbox.text()), &format!(r#"{{"provider":{{"litellm-opencode-go":{route}}}}}"#));
+    let personal = claude_write(r#","repair":{"max_rounds":1}"#).replace(r#""client":"claude""#, r#""client":"claude-personal""#);
+    let opencode = r#"{"workflow":"w","client":"opencode","mode":"write","model":"litellm-opencode-go/kimi-k2","prompt":"p","repo":"/repo","base":"main","check":"make test","escalate":false,"repair":{"max_rounds":1}}"#;
+    let vibe = r#"{"workflow":"w","client":"vibe","mode":"write","model":"zai-glm-5-3","prompt":"p","repo":"/repo","base":"main","check":"make test","escalate":false,"repair":{"max_rounds":1}}"#;
+    vec![
+        ("claude", repairing(1), CLAUDE_SESSION_ANSWER, CLAUDE_ANSWER),
+        ("claude", personal, CLAUDE_SESSION_ANSWER, CLAUDE_ANSWER),
+        ("codex", codex_write(r#","repair":{"max_rounds":1}"#), CODEX_SESSION_ANSWER, CODEX_ANSWER),
+        ("/bin/sh", opencode.to_string(), OPENCODE_SESSION_ANSWER, OPENCODE_ANSWER),
+        ("vibe", vibe.to_string(), VIBE_ANSWER, VIBE_ANSWER),
+    ]
+}
+
+#[test]
+fn a_repair_round_launches_in_a_home_of_its_own_for_every_client_when_the_last_home_could_not_be_removed() {
+    let count = repair_clients(&machine()).len();
+    for at in 0..count {
+        for session in [true, false] {
+            let mut write = machine();
+            let (program, input, with_session, without_session) = repair_clients(&write).swap_remove(at);
+            let said = if session { with_session } else { without_session };
+            write.process.queue(program, answer(said));
+            write.process.queue(program, answer(said));
+            write.process.queue("sh", exited(1, "error: broken\n", ""));
+            write.process.queue("sh", exited(0, "ok\n", ""));
+            write.machine.write_grants(&[grant(5.0, 600.0)]);
+            homes(&mut write, "/client-home", "");
+
+            let result = write.run(&input).expect("a result");
+
+            let label = format!("{program} {input} session={session}: {}", crate::json::compact(&result));
+            assert_eq!((text(&result, "status"), member(&result, "reason")), ("ok", None), "{label}");
+            let launches = write.process.launches();
+            assert_eq!(launches.len(), 2, "{label}");
+            // The round after a failed check resumes a client that can, and starts a new session otherwise.
+            let resumes = session && program != "vibe";
+            let list = rounds(&result);
+            assert_eq!(text(list[1], "via"), if resumes { "resumed" } else { "new-session" }, "{label}");
+            // Each launch had a home of its own, and the one that stayed is the first launch's.
+            assert_eq!(home_of_launch(&launches[0]), ["client-home"], "{label}");
+            assert_eq!(home_of_launch(&launches[1]), ["client-home-1"], "{label}");
+            let runs = format!("{}/model-gateway/runs/{}", write.common(), text(&result, "run_id"));
+            assert!(std::path::Path::new(&format!("{runs}/client-home")).exists(), "{label}");
+            assert!(!std::path::Path::new(&format!("{runs}/client-home-1")).exists(), "{label}");
+            let warnings = format!("{:?}", member(&result, "warnings"));
+            assert!(warnings.contains("client-home was not removed"), "{label}");
+        }
+    }
+}
+
+#[test]
+fn a_launch_the_gateway_cannot_make_in_a_repair_round_is_its_own_error_and_no_other_model_is_tried() {
+    let mut write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(1, "error: broken\n", ""));
+    write.process.queue("sh", exited(0, "ok\n", ""));
+    homes(&mut write, "", "/client-home-1");
+    // The run escalates: a failed launch of a model would send it on to another, and mark the model.
+    let input = claude_write(r#","repair":{"max_rounds":1}"#).replace(r#","escalate":false"#, "");
+
+    let result = write.run(&input).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "gateway-error"), "{}", crate::json::compact(&result));
+    let failure = member(&result, "failure").expect("a failure");
+    assert_eq!(text(failure, "kind"), "gateway-error");
+    assert!(text(failure, "reason").contains("already exists"), "{}", text(failure, "reason"));
+    assert_eq!(member(&result, "exit_code"), Some(&Value::Null));
+    // Only the first round started a client, and nothing was retried on this model or another.
+    assert_eq!(write.process.launches().len(), 1);
+    assert!(!write.machine.ledger_text().contains("launch-failed"), "{}", write.machine.ledger_text());
+    assert!(write.machine.ledger_text().contains(r#""reason":"gateway-error""#), "{}", write.machine.ledger_text());
+    assert_eq!(write.machine.ledger_text().lines().count(), 1);
+    assert!(crate::escalation::is_refusal(Some("gateway-error")) && !crate::escalation::is_cannot_start(Some("gateway-error")));
+    assert_eq!(rounds(&result).len(), 2);
+    assert_eq!(text(rounds(&result)[1], "delegate_reason"), "gateway-error");
+}
+
+#[test]
+fn a_ladder_step_has_a_run_and_a_home_of_its_own_so_a_home_that_stayed_never_blocks_the_next_step() {
+    let mut write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(1, "error: broken\n", ""));
+    write.process.queue("sh", exited(0, "ok\n", ""));
+    homes(&mut write, "/client-home", "");
+
+    let result = write.run(&laddered(r#"["claude:claude-haiku-5","claude:claude-sonnet-5-5"]"#, "")).expect("a result");
+
+    assert_eq!((text(&result, "status"), member(&result, "reason")), ("ok", None), "{}", crate::json::compact(&result));
+    let launches = write.process.launches();
+    assert_eq!(launches.len(), 2);
+    let (first, second) = (&home_of_launch(&launches[0])[0], &home_of_launch(&launches[1])[0]);
+    assert_eq!((first.as_str(), second.as_str()), ("client-home", "client-home"));
+    let runs = format!("{}/model-gateway/runs", write.common());
+    let homes_left = std::fs::read_dir(&runs).expect("the runs").filter(|run| run.as_ref().expect("a run").path().join("client-home").exists()).count();
+    assert_eq!(homes_left, 2);
+}

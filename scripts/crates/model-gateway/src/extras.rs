@@ -55,6 +55,10 @@ pub struct RunExtras {
     /// The directory the run keeps its client's sessions in between launches: set by the run itself, never by a caller.
     /// A launch copies what is kept into its fresh home and keeps what its home holds when it ends.
     pub keep_home: Option<String>,
+    /// Which launch of the run this is, counting from 0: each launch (a repair round, or the new session a refused
+    /// resume falls back to) has a home of its own, so a home an earlier launch could not remove is never reused. Set
+    /// by the run itself, never by a caller.
+    pub launch: u32,
     /// The one command a writing delegate may run besides its edit tools (a writing run's inner check, as the
     /// shell command that reaches the gateway's bridge); set by the run itself, never a caller's extra.
     pub inner_check: Option<String>,
