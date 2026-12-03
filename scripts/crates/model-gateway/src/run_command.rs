@@ -47,7 +47,7 @@ use crate::adapters::process::signal_name;
 use crate::ports::{Ending, LaunchWatch};
 use crate::run_events::{finished_data, recover_lost, RunEvents, RunIdentity, RunStart};
 use crate::run_failure::{failure_of, tail, Failure, FailureKind, GATEWAY_ERROR, TAIL_BYTES};
-use crate::write_run::{writing, Brief, FinishedWrite, WatchedWorktree, WriteReport};
+use crate::write_run::{writing, Brief, FinishedWrite, WatchedWorktree, WriteReport, NO_CHANGES};
 use std::collections::BTreeMap;
 
 /// What one delegation came to: a short result, with the full output left in its run directory.
@@ -1141,6 +1141,8 @@ impl RunCommand<'_> {
         let mut advice: Vec<crate::advisor::Advice> = Vec::new();
         // How the check failed in the round before: a check that fails the same way again ends the loop.
         let mut last_failure: Option<crate::advisor::Signature> = None;
+        // Whether the round before ended without changing a file: two such rounds in a row end the loop too.
+        let mut last_untouched = false;
         // The session id a client refused: it is never offered again, so a later round goes straight to a new session.
         let mut refused_session: Option<String> = None;
         // One budget in all for the rounds of this attempt (a ladder step has its own): no round or check outlives it.
@@ -1222,10 +1224,12 @@ impl RunCommand<'_> {
                 });
                 self.archive_round(run, round, &played, false)?;
             }
-            // What calls for another round: a failed check after a finished delegate, or a dropped run.
+            // What calls for another round: a failed check after a finished delegate, a delegate that changed no
+            // file, or a dropped run.
             let stderr = &played.launched.0.stderr;
             let error = played.output.error.as_ref().map(|error| (error.text.as_str(), error.status));
             let check_failed = repair.is_some_and(|repair| repair.on_check_failed) && played.delegate_reason.is_none() && gate_reason.as_deref() == Some("check-failed");
+            let untouched = repair.is_some_and(|repair| repair.on_check_failed) && played.delegate_reason.is_none() && gate_reason.as_deref() == Some(NO_CHANGES);
             let dropped = repair.is_some_and(|repair| repair.on_transient)
                 && played.cancelled.is_none()
                 && gate_reason.is_some()
@@ -1248,7 +1252,7 @@ impl RunCommand<'_> {
             if let Some(stop) = stop_after_refusal {
                 return Ok(done(played, finished, Some(stop), (cost_usd, tokens), &warnings, &advice));
             }
-            if !(check_failed || dropped) {
+            if !(check_failed || untouched || dropped) {
                 return Ok(done(played, finished, None, (cost_usd, tokens), &warnings, &advice));
             }
             if round >= limit as usize {
@@ -1270,6 +1274,11 @@ impl RunCommand<'_> {
                 return Ok(done(played, finished, Some("no-progress"), (cost_usd, tokens), &warnings, &advice));
             }
             last_failure = failure;
+            // A delegate that changes no file twice in a row will change none in the third round either: no more rounds.
+            if untouched && last_untouched {
+                return Ok(done(played, finished, Some("no-progress"), (cost_usd, tokens), &warnings, &advice));
+            }
+            last_untouched = untouched;
             // The next round: what the model is told, resumed or in a new session.
             let write = write.as_ref().expect("a repair loop runs only for a writing run");
             let why = drop_note(&played, stderr);
@@ -1308,6 +1317,9 @@ impl RunCommand<'_> {
                 }
                 let brief = crate::repair::Brief { task: task.task, stage: check.failed_stage.as_deref(), command, exit_code: check.exit_code, errors, files: &files_staged };
                 (crate::repair::resume_after_check(&brief), crate::repair::failed_check(&brief))
+            } else if untouched {
+                // There are no errors to show: what went wrong is that the delegate ended without doing anything.
+                (crate::repair::resume_after_no_changes(), crate::repair::untouched_run())
             } else {
                 transient_repairs += 1;
                 waited_s = Some(settings.repair.backoff_ms(transient_repairs) as f64 / 1000.0);
@@ -1318,7 +1330,7 @@ impl RunCommand<'_> {
             } else {
                 waited_s = None;
             }
-            reason = if check_failed { "check-failed" } else { "transient" };
+            reason = if check_failed { "check-failed" } else if untouched { NO_CHANGES } else { "transient" };
             round += 1;
             let can = client.is_some_and(crate::repair::can_resume);
             if can && session.is_some() && session != refused_session {

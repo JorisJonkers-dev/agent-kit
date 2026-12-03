@@ -64,6 +64,7 @@ struct GitState {
     stage: Option<Result<(), String>>,
     /// The answers of the first stagings, before the steady one.
     stage_first: VecDeque<Result<(), String>>,
+    /// The answer to listing what was staged: a delegate that changed one file, unless the test says otherwise.
     staged: Option<Result<Vec<String>, String>>,
     remove: Option<Result<(), String>>,
     branch: Option<Result<(), String>>,
@@ -87,6 +88,8 @@ impl FakeGit {
         git.set(|state| {
             state.common = Some(Ok(common.to_string()));
             state.worktrees = Some(Ok(Vec::new()));
+            // A delegate that changed a file is the ordinary run: a test of one that changed nothing stages nothing.
+            state.staged = Some(Ok(vec!["new.txt".to_string()]));
         });
         git
     }
@@ -1836,6 +1839,84 @@ fn a_run_that_asks_for_no_repair_is_launched_once_and_reports_no_rounds() {
     assert_eq!(write.process.launches().len(), 1);
     assert_eq!(member(&result, "repair"), None);
     assert!(!std::path::Path::new(&format!("{}/model-gateway/runs/{}/check-output-r0.txt", write.common(), text(&result, "run_id"))).exists());
+}
+
+#[test]
+fn a_delegate_that_changes_no_file_fails_the_run_with_no_changes_and_no_check_runs() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "all good\n", ""));
+    write.git.set(|state| state.staged = Some(Ok(Vec::new())));
+
+    let result = write.run(&claude_write("")).expect("a result");
+
+    // The check would have passed on the untouched base, so it is not run and the run does not pass.
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "no-changes"));
+    assert_eq!(member(&result, "check"), None);
+    assert_eq!(staged(&result), Vec::<String>::new());
+    assert_eq!(member(&result, "worktree_error"), None);
+    assert_eq!(write.process.checks_run(), Vec::<String>::new());
+}
+
+#[test]
+fn a_round_after_a_delegate_that_changed_nothing_nudges_it_and_the_check_runs_once_it_does() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer_check("make test", exited(0, "ok\n", ""));
+    // The worktree stays untouched until the resumed round changes a file.
+    write.git.set(|state| state.staged = Some(Ok(Vec::new())));
+    let git = write.git.clone();
+    let launches = Arc::new(AtomicI64::new(0));
+    write.process.delegate_does(move |_| {
+        if launches.fetch_add(1, Ordering::SeqCst) > 0 {
+            git.set(|state| state.staged = Some(Ok(vec!["new.txt".to_string()])));
+        }
+    });
+
+    let result = write.run(&repairing(1)).expect("a result");
+
+    assert_eq!((text(&result, "status"), member(&result, "reason")), ("ok", None));
+    let launches = write.process.launches();
+    assert_eq!(launches.len(), 2);
+    let told = launches[1].stdin.clone().expect("a prompt");
+    assert!(told.contains("You ended without changing any file, so nothing was done. The task needs changes to the files: do it now, then end."), "{told}");
+    assert_eq!(write.process.checks_run(), vec!["make test".to_string()]);
+    let list = rounds(&result);
+    assert_eq!((text(list[0], "reason"), member(list[0], "check_exit_code")), ("initial", Some(&Value::Null)));
+    assert_eq!((text(list[1], "reason"), text(list[1], "via")), ("no-changes", "resumed"));
+    assert!(events_of(&write, &result).contains(r#""reason":"no-changes""#));
+}
+
+#[test]
+fn two_rounds_that_change_no_file_end_the_loop_as_no_progress() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    write.git.set(|state| state.staged = Some(Ok(Vec::new())));
+
+    let result = write.run(&repairing(4)).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "no-changes"));
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "no-progress");
+    assert_eq!(write.process.launches().len(), 2);
+    assert_eq!(rounds(&result).len(), 2);
+    assert_eq!(write.process.checks_run(), Vec::<String>::new());
+}
+
+#[test]
+fn a_run_that_allows_no_changes_runs_the_check_on_the_untouched_base() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "all good\n", ""));
+    write.git.set(|state| state.staged = Some(Ok(Vec::new())));
+
+    let result = write.run(&claude_write(r#","allow_no_changes":true"#)).expect("a result");
+
+    assert_eq!((text(&result, "status"), member(&result, "reason")), ("ok", None));
+    assert_eq!(staged(&result), Vec::<String>::new());
+    assert_eq!(member(check(&result), "exit_code"), Some(&Value::Num(0.0)));
+    assert_eq!(write.process.checks_run(), vec!["make test".to_string()]);
 }
 
 #[test]
