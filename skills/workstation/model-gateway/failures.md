@@ -15,10 +15,19 @@ make in all.
 - **A failed result** is a run whose status is `failed`: a timeout, output the
   adapter cannot parse, a non-zero exit, or a writing run whose check failed.
   Refusals (`policy-refused`, `provider-not-allowed`, `cap-exceeded`,
-  `no-grant`, `no-estimate`, `workflow-ended`, `gateway-mcp-in-sandbox` and the other error codes) are
+  `budget-exceeded`, `no-grant`, `no-estimate`, `workflow-ended`,
+  `gateway-mcp-in-sandbox` and the other error codes) are
   errors before anything is launched and are never retried. The raw or partial output stays in
   the run directory (`output.json`, `stderr.txt` and `events.jsonl`) beside the
   `reason` and `failure` in `result.json`.
+- **`budget-exceeded`** is the workflow's own spend cap (`budget_usd`,
+  run.md): the ledger's sum of the workflow's `cost_usd` has reached the cap, so
+  the next run, retry, climb or repair round of it is refused, naming what the
+  workflow spent and its cap. A run already in flight is not stopped: a repair
+  round that finds the cap reached is not started, the run ends as it was going
+  to end (`check-failed`, say) and its `repair.stopped` is `"budget-exceeded"`,
+  with the refusal among its `warnings`. `workflow list` and `usage` show the
+  figures. A workflow without a `budget_usd` is held to no such cap, as before.
 - **Repair.** A writing run that asked for `repair` (writing-runs.md) first
   puts a failed check, a delegate that changed no file, or a dropped run right
   inside the same attempt: it resumes the client's session (or starts a new one

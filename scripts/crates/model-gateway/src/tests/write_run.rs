@@ -2181,6 +2181,40 @@ fn a_repair_stops_when_the_price_the_run_was_given_is_spent() {
 }
 
 #[test]
+fn a_repair_round_that_finds_the_workflow_over_its_budget_is_not_started() {
+    let write = machine();
+    // The workflow runs under $2, and another run of it spends more than that while this one's first round runs: the
+    // round after it is not started, and the run ends with the refusal.
+    let workflows = crate::state_file::workflows_path(&write.machine.runtime.env).expect("the workflows path");
+    write.machine.write_at(&workflows, r#"{"version":1,"workflows":[{"budget_usd":2,"name":"w","started_at":"2026-11-04T09:00:00.000Z"}]}"#);
+    let ledger = write.machine.ledger_file();
+    let written = Arc::new(AtomicBool::new(false));
+    let once = Arc::clone(&written);
+    *write.process.on_launch.lock().expect("the launch hook") = Some(Arc::new(move |_command: &ProcessCommand| {
+        if once.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let line = r#"{"at":"2026-11-04T09:59:00.000Z","client":"claude","cost_class":"metered-personal","cost_usd":2.5,"model":"claude-opus-5","outcome":"ok","run_id":"elsewhere","workflow":"w"}"#;
+        std::fs::write(&ledger, format!("{line}\n")).expect("the ledger line");
+    }));
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(1, "error: still broken\n", ""));
+
+    let result = write.run(&claude_write(r#","repair":{"max_rounds":4}"#)).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    assert_eq!(write.process.launches().len(), 1);
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "budget-exceeded");
+    // The result says the figures the round was refused with, not only the code.
+    let Some(Value::Arr(warnings)) = member(&result, "warnings") else { panic!("{result:?}") };
+    let said: Vec<&str> = warnings.iter().filter_map(Value::as_str).collect();
+    assert!(
+        said.contains(&"workflow w has spent $2.50 of its $2.00 budget: no run, retry, climb or repair round of it starts once the cap is reached"),
+        "{said:?}"
+    );
+}
+
+#[test]
 fn a_repair_stops_when_no_time_is_left_on_the_grant() {
     let write = machine();
     write.machine.write_grants(&[grant(5.0, 600.0)]);

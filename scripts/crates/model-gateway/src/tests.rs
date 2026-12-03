@@ -4,6 +4,7 @@ mod confined;
 mod units;
 mod adapters;
 mod caps;
+mod budget;
 mod config;
 mod grants;
 mod models;
