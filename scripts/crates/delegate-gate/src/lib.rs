@@ -253,7 +253,7 @@ Bash, Monitor or shell command running `model-gateway run|batch`) without the
 delegate skill loaded in the session. It always exits 0.";
 
 /// The command line: `--help` or `-h` prints [`USAGE`]; anything else runs the hook.
-pub fn run_cli(args: &[String], stdin: impl Read, mut stdout: impl Write) -> i32 {
+pub fn run_cli(args: &[String], stdin: &mut dyn Read, stdout: &mut dyn Write) -> i32 {
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         let _ = writeln!(stdout, "{USAGE}");
         return 0;
@@ -262,8 +262,9 @@ pub fn run_cli(args: &[String], stdin: impl Read, mut stdout: impl Write) -> i32
 }
 
 /// The executable: reads the payload from `stdin`, prints a deny to `stdout`, and
-/// always returns 0.
-pub fn run_main(mut stdin: impl Read, mut stdout: impl Write) -> i32 {
+/// always returns 0. The streams are trait objects, not generics: a generic copy made for the
+/// executable's own test binary would never run and count as uncovered.
+pub fn run_main(stdin: &mut dyn Read, stdout: &mut dyn Write) -> i32 {
     let mut input = String::new();
     if stdin.read_to_string(&mut input).is_err() {
         return 0;

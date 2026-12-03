@@ -626,22 +626,22 @@ fn a_late_transcript_is_read_again() {
 #[test]
 fn help_prints_usage_and_broken_stdin_allows() {
     let mut out = Vec::new();
-    assert_eq!(run_cli(&["--help".to_string()], std::io::empty(), &mut out), 0);
+    assert_eq!(run_cli(&["--help".to_string()], &mut std::io::empty(), &mut out), 0);
     assert!(String::from_utf8(out).unwrap().contains("usage: delegate-gate"));
     let mut out = Vec::new();
-    assert_eq!(run_cli(&["-h".to_string()], std::io::empty(), &mut out), 0);
+    assert_eq!(run_cli(&["-h".to_string()], &mut std::io::empty(), &mut out), 0);
     assert!(!out.is_empty());
     // A hook that cannot read its payload says nothing.
     let mut out = Vec::new();
-    assert_eq!(run_cli(&[], Broken, &mut out), 0);
+    assert_eq!(run_cli(&[], &mut Broken, &mut out), 0);
     assert!(out.is_empty());
     // A deny is the one line, and the exit is still 0.
     let payload = r#"{"tool_name": "Bash", "tool_input": {"command": "model-gateway run""#;
     let mut out = Vec::new();
-    assert_eq!(run_cli(&[], payload.as_bytes(), &mut out), 0);
+    assert_eq!(run_cli(&[], &mut payload.as_bytes(), &mut out), 0);
     assert!(String::from_utf8(out).unwrap().contains("permissionDecision"));
     // An allow prints nothing.
     let mut out = Vec::new();
-    assert_eq!(run_cli(&[], "not a payload".as_bytes(), &mut out), 0);
+    assert_eq!(run_cli(&[], &mut "not a payload".as_bytes(), &mut out), 0);
     assert!(out.is_empty());
 }

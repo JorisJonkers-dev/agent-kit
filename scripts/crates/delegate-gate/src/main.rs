@@ -5,7 +5,7 @@
 fn main() {
     std::process::exit(delegate_gate::run_cli(
         &std::env::args().skip(1).collect::<Vec<_>>(),
-        std::io::stdin(),
-        std::io::stdout(),
+        &mut std::io::stdin(),
+        &mut std::io::stdout(),
     ));
 }
