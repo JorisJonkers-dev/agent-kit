@@ -32,3 +32,5 @@ Split a task until each piece fits one fresh context window and one tier.
 - Keep a `delegate-brief.md` at the repository root (committed on the run's `base`): the gateway prepends it to
   every writing prompt, cut at 20000 characters. Put the lint rules that fire most, the test harness API and a
   pointer to one exemplary test in it, so no task prompt repeats them.
+- Give a writing run an `inner_check` (a fast compile or lint command, for claude, vibe or opencode) so the delegate
+  sees those errors itself instead of the caller's `check` finding them after it has finished; see `writing-runs.md`.
