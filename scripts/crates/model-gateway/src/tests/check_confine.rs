@@ -290,3 +290,43 @@ fn a_program_in_the_real_home_is_not_granted_whole_with_the_checks_private_home(
     assert_ne!(neighbour.exit_code, 0, "{}", said(&neighbour));
     assert!(!said(&neighbour).contains("LEDGER"), "{}", said(&neighbour));
 }
+
+/// The newest `quote` crate the caller's cargo cache holds, as `(version, cache directory)`: a crate whose
+/// dependencies have build scripts, so it can be built offline.
+fn cached_quote(cargo_home: &Path) -> Option<String> {
+    let caches = std::fs::read_dir(cargo_home.join("registry/cache")).ok()?;
+    let mut versions: Vec<String> = caches
+        .flatten()
+        .flat_map(|cache| std::fs::read_dir(cache.path()).into_iter().flatten().flatten())
+        .filter_map(|file| file.file_name().to_string_lossy().strip_prefix("quote-")?.strip_suffix(".crate").map(str::to_string))
+        .collect();
+    versions.sort();
+    versions.pop()
+}
+
+#[test]
+fn a_cargo_check_through_the_machines_own_shims_and_source_replacement_builds_a_crate_with_build_scripts() {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let cargo_home = std::env::var("CARGO_HOME").unwrap_or_else(|_| format!("{home}/.cargo"));
+    let Some(version) = cached_quote(Path::new(&cargo_home)) else {
+        eprintln!("skipped: the cargo cache holds no `quote` to build a crate with build scripts offline");
+        return;
+    };
+    let Some(dir) = launcher_dir().map(|dir| dir.display().to_string()) else { return };
+    // The machine's own PATH, shims and all: the check must find the toolchain on its own.
+    let path = format!("{dir}:{}", std::env::var("PATH").unwrap_or_default());
+    let mut extra = vec![("PATH".to_string(), path), ("HOME".to_string(), home.clone())];
+    extra.extend(["CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN"].iter().filter_map(|name| Some((name.to_string(), std::env::var(name).ok()?))));
+    let extra_refs: Vec<(&str, &str)> = extra.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
+    let Some(process) = machine(&extra_refs) else { return };
+    let env: HashMap<String, String> = extra.into_iter().collect();
+    let work = scratch("quote-crate");
+    std::fs::create_dir_all(work.join("src")).expect("src");
+    std::fs::write(work.join("Cargo.toml"), format!("[package]\nname = \"uses-quote\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nquote = \"={version}\"\n")).expect("a manifest");
+    std::fs::write(work.join("src/lib.rs"), "pub fn one() -> u32 { 1 }\n").expect("a source");
+    std::fs::write(work.join("build.rs"), "fn main() { println!(\"cargo:rerun-if-changed=build.rs\"); }\n").expect("a build script");
+    let result = run(&process, &env, &work, "cargo check --offline", true);
+    assert_eq!(result.exit_code, 0, "{}", said(&result));
+    assert!(work.join("target/debug").is_dir(), "{}", said(&result));
+
+}
