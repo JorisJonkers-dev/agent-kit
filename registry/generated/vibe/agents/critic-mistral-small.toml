@@ -4,25 +4,12 @@
 
 display_name = "Critic Mistral Small"
 description = "Read-only critic pinned to mistral-small-latest"
-safety = "safe"
 active_model = "critic-mistral-small"
 enabled_tools = ["read_file", "packet_grep", "packet_list", "packet_symbol"]
 enabled_skills = ["re:^$"]
 outside_workdir = "deny"
 enable_subagents = false
 include_project_context = false
-
-[tools.packet_grep]
-permission = "always"
-
-[tools.packet_list]
-permission = "always"
-
-[tools.packet_symbol]
-permission = "always"
-
-[session_logging]
-enabled = false
 
 [[models]]
 name = "mistral-small-latest"

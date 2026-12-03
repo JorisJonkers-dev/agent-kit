@@ -4,18 +4,8 @@
 
 display_name = "Delegate Readonly"
 description = "Read-only delegate for the model gateway"
-safety = "safe"
 enabled_tools = ["read_file", "grep"]
 enabled_skills = ["re:^$"]
 outside_workdir = "deny"
 enable_subagents = false
 include_project_context = false
-
-[tools.read_file]
-permission = "always"
-
-[tools.grep]
-permission = "always"
-
-[session_logging]
-enabled = false

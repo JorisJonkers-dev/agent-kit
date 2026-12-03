@@ -168,7 +168,8 @@ fn the_delegate_is_given_one_fixed_command_that_names_no_check_and_no_gateway_to
     let shim = std::fs::read_to_string(shim_path(&run_dir)).expect("the shim");
     assert!(!shim.contains("cargo") && !shim.contains("model-gateway") && !shim.contains("mcp"), "{shim}");
     let agent = vibe_agent("sh /x");
-    assert!(agent.contains("[tools.bash]\npermission = \"always\"\nallowlist = [\"sh /x\"]") && agent.contains("\"bash\"]") && !agent.contains("\"ask\""), "{agent}");
+    // Vibe 3.1 refuses a tool permission an agent sets, so the command is the only tool setting the file carries.
+    assert!(agent.contains("[tools.bash]\nallowlist = [\"sh /x\"]") && agent.contains("\"bash\"]") && !agent.contains("permission"), "{agent}");
     assert!(!agent.to_lowercase().contains("mcp ") && !agent.contains("model-gateway") && agent.contains("enable_subagents = false"));
 }
 
@@ -179,7 +180,8 @@ fn the_vibe_agent_is_the_write_agent_setup_installs() {
         text.lines().filter(|line| !line.starts_with('#') && !line.starts_with("display_name") && !line.starts_with("description") && !line.is_empty()).map(str::to_string).collect()
     };
     let mut got = body(&vibe_agent("sh /x"));
-    got.retain(|line| !line.starts_with("allowlist"));
+    // The one setting of its own: the `bash` table holding the check's command.
+    got.retain(|line| !line.starts_with("allowlist") && line.as_str() != "[tools.bash]");
     assert_eq!(got, body(&installed));
 }
 
