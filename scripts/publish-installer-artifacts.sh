@@ -70,6 +70,12 @@ KIT_PATHS=(
   installer/agent-kit-secret
   installer/vibe-study
   installer/vibe-private
+  installer/claude-sbx
+  installer/claude-personal-sbx
+  installer/codex-sbx
+  installer/opencode-sbx
+  installer/vibe-sbx
+  installer/vibe-study-sbx
   installer/vibe-hooks.toml
   scripts/converge.py
   scripts/gold_band_instances.py

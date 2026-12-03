@@ -150,6 +150,32 @@ shared step, so a run decides once.
 * `scripts/test-prebuilt-tools.sh` covers all of the above against a fake release
   over `file://`, with a `cargo` that fails if it is called.
 
+### Sandbox launchers
+
+Six launchers put one client in a Docker Sandbox of its own, one per workspace
+(ADR-0019). Setup installs them beside the other kit commands, and only outside
+the cloud: a cloud session has no `sbx`.
+
+| Launcher | Runs | Signed in as |
+|---|---|---|
+| `claude-sbx` | `model-gateway shell claude` | the work account's Claude Code subscription login |
+| `claude-personal-sbx` | `model-gateway shell claude-personal` | the personal profile's own login, never the work one |
+| `codex-sbx` | `model-gateway shell codex` | Codex, from a copy of your `auth.json` |
+| `opencode-sbx` | `model-gateway shell opencode` | a LiteLLM route, or one of OpenCode's free models |
+| `vibe-sbx` | `model-gateway shell vibe` | your personal Mistral account |
+| `vibe-study-sbx` | `model-gateway shell vibe-study` | the Study account's key (`vibe-study --login`) |
+
+Each takes `[--new] [--net REACH] [--allow HOST]... [PATH] [-- ARGS]`. The
+sandbox outlives the session: a second launch in the same workspace reuses it,
+`--new` remakes it, and nothing else removes it. A launcher refuses to start
+without a terminal, in a workspace that is your home or holds it or a client's
+config directory, and in a nedap repository for any launcher but `claude-sbx`
+and `codex-sbx`. Inside, permission prompts are off, your MCP servers, memory,
+hooks and skills are not there, and the workspace's `.git/hooks` and
+`.git/config` are read-only. See
+[skills/workstation/model-gateway/sandbox.md](../skills/workstation/model-gateway/sandbox.md),
+"Interactive launchers".
+
 ## Credentials
 
 Setup gets them for you first, before anything that needs them

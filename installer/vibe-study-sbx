@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# managed by agent-kit setup-workstation.sh
+#
+# vibe-study-sbx [--new] [--net REACH] [--allow HOST]... [PATH] [-- ARGS]
+#
+# Mistral Vibe, signed in with the Study account's key, in a Docker Sandbox of its own that persists
+# per workspace; see skills/workstation/model-gateway/sandbox.md, "Interactive launchers".
+set -euo pipefail
+exec model-gateway shell vibe-study "$@"
