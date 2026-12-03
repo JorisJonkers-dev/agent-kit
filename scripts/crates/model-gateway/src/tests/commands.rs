@@ -213,4 +213,6 @@ fn the_personal_login_is_read_from_its_keychain_item_first_and_an_item_that_hold
     assert_eq!(state("not a login", 0), LoginState::Valid);
     // No item, and no credentials file either: there is no login.
     assert_eq!(state("", 44), LoginState::Missing);
+    // A `security` that cannot be started (no keychain, as on Linux) is no item either.
+    assert_eq!(personal_login(machine.runtime.process.as_ref(), files, &env, 2000), LoginState::Missing);
 }
