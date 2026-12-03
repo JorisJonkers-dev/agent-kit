@@ -972,6 +972,19 @@ fn a_new_file_a_delegate_committed_and_then_removed_from_the_worktree_is_still_o
 }
 
 #[test]
+fn a_checkout_the_gateway_only_watches_lists_the_new_files_staged_against_the_base_it_is_given() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    // No commit of the run's own and no branch: only what is staged counts, compared with the given base.
+    let repo = text(&rig.repo);
+    git.seal(&repo, &repo).expect("the checkout is recorded");
+    std::fs::write(rig.repo.join("fresh.txt"), "fresh\n").expect("a file");
+    run(&rig.repo, &["add", "fresh.txt"]);
+
+    assert_eq!(git.added_files(&repo, "HEAD"), Ok(vec!["fresh.txt".to_string()]));
+}
+
+#[test]
 fn a_listing_of_what_a_change_adds_needs_a_base_git_can_compare_with() {
     let rig = Rig::new();
     let git = rig.git(&[]);
