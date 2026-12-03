@@ -282,6 +282,7 @@ fn a_run_result_says_what_the_escalation_asks_and_prints_every_optional_member_i
         routing: crate::routing::Routing::unseen("claude"),
         effort: None,
         chain: None,
+        repair: None,
     };
     assert!(!result.is_ok() && result.check_output_path().is_none());
     assert_eq!((result.family(), result.summary()), (Some("anthropic"), Some("s")));
@@ -400,7 +401,7 @@ fn a_client_a_run_cannot_launch_is_a_launch_failure() {
     let input = crate::run::read_run_input(&parse(r#"{"workflow":"w","client":"claude","mode":"read-only","model":"m","prompt":"p"}"#).expect("JSON")).expect("input");
     let input = crate::run::RunInput { client: "foo".into(), ..input };
     let paths = crate::launchers::LaunchPaths::default();
-    let ((result, ending), _output, failure, _warnings, routing) = RunCommand { runtime: &machine.runtime }.launch("foo", &input, &paths, "p", Default::default(), &crate::ports::Unwatched);
+    let ((result, ending), _output, failure, _warnings, routing) = RunCommand { runtime: &machine.runtime }.launch("foo", &input, &paths, "p", Default::default(), &crate::ports::Unwatched, (None, None));
     assert_eq!(ending, crate::ports::Ending::default());
     assert_eq!((failure.as_deref(), result.exit_code), (Some("launch-failed"), 1));
     assert_eq!(result.stderr, "foo is not a client a run can launch");
@@ -665,6 +666,7 @@ pub(super) fn a_result() -> RunResult {
         routing: crate::routing::Routing::unseen("opencode"),
         effort: None,
         chain: None,
+        repair: None,
     }
 }
 

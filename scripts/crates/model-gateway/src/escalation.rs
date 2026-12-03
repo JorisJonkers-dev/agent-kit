@@ -21,11 +21,13 @@ pub const FAILURE_TAIL_CHARS: usize = 1000;
 /// The reasons that are refusals, never failures of a run: a delegation the gateway refuses is refused again on
 /// the same terms, so none is retried. Refusals are errors that stop the call before anything is launched; the
 /// codes are listed here as well so one that surfaces as a result's reason (the caps and the grants) is still
-/// never retried.
-const REFUSAL_REASONS: [&str; 19] = [
+/// never retried. A run whose delegate tampered with its worktree's git is listed too: a second attempt, or a
+/// stronger model, would only be a second try at it.
+const REFUSAL_REASONS: [&str; 21] = [
     "cancelled",
     "cap-exceeded",
     "effort-refused",
+    "git-too-old",
     "grant-expiring",
     "no-grant",
     "invalid-config",
@@ -42,6 +44,8 @@ const REFUSAL_REASONS: [&str; 19] = [
     "workflow-ended",
     "write-needs-repository",
     "worktree-failed",
+    // A delegate that rewrote its worktree's git pointer is not given another go.
+    "worktree-git-tampered",
 ];
 
 /// What a client's own error channel says when it will not start: it is signed out or out of allowance, the

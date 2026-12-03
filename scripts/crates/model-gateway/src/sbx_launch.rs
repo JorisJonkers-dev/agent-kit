@@ -141,6 +141,9 @@ pub struct SbxLaunch {
     pub credential: Option<ProxyCredential>,
     /// What the run records of the reach it got.
     pub reach: String,
+    /// Where Claude Code's sessions are copied to and from, a directory of the run home the sandbox mounts (the
+    /// sandbox itself is new for every launch, and holds them in `~/.claude/projects`); none for the other clients.
+    pub state: Option<String>,
 }
 
 /// The package proxy's credential: the key stays on the host, in the sbx custom secret, and the sandbox only ever
@@ -181,6 +184,18 @@ impl SbxLaunch {
     /// `sbx secret set-custom`, scoped to the sandbox and to the package proxy's host; the key is read from stdin.
     pub fn secret_args(&self) -> Option<Vec<String>> {
         self.credential.as_ref().map(|credential| strings(&["secret", "set-custom", "--sandbox", &self.name, "--host", network::PROXY_HOST, "--placeholder", &credential.placeholder, "--value-stdin"]))
+    }
+
+    /// `sbx exec` of the copy between the sandbox's `~/.claude/projects` and `state`, a directory of the run home:
+    /// into the sandbox before the client starts (`into`), else out of it before the sandbox is removed. The
+    /// directory is the script's argument, never part of its text. Only the sessions move, never a credential.
+    pub fn state_args(&self, state: &str, into: bool) -> Vec<String> {
+        let script = if into {
+            r#"mkdir -p "$HOME/.claude/projects" && cp -R "$1"/. "$HOME/.claude/projects"/"#
+        } else {
+            r#"mkdir -p "$1" && cp -R "$HOME/.claude/projects"/. "$1"/"#
+        };
+        strings(&["exec", &self.name, "sh", "-c", script, "sh", state])
     }
 
     /// `sbx exec`: the client in the sandbox, from the plan's workdir, with the variables the launch names read from
@@ -236,7 +251,7 @@ pub fn translate(client: RunClient, name: &str, command: &ProcessCommand, route_
             None => crate::sbx_clients::fixed_hosts(client).map_or_else(|| allowed_hosts(route_text), Ok)?,
         },
     };
-    Ok(SbxLaunch { name: name.to_string(), program, image: String::new(), env_file: String::new(), plan, args, env, allow, deny: Vec::new(), credential: None, reach: String::new() })
+    Ok(SbxLaunch { name: name.to_string(), program, image: String::new(), env_file: String::new(), plan, args, env, allow, deny: Vec::new(), credential: None, reach: String::new(), state: None })
 }
 
 /// Gives the launch its network reach and the package proxy: the rules for the run's reach (read against the
@@ -370,6 +385,14 @@ pub fn run(process: &dyn Process, files: &dyn Files, sbx: &SbxLaunch, command: &
         watch.sandbox(&sbx.name);
         watch.note(&format!("sandbox {} (sbx): {} from {}", sbx.name, sbx.program, sbx.image));
         watch.note(&sbx.reach);
+        if let Some(state) = &sbx.state {
+            // What an earlier round kept goes back where the client looks for its sessions; with none kept there is nothing to copy.
+            if files.exists(state).unwrap_or(false) {
+                if let Err(problem) = sbx_call(process, &sbx.state_args(state, true)) {
+                    watch.note(&format!("the kept session state could not be copied into the sandbox: {problem}"));
+                }
+            }
+        }
         let written = if sbx.env.is_empty() { Ok(()) } else { write_env_file(files, sbx) };
         written.and_then(|()| {
             let exec = ProcessCommand { command: SBX.to_string(), args: sbx.exec_args(), cwd: None, env: BTreeMap::new(), timeout_ms: command.timeout_ms, stdin: command.stdin.clone() };
@@ -383,8 +406,13 @@ pub fn run(process: &dyn Process, files: &dyn Files, sbx: &SbxLaunch, command: &
         }
     }
     let made = created_ok;
+    let mut state_warning = None;
+    if let (Some(state), Ok(_)) = (&sbx.state, &ran) {
+        // The sandbox goes next: what the client wrote to its sessions is copied out first, into the run home.
+        state_warning = sbx_call(process, &sbx.state_args(state, false)).err().map(|problem| format!("the session state of sandbox {} could not be copied out for the next round: {problem}", sbx.name));
+    }
     let removed = process.exec(SBX, &["rm", "--force", &sbx.name], Some(SBX_TIMEOUT_MS));
-    let mut warnings: Vec<String> = env_file_warning.into_iter().collect();
+    let mut warnings: Vec<String> = env_file_warning.into_iter().chain(state_warning).collect();
     warnings.extend(match removed {
         Ok(result) if result.exit_code == 0 => Vec::new(),
         // A sandbox `sbx create` refused was never made: there is nothing left to warn about.
