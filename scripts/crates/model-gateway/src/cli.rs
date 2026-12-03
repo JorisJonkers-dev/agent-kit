@@ -51,6 +51,7 @@ pub const USAGE: &str = r#"usage: model-gateway models [--json '{"repo": "/path/
        model-gateway sandbox refresh [--json]
        model-gateway sandbox status [--json]
        model-gateway sandbox prune [--all] [--dry-run] [--json]
+       model-gateway shell <client> [--new] [--net REACH] [--allow HOST]... [PATH] [-- ARGS]
        model-gateway <command> --input FILE
 
 matrix runs every delegation role on every harness once, on a trivial fixture
@@ -295,6 +296,14 @@ the workflow and client, or when the newest one lapsed (naming the grant and
 why), with "no-max-starts" when the grant has no "max_starts" (a grant for
 dollars allows no starts), and with "cap-exceeded" when no start is left. The workflow need not have a record: a
 Gold Band run is not necessarily a workflow this machine started.
+
+shell runs a client's own interactive session in a Docker Sandbox of its own (the *-sbx wrappers call it): the
+workspace written, the repository's hooks and config read-only so the host never runs what a session wrote there, the
+client's login in an env file outside every mount, and the reach its hosts need (--net packages by default, --net
+proxy-only to narrow it, --allow HOST to add one). The sandbox is named after the workspace and kept between
+sessions; a session whose mounts, hosts or reach differ from the ones it was made with is refused, and --new remakes
+it. It needs a terminal on stdin and stdout, refuses the employer's repositories for a personal account, and never
+falls back to running the client on the host.
 
 An error prints "status": "error" with its "code" and exits 1.
 "#;

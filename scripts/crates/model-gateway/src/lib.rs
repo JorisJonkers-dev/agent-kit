@@ -90,6 +90,7 @@ pub mod sbx_prune;
 pub mod sbx_launch;
 pub mod sbx_vibe;
 pub mod sha256;
+pub mod shell;
 pub mod slots;
 pub mod stall;
 pub mod mcp;
@@ -112,7 +113,7 @@ pub mod write_run;
 
 use ports::Runtime;
 use std::collections::HashMap;
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 
 /// The shipped `defaults.json`, the one the node runner reads beside itself.
 pub const SHIPPED_DEFAULTS: &str = include_str!("../../../../skills/workstation/model-gateway/defaults.json");
@@ -149,6 +150,10 @@ fn run_argv(argv: &[String], runtime: &Runtime, stdout: &mut dyn Write, stderr: 
     // `tail -f` prints as events come, so it writes to the streams itself.
     if argv.first().map(String::as_str) == Some("tail") {
         return tail::run(&argv[1..], runtime, stdout, stderr);
+    }
+    // `shell` gives the terminal to a client, so it reads whether it has one and writes to the streams itself.
+    if argv.first().map(String::as_str) == Some("shell") {
+        return shell::run(&argv[1..], runtime, std::io::stdin().is_terminal() && std::io::stdout().is_terminal(), stderr);
     }
     match argv.first().map(String::as_str) {
         Some("export") => return otlp::run(&argv[1..], runtime, stdout, stderr),
