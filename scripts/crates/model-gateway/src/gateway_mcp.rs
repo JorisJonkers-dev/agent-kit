@@ -200,7 +200,9 @@ fn yaml_servers(text: &str) -> Vec<Declared> {
         if indent == at {
             found.push((unquoted(body.split(':').next().unwrap_or_default()), String::new(), Vec::new()));
             in_args = false;
-        } else if let Some(entry) = found.last_mut() {
+        } else {
+            // The first indented line sets the entry indent, so an entry is always found by the time a deeper line comes.
+            let entry = found.last_mut().expect("an entry comes before its keys");
             if let Some(command) = body.strip_prefix("command:") {
                 entry.1 = unquoted(command);
                 in_args = false;

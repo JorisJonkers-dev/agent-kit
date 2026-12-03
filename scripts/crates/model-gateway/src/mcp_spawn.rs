@@ -132,9 +132,8 @@ pub fn start(runtime: &Runtime, subcommand: &str, input: &Object, variable: &str
 
 /// Records that `id`, the id a client holds for a delegation, now has a newer attempt `latest`.
 pub fn note_attempt(runtime: &Runtime, id: &str, latest: &str) {
-    if let Ok(path) = last_path(runtime, id) {
-        let _ = runtime.files.write_private(&path, latest);
-    }
+    // The path is made whenever the state directory is; a path that is not made is simply not written.
+    last_path(runtime, id).iter().for_each(|path| drop(runtime.files.write_private(path, latest)));
 }
 
 /// The id of the newest attempt of the delegation `key` names, when `key` is an id the server handed out and the
