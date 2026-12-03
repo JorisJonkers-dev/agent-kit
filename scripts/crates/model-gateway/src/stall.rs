@@ -1,7 +1,12 @@
 //! The stall policy: a run whose client has written nothing for `threshold_s` seconds gets a `stall` event, and
 //! a run still silent at three times that is cancelled. A cancel (this one, or the owner's `cancel`) leaves a
-//! marker file in the run directory, `cancel.requested`, whose first line says why; the run's result reads it,
-//! so the run ends as `cancelled` and is never retried.
+//! marker file in the run directory, `cancel.requested`, whose first line says why; the run's result reads it.
+//!
+//! The two cancels are not the same thing. The owner's `cancel` is final: the run ends as `cancelled` and is
+//! never retried. A silence is a dropped provider call — the client wrote nothing, which is what a hung upstream
+//! looks like — so the policy's marker says `stalled`, with the silence itself on the line below it: a run with
+//! `repair` on `transient` resumes its session after the backoff, and one without ends as `stalled`, which a
+//! caller can tell from its own cancel.
 
 use crate::error::GatewayError;
 use crate::json::{Object, Value};
@@ -10,6 +15,10 @@ use crate::text::join;
 
 /// The marker a cancel leaves in the run directory.
 pub const CANCEL_FILE: &str = "cancel.requested";
+
+/// The reason the stall policy's cancel carries, where the owner's carries its own words: an absence of output,
+/// which a repair on transient resumes and which a caller can tell from its own cancel.
+pub const STALLED: &str = "stalled";
 
 /// How long a client may be silent before the run is called stalled, unless `settings.stall.threshold_s` says
 /// otherwise. A model that thinks for a long time writes nothing: three minutes is past most of those, and the
@@ -112,6 +121,35 @@ pub fn cancel_reason(files: &dyn Files, run_dir: &str) -> Option<String> {
     }
     let text = files.read_text(&path).ok()?;
     Some(text.lines().next().unwrap_or_default().trim().to_string())
+}
+
+/// Leaves the stall policy's marker: `stalled` as its reason, and `why` — the silence itself — on the line below
+/// it, which the run's result carries. `false` when a cancel already left one.
+pub fn mark_stalled(files: &dyn Files, run_dir: &str, why: &str) -> bool {
+    if !mark_cancelled(files, run_dir, STALLED) {
+        return false;
+    }
+    let _ = files.append(&join(&[run_dir, CANCEL_FILE]), &format!("{why}\n"));
+    true
+}
+
+/// Why the stall policy cancelled the run, in one line: the silence the marker holds below its reason, or
+/// `stalled` alone when it holds none, or when the marker is not the policy's at all.
+pub fn stall_why(files: &dyn Files, run_dir: &str) -> String {
+    let text = files.read_text(&join(&[run_dir, CANCEL_FILE])).unwrap_or_default();
+    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    if lines.next() != Some(STALLED) {
+        return STALLED.to_string();
+    }
+    lines.next().map(str::to_string).unwrap_or_else(|| STALLED.to_string())
+}
+
+/// Removes the marker a stall cancel left, so the round that resumes after it is not taken for a cancelled one
+/// and an owner's `cancel` after it is still marked. A marker the owner left is never touched.
+pub fn clear_stalled(files: &dyn Files, run_dir: &str) {
+    if cancel_reason(files, run_dir).as_deref() == Some(STALLED) {
+        let _ = files.remove_file(&join(&[run_dir, CANCEL_FILE]));
+    }
 }
 
 /// A members list for the `stall` event.

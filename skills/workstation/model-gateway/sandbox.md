@@ -213,3 +213,57 @@ leaves running in the group when it exits is killed. A gateway stopped with
 SIGINT, SIGTERM or SIGHUP while a client runs passes the stop on to the group,
 writes the run's result and starts no further launch.
 
+## Interactive launchers
+
+Setup installs six launchers beside `model-gateway`, one per client:
+`claude-sbx` (the work account), `claude-personal-sbx` (the personal profile's
+own login), `codex-sbx`, `opencode-sbx`, `vibe-sbx` and `vibe-study-sbx` (the
+Study account's key). Each is `model-gateway shell <client> "$@"`, so it takes
+the same words whichever client it runs:
+
+```sh
+claude-sbx [--new] [--net REACH] [--allow HOST]... [PATH] [-- ARGS]
+```
+
+`--new` remakes the sandbox, `--net` sets the reach (`packages`, the default, or
+`proxy-only`: a session never gets the open web), each `--allow` adds a host,
+`PATH` names the workspace (the repository's root when it is in one), and every
+word after `--`, or the first word that is no flag of these, goes to the client
+unchanged. The exit code is the client's own.
+
+A launcher refuses, with the reason and nothing made:
+
+- without a terminal on stdin and stdout: the launchers are yours, and an agent
+  uses `model-gateway run`, whose sandbox is removed when the run ends;
+- in a workspace that is your home, holds it, or is inside `~/.claude`,
+  `~/.vibe`, `~/.codex` or `~/.config`;
+- in a nedap repository (a `nedap` remote, a NedapISEP one, or a checkout under
+  `~/Projects/nedap`) for every launcher but `claude-sbx` and `codex-sbx`, the
+  work account's two;
+- with `--net open-web`, with `AGENT_KIT_SANDBOX` naming anything but `sbx`,
+  with an `sbx` that is missing or signed out, and for a client whose login the
+  gateway cannot read (`claude`, `claude-personal`, `vibe`, `vibe-study`) or an
+  OpenCode model no LiteLLM route carries.
+
+The sandbox persists per workspace. It is named
+`ak-<family>-<12 hex of the workspace's real path>`, so a workspace gets one per
+client family (the two Vibe launchers share one, and one Vibe home) and a second
+launch in the same workspace starts in it again. Its mounts, hosts and reach are
+compared with the record it was made with
+(`<state>/shell/<name>/launch.json`), and a session that would run under other
+rules is refused rather than started under the old ones; `--new` removes it and
+makes it again. It is not `mg-*`, so `sandbox prune` leaves it alone, and nothing
+removes it but `--new` and `sbx rm`.
+
+Inside, the client's own approvals are off: Claude Code gets
+`--dangerously-skip-permissions`, Codex `--dangerously-bypass-approvals-and-sandbox`,
+Vibe `--approval-policy auto-approve`, and OpenCode a config that allows its
+tools. The microVM is the boundary.
+
+What a session does not get: your MCP servers (none is mounted, and Vibe's own
+are off as every Vibe run's are), Shared Memory or Private Memory, the hooks and
+the skills of your agent homes. What the client reads of your configuration is a
+seed directory the host fills and mounts read-only, which the sandbox copies to
+its own disk. `.git/hooks` and `.git/config` are read-only inside the written
+workspace, so a file planted there is never what your machine runs next.
+
