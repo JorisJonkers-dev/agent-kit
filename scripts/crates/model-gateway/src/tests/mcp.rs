@@ -773,6 +773,12 @@ fn a_runner_that_cannot_detach_says_so() {
 }
 
 #[test]
+fn a_runner_that_cannot_attach_says_so() {
+    let error = Tree("1 x").attach(&ProcessCommand::new("x", &[])).expect_err("no attach");
+    assert_eq!(error, "this runner cannot attach a program to the terminal");
+}
+
+#[test]
 fn a_run_that_never_wrote_its_pid_but_left_a_message_is_an_error_and_without_one_is_starting() {
     let (machine, spawner) = spawning(true);
     let id = text_of(&data(&machine, "run", RUN_INPUT), "run_id");

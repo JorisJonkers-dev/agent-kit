@@ -107,6 +107,24 @@ impl Process for SystemProcess {
         Ok(pid)
     }
 
+    fn attach(&self, command: &ProcessCommand) -> Result<i32, String> {
+        // The gateway's stop signals are caught while the program runs: they are the terminal's and would end this
+        // process before it reports how the session went, and the program's own group does not get them.
+        let _stop = StopGuard::hold();
+        let mut launch = Command::new(&command.command);
+        launch.args(&command.args).env_clear().envs(&self.env).envs(&command.env).process_group(0);
+        if let Some(cwd) = &command.cwd {
+            launch.current_dir(cwd);
+        }
+        let status = launch
+            .stdin(Stdio::inherit())
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::inherit())
+            .status()
+            .map_err(|error| format!("spawn {} {}", command.command, error_words(&error)))?;
+        Ok(status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0)))
+    }
+
     fn is_alive(&self, pid: u32) -> bool {
         // SAFETY: signal 0 sends nothing; it only asks whether the process is there.
         unsafe { kill(pid as i32, 0) == 0 }

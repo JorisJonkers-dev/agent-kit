@@ -200,6 +200,24 @@ pub fn opencode_config_attached(mode: Option<RunMode>, provider: Option<(&str, V
     json::object(members)
 }
 
+/// An OpenCode config for a session in a sandbox of its own: no rule narrows its tools, since the sandbox is the
+/// boundary, so one `*` rule allows every action and the v1 `permission` key says the same. Nothing updates itself
+/// and nothing is shared: the sandbox goes after the session, and sharing would leave the conversation on a server.
+/// The one provider the session's model names is declared as `opencode_config` declares it.
+pub fn opencode_config_open(provider: Option<(&str, Value)>) -> Value {
+    let mut members = vec![
+        ("$schema", Value::str("https://opencode.ai/config.json")),
+        ("autoupdate", Value::Bool(false)),
+        ("share", Value::str("disabled")),
+        ("permissions", Value::Arr(vec![rule("*", "allow")])),
+        ("permission", json::object(vec![("*", Value::str("allow"))])),
+    ];
+    if let Some((name, entry)) = provider {
+        members.push(("provider", json::object(vec![(name, entry)])));
+    }
+    json::object(members)
+}
+
 /// One attached server as OpenCode's `mcp` config declares it: a `remote` one at its url, or a `local` one as the
 /// command line that starts it.
 fn mcp_entry(server: &AttachedServer) -> Value {
@@ -239,7 +257,7 @@ pub fn without_inline_secrets(value: &Value) -> Value {
 }
 
 /// The provider of the owner's OpenCode config a litellm route runs on, cut down to the model of the run, or why it is not there.
-fn opencode_provider(files: &dyn Files, env: &HashMap<String, String>, provider: &str, model: &str) -> Result<Value, String> {
+pub(crate) fn opencode_provider(files: &dyn Files, env: &HashMap<String, String>, provider: &str, model: &str) -> Result<Value, String> {
     let path = join(&[&real_dir(env, "XDG_CONFIG_HOME", &[".config"]), "opencode", "opencode.json"]);
     let parsed = files.read_text(&path).ok().and_then(|text| json::parse(&text).ok());
     let Some(parsed) = parsed else {

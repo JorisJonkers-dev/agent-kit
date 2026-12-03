@@ -169,7 +169,7 @@ impl ClientRun<'_> {
         }
         // A client that can sign in from an environment variable gets its credential that way and no keychain: the
         // gateway asks the keychain, outside the confinement, for the one item the client needs.
-        let credential = match self.credential_of(request) {
+        let credential = match self.credential_for(request.client) {
             Ok(credential) => credential,
             Err(error) => {
                 home.iter().for_each(|home| drop(self.files.remove(&home.dir)));
@@ -326,17 +326,17 @@ impl ClientRun<'_> {
     /// `$HOME/.claude/.credentials.json`). The token only ever goes into the sandbox's env file, never an argument or
     /// a log. A login whose `expiresAt` has passed is refused rather than handed in. `Ok(None)` where nothing is
     /// found: the launch then gets `--keychain` and the client asks for itself.
-    fn credential_of(&self, request: &ClientRunRequest) -> Result<Option<(String, String)>, GatewayError> {
-        if request.client == RunClient::ClaudePersonal {
+    pub(crate) fn credential_for(&self, client: RunClient) -> Result<Option<(String, String)>, GatewayError> {
+        if client == RunClient::ClaudePersonal {
             return self.personal_credential().map(Some);
         }
-        let (service, account, variable) = match request.client {
+        let (service, account, variable) = match client {
             RunClient::Claude => (crate::claude_accounts::WORK_SERVICE, self.env.get("USER").map_or("", String::as_str), "CLAUDE_CODE_OAUTH_TOKEN"),
             RunClient::Vibe => ("ai.mistral.vibe", "MISTRAL_API_KEY", "MISTRAL_API_KEY"),
             _ => return Ok(None),
         };
         let keychain = if account.is_empty() { None } else { self.keychain_item(service, account) };
-        if request.client != RunClient::Claude {
+        if client != RunClient::Claude {
             return Ok(keychain.map(|text| (variable.to_string(), text)));
         }
         if let Some(text) = keychain {
