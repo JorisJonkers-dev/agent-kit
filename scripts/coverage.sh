@@ -72,6 +72,42 @@ if [ -n "$uncovered" ]; then
             --ignore-filename-regex="$ignore" "${bins[0]}" "${args[@]:2}" "$file" 2>/dev/null \
             | awk -F'|' -v f="$file" '$1 ~ /^ +[0-9]+$/ && $2 ~ /^ +0$/ { n = $1; gsub(/ /, "", n); src = $0; sub(/^[^|]*\|[^|]*\|/, "", src); print "  " f ":" n ": " src }' || true
     done <<< "$uncovered" >&2
+    # A closure that never ran sits on a line the rest of which did: the summary
+    # counts that line as uncovered, but --show-missing-lines prints only a line
+    # with no executed region at all, so the listing above names nothing (#1127).
+    # Name the zero-count function regions instead: the export carries each one
+    # with its start line and column (its text format carries no column), limited
+    # to the files the summary flagged above, which carry the same ignore filter,
+    # once per place, so an instantiation another copy of the code covers is left
+    # out. A region is [lineStart, colStart, lineEnd, colEnd, count, fileID,
+    # expandedFileID, kind], so its start is elements 0 and 1 and its file is
+    # element 5, the index into that function's own filenames. The program is a
+    # quoted heredoc because its `$` names are jq's.
+    listing=$(cat <<'JQ'
+        def same_file($wanted; $path):
+            any($wanted[]; . as $w
+                | $w == $path or ($path | endswith($w)) or ($w | endswith($path)));
+        ($files | split("\n") | map(select(length > 0))) as $wanted
+        | [ (.data[0].functions // [])[]
+            | . as $fn
+            | ($fn.regions[0] // empty) as $region
+            | ($fn.filenames[$region[5]] // "") as $path
+            | select($path != "" and same_file($wanted; $path))
+            | { file: $path, line: $region[0], column: $region[1],
+                name: $fn.name, count: $region[4] } ]
+        | group_by([.file, .line, .column])
+        | map(select((map(.count) | max) == 0))
+        | .[]
+        | "  \(.[0].file):\(.[0].line):\(.[0].column): \(.[0].name)"
+JQ
+    )
+    missing=$(llvm-cov export --instr-profile="$target/merged.profdata" \
+        --ignore-filename-regex="$ignore" "${args[@]}" \
+        | jq -r --arg files "$uncovered" "$listing")
+    if [ -n "$missing" ]; then
+        echo "coverage: uncovered functions (path:line:column: name)" >&2
+        printf '%s\n' "$missing" >&2
+    fi
 fi
 echo "coverage: workspace line coverage ${pct}% (required ${min}%)"
 awk -v p="$pct" -v m="$min" 'BEGIN { exit !(p + 0 >= m + 0) }' \

@@ -12,7 +12,7 @@
 //! The client's raw output is appended to `output.json` and `stderr.txt` as it is read, and rewritten whole when
 //! the client is done.
 
-use crate::event_adapters::{self, Adapter, AdapterEvent};
+use crate::event_adapters::{self, Adapter, AdapterEvent, Stop};
 use crate::json::{self, Value};
 use crate::ports::{Appender, Clock, Files, LaunchWatch, Process, Reply, Stream};
 use crate::run_index::{IndexEntry, IndexKind, RunIndex};
@@ -77,6 +77,8 @@ struct State {
     finished: bool,
     /// Whether the stall was written for the silence now going, and whether the run was cancelled for it.
     stall_warned: bool,
+    /// What the harness's own output said ends the attempt, when it did.
+    stopped: Option<Stop>,
     cancelled_at: Option<Instant>,
     killed: bool,
     /// The log, the client's stdout and its stderr, each opened once before the client starts and never through a
@@ -178,7 +180,17 @@ impl<'a> RunEvents<'a> {
     /// The same log with the stall policy watching its client: `process` signals the client's process group.
     pub fn with_stall(mut self, policy: StallPolicy, process: &'a dyn Process) -> RunEvents<'a> {
         self.stall = Some((policy, process));
+        // An adapter that reads how long a harness says it will wait is told when a wait is past the stall threshold.
+        if let Some(adapter) = self.lock().adapter.as_mut() {
+            adapter.stall_ms(policy.threshold_ms);
+        }
         self
+    }
+
+    /// What the harness's own output said ended the attempt, when it did: the reason the run finishes with and the
+    /// words of whoever refused it.
+    pub fn stopped(&self) -> Option<Stop> {
+        self.lock().stopped.clone()
     }
 
     /// One line of the global index about this run, when it is listed in it.
@@ -271,6 +283,17 @@ impl<'a> RunEvents<'a> {
             state.usage_seen |= event.kind == "usage";
             self.emit_locked(state, event.kind, event.data);
         }
+        // A harness whose own output says the attempt cannot go on is not left waiting out the wait it named: its
+        // client is stopped now, and the run finishes with the reason and the words it gave.
+        let stop = state.adapter.as_mut().and_then(|adapter| adapter.stop());
+        if let Some(stop) = stop {
+            if let (Some((_, process)), Some(pid)) = (self.stall, state.pid) {
+                process.signal_group(pid, 15);
+            }
+            let data = json::object(vec![("by", Value::str("adapter")), ("reason", Value::str(stop.reason)), ("text", Value::str(&clipped(&stop.text)))]);
+            state.stopped = Some(stop);
+            self.emit_locked(state, "stop", data);
+        }
     }
 
     /// Readies the log for another launch of the client within the same run (a repair round): the silence is
@@ -285,6 +308,7 @@ impl<'a> RunEvents<'a> {
         state.pid = None;
         state.last_output = Some(Instant::now());
         state.stall_warned = false;
+        state.stopped = None;
         state.cancelled_at = None;
         state.killed = false;
         state.stderr_lines = 0;

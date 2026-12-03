@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! agent-launcher confine [--check] [--read PATH]... [--run PATH]... [--run-from PROGRAM]...
-//!                        [--write PATH]... [--deny-write PATH]... [--home PATH] [--net-connect PORT]... [--no-network] [--net-loopback] [--keychain] [--preferences] [--env NAME]... -- COMMAND [ARGS...]
+//!                        [--write PATH]... [--deny-write PATH]... [--home PATH] [--net-connect PORT]... [--no-network] [--net-loopback] [--keychain] [--preferences] [--signal-group] [--env NAME]... -- COMMAND [ARGS...]
 //! ```
 //!
 //! * `--read`: readable (files read, directories listed), never executable.
@@ -39,6 +39,12 @@
 //!   keeps credentials in files, which a `--read`/`--write` names: a no-op.
 //! * `--preferences`: (macOS) the command may read the system's and the
 //!   managed preferences (Codex asks before it starts). A no-op on Linux.
+//! * `--signal-group`: the command may also signal the processes of its own process group, which is what a check
+//!   that stops what it started as a group does (`kill -TERM 0`, a shell killing its children). macOS gets one
+//!   Seatbelt rule scoped to the group (`(allow signal (target pgrp))`); the caller starts a confined command in a
+//!   group of its own, so the group holds nothing of the caller's. Landlock's signal scope already allows every
+//!   signal inside the confinement's own domain and has no narrower form, so on Linux the option adds nothing and
+//!   is not refused: there is nothing left to grant.
 //! * `--env`: an environment variable the command keeps, besides the few it
 //!   always gets (see [`KEEP_ENV`]); given once or more.
 //! * `--check`: build the confinement and say whether this machine can hold
@@ -141,6 +147,7 @@ pub struct Spec {
     pub loopback: bool,
     pub keychain: bool,
     pub preferences: bool,
+    pub signal_group: bool,
     pub env: Vec<OsString>,
     pub command: Vec<OsString>,
 }
@@ -175,6 +182,10 @@ pub fn parse(args: &[OsString]) -> Result<Spec, String> {
             }
             "--preferences" => {
                 spec.preferences = true;
+                continue;
+            }
+            "--signal-group" => {
+                spec.signal_group = true;
                 continue;
             }
             _ => {}
@@ -349,6 +360,7 @@ pub fn policy(spec: &Spec, env: &Env) -> Result<Policy, String> {
         loopback: spec.loopback,
         keychain: spec.keychain,
         preferences: spec.preferences,
+        signal_group: spec.signal_group,
         ..Policy::default()
     })
 }
@@ -563,7 +575,7 @@ fn confine_from(args: &[OsString], limit: &dyn WriteLimit, first_fd: libc::c_uin
         Ok(spec) => spec,
         Err(message) => {
             eprintln!("{NAME}: {message}");
-            eprintln!("usage: {NAME} confine [--check] [--read PATH]... [--run PATH]... [--run-from PROGRAM]... [--write PATH]... [--deny-write PATH]... [--home PATH] [--net-connect PORT]... [--no-network] [--net-loopback] [--keychain] [--preferences] [--env NAME]... -- COMMAND [ARGS...]");
+            eprintln!("usage: {NAME} confine [--check] [--read PATH]... [--run PATH]... [--run-from PROGRAM]... [--write PATH]... [--deny-write PATH]... [--home PATH] [--net-connect PORT]... [--no-network] [--net-loopback] [--keychain] [--preferences] [--signal-group] [--env NAME]... -- COMMAND [ARGS...]");
             return 2;
         }
     };

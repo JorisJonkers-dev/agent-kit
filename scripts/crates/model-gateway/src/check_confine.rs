@@ -16,20 +16,26 @@
 //!   configuration is copied into the check's `CARGO_HOME` (lines that set a `token` left out, never
 //!   `credentials.toml`) so a source replacement finds its cached index offline. A caller adds more with `AGENT_KIT_CHECK_RUN` (programs' install directories) and
 //!   `AGENT_KIT_CHECK_READ`, each a `:`-separated list of paths that must exist.
-//! - **Write**: the worktree (its `target` directory is inside it) and one private temporary directory, made for
-//!   the check and removed after it, which is also its `HOME`, `TMPDIR` and `CARGO_HOME`. The worktree's `.git`
-//!   pointer file is not writable by the check on macOS (`--deny-write`, a Seatbelt denial); Landlock cannot carve
-//!   one file out of a directory grant, so on Linux the pointer is read before the check and, if the check changed,
-//!   replaced or removed it, put back after, and the check's output says so.
+//! - **Write**: the worktree (a `target` directory of its own included), one private temporary directory, made for
+//!   the check and removed after it, which is also its `HOME`, `TMPDIR` and `CARGO_HOME`, and the reusable
+//!   `<state>/check-target` that every confined check builds in (`CARGO_TARGET_DIR`), so a check does not rebuild
+//!   what the last one built. The private directory and the check target are granted `--run` as well as `--write`:
+//!   a check writes a program into one of them and runs it (`cargo test` runs the test binaries it built in the
+//!   target). The worktree's `.git` pointer file is not writable by the check on macOS (`--deny-write`, a Seatbelt
+//!   denial); Landlock cannot carve one file out of a directory grant, so on Linux the pointer is read before the
+//!   check and, if the check changed, replaced or removed it, put back after, and the check's output says so.
 //! - **Network**: none (`--no-network`): no TCP connect or bind, no UDP (DNS included), no connect to a pathname Unix
-//!   socket (the Docker socket, the SSH agent, D-Bus, launchd) and no signal to another process. On Linux the
+//!   socket (the Docker socket, the SSH agent, D-Bus, launchd) and no signal to another process. A check may signal
+//!   the processes of its own process group (`--signal-group`: a shell that stops what it started as a group), and
+//!   the gateway starts it in a group of its own, so that group holds nothing of the gateway's. On Linux the
 //!   launcher holds that only on a kernel whose Landlock ABI limits all four (ABI 10, Linux 6.12) and refuses below
 //!   it; on macOS the Seatbelt profile denies each.
 //! - **Environment**: `PATH`, locale and terminal variables, and the few this module sets; no token or key of the
 //!   gateway's environment is passed on.
 //! - **Not reachable**: the rest of `$HOME` (`~/.ssh`, `~/.config`, `~/.cargo/credentials.toml`), the gateway's
-//!   state and every run directory (the answer channel is the gateway's to read and write, never the check's), the
-//!   repository's own git directory beside the worktree, the login keychain.
+//!   state beyond `<state>/check-target` (the ledger, the workflow file, the run index) and every run directory (the
+//!   answer channel is the gateway's to read and write, never the check's), the repository's own git directory beside
+//!   the worktree, the login keychain.
 //!
 //! A machine that cannot hold this (no `agent-launcher`, no Seatbelt, a Landlock kernel older than ABI 10) refuses
 //! the check with `inner-check-unconfined` and runs nothing: it never runs it with less. The refusal is the launcher's
@@ -165,6 +171,17 @@ impl Plan {
     }
 }
 
+/// The reusable build directory of a confined check (`<state>/check-target`), made here if it is not there: every
+/// check builds in it, so a dependency is built once and not once per run. `None` on a machine whose state directory
+/// cannot be named (it has no `HOME`), where the check keeps to its worktree's `target` as it did before.
+fn check_target(run: &CheckRun) -> Result<Option<String>, GatewayError> {
+    let Ok(target) = crate::locations::check_target_dir(run.env) else {
+        return Ok(None);
+    };
+    run.files.mkdir_all(&target).map_err(|error| unconfined(format!("cannot make {target}: {}", error.message)))?;
+    Ok(Some(target))
+}
+
 /// What a check is given: the launcher's grants and the environment, for the check in `run` with `private` as its
 /// own directory. `tools` are the directories of a linker and the like (read and run when they are there), and
 /// `deny_pointer` is whether the launcher can deny one file of a writable directory (it can on macOS only).
@@ -181,6 +198,16 @@ pub(crate) fn plan(run: &CheckRun, private: &str, tools: &[&str], deny_pointer: 
     // A build script, a test and a procedural macro are programs the worktree holds.
     grant("--run", run.work_dir);
     grant("--write", private);
+    // A program the check writes into its own directory (a script in `TMPDIR`, a build script in `CARGO_HOME`) and
+    // then runs.
+    grant("--run", private);
+    // Where every confined check builds, so a dependency is built once and not once per run. It is granted `--run`
+    // as well as `--write`: a check runs what it built there (`cargo test` runs the test binaries it made).
+    let target = check_target(run)?;
+    if let Some(target) = &target {
+        grant("--write", target);
+        grant("--run", target);
+    }
     // The worktree's `.git` pointer is the gateway's, not the check's: where the launcher can deny it, it does.
     let pointer = join(&[run.work_dir, ".git"]);
     if deny_pointer && run.files.kind(&pointer).is_ok_and(|kind| kind == FileKind::File) {
@@ -248,7 +275,13 @@ pub(crate) fn plan(run: &CheckRun, private: &str, tools: &[&str], deny_pointer: 
     if let Some(rustup) = rustup_home {
         env.insert("RUSTUP_HOME".to_string(), rustup);
     }
+    if let Some(target) = target {
+        env.insert("CARGO_TARGET_DIR".to_string(), target);
+    }
     args.push("--no-network".to_string());
+    // A check may stop what it started as a group (`kill -TERM 0`); the launcher scopes that signal grant to the
+    // check's own process group, which the gateway made for it alone.
+    args.push("--signal-group".to_string());
     for name in env.keys().filter(|name| !matches!(name.as_str(), "HOME" | "TMPDIR" | "PATH")) {
         args.extend(["--env".to_string(), name.clone()]);
     }

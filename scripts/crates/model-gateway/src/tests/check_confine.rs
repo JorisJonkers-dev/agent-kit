@@ -156,6 +156,36 @@ fn the_private_directory_is_removed_after_each_check() {
 }
 
 #[test]
+fn the_check_builds_in_the_gateways_own_target_directory_and_keeps_it_between_checks() {
+    let Some(process) = machine(&[]) else { return };
+    let state = scratch("state-reused");
+    let env = HashMap::from([("XDG_STATE_HOME".to_string(), state.to_string_lossy().into_owned())]);
+    let work = scratch("work");
+    // The check writes there, and runs what it built there: a check that runs its own program is the reason the
+    // directory is granted `--run` as well as `--write`.
+    let first = run(&process, &env, &work, "echo kept > \"$CARGO_TARGET_DIR/marker\" && printf '#!/bin/sh\\necho ran\\n' > \"$CARGO_TARGET_DIR/helper\" && chmod +x \"$CARGO_TARGET_DIR/helper\" && \"$CARGO_TARGET_DIR/helper\"", true);
+    assert_eq!(first.exit_code, 0, "{}", said(&first));
+    assert!(first.stdout.contains("ran"), "{}", said(&first));
+    let marker = state.join("agent-kit/model-gateway/check-target/marker");
+    assert_eq!(std::fs::read_to_string(&marker).expect("the marker the check wrote"), "kept\n");
+    assert!(!work.join("target").exists(), "the target directory is not in the worktree");
+    // The next check reads what the last one built, in the same directory: it is not remade per check.
+    let second = run(&process, &env, &work, "cat \"$CARGO_TARGET_DIR/marker\"", true);
+    assert_eq!(second.exit_code, 0, "{}", said(&second));
+    assert!(second.stdout.contains("kept"), "{}", said(&second));
+}
+
+#[test]
+fn a_check_may_signal_the_processes_of_its_own_group() {
+    let Some(process) = machine(&[]) else { return };
+    let work = scratch("work");
+    // The check stops what it started as a group (`kill 0`); its own shell ignores the signal, so the check ends 0.
+    let result = run(&process, &HashMap::new(), &work, "sleep 1 & trap '' TERM; kill -TERM 0; echo \"signalled=$?\"", true);
+    assert_eq!(result.exit_code, 0, "{}", said(&result));
+    assert!(result.stdout.contains("signalled=0"), "{}", said(&result));
+}
+
+#[test]
 fn a_machine_without_the_launcher_refuses_the_check_and_runs_nothing() {
     let process = SystemProcess { env: HashMap::from([("PATH".to_string(), "/nonexistent".to_string())]) };
     let work = scratch("work");
@@ -184,7 +214,8 @@ fn a_normal_cargo_check_of_a_tiny_crate_in_the_worktree_still_works() {
     let path = format!("{sysroot}/bin:{dir}:/usr/bin:/bin");
     let home = std::env::var("HOME").unwrap_or_default();
     let Some(process) = machine(&[("PATH", &path), ("HOME", &home)]) else { return };
-    let env = HashMap::from([("HOME".to_string(), home.clone())]);
+    let state = scratch("state");
+    let env = HashMap::from([("HOME".to_string(), home.clone()), ("XDG_STATE_HOME".to_string(), state.to_string_lossy().into_owned())]);
     let work = scratch("crate");
     std::fs::create_dir_all(work.join("src")).expect("src");
     std::fs::write(work.join("Cargo.toml"), "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n").expect("a manifest");
@@ -192,7 +223,9 @@ fn a_normal_cargo_check_of_a_tiny_crate_in_the_worktree_still_works() {
     std::fs::write(work.join("build.rs"), "fn main() { println!(\"cargo:rerun-if-changed=build.rs\"); }\n").expect("a build script");
     let result = run(&process, &env, &work, "cargo check --offline", true);
     assert_eq!(result.exit_code, 0, "{}", said(&result));
-    assert!(work.join("target").is_dir(), "the target directory is in the worktree");
+    // The check builds in the gateway's own target directory and not in the worktree, whose files are staged.
+    assert!(state.join("agent-kit/model-gateway/check-target/debug").is_dir(), "the check built in its own target: {}", said(&result));
+    assert!(!work.join("target").exists(), "nothing was built in the worktree");
     // A build script the delegate wrote runs in the same confinement: it cannot read a file outside the worktree,
     // so the check fails and the secret is not in what comes back.
     let outside = scratch("outside");
@@ -317,6 +350,8 @@ fn a_cargo_check_through_the_machines_own_shims_and_source_replacement_builds_a_
     let path = format!("{dir}:{}", std::env::var("PATH").unwrap_or_default());
     let mut extra = vec![("PATH".to_string(), path), ("HOME".to_string(), home.clone())];
     extra.extend(["CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN"].iter().filter_map(|name| Some((name.to_string(), std::env::var(name).ok()?))));
+    let state = scratch("state-shims");
+    extra.push(("XDG_STATE_HOME".to_string(), state.to_string_lossy().into_owned()));
     let extra_refs: Vec<(&str, &str)> = extra.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
     let Some(process) = machine(&extra_refs) else { return };
     let env: HashMap<String, String> = extra.into_iter().collect();
@@ -327,6 +362,6 @@ fn a_cargo_check_through_the_machines_own_shims_and_source_replacement_builds_a_
     std::fs::write(work.join("build.rs"), "fn main() { println!(\"cargo:rerun-if-changed=build.rs\"); }\n").expect("a build script");
     let result = run(&process, &env, &work, "cargo check --offline", true);
     assert_eq!(result.exit_code, 0, "{}", said(&result));
-    assert!(work.join("target/debug").is_dir(), "{}", said(&result));
+    assert!(state.join("agent-kit/model-gateway/check-target/debug").is_dir(), "{}", said(&result));
 
 }

@@ -83,6 +83,53 @@ fn an_opencode_stream_is_its_text_tool_calls_and_steps() {
     close(usage_sum(&events), recorded(&open_code_output(&fixture("opencode.stdout"))));
 }
 
+/// The stream of a run whose LiteLLM deployment went into cooldown: the provider's retry line, read as the refusal
+/// that ends the attempt, with the words the provider gave.
+#[test]
+fn an_opencode_retry_the_provider_calls_a_cooldown_ends_the_attempt_as_rate_limited() {
+    let mut adapter = for_client("opencode").expect("an adapter");
+    let stdout = fixture("opencode-retry.stdout");
+    let mut events: Vec<AdapterEvent> = stdout.lines().filter(|line| !line.trim().is_empty()).flat_map(|line| adapter.line(line)).collect();
+    events.extend(adapter.finish());
+    let path = format!("{}/src/tests/event_fixtures/opencode-retry.events", env!("CARGO_MANIFEST_DIR"));
+    if std::env::var("BLESS").is_ok() {
+        std::fs::write(&path, rendered(&events)).expect("bless");
+    }
+    assert_eq!(rendered(&events), fixture("opencode-retry.events"), "the events differ from the golden (BLESS=1 rewrites it)");
+    assert_eq!(kinds(&events), ["message", "diagnostic"]);
+    let stop = adapter.stop().expect("the provider's refusal ends the attempt");
+    assert_eq!(stop.reason, "rate-limited");
+    assert!(stop.text.contains("all deployments are in cooldown") && stop.text.contains("rate-limit"), "{}", stop.text);
+    assert_eq!(adapter.stop(), None, "the stop is taken once");
+}
+
+/// A retry that only names a short wait is noted and the run goes on; one that names a wait the provider will not
+/// end, or that says the provider is out of allowance, ends the attempt whatever else it says.
+#[test]
+fn an_opencode_retry_ends_the_attempt_for_a_refusal_or_a_wait_past_the_stall_threshold() {
+    let mut adapter = for_client("opencode").expect("an adapter");
+    adapter.stall_ms(60_000);
+    let noted = adapter.line(r#"{"type":"retry","attempt":1,"error":{"name":"ProviderResponseError","data":{"message":"the request timed out","isRetryable":true}},"retryAfterMs":2000}"#);
+    assert_eq!(kinds(&noted), ["diagnostic"]);
+    assert_eq!(noted[0].data.as_object().and_then(|data| data.get("level")).and_then(Value::as_str), Some("info"));
+    assert_eq!(adapter.stop(), None, "a short wait is not a refusal");
+    let rate = adapter.line(r#"{"type":"retry","error":{"name":"ProviderError","data":{"message":"rate limit reached","statusCode":429}}}"#);
+    assert_eq!(kinds(&rate), ["diagnostic"]);
+    assert_eq!(adapter.stop().map(|stop| stop.text), Some("rate limit reached".to_string()));
+    let cooldown = adapter.line(r#"{"type":"retry","error":{"data":{"message":"all_deployments_in_cooldown"}},"retryAfterMs":1}"#);
+    assert_eq!(kinds(&cooldown), ["diagnostic"]);
+    assert_eq!(adapter.stop().map(|stop| stop.text), Some("all_deployments_in_cooldown".to_string()));
+    let long = adapter.line(r#"{"type":"retry","error":{"message":"no capacity"},"retryAfterMs":900000}"#);
+    assert_eq!(kinds(&long), ["diagnostic"]);
+    assert_eq!(adapter.stop().map(|stop| stop.text), Some("no capacity".to_string()), "a wait past the threshold is not sat through");
+    let named = adapter.line(r#"{"type":"retry","error":{"name":"ProviderError"},"retryAfterMs":900000}"#);
+    assert_eq!(named.len(), 1);
+    assert_eq!(adapter.stop().map(|stop| stop.text), Some("ProviderError".to_string()), "the error's own name stands in for its message");
+    let wordless = adapter.line(r#"{"type":"retry","retryAfterMs":900000}"#);
+    assert_eq!(wordless.len(), 1);
+    assert_eq!(adapter.stop().map(|stop| stop.text), Some(String::new()), "a retry that says nothing still ends the attempt");
+}
+
 #[test]
 fn a_vibe_stream_is_its_tool_effects_and_answer_and_has_no_usage_of_its_own() {
     let events = golden("vibe", "vibe");
@@ -451,6 +498,31 @@ cat > /dev/null; echo closed > closed.seen"#;
         assert_eq!(std::fs::read_to_string(sandbox.path.join("closed.seen")).expect("stdin was closed").trim(), "closed");
         let out = crate::outputs::hermes_output(&launched.result.stdout, None);
         assert_eq!((out.answer.as_deref(), out.tokens.input, out.tokens.output, out.failure), (Some("hi"), 7.0, 2.0, None));
+    }
+
+    #[test]
+    fn a_retry_the_provider_calls_a_cooldown_stops_the_client_that_would_have_waited_it_out() {
+        let _guard = EXEC_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let sandbox = Sandbox::new();
+        let (files, clock, identity) = started(&sandbox, "opencode");
+        let run_dir = format!("{}/r1", sandbox.text());
+        let process = SystemProcess { env: HashMap::from([("PATH".to_string(), std::env::var("PATH").unwrap_or_default())]) };
+        let events = RunEvents::start(&files, &clock, &run_dir, identity, &start()).with_stall(crate::stall::StallPolicy { threshold_ms: 60_000, check_ms: 25, kill_grace_ms: 5_000 }, &process);
+        let retry = r#"{"type":"retry","attempt":1,"error":{"name":"ProviderResponseError","data":{"message":"all deployments are in cooldown","statusCode":429}},"retryAfterMs":900000}"#;
+        let script = format!("echo '{retry}'; exec sleep 30");
+        let started_at = std::time::Instant::now();
+        let launched = events.beating(|| process.run_watched(&ProcessCommand::new("sh", &["-c", script.as_str()]), &events)).expect("the stand-in runs");
+        // The wait of 15 minutes is never sat through: the client is stopped the moment its output says so.
+        assert!(started_at.elapsed() < std::time::Duration::from_secs(10), "{:?}", started_at.elapsed());
+        assert_eq!(launched.ending.signal, Some(15));
+        let stop = events.stopped().expect("the provider's refusal ended the attempt");
+        assert_eq!(stop.reason, "rate-limited");
+        assert!(stop.text.contains("all deployments are in cooldown"), "{}", stop.text);
+        let kind_of = |line: &Value| line.as_object().and_then(|line| line.get("type")).and_then(Value::as_str).map(str::to_string);
+        let lines = events_of(&sandbox);
+        let stop_line = lines.iter().find(|line| kind_of(line).as_deref() == Some("stop")).expect("a stop event");
+        let data = stop_line.as_object().and_then(|line| line.get("data")).and_then(Value::as_object).expect("data");
+        assert_eq!((data.get("by").and_then(Value::as_str), data.get("reason").and_then(Value::as_str)), (Some("adapter"), Some("rate-limited")));
     }
 
     /// A watch that says it is interactive and leaves the rest to its defaults.

@@ -223,6 +223,9 @@ fn handled_for(policy: &Policy, abi: i64) -> Result<RulesetAttr, String> {
     }
     let confined = policy.reads.is_some();
     let resolve_unix = if abi >= ABI_RESOLVE_UNIX { RESOLVE_UNIX } else { 0 };
+    // `SCOPE_SIGNAL` denies a signal to any process outside the ruleset's own domain, so a confined command may
+    // signal itself and everything it started, its process group included: `--signal-group` is held here with no
+    // rule of its own, and Landlock has no narrower form to grant.
     let scoped = if abi >= ABI_SCOPE { SCOPE_ABSTRACT_UNIX_SOCKET | SCOPE_SIGNAL } else { 0 };
     Ok(RulesetAttr {
         handled_access_fs: if confined { HANDLED | READ | EXECUTE | resolve_unix } else { HANDLED },

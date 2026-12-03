@@ -31,20 +31,16 @@ fn with(base: &Tree, changes: &[(&str, &str, u32)]) -> Tree {
     out
 }
 
+/// The check's own environment: a `GIT_DIR`, `GIT_INDEX_FILE` or gitconfig
+/// inherited by the process running the tests must not move this commit into a
+/// repository other than the one the fetch later reads.
 fn git(repo: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .args([
-            "-C",
-            &repo.display().to_string(),
-            "-c",
-            "user.email=t@t",
-            "-c",
-            "user.name=t",
-        ])
-        .args(args)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .output()
-        .unwrap();
+    let place = repo.display().to_string();
+    let mut command = Command::new("git");
+    command
+        .args(["-C", &place, "-c", "user.email=t@t", "-c", "user.name=t"])
+        .args(args);
+    let output = marketplace::isolated_git(&mut command).output().unwrap();
     assert!(
         output.status.success(),
         "git {args:?}: {}",
@@ -470,6 +466,31 @@ fn a_local_source_must_stay_inside_the_marketplace() {
     assert!(market_bump(json!({"source": "./nowhere"}))
         .out
         .contains("does not exist"));
+}
+
+/// The work root sits under a symlink, as macOS's temporary directory does: the
+/// checkout's own path and the path its contents resolve to differ, and a
+/// source that is not there is still missing where the checkout is.
+#[test]
+fn a_missing_source_inside_a_checkout_reached_through_a_symlink_does_not_exist() {
+    let tmp = Tmp::new();
+    let repo = upstream(&tmp, "owner/tools");
+    let old = commit(&repo, &plain());
+    let missing = market(&[json!({"name": "inrepo", "source": "./nowhere"})]);
+    let new = commit(&repo, &with(&plain(), &[(MANIFEST, &missing, 0o644)]));
+    let real = tmp.join("real");
+    fs::create_dir_all(&real).unwrap();
+    std::os::unix::fs::symlink(&real, tmp.join("link")).unwrap();
+    let mut fetcher = marketplace::Fetcher::new(
+        &format!("file://{}", tmp.join("upstream").display()),
+        &tmp.join("link/work"),
+    );
+    let base = Registry::parse(&registry(&old, &["inrepo"])).unwrap();
+    let head = Registry::parse(&registry(&new, &["inrepo"])).unwrap();
+    let (lines, findings) = marketplace::check(&base, &head, &mut fetcher);
+    let report = lines.join("\n");
+    assert!(report.contains("its source ./nowhere does not exist"), "{report}");
+    assert_eq!(findings, 1, "{report}");
 }
 
 #[test]
@@ -979,6 +1000,35 @@ fn the_fetcher_reuses_a_checkout_and_reports_an_unusable_directory() {
         .checkout("owner/tools", &commit)
         .unwrap_err()
         .contains("could not fetch"));
+}
+
+#[test]
+fn every_review_works_in_its_own_directory() {
+    let (first, second) = (marketplace::work_root(), marketplace::work_root());
+    assert_ne!(first, second);
+    assert!(first.starts_with(std::env::temp_dir()), "{first:?}");
+}
+
+/// An inherited `GIT_DIR` sends `git init` and the fetch after it to a
+/// repository of its own, which is a run that reports "could not fetch".
+#[test]
+fn a_git_command_ignores_the_repository_the_environment_names() {
+    let tmp = Tmp::new();
+    let repo = upstream(&tmp, "owner/tools");
+    let place = repo.display().to_string();
+    let mut command = Command::new("git");
+    command
+        .args(["-C", &place, "rev-parse", "--absolute-git-dir"])
+        .env("GIT_DIR", tmp.join("elsewhere/.git"))
+        .env("GIT_INDEX_FILE", tmp.join("elsewhere/index"));
+    let output = marketplace::isolated_git(&mut command).output().unwrap();
+    let shown = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(shown.ends_with("upstream/owner/tools/.git"), "{shown}");
 }
 
 #[test]

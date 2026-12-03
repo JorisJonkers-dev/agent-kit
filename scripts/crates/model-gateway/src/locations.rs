@@ -89,6 +89,13 @@ pub fn run_index_path(env: &HashMap<String, String>) -> Result<String, GatewayEr
     Ok(join(&[&state_dir(env)?, crate::run_index::INDEX_FILE]))
 }
 
+/// The directory a confined check builds in, one for the whole machine: `<state>/check-target`. It is kept between
+/// checks, so a check of a repository builds a dependency once and not once per run, and it lies outside every
+/// worktree, so nothing of it is staged.
+pub fn check_target_dir(env: &HashMap<String, String>) -> Result<String, GatewayError> {
+    Ok(join(&[&state_dir(env)?, "check-target"]))
+}
+
 /// This machine's routing override, applied client by client over the routing critique ships. It is resolved
 /// the way critique resolves it, so the gateway reads the routing critique really runs.
 pub fn routing_override_path(env: &HashMap<String, String>) -> Result<String, GatewayError> {

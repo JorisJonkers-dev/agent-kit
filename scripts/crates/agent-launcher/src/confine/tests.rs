@@ -54,7 +54,7 @@ impl WriteLimit for Fake {
 #[test]
 fn every_option_is_read_and_the_command_follows_the_dashes() {
     let spec = parse(&args(&[
-        "--read", "/p", "--run", "/r", "--write", "/w", "--net-connect", "443", "--net-connect", "8443", "--", "tool", "--read", "x",
+        "--read", "/p", "--run", "/r", "--write", "/w", "--net-connect", "443", "--net-connect", "8443", "--signal-group", "--", "tool", "--read", "x",
     ]))
     .unwrap();
     assert_eq!(
@@ -71,6 +71,7 @@ fn every_option_is_read_and_the_command_follows_the_dashes() {
             loopback: false,
             keychain: false,
             preferences: false,
+            signal_group: true,
             env: vec![],
             command: args(&["tool", "--read", "x"]),
         }
@@ -126,6 +127,16 @@ fn the_policy_adds_the_system_runtime_and_devices_that_exist() {
     assert!(!reads.read.iter().chain(&reads.run).any(|p| p.starts_with("/proc") || p.starts_with("/sys")));
     assert_eq!((policy.dirs, policy.files, policy.connect_ports), (vec![root.join("w")], vec![PathBuf::from("/dev/null")], None));
     fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn the_signal_group_option_reaches_the_policy_and_is_off_unless_it_is_asked_for() {
+    let plain = policy(&parse(&args(&["--", "x"])).unwrap(), &Env::default()).unwrap();
+    assert!(!plain.signal_group);
+    let asked = policy(&parse(&args(&["--signal-group", "--", "x"])).unwrap(), &Env::default()).unwrap();
+    assert!(asked.signal_group);
+    // It grants no path and nothing of the network: it is the one rule the profile adds.
+    assert_eq!((asked.dirs, asked.files, asked.connect_ports), (plain.dirs, plain.files, plain.connect_ports));
 }
 
 #[test]

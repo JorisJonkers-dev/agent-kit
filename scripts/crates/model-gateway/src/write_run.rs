@@ -71,6 +71,11 @@ impl BriefReport {
 /// was run, and git was not run in the worktree, which is kept for inspection.
 pub const WORKTREE_GIT_TAMPERED: &str = "worktree-git-tampered";
 
+/// The reason of a run whose delegate ended without changing a file: nothing was done, so the check would have run
+/// on the untouched base and passed for it. No check is run, and a run that allows it (`allow_no_changes`) is not
+/// this reason at all.
+pub const NO_CHANGES: &str = "no-changes";
+
 /// A writing run's input, narrowed: its repository, base and check are all named.
 pub struct Writing<'a> {
     pub input: &'a RunInput,
@@ -408,8 +413,10 @@ impl RunCommand<'_> {
     /// work staged first, and listed, and only then gets the caller's check run in the worktree: whatever the
     /// check writes (coverage, a build, a rewritten lockfile) is not the delegate's diff, and stays an unstaged
     /// change in the worktree. A delegate that did not finish (a timeout, an exit code, output that cannot be
-    /// read) leaves its worktree unstaged, with no check run. The gateway never commits, merges or pushes: the
-    /// worktree and its branch are the caller's to take.
+    /// read) leaves its worktree unstaged, with no check run. A delegate that did finish but staged nothing gets no
+    /// check either: it did nothing, and a check that passes on the untouched base would report a pass for it, so the
+    /// run fails with `no-changes`. A caller that wants an empty diff accepted says `allow_no_changes`. The gateway
+    /// never commits, merges or pushes: the worktree and its branch are the caller's to take.
     ///
     /// A worktree of the repository the run watches is held to the state its snapshot holds: one a delegate
     /// changed, or one that cannot be read when the run ends, makes the run fail with `foreign-worktree-change`,
@@ -450,6 +457,15 @@ impl RunCommand<'_> {
             return FinishedWrite {
                 reason: staged.reason,
                 report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: staged.files, worktree_error: staged.error, brief: None, brief_error: None, inner_check: None },
+            };
+        }
+        // A delegate that ended without changing a file did nothing: the check would pass on the untouched base and
+        // report a pass for it. It is not run, and the run fails, unless the caller allows an empty diff.
+        let untouched = staged.reason.is_none() && staged.files.as_ref().is_some_and(|files| files.is_empty());
+        if untouched && !write.input.allow_no_changes.unwrap_or(false) {
+            return FinishedWrite {
+                reason: Some(NO_CHANGES.to_string()),
+                report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: Some(Vec::new()), worktree_error: None, brief: None, brief_error: None, inner_check: None },
             };
         }
         let Some(check) = self.run_check(run, write, round, budget_end_ms, confine) else {

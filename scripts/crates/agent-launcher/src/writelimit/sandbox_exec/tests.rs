@@ -366,6 +366,27 @@ fn a_confinement_denies_everything_and_grants_reads_runs_writes_and_ports() {
 }
 
 #[test]
+fn a_confinement_that_may_signal_its_process_group_gets_the_one_rule_and_nothing_else() {
+    let root = scratch("signal-group");
+    let mut asked = confined(&root, Some(vec![443]));
+    let without = profile(&asked).unwrap();
+    assert!(!without.text.contains("(target pgrp)"), "{}", without.text);
+    // The always-on set signals the confined process itself, never its group.
+    assert!(without.text.contains("(allow signal (target self))\n"), "{}", without.text);
+    asked.signal_group = true;
+    let p = profile(&asked).unwrap();
+    assert!(p.text.contains(SIGNAL_GROUP_RULE), "{}", p.text);
+    assert_eq!(SIGNAL_GROUP_RULE, "(allow signal (target pgrp))\n");
+    // Nothing else of the profile changes: the rule names no path and adds no parameter.
+    assert_eq!(p.text.replace(SIGNAL_GROUP_RULE, ""), without.text);
+    assert_eq!(p.params, without.params);
+    // A write limit (no confinement) has no signal rules to widen.
+    let mut limit = policy(&root);
+    limit.signal_group = true;
+    assert!(!profile(&limit).unwrap().text.contains(SIGNAL_GROUP_RULE));
+}
+
+#[test]
 fn without_a_port_list_the_network_is_left_alone() {
     let root = scratch("confined-net");
     let p = profile(&confined(&root, None)).unwrap();

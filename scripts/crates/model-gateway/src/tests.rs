@@ -48,6 +48,7 @@ mod run_events;
 mod event_adapters;
 mod git_view;
 mod sandbox;
+mod shell;
 mod sbx_clients;
 mod sbx_images;
 mod free_fallback;
