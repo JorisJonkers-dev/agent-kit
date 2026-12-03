@@ -488,13 +488,14 @@ fn an_environment_naming_the_gateways_server_refuses_the_launch_and_a_marker_tha
     machine.runtime.env.insert("AGENT_KIT_SANDBOX".to_string(), "host".to_string());
     machine.write_at(&format!("{}/home/.vibe/config.toml", machine.sandbox.text()), OTHER_TOML);
     let mut request = vibe_request(&machine, RunExtras::default());
-    // A run directory below a plain file can never hold the marker.
-    let file = format!("{}/not-a-directory", machine.sandbox.text());
-    std::fs::write(&file, "a file").expect("a file");
-    request.paths.run_dir = Some(format!("{file}/run"));
+    // A directory where the marker belongs can never hold it.
+    let run_dir = format!("{}/runs/unmarkable", machine.sandbox.text());
+    std::fs::create_dir_all(format!("{run_dir}/{}", crate::gateway_mcp::RUN_MARKER)).expect("a directory in the marker's place");
+    request.paths.run_dir = Some(run_dir);
     let machine = Arc::new(machine);
     let probe = MarkerProbe { marker: String::new(), machine: machine.clone(), marked: Mutex::new(Vec::new()) };
     let outcome = ClientRun { process: &probe, files: machine.runtime.files.as_ref(), clock: machine.runtime.clock.as_ref(), env: &machine.runtime.env }.launch(&request);
-    assert!(outcome.is_err(), "a run that cannot be marked does not start");
+    let Err(ClientRunError::Gateway(error)) = outcome else { panic!("a run that cannot be marked does not start") };
+    assert!(error.message.contains(crate::gateway_mcp::RUN_MARKER), "{}", error.message);
     assert!(probe.marked.lock().expect("marked").is_empty());
 }
