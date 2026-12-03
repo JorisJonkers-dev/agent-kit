@@ -232,9 +232,12 @@ fn confinement(
             for port in ports {
                 text += &format!("(allow network-outbound (remote tcp \"*:{port}\"))\n");
             }
-            text += &format!(
-                "(allow network-outbound (remote unix-socket (path-literal \"{DNS_SOCKET}\")))\n"
-            );
+            // No port at all (`--no-network`) leaves the resolver out too: a name looked up is a message sent.
+            if !ports.is_empty() {
+                text += &format!(
+                    "(allow network-outbound (remote unix-socket (path-literal \"{DNS_SOCKET}\")))\n"
+                );
+            }
             if policy.loopback {
                 text += LOOPBACK_RULES;
             }

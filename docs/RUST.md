@@ -25,7 +25,7 @@ it, on the Mac and on the Linux workstation.
   `crates/agent-launcher` is the reach-level launcher (below); it takes serde
   and serde_yaml, each pinned exactly.
   `crates/model-gateway` is the first slice of the Rust model gateway (below);
-  std-only.
+  std-only apart from `libc` (the version `agent-launcher` pins), for the no-follow descriptor calls.
   `crates/build-tracker` is the Rust port of the build tracker (below); it is
   std-only, with the ordered JSON its state file needs written in the crate.
   `crates/litellm-gate` is the node-side check that a LiteLLM per-key budget is
@@ -644,7 +644,7 @@ binary at `~/.local/share/agent-kit/model-gateway/model-gateway`
 (`AGENT_KIT_MODEL_GATEWAY_BIN` names another); without one it says so and exits 127 (the
 node runner is retired, #808). Setup runs
 `scripts/install-model-gateway-rust.sh`, which builds the crate from this workspace
-(`cargo build --release --locked -p model-gateway`, std only), checks that the new binary answers `--help`, and moves it into
+(`cargo build --release --locked -p model-gateway`, std only apart from libc), checks that the new binary answers `--help`, and moves it into
 place atomically. A machine with no cargo or no workspace skips the step and has no gateway
 until the bootstrap of #807 lands; a failed build or a binary that does
 not start leaves whatever was installed untouched.

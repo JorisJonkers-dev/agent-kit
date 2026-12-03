@@ -472,14 +472,29 @@ pub fn yaml_children(text: &str, parent: &str) -> Vec<String> {
 }
 
 /// An OpenCode config that lets the run use its shell tool for one command and nothing else: every other command
-/// stays denied, so the tool is no shell.
-pub fn opencode_with_inner_check(config: &Value, command: &str) -> Value {
-    let Value::Obj(object) = config else { return config.clone() };
+/// stays denied, so the tool is no shell. OpenCode's permission rules name the shell tool `shell` (its legacy name
+/// `bash` is mapped to that), so the allow is a rule of that action, after the rule that denies it: the last rule that
+/// matches decides. The legacy `permission` and `tools` members, which older OpenCode versions read, agree. A config
+/// that lacks a member this needs is an error: one written back unchanged would grant nothing and fail at run time.
+pub fn opencode_with_inner_check(config: &Value, command: &str) -> Result<Value, String> {
+    let Value::Obj(object) = config else {
+        return Err("the OpenCode config is not an object".to_string());
+    };
+    for (member, kind) in [("permissions", "an array"), ("permission", "an object"), ("tools", "an object")] {
+        let found = match object.get(member) {
+            Some(Value::Arr(_)) => "an array",
+            Some(Value::Obj(_)) => "an object",
+            _ => "",
+        };
+        if found != kind {
+            return Err(format!("the OpenCode config has no `{member}` as {kind}"));
+        }
+    }
     let mut changed = json::Object::new();
     for (name, member) in object.entries() {
         let member = match (name, member) {
             ("permissions", Value::Arr(rules)) => {
-                let allow = json::object(vec![("action", Value::str("bash")), ("resource", Value::str(command)), ("effect", Value::str("allow"))]);
+                let allow = json::object(vec![("action", Value::str("shell")), ("resource", Value::str(command)), ("effect", Value::str("allow"))]);
                 Value::Arr(rules.iter().cloned().chain([allow]).collect())
             }
             ("permission", Value::Obj(permission)) => {
@@ -496,5 +511,5 @@ pub fn opencode_with_inner_check(config: &Value, command: &str) -> Value {
         };
         changed.set(name, member);
     }
-    Value::Obj(changed)
+    Ok(Value::Obj(changed))
 }

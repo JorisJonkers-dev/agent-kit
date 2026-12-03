@@ -519,6 +519,10 @@ impl RunCommand<'_> {
         self.refuse_nested()?;
         if asked.inner_check.is_some() {
             crate::inner_check::refuse_unsupported(&asked.client)?;
+            // A machine that cannot confine the check is told now, before the caps hold an estimate, a workflow is
+            // joined or a worktree is made: nothing of the run exists yet to settle. (`prepare` asks again, of the
+            // run's own grants, once the worktree is there.)
+            crate::check_confine::probe(self.runtime.process.as_ref(), &temp_root(&self.runtime.env))?;
         }
         // OpenCode's direct Go provider is run through LiteLLM's copy of the model, and the run says so.
         let rerouted = reroute(self.runtime, asked)?;
@@ -655,7 +659,15 @@ impl RunCommand<'_> {
             shared: options.shared.as_ref(),
         });
         let warning = self.release(&workplace);
-        let mut result = delegated?;
+        // A run that ends in an error of the gateway's own (the machine could not confine the inner check once the
+        // worktree was there, a file it needed could not be written) settles what it reserved, at no cost.
+        let mut result = match delegated {
+            Ok(result) => result,
+            Err(error) => {
+                let released = caps.release(reservation.as_ref(), self.runtime.clock.now_ms());
+                return Err(with_release_note(error, released).into());
+            }
+        };
         result.rewrite = rerouted.map(|(_, rewrite)| rewrite);
         result.fallback = options.fallback.clone();
         result.retry = options.retry.clone();
@@ -931,14 +943,20 @@ impl RunCommand<'_> {
         let input_text = format!("{}\n", json::pretty(&input_json(input)));
         files.write_text(&join(&[run.run_dir, "input.json"]), &input_text).map_err(GatewayError::from_fs)?;
         let network = self.network_scope(run);
+        let temp = temp_root(&self.runtime.env);
+        let activity = || run.events.note_activity();
         let bridge = input.inner_check.as_deref().map(|command| crate::inner_check::Bridge {
             files,
             process: self.runtime.process.as_ref(),
             clock: self.runtime.clock.as_ref(),
+            env: &self.runtime.env,
+            temp: &temp,
             command,
             run_dir: run.run_dir,
             work_dir: run.work_dir,
             time_limit_s: input.time_limit_s,
+            activity: Some(&activity),
+            channel: Default::default(),
         });
         if let Some(bridge) = &bridge {
             bridge.prepare()?;
@@ -1072,7 +1090,7 @@ impl RunCommand<'_> {
         let (limit, capped) = repair.map_or((0, false), |repair| repair.limit(&settings.repair));
         let client = RunClient::parse(&input.client);
         // The repository's brief starts every prompt of a new session; a resumed one already carries it.
-        let brief = self.write_brief(run);
+        let (brief, brief_problems) = self.write_brief(run);
         let brief_text = brief.as_ref().map(|brief| brief.text.as_str());
         let wrap = |text: &str, brief: Option<&str>| wrapped_prompt(text, settings.summary_max_chars, input.mode, task.worker, brief);
         let mut prompt = match &task.seed {
@@ -1180,6 +1198,7 @@ impl RunCommand<'_> {
                 last: played,
                 finished: finished.map(|mut finished| {
                     finished.report.brief = brief.as_ref().map(Brief::report);
+                    finished.report.brief_error = (!brief_problems.is_empty()).then(|| brief_problems.join("; "));
                     finished
                 }),
                 tokens,
