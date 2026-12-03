@@ -221,6 +221,42 @@ fn grant_for(clients: &[&str]) -> BTreeSet<String> {
     clients.iter().map(|client| client.to_string()).collect()
 }
 
+/// The shipped defaults, every client and model of them, with this machine opted in for nedap repositories.
+fn shipped_opted_in() -> GatewayConfig {
+    let shipped = parse_defaults(&parse(crate::SHIPPED_DEFAULTS).expect("JSON")).expect("the shipped defaults");
+    let opt_in = parse(r#"{"settings": {"employer_repositories": {"nedap": {"clients": ["codex", "claude"], "code": true}}}}"#).expect("JSON");
+    crate::config_parse::apply_override(&shipped, &opt_in).expect("the override")
+}
+
+#[test]
+fn a_delegation_from_a_nedap_repository_moves_only_among_the_employer_clients_and_codex_only_under_a_grant() {
+    let config = shipped_opted_in();
+    let nedap = permissions(&config, &DataScope::Nedap);
+    let clients = |pool: &[Candidate]| pool.iter().map(|candidate| candidate.client.clone()).collect::<BTreeSet<String>>();
+    // From the work account, with a grant for Codex: Claude and Codex models, and no other client's.
+    let granted = candidate_pool(&config, &repo_run(), &nedap, &grant_for(&["codex"]));
+    assert_eq!(clients(&granted), BTreeSet::from(["claude".to_string(), "codex".to_string()]));
+    // Without the grant, Codex stays out too.
+    let ungranted = candidate_pool(&config, &repo_run(), &nedap, &grant_for(&[]));
+    assert_eq!(clients(&ungranted), BTreeSet::from(["claude".to_string()]));
+    // A climb or a swap from either never leaves them.
+    for from in &granted {
+        for target in climb_order(from, &granted).iter().chain(fall_through_order(from, &granted).iter()) {
+            assert!(crate::employer::EMPLOYER_CLIENTS.contains(&target.client.as_str()), "{} from {}", target.client, from.client);
+        }
+    }
+    // Whatever client a run starts on, the pool it may move through holds no other client's model: never the personal
+    // account, Vibe or OpenCode.
+    for (client, model) in [("claude-personal", "claude-sonnet-5-5"), ("vibe", "glm-5-3"), ("opencode", "litellm-paid/paid/glm-5.3")] {
+        let input = RunInput { client: client.to_string(), model: model.to_string(), ..repo_run() };
+        let pool = candidate_pool(&config, &input, &nedap, &grant_for(&["codex"]));
+        assert!(pool.iter().all(|candidate| crate::employer::EMPLOYER_CLIENTS.contains(&candidate.client.as_str())), "{client}: {:?}", names(&pool));
+    }
+    // A run on the personal account is never moved to the work account's Claude (and is refused before it starts).
+    let personal = RunInput { client: "claude-personal".to_string(), ..repo_run() };
+    assert!(candidate_pool(&config, &personal, &nedap, &grant_for(&["codex"])).iter().all(|candidate| candidate.client == "codex"));
+}
+
 #[test]
 fn a_metered_employer_model_stays_out_of_the_pool_while_no_live_grant_covers_the_workflow() {
     let config = config();

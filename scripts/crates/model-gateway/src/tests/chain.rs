@@ -524,6 +524,19 @@ fn a_repository_scope_comes_to_what_the_steps_may_carry() {
     assert_eq!([Data::Inline, Data::Public, Data::Private, Data::Refused].map(Data::as_str), ["inline", "public", "private", "refused"]);
 }
 
+#[test]
+fn no_shipped_step_runs_on_an_employer_client_so_a_chain_from_a_nedap_repository_tries_none() {
+    let config = parse_defaults(&parse(crate::SHIPPED_DEFAULTS).unwrap()).unwrap().chains;
+    assert!(!config.steps.is_empty());
+    assert!(config.steps.values().all(|step| !crate::employer::EMPLOYER_CLIENTS.contains(&step.client.as_str())));
+    // A nedap repository is refused data whatever the machine's employer opt-in says, so every step is passed over.
+    let nedap = Conditions { data: Data::of_scope(&DataScope::Nedap), ..Conditions::listing() };
+    for address in ["paid/deepseek-flash", "free/deepseek-flash", "auto/deepseek-flash", "tier-strong-open", "local/qwen3:32b"] {
+        let chain = plan(&config, address, &nedap).unwrap();
+        assert!(!chain.steps.is_empty() && chain.steps.iter().all(|step| step.skip.is_some()), "{address}");
+    }
+}
+
 // ------------------------------------------------------------------ the command
 
 fn input(text: &str) -> Object {

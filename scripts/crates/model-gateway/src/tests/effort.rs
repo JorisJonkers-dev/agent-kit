@@ -52,8 +52,24 @@ fn vibe_and_opencode_levels_are_unknown_because_nothing_verified_says_a_model_be
 }
 
 #[test]
-fn codex_hermes_and_antigravity_take_no_effort_and_antigravity_says_it_cannot_run_at_all() {
-    for (client, why) in [("codex", "out of scope"), ("hermes", "no effort option"), ("agy", "cannot run through the gateway")] {
+fn codex_takes_the_levels_its_launch_has_always_passed_through_its_configuration_override() {
+    for model in ["gpt-5.5", "gpt-6.2-sol", "gpt-6-luna"] {
+        let Knowledge::Known(levels) = levels_of("codex", model) else { panic!("{model}") };
+        assert_eq!(levels.accepted, strings(&["low", "medium", "high"]), "{model}");
+        assert_eq!((levels.default.as_deref(), levels.source, levels.basis), (Some("medium"), ModelSource::Declared, "codex-config"), "{model}");
+        for level in ["low", "medium", "high"] {
+            assert_eq!(static_refusal("codex", model, level), None, "{model} {level}");
+        }
+    }
+    let refused = static_refusal("codex", "gpt-6.2-sol", "xhigh").expect("not a level");
+    assert!(refused.contains("is not a level codex:gpt-6.2-sol accepts; it accepts: low, medium, high (source: declared)"), "{refused}");
+    let text = basis_text("codex-config");
+    assert!(text.contains("model_reasoning_effort") && text.contains("-c model_reasoning_effort=<level>") && text.contains("image's own --help must name -c"), "{text}");
+}
+
+#[test]
+fn hermes_and_antigravity_take_no_effort_and_antigravity_says_it_cannot_run_at_all() {
+    for (client, why) in [("hermes", "no effort option"), ("agy", "cannot run through the gateway")] {
         match levels_of(client, "any") {
             Knowledge::Unsupported { reason } => assert!(reason.contains(why), "{client}: {reason}"),
             other => panic!("{client}: {other:?}"),
@@ -77,7 +93,7 @@ fn a_models_id_that_names_an_effort_contradicting_the_request_is_refused_first_a
 fn an_effort_is_refused_for_every_reason_that_needs_no_program_and_the_error_names_the_levels() {
     let unknown = static_refusal("claude", "claude-opus-5", "low").expect("unknown");
     assert!(unknown.starts_with("effort low is refused for claude:claude-opus-5: its effort levels are unknown (") && unknown.contains("nothing is rounded, mapped or dropped"), "{unknown}");
-    assert!(static_refusal("codex", "gpt-5.5", "high").expect("codex").contains("Codex is out of scope"));
+    assert!(static_refusal("codex", "gpt-5.5-low", "high").expect("codex").starts_with("effort high contradicts the effort the model id names (low)"));
     assert!(static_refusal("hermes", "m", "low").expect("hermes").contains("until a supported way is shown"));
     for refused in ["ultra", "High", "", " low", "off", "none"] {
         let message = static_refusal("claude", "claude-sonnet-5-5", refused).unwrap_or_else(|| panic!("{refused:?} accepted"));
@@ -121,12 +137,16 @@ fn require_passes_a_run_that_asks_for_no_effort_and_refuses_one_with_the_effort_
 }
 
 #[test]
-fn the_option_passed_is_claudes_and_every_other_client_gets_none() {
+fn the_option_passed_is_claudes_and_codexs_and_every_other_client_gets_none() {
     assert_eq!(option_args("claude", "xhigh"), strings(&["--effort", "xhigh"]));
-    for client in ["agy", "vibe", "opencode", "hermes", "codex", "mystery"] {
+    assert_eq!(option_args("claude-personal", "low"), strings(&["--effort", "low"]));
+    assert_eq!(option_args("codex", "high"), strings(&["-c", "model_reasoning_effort=\"high\""]));
+    for client in ["agy", "vibe", "opencode", "hermes", "mystery"] {
         assert!(option_args(client, "high").is_empty(), "{client}");
     }
     assert_eq!(option_text("claude", "max"), "--effort max");
+    assert_eq!(option_text("codex", "low"), "-c model_reasoning_effort=\"low\"");
+    assert_eq!(Requested::of("codex", "medium").to_json(), parse(r#"{"option_passed":"-c model_reasoning_effort=\"medium\"","requested":"medium"}"#).expect("JSON"));
     assert_eq!(Requested::of("claude", "low").to_json(), parse(r#"{"option_passed":"--effort low","requested":"low"}"#).expect("JSON"));
     for client in ["claude", "vibe", "codex", "hermes", "opencode"] {
         assert!(in_image(client), "{client}");
@@ -169,7 +189,7 @@ fn claude_is_given_each_of_the_five_levels_on_each_of_the_three_models_and_nothi
 #[test]
 fn every_other_launcher_is_the_same_with_or_without_an_effort_because_no_other_clients_levels_are_known() {
     let sandbox = LaunchExtras { sandbox: Some(SandboxProfile::ReadOnly), ..LaunchExtras::default() };
-    for (client, model) in [(RunClient::Vibe, "glm-5-3"), (RunClient::Agy, "gemini-3.8-flash-high"), (RunClient::Opencode, "litellm-vibe/glm-5.3"), (RunClient::Hermes, "m"), (RunClient::Codex, "gpt-5.5")] {
+    for (client, model) in [(RunClient::Vibe, "glm-5-3"), (RunClient::Agy, "gemini-3.8-flash-high"), (RunClient::Opencode, "litellm-vibe/glm-5.3"), (RunClient::Hermes, "m")] {
         for mode in [None, Some(RunMode::ReadOnly), Some(RunMode::Write)] {
             for extras in [None, Some(&sandbox)] {
                 assert_eq!(args_of(client, &request(model, mode, Some("high")), extras), args_of(client, &request(model, mode, None), extras), "{}", client.as_str());
@@ -280,14 +300,21 @@ fn the_models_result_gains_an_effort_member_on_every_model_the_sources_and_the_o
         other => panic!("{other:?}"),
     };
     let status = |at: usize| models[at].as_object().and_then(|model| model.get("effort")).and_then(Value::as_object).and_then(|effort| effort.get("status")).and_then(Value::as_str).map(str::to_string);
-    assert_eq!((status(0), status(2), status(3)), (Some("known".to_string()), Some("known".to_string()), Some("unsupported".to_string())));
+    assert_eq!((status(0), status(2), status(3)), (Some("known".to_string()), Some("known".to_string()), Some("known".to_string())));
     assert_eq!(models[1], Value::Num(7.0));
     let sources = object.get("effort_sources").and_then(Value::as_object).expect("the sources");
-    assert_eq!(sources.entries().len(), 1, "two claude models, one source note");
+    assert_eq!(sources.entries().len(), 2, "two claude models and one codex model, one source note each");
     assert_eq!(sources.get("claude-model-config").and_then(Value::as_str), Some(basis_text("claude-model-config")));
+    assert_eq!(sources.get("codex-config").and_then(Value::as_str), Some(basis_text("codex-config")));
     assert_eq!(object.get("effort_notice").and_then(Value::as_str), Some(ORG_LIMIT_NOTICE), "said once, for the whole result");
     assert_eq!(annotate(&machine.runtime, Value::Num(1.0)), Value::Num(1.0));
-    let none = parse(r#"{"status":"ok","models":[{"client":"codex","model":"gpt-5.5"}]}"#).expect("JSON");
+    // Codex alone: its source is named, and Claude Code's organization limit is not said.
+    let codex = parse(r#"{"status":"ok","models":[{"client":"codex","model":"gpt-5.5"}]}"#).expect("JSON");
+    let codex = annotate(&machine.runtime, codex);
+    let codex = codex.as_object().expect("an object");
+    assert!(codex.get("effort_sources").and_then(Value::as_object).is_some_and(|sources| sources.entries().len() == 1 && sources.get("codex-config").is_some()));
+    assert!(codex.get("effort_notice").is_none());
+    let none = parse(r#"{"status":"ok","models":[{"client":"opencode","model":"x/y"}]}"#).expect("JSON");
     assert!(annotate(&machine.runtime, none).as_object().is_some_and(|object| object.get("effort_sources").is_none() && object.get("effort_notice").is_none()));
     let no_models = parse(r#"{"status":"ok"}"#).expect("JSON");
     assert_eq!(annotate(&machine.runtime, no_models.clone()), no_models);
@@ -298,7 +325,10 @@ fn a_catalog_row_names_what_each_client_knows_and_can_set_now_on_one_line() {
     let machine = Machine::new(DEFAULTS);
     let found = of_models(&machine.runtime, [("claude", "claude-sonnet-5-5"), ("codex", "gpt-5.5"), ("opencode", "x/y")].into_iter());
     let object = crate::json::object(found.iter().map(|((client, _), value)| (client.as_str(), value.clone())).collect());
-    assert_eq!(summary(&object).expect("a line"), "claude knows low/medium/high/xhigh/max (default medium, declared), settable now none, cannot set now; codex unsupported; opencode unknown");
+    assert_eq!(
+        summary(&object).expect("a line"),
+        "claude knows low/medium/high/xhigh/max (default medium, declared), settable now none, cannot set now; codex knows low/medium/high (default medium, declared), settable now none, cannot set now; opencode unknown"
+    );
     let odd = parse(r#"{"claude":{"status":"known","default":"medium","source":"declared","settable_now":["low","max"],"can_set_now":true}}"#).expect("JSON");
     assert_eq!(summary(&odd).as_deref(), Some("claude knows  (default medium, declared), settable now low/max, can set now"));
     assert_eq!(summary(&parse("{}").expect("JSON")), None);
@@ -317,4 +347,25 @@ fn a_candidate_is_passed_over_until_the_saved_check_of_its_image_lets_the_effort
     }
     assert!(refusal(&machine.runtime, "claude", "claude-sonnet-5-5", "ultra").is_some());
     assert!(DIGEST.starts_with("sha256:"));
+}
+
+/// The part of `codex --help` that names its configuration override, which carries `model_reasoning_effort`.
+const CODEX_HELP: &str = "Codex CLI\n\nUsage: codex [OPTIONS] [PROMPT]\n\nOptions:\n  -c, --config <key=value>\n          Override a configuration value that would otherwise be loaded from `~/.codex/config.toml`\n\n  -m, --model <MODEL>\n          Model the agent should use\n";
+
+#[test]
+fn codex_can_set_an_effort_once_its_image_was_checked_to_take_its_configuration_override() {
+    let sbx = FakeSbx::new();
+    *sbx.version.lock().expect("the version") = "codex-cli 0.166.0\n".to_string();
+    *sbx.help.lock().expect("the help") = CODEX_HELP.to_string();
+    let machine = machine(&sbx);
+    let before = knowledge_json(&machine.runtime, "codex", "gpt-6.2-sol", &levels_of("codex", "gpt-6.2-sol"));
+    let before = effort_of(&before);
+    assert_eq!((before.get("status").and_then(Value::as_str), before.get("can_set_now")), (Some("known"), Some(&Value::Bool(false))));
+    assert_eq!(before.get("option").and_then(Value::as_str), Some("-c model_reasoning_effort=\"<level>\""));
+    crate::effort_image::ensure_checked(&machine.runtime, "codex", "gpt-6.2-sol", "high").expect("passes");
+    let ready = knowledge_json(&machine.runtime, "codex", "gpt-6.2-sol", &levels_of("codex", "gpt-6.2-sol"));
+    let ready = effort_of(&ready);
+    assert_eq!(ready.get("settable_now"), parse(r#"["low","medium","high"]"#).ok().as_ref());
+    assert_eq!((ready.get("can_set_now"), ready.get("image_check").and_then(Value::as_str), ready.get("image_version").and_then(Value::as_str)), (Some(&Value::Bool(true)), Some("passed"), Some("0.166.0")));
+    assert_eq!(refusal(&machine.runtime, "codex", "gpt-6.2-sol", "low"), None);
 }

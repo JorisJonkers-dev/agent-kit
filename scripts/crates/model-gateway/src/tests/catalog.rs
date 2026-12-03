@@ -163,7 +163,7 @@ fn a_model_no_group_covers_is_a_row_of_its_own_and_so_is_one_that_was_skipped() 
     assert_eq!((gpt.status.as_str(), gpt.modality.as_str(), gpt.clients.clone(), gpt.family.as_str()), ("usable", "chat", vec!["codex".to_string()], "openai"));
     assert_eq!((gpt.deployments[0].provider.as_str(), gpt.deployments[0].status.as_str(), gpt.deployments[0].order), ("codex", "unprobed", 1));
     assert!(gpt.profiles.is_empty());
-    assert_eq!(crate::json::compact(&gpt.cost), r#"{"class":"metered-employer","input_per_mtok":1.25,"output_per_mtok":10}"#);
+    assert_eq!(crate::json::compact(&gpt.cost), r#"{"class":"metered-employer","input_per_mtok":"unknown","output_per_mtok":"unknown"}"#);
     // One row for a model two clients list; a group nobody serves has no provider to name.
     let free = row(&view, "free-one");
     assert_eq!(free.clients, vec!["opencode"]);
@@ -239,7 +239,7 @@ fn the_table_has_a_line_per_model_then_its_deployments_clients_and_reason() {
         assert!(table.contains(expected), "{expected}\n{table}");
     }
     let unknown = build(&gathered(Some(CATALOGUE), profiles()), &Filter { route: Some("codex".into()), ..Filter::default() }).to_table();
-    assert!(unknown.contains("metered-employer 1.25/10"), "{unknown}");
+    assert!(unknown.contains("metered-employer unknown/unknown"), "{unknown}");
 }
 
 pub(super) fn sandbox_runtime(sandbox: &Sandbox, catalogue: Option<&str>) -> Runtime {

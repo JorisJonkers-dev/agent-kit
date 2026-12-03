@@ -141,10 +141,12 @@ per client. See `run.md`, "Setting the effort".
   sandbox image (`image_check`). It never rounds, maps, drops or changes an effort, and a retry keeps it; an
   escalation, fall-through or free-fallback candidate whose saved check does not let it through is skipped with the
   reason in the result.
-- **What is listed.** Only Claude Code's three declared models (Opus 5.5, Sonnet 5.5, Haiku 5.5): five levels known
+- **What is listed.** Claude Code's three declared models (Opus 5.5, Sonnet 5.5, Haiku 5.5): five levels known
   from its model configuration page (claude 2.1.332); every level can be set once the image's own help lists it. The owner chose to allow them all, knowing that an organization's limit can silently run a level lower and that the gateway cannot see it (`effort_notice`). Vibe and OpenCode are `unknown` until
-  verified per-model, per-route data exists (`verified` in `effort.rs` is the one place it goes); Codex, Hermes and
-  Antigravity are `unsupported` (Antigravity cannot run through the gateway). `off` is listed nowhere: it is not
+  verified per-model, per-route data exists (`verified` in `effort.rs` is the one place it goes). Codex is declared
+  with `low`, `medium` and `high` (default `medium`), the levels its launch has always passed, set per run as
+  `-c model_reasoning_effort=<level>` once its image's own help names `-c`. Hermes and Antigravity are `unsupported`
+  (Antigravity cannot run through the gateway). `off` is listed nowhere: it is not
   shown to switch reasoning off on any client.
 - **The levels must hold for the program that runs.** In a sandbox that is the image's client, and the image tag does
   not carry its version. `effort_image.rs` checks each client and digest once, only for a request that asks for an

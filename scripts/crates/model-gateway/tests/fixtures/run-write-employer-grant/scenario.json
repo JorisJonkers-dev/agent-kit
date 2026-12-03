@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"write\",\"repo\":\"@SANDBOX@/repo\",\"base\":\"main\",\"check\":\"test -f new.txt\",\"client\":\"codex\",\"model\":\"gpt-5.5\",\"prompt\":\"Under a short grant.\",\"time_limit_s\":900}"
+        "{\"workflow\":\"w\",\"mode\":\"write\",\"repo\":\"@SANDBOX@/repo\",\"base\":\"main\",\"check\":\"test -f new.txt\",\"client\":\"codex\",\"model\":\"gpt-6.2-sol\",\"prompt\":\"Under a short grant.\",\"time_limit_s\":900}"
       ],
       "path": [
         "bin"

@@ -119,8 +119,9 @@ gateway's, never a pinned or used one. Setup runs it after the image pre-pull.
 
 Codex runs non-interactively with its own sandbox: `-s read-only` for a
 read-only run and `-s workspace-write` for a writing one, so the sandbox is
-Codex's, not the gateway's. Its reasoning effort is the model id's last word
-(`gpt-5.5-high` is `high`), else `medium`. `--json` makes it print one event
+Codex's, not the gateway's. Its reasoning effort is the run's `effort` (`low`,
+`medium` or `high`, as `-c model_reasoning_effort=<level>`), else the model
+id's last word (`gpt-5.5-high` is `high`), else `medium`. `--json` makes it print one event
 per line: the answer is the last `agent_message` item, and the tokens come from
 the `turn.completed` usage (`input_tokens` counts the cached ones too, which
 are reported separately). Codex prices nothing, so its dollars are the tokens

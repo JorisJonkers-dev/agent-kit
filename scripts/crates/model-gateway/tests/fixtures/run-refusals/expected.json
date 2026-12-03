@@ -35,8 +35,8 @@
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"policy-refused\",\"message\":\"codex:gpt-5.5 is not permitted: no repository: only inline content, to subsidised and metered-personal clients\"}\n",
-      "stderr": "model-gateway run: codex:gpt-5.5 is not permitted: no repository: only inline content, to subsidised and metered-personal clients\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"policy-refused\",\"message\":\"codex:gpt-6.2-sol is not permitted: no repository: only inline content, to subsidised and metered-personal clients\"}\n",
+      "stderr": "model-gateway run: codex:gpt-6.2-sol is not permitted: no repository: only inline content, to subsidised and metered-personal clients\n",
       "files": {
         "home/": null,
         "home/.config/": null,

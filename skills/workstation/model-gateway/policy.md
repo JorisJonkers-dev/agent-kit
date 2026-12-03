@@ -10,7 +10,10 @@ critique writes decides for every repository that is not public. It lives at `$X
 - A repository with a remote but no entry, or with no remote, lists nothing and
   `policy` says why.
 - A repository owned by the `nedap` GitHub organisation lists nothing, whatever
-  its visibility or its entry says.
+  its visibility or its entry says, unless this machine opts in
+  (`settings.employer_repositories`, below). Then it lists only the employer's
+  own clients the opt-in names, `codex` and `claude`, and `policy` says `a
+  nedap repository: only the employer's clients (codex, claude)`.
 - A repository GitHub says is public (`gh api repos/<owner>/<repo> --jq
   .visibility`, asked through `gh` and cached for fifteen minutes in
   `$XDG_CACHE_HOME/model-gateway/repository-visibility.json`) lists every client
@@ -43,7 +46,20 @@ critique writes decides for every repository that is not public. It lives at `$X
 
 `anthropic` and `openai` are families like any other: a repository's entry must
 list them for a delegation from a private repository to reach Claude Code or
-Codex. A `nedap` repository may send nothing to any client.
+Codex.
+
+A `nedap` repository sends nothing to any client unless this machine opts in,
+and then only to the employer's own clients (docs/adr/0022): `codex`, on the
+employer's OpenAI account, and `claude`, Claude Code on the employer's Claude
+account. The gateway names these two in code (`EMPLOYER_CLIENTS`); no cost
+class or binary decides it, so `claude-personal`, which runs the same `claude`
+program on the owner's personal account, is never one of them. Every other
+client stays refused: `claude-personal`, OpenCode paid and free, Vibe, Hermes
+and Antigravity. A Codex run still needs a live grant (`no-grant` without one),
+and nothing falls back to another client: the retry, the climb, the
+fall-through, the free fallback and an advisor are held to the same rule, and a
+chain address has no step to try, since no chain step runs on an employer
+client. A `data_scope: "public"` declaration never changes this.
 
 A path git cannot read — one that does not exist, or a repository git refuses
 for its ownership or permissions — is an error (`code:
@@ -102,6 +118,23 @@ and merges over the shipped defaults:
   `notes` or `family`; a new entry adds a declared model.
 - `settings.<key>` overrides that setting, deep-merging
   `metered_personal_caps`.
+- `settings.employer_repositories` is the opt-in for `nedap` repositories, off
+  when absent, and only this file may state it (the shipped defaults never do):
+
+  ```json
+  {
+    "settings": {
+      "employer_repositories": {
+        "nedap": {"clients": ["codex", "claude"], "code": true, "history": false}
+      }
+    }
+  }
+  ```
+
+  `clients` may name only `codex` and `claude`; any other client (such as
+  `claude-personal`) is an `invalid-config` error, not a client quietly left
+  out. `code` must be stated; `history` is false when left out. An object that
+  names no organisation (`{}`) turns the opt-in off.
 - `disabled`: a list of `"<client>:<model>"` keys left out of `models`.
 
 An unreadable or invalid override is an error (`code: "invalid-config"`) that

@@ -448,6 +448,70 @@ fn a_dependent_that_starts_later_needs_its_grant_to_still_stand_and_is_held_to_w
     assert_eq!(command.within_grant(&codex_input(900)).expect("held").time_limit_s, 120.0);
 }
 
+/// A machine on the shipped defaults whose repository `/work/x` is a nedap checkout, opted in for `opt_in` (or not).
+fn nedap_machine(opt_in: Option<&str>) -> Machine {
+    let mut machine = Machine::new(crate::SHIPPED_DEFAULTS);
+    { let mut git = super::config::StubGit::new(Some("/work/x"), &[("origin", "git@github.com:nedap/x.git")]); git.inside = Some("/work/".to_string()); machine.runtime.git = Box::new(git); }
+    if let Some(clients) = opt_in {
+        machine.write_override(&format!(r#"{{"settings":{{"employer_repositories":{{"nedap":{{"clients":[{clients}],"code":true}}}}}}}}"#));
+    }
+    machine
+}
+
+fn nedap_input(client: &str, model: &str) -> crate::run::RunInput {
+    let raw = format!(r#"{{"workflow":"w","client":"{client}","mode":"read-only","model":"{model}","prompt":"p","repo":"/work/x"}}"#);
+    crate::run::read_run_input(&parse(&raw).expect("JSON")).expect("an input")
+}
+
+/// The code a placement is refused with, or `None` when the data policy and the rest of `place` let it through.
+fn placed(machine: &Machine, client: &str, model: &str) -> Option<String> {
+    (RunCommand { runtime: &machine.runtime }).place(&nedap_input(client, model), None, false).err().map(|error| error.code)
+}
+
+#[test]
+fn in_a_nedap_checkout_the_policy_refuses_every_client_until_the_machine_opts_in_and_then_only_the_employer_ones() {
+    let closed = nedap_machine(None);
+    for (client, model) in [("codex", "gpt-5.5"), ("claude", "claude-sonnet-5-5"), ("claude-personal", "claude-sonnet-5-5"), ("vibe", "glm-5-3")] {
+        assert_eq!(placed(&closed, client, model).as_deref(), Some("policy-refused"), "{client}");
+    }
+    let open = nedap_machine(Some(r#""codex","claude""#));
+    assert_eq!(placed(&open, "codex", "gpt-5.5"), None);
+    assert_eq!(placed(&open, "claude", "claude-sonnet-5-5"), None);
+    for (client, model) in [("claude-personal", "claude-sonnet-5-5"), ("vibe", "glm-5-3")] {
+        let refused = (RunCommand { runtime: &open.runtime }).place(&nedap_input(client, model), None, false).err().expect("refused");
+        assert_eq!(refused.code, "policy-refused", "{client}");
+        assert!(refused.message.ends_with("is not permitted: a nedap repository: only the employer's clients (codex, claude)"), "{}", refused.message);
+    }
+}
+
+#[test]
+fn a_codex_run_from_an_opted_in_nedap_checkout_still_needs_a_live_grant_and_a_claude_run_does_not() {
+    let machine = nedap_machine(Some(r#""codex","claude""#));
+    let command = RunCommand { runtime: &machine.runtime };
+    let codex = nedap_input("codex", "gpt-5.5");
+    // The data policy lets it through; the grant check refuses it.
+    assert!(command.place(&codex, None, false).is_ok());
+    assert_eq!(command.cap_source(crate::config::CostClass::MeteredEmployer, &codex).err().map(|error| error.code).as_deref(), Some("no-grant"));
+    assert_eq!(command.within_grant(&codex).err().map(|error| error.code).as_deref(), Some("no-grant"));
+    machine.write_grants(&[super::machine::grant(5.0, 7200.0)]);
+    assert!(command.cap_source(crate::config::CostClass::MeteredEmployer, &codex).is_ok());
+    // Claude Code on the employer's account is subsidised: no grant is asked for.
+    assert!(command.cap_source(crate::config::CostClass::Subsidised, &nedap_input("claude", "claude-sonnet-5-5")).is_ok());
+}
+
+#[test]
+fn an_advisor_in_a_nedap_checkout_is_held_to_the_same_policy_as_the_run() {
+    let machine = nedap_machine(Some(r#""claude""#));
+    let command = RunCommand { runtime: &machine.runtime };
+    let advised = |client: &str| {
+        let mut input = nedap_input("claude", "claude-sonnet-5-5");
+        input.advisor = Some(crate::advisor::Advisor { client: client.to_string(), model: "claude-haiku-5-5".to_string(), effort: "low".to_string(), max_output_tokens: 600 });
+        command.place_advisor(&input).err().map(|error| error.code)
+    };
+    assert_eq!(advised("claude-personal").as_deref(), Some("policy-refused"), "the personal account never advises on nedap code");
+    assert_eq!(advised("claude"), None);
+}
+
 /// A machine with OpenCode installed and listing the proxy's paid and free models, on the shipped defaults, which state the
 /// `cheap-research` profile.
 fn opencode_machine() -> Machine {

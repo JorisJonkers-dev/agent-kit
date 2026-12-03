@@ -341,6 +341,7 @@ fn merge_settings(base: &Settings, raw: Option<&Value>) -> Result<Settings, Gate
     let retry_wait = crate::retry_wait::merge(&base.retry_wait, object.get("retry_wait"))?;
     let repair = crate::repair::merge(&base.repair, object.get("repair"))?;
     let ladder = crate::ladder::merge(&base.ladder, object.get("ladder"))?;
+    let employer_repositories = crate::employer::merge(base.employer_repositories.as_ref(), object.get("employer_repositories"))?;
     Ok(Settings {
         plan_warning_ratio,
         summary_max_chars,
@@ -353,6 +354,7 @@ fn merge_settings(base: &Settings, raw: Option<&Value>) -> Result<Settings, Gate
         retry_wait,
         repair,
         ladder,
+        employer_repositories,
     })
 }
 
@@ -378,6 +380,7 @@ fn parse_settings(raw: &Object) -> Result<Settings, GatewayError> {
     let retry_wait = crate::retry_wait::merge(&crate::retry_wait::RetryWaitSettings::default(), raw.get("retry_wait"))?;
     let repair = crate::repair::merge(&crate::repair::RepairSettings::default(), raw.get("repair"))?;
     let ladder = crate::ladder::merge(&crate::ladder::LadderSettings::default(), raw.get("ladder"))?;
+    crate::employer::refuse_in_defaults(raw.get("employer_repositories"))?;
     Ok(Settings {
         plan_warning_ratio,
         summary_max_chars,
@@ -390,6 +393,7 @@ fn parse_settings(raw: &Object) -> Result<Settings, GatewayError> {
         retry_wait,
         repair,
         ladder,
+        employer_repositories: None,
     })
 }
 

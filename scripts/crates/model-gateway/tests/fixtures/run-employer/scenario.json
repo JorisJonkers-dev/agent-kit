@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-5.5\",\"mode\":\"read-only\",\"prompt\":\"No grant.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-6.2-sol\",\"mode\":\"read-only\",\"prompt\":\"No grant.\",\"repo\":\"@SANDBOX@/repo\"}"
       ],
       "path": [
         "bin"
@@ -83,7 +83,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-5.5\",\"mode\":\"read-only\",\"prompt\":\"A grant that ends in thirty seconds.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-6.2-sol\",\"mode\":\"read-only\",\"prompt\":\"A grant that ends in thirty seconds.\",\"repo\":\"@SANDBOX@/repo\"}"
       ],
       "path": [
         "bin"
@@ -104,7 +104,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-5.5\",\"mode\":\"read-only\",\"prompt\":\"A grant that lapsed.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-6.2-sol\",\"mode\":\"read-only\",\"prompt\":\"A grant that lapsed.\",\"repo\":\"@SANDBOX@/repo\"}"
       ],
       "path": [
         "bin"
@@ -126,7 +126,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-5.5\",\"mode\":\"read-only\",\"prompt\":\"A grant too small.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-6.2-sol\",\"mode\":\"read-only\",\"prompt\":\"A grant too small.\",\"repo\":\"@SANDBOX@/repo\"}"
       ],
       "path": [
         "bin"
@@ -148,7 +148,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-5.5\",\"mode\":\"read-only\",\"prompt\":\"A grant that ends in ten minutes.\",\"repo\":\"@SANDBOX@/repo\",\"time_limit_s\":900}"
+        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-6.2-sol\",\"mode\":\"read-only\",\"prompt\":\"A grant that ends in ten minutes.\",\"repo\":\"@SANDBOX@/repo\",\"time_limit_s\":900}"
       ],
       "path": [
         "bin"
@@ -170,7 +170,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-5.5\",\"mode\":\"read-only\",\"prompt\":\"The workflow ended.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-6.2-sol\",\"mode\":\"read-only\",\"prompt\":\"The workflow ended.\",\"repo\":\"@SANDBOX@/repo\"}"
       ],
       "path": [
         "bin"

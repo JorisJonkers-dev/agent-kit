@@ -137,6 +137,8 @@ impl Files for StubFiles {
 
 /// The git a test hands the runtime: one answer for the root and one for the remotes.
 pub struct StubGit {
+    /// When set, `root` answers only for paths under this prefix and `None` elsewhere.
+    pub inside: Option<String>,
     pub root: Result<Option<String>, String>,
     pub remotes: Result<Vec<GitRemote>, String>,
 }
@@ -144,6 +146,7 @@ pub struct StubGit {
 impl StubGit {
     pub fn new(root: Option<&str>, remotes: &[(&str, &str)]) -> StubGit {
         StubGit {
+            inside: None,
             root: Ok(root.map(str::to_string)),
             remotes: Ok(remotes.iter().map(|(name, url)| GitRemote { name: name.to_string(), url: url.to_string() }).collect()),
         }
@@ -159,7 +162,12 @@ impl Git for StubGit {
         unreachable!("the test adds no worktree")
     }
 
-    fn root(&self, _path: &str) -> Result<Option<String>, String> {
+    fn root(&self, path: &str) -> Result<Option<String>, String> {
+        if let Some(prefix) = &self.inside {
+            if !path.starts_with(prefix.as_str()) {
+                return Ok(None);
+            }
+        }
         self.root.clone()
     }
 
@@ -565,11 +573,13 @@ fn the_shipped_defaults_parse() {
         config.clients.get("opencode").and_then(|client| client.provider_cost_classes.clone()),
         Some(BTreeMap::from(["opencode-go", "litellm-opencode-go", "litellm-paid", "litellm-vibe", "litellm-vibe-study", "litellm-free", "litellm-local"].map(|provider| (provider.to_string(), CostClass::Subsidised))).into_iter().chain([("litellm-vibe-api".to_string(), CostClass::MeteredPersonal)]).collect())
     );
-    assert_eq!(config.models.len(), 67);
+    assert_eq!(config.models.len(), 69);
     assert_eq!(config.models[0].model, "claude-opus-5-5");
     assert_eq!(config.models[0].tier, Tier::Frontier);
-    assert_eq!(config.models[8].names, Some(vec!["zai-glm-5-3".to_string()]));
-    assert_eq!(config.models[6].prices.as_ref().map(|prices| prices.cached_input), Some(0.125));
+    assert_eq!(config.models[10].names, Some(vec!["zai-glm-5-3".to_string()]));
+    assert_eq!(config.models[6].model, "gpt-6.2-sol");
+    assert_eq!(config.models[6].tier, Tier::Hard);
+    assert_eq!(config.models[6].prices, None, "the Codex models' prices are unknown");
     assert_eq!(config.settings.plan_warning_ratio, 0.8);
     assert_eq!(config.settings.summary_max_chars, 1500.0);
     assert_eq!(config.settings.max_parallel_per_client, 3.0);
@@ -1097,7 +1107,7 @@ fn the_shipped_defaults_load_with_no_override() {
     let runtime = runtime(StubFiles::new(), StubGit::new(None, &[]), home_env("/home/me"));
     let config = load_config(&runtime).expect("the configuration");
     assert_eq!(config.clients.len(), 7);
-    assert_eq!(config.models.len(), 67);
+    assert_eq!(config.models.len(), 69);
 }
 
 #[test]

@@ -2,7 +2,8 @@
 //! now, where that was read from, and the refusal of a request the client would not honour as asked.
 //!
 //! Levels are per client and per model, in the client's own words. A client's `--help` names the words it parses, not
-//! the words each of its models accepts, and several clients quietly change a level they cannot give //! model's nearest level, Claude Code falls back to a lower level or runs at an organization's cap), so the gateway
+//! the words each of its models accepts, and several clients quietly change a level they cannot give (one rounds to the
+//! model's nearest level, Claude Code falls back to a lower level or runs at an organization's cap), so the gateway
 //! checks the level itself and refuses one it cannot stand behind. It never rounds, maps, drops or changes an effort.
 //!
 //! What is known is one of three things, and they are never mixed up: the levels (with where they came from and, when
@@ -61,15 +62,24 @@ pub enum Knowledge {
     Unsupported { reason: String },
 }
 
-/// The option a client takes its effort through. `None` for a client the gateway sets no effort on: Claude Code is the
-/// only one whose levels are known.
+/// The option a client takes its effort through, as its `--help` names it. `None` for a client the gateway sets no
+/// effort on: Claude Code (`--effort`) and Codex (`-c`, its configuration override) are the ones whose levels are known.
 pub(crate) fn flag_of(client: &str) -> Option<&'static str> {
-    (crate::run::harness_of(client) == "claude").then_some("--effort")
+    match crate::run::harness_of(client) {
+        "claude" => Some("--effort"),
+        "codex" => Some("-c"),
+        _ => None,
+    }
 }
 
-/// The arguments that pass an effort to a client: the client's own option and the level, as asked.
+/// The arguments that pass an effort to a client: the client's own option and the level, as asked. Codex takes it as
+/// the configuration value `model_reasoning_effort`.
 pub fn option_args(client: &str, effort: &str) -> Vec<String> {
-    flag_of(client).map(|flag| vec![flag.to_string(), effort.to_string()]).unwrap_or_default()
+    let value = match crate::run::harness_of(client) {
+        "codex" => format!("model_reasoning_effort=\"{effort}\""),
+        _ => effort.to_string(),
+    };
+    flag_of(client).map(|flag| vec![flag.to_string(), value]).unwrap_or_default()
 }
 
 /// The option passed, as the run record writes it (`--effort high`).
@@ -97,8 +107,14 @@ pub const ORG_LIMIT_NOTICE: &str = "An organization's limit on Claude Code (an E
 pub fn basis_text(basis: &str) -> &'static str {
     match basis {
         "claude-model-config" => "Claude Code model configuration, 'Adjust effort level' (code.claude.com/docs/en/model-config, read 2026-11-30): Opus 5.5, Sonnet 5.5 and Haiku 5.5 take low, medium, high, xhigh and max and default to medium; Opus 5.5 needs claude 2.1.280, Sonnet 5.5 2.1.284 and Haiku 5.5 2.1.293 or later; host claude 2.1.332 --effort names the same five words, and the image's own --help must list the level asked for",
+        "codex-config" => "Codex configuration (`model_reasoning_effort` in config.toml, set per run with `-c model_reasoning_effort=<level>`): the gateway declares low, medium and high, the levels every Codex launch has passed (the level a model id ends in, else medium), with medium the default; the image's own --help must name -c",
         _ => "",
     }
+}
+
+/// The levels the gateway declares for every Codex model: the ones its launch has always passed.
+fn codex_levels() -> Levels {
+    Levels { accepted: ID_SUFFIXES.map(str::to_string).to_vec(), default: Some("medium".to_string()), source: ModelSource::Declared, basis: "codex-config" }
 }
 
 /// Claude Code's own levels for the three models the gateway declares. Every level is known; which can be set now is the
@@ -120,14 +136,13 @@ fn declared(client: &str, model: &str) -> Option<Levels> {
 const VIBE_REASON: &str = "a model's thinking_levels in Vibe's config.toml name what Vibe offers, not what the LiteLLM route behind it passes (drop_params can drop the option silently), and `off` is not shown to switch reasoning off; no verified per-model, per-route data exists yet";
 const OPENCODE_REASON: &str = "OpenCode takes a per-model variant (provider/model#variant) named by the model's own metadata; `opencode models` (2.4.1) prints no variants and takes no flag for them, and the config setup writes defines none";
 const HERMES_REASON: &str = "Hermes names no effort option in its top-level or acp help (checked on 0.19.0), so the gateway sets none until a supported way is shown";
-const CODEX_REASON: &str = "Codex is out of scope: its launch keeps the reasoning effort the model id names (or medium) and the gateway sets none";
 const AGY_REASON: &str = "Antigravity cannot run through the gateway: no sandbox can run it, since its sign-in is the macOS login keychain and its state is in the owner's ~/.gemini; an effort cannot be set on a client that cannot run";
 
 /// What the gateway knows of the effort of `model` on `client`. Nothing here reads a file or starts a program.
 pub fn levels_of(client: &str, model: &str) -> Knowledge {
     let unknown = |reason: &str| Knowledge::Unknown { reason: reason.to_string() };
     match crate::run::harness_of(client) {
-        "codex" => Knowledge::Unsupported { reason: CODEX_REASON.to_string() },
+        "codex" => Knowledge::Known(codex_levels()),
         "hermes" => Knowledge::Unsupported { reason: HERMES_REASON.to_string() },
         "agy" => Knowledge::Unsupported { reason: AGY_REASON.to_string() },
         "claude" => declared(client, model).map_or_else(|| Knowledge::Unknown { reason: format!("no source names the levels of {model}: the gateway declares those of claude-opus-5-5, claude-sonnet-5-5 and claude-haiku-5-5") }, Knowledge::Known),
@@ -217,7 +232,7 @@ pub fn knowledge_json(runtime: &Runtime, client: &str, model: &str, known: &Know
                 ("settable_now", Value::Arr(now.iter().map(|level| Value::str(level)).collect())),
                 ("can_set_now", Value::Bool(why.is_none())),
                 ("image_check", Value::str(image.word())),
-                ("option", Value::str(&format!("{} <level>", flag_of(client).unwrap_or("none")))),
+                ("option", Value::str(&option_text(client, "<level>"))),
             ];
             members.extend(image.version().map(|version| ("image_version", Value::str(&version))));
             members.extend(why.map(|why| ("why_not", Value::str(&why))));
@@ -249,8 +264,12 @@ pub fn annotate(runtime: &Runtime, mut result: Value) -> Value {
                 entry.set("effort", knowledge_json(runtime, &client, &name, &known));
             }
         }
+        // The organization's limit is Claude Code's, so it is said only where a Claude model is listed.
+        let claude_listed = sources.contains_key("claude-model-config");
         if !sources.is_empty() {
             members.set("effort_sources", json::object(sources.into_iter().map(|(key, text)| (key, Value::str(text))).collect()));
+        }
+        if claude_listed {
             members.set("effort_notice", Value::str(ORG_LIMIT_NOTICE));
         }
     }

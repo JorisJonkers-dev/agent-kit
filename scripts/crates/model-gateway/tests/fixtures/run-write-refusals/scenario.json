@@ -132,7 +132,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"write\",\"client\":\"codex\",\"model\":\"gpt-5.5\",\"prompt\":\"No grant.\",\"repo\":\"@SANDBOX@/repo\",\"base\":\"main\",\"check\":\"true\"}"
+        "{\"workflow\":\"w\",\"mode\":\"write\",\"client\":\"codex\",\"model\":\"gpt-6.2-sol\",\"prompt\":\"No grant.\",\"repo\":\"@SANDBOX@/repo\",\"base\":\"main\",\"check\":\"true\"}"
       ],
       "path": [
         "bin"
