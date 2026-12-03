@@ -1032,7 +1032,7 @@ marketplaces:
   - name: ai-software-architect
     repo: codenamev/ai-software-architect
     ref: main
-    commit: df305282f4a01bde8be0cf09e731593ece7a3915
+    commit: 8d83ed379c37074b3068abe8aa3210e15f545665
 
 # -------------------------------------------------------------------
 # Claude Code plugins.
