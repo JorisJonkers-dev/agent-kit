@@ -101,6 +101,9 @@ impl Files for Refusing {
     fn mkdir_all(&self, path: &str) -> Result<(), FsError> {
         self.0.mkdir_all(path)
     }
+    fn mkdir_private(&self, path: &str) -> Result<(), FsError> {
+        self.0.mkdir_private(path)
+    }
     fn create_exclusive(&self, path: &str) -> Result<bool, FsError> {
         self.0.create_exclusive(path)
     }
