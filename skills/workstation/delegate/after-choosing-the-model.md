@@ -37,10 +37,6 @@ Send the whole plan in one call with `model-gateway batch`. The plan's
 A writing delegation needs `repo`, `base` and `check`. Each prompt is
 self-contained: the delegate sees none of this conversation.
 
-For a run in this repository, name both CI presets in its `check` —
-`{"preset": "coverage"}` and `{"preset": "migration-guard"}` — so the run fails
-where CI would ([`writing-runs.md`](../model-gateway/writing-runs.md), "Check presets").
-
 Start it in the background (`run_in_background: true`) and watch it at no model
 cost ([`watching-a-batch.md`](../model-gateway/watching-a-batch.md)): Monitor on
 `model-gateway tail -f --workflow NAME --types stall,cancel,run.finished,fallback,retry
