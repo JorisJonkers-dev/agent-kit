@@ -29,8 +29,9 @@ make in all.
   with the refusal among its `warnings`. `workflow list` and `usage` show the
   figures. A workflow without a `budget_usd` is held to no such cap, as before.
 - **Repair.** A writing run that asked for `repair` (writing-runs.md) first
-  puts a failed check, a delegate that changed no file, or a dropped run right
-  inside the same attempt: it resumes the client's session (or starts a new one
+  puts a failed check, a delegate that changed no file, a change that does not
+  meet the run's `expect`, or a dropped run right inside the same attempt: it
+  resumes the client's session (or starts a new one
   on the same worktree) with the failing stage's errors, up to `max_rounds`
   rounds, before the failure reaches the retry below. The result lists the
   rounds. A check that fails the way it failed the round before ends the loop
@@ -54,6 +55,15 @@ make in all.
   files: do it now, then end." (two such rounds in a row stop with
   `repair.stopped: "no-progress"`), and `"allow_no_changes": true` accepts an
   empty diff and runs the check as it always did.
+- **`brief-unmet`** is a writing run whose staged change does not do what the
+  caller's `expect` asked (writing-runs.md): a `changed` glob with no staged
+  file behind it, or a file the change adds that matches a `not_added` glob. The
+  message in `brief_unmet` names each glob it missed and each file it added that
+  it must not, and no check is run: it would pass on a change the caller already
+  knows is the wrong one. A run with `repair` takes it like a failed check (under
+  `on: ["check-failed"]`) and puts that message in the next round's prompt; two
+  rounds that miss it the same way stop the loop with
+  `repair.stopped: "no-progress"`.
 - **`worktree-git-tampered`** is a writing run whose delegate rewrote its
   worktree's `.git` pointer, a file of the worktree's git directory that names
   another directory, the object store's `objects/info/alternates`, or its own

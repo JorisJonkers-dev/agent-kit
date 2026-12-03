@@ -47,7 +47,7 @@ use crate::adapters::process::signal_name;
 use crate::ports::{Ending, LaunchWatch};
 use crate::run_events::{finished_data, recover_lost, RunEvents, RunIdentity, RunStart};
 use crate::run_failure::{failure_of, tail, Failure, FailureKind, GATEWAY_ERROR, TAIL_BYTES};
-use crate::write_run::{writing, Brief, FinishedWrite, WatchedWorktree, WriteReport, NO_CHANGES};
+use crate::write_run::{writing, Brief, FinishedWrite, WatchedWorktree, WriteReport, BRIEF_UNMET, NO_CHANGES};
 use std::collections::BTreeMap;
 
 /// What one delegation came to: a short result, with the full output left in its run directory.
@@ -1281,6 +1281,8 @@ impl RunCommand<'_> {
             let finished = write.as_ref().map(|write| self.finish_write(run, write, played.delegate_reason.as_deref(), repair.map(|_| round), budget_end_ms, repair.is_some() || run.ladder));
             let gate_reason = finished.as_ref().map_or(played.delegate_reason.clone(), |finished| finished.reason.clone());
             let check = finished.as_ref().and_then(|finished| finished.report.check.as_ref());
+            // What the run's `expect` asked and the staged work did not do, when that is what failed the gate.
+            let unmet = finished.as_ref().and_then(|finished| finished.report.brief_unmet.clone());
             if repair.is_some() {
                 records.push(crate::repair::RoundRecord {
                     round,
@@ -1298,12 +1300,13 @@ impl RunCommand<'_> {
                 self.archive_round(run, round, &played, false)?;
             }
             // What calls for another round: a failed check after a finished delegate, a delegate that changed no
-            // file, or a dropped run. A stall is a dropped provider call, which the repair resumes after the backoff as
-            // it does a 5xx; a cancel the owner or the caller made is final.
+            // file, a change that does not meet the brief, or a dropped run. A stall is a dropped provider call, which
+            // the repair resumes after the backoff as it does a 5xx; a cancel the owner or the caller made is final.
             let stderr = &played.launched.0.stderr;
             let error = played.output.error.as_ref().map(|error| (error.text.as_str(), error.status));
             let check_failed = repair.is_some_and(|repair| repair.on_check_failed) && played.delegate_reason.is_none() && gate_reason.as_deref() == Some("check-failed");
             let untouched = repair.is_some_and(|repair| repair.on_check_failed) && played.delegate_reason.is_none() && gate_reason.as_deref() == Some(NO_CHANGES);
+            let unmet_brief = repair.is_some_and(|repair| repair.on_check_failed) && played.delegate_reason.is_none() && gate_reason.as_deref() == Some(BRIEF_UNMET);
             let owner_cancelled = played.cancelled.as_deref().is_some_and(|why| why != crate::stall::STALLED);
             let dropped = repair.is_some_and(|repair| repair.on_transient)
                 && !owner_cancelled
@@ -1327,7 +1330,7 @@ impl RunCommand<'_> {
             if let Some(stop) = stop_after_refusal {
                 return Ok(done(played, finished, Some(stop), (cost_usd, tokens), &warnings, &advice));
             }
-            if !(check_failed || untouched || dropped) {
+            if !(check_failed || untouched || unmet_brief || dropped) {
                 return Ok(done(played, finished, None, (cost_usd, tokens), &warnings, &advice));
             }
             if round >= limit as usize {
@@ -1344,7 +1347,9 @@ impl RunCommand<'_> {
             // The loop guard: a check that fails the way it failed the round before (the same stage, the same errors
             // once normalised) will fail that way again, so no more rounds are spent on it.
             let errors = check_failed.then(|| self.failing_errors(check.expect("a failed check has its report")));
-            let failure = errors.as_deref().map(|errors| crate::advisor::signature(check.and_then(|check| check.failed_stage.as_deref()), errors));
+            // A change that does not meet the brief fails the same way next round: the message it did so with is what
+            // the guard compares, as a check's errors are.
+            let failure = errors.as_deref().map(|errors| crate::advisor::signature(check.and_then(|check| check.failed_stage.as_deref()), errors)).or_else(|| unmet.as_deref().map(|unmet| crate::advisor::signature(None, unmet)));
             if failure.is_some() && failure == last_failure {
                 return Ok(done(played, finished, Some("no-progress"), (cost_usd, tokens), &warnings, &advice));
             }
@@ -1397,6 +1402,11 @@ impl RunCommand<'_> {
                 }
                 let brief = crate::repair::Brief { task: task.task, stage: check.failed_stage.as_deref(), command, exit_code: check.exit_code, errors, files: &files_staged };
                 (crate::repair::resume_after_check(&brief), crate::repair::failed_check(&brief))
+            } else if unmet_brief {
+                // There are no errors to show: what went wrong is that the change does not do what the brief asks.
+                let problem = unmet.as_deref().expect("a brief-unmet round has the message it failed with");
+                let files_staged = finished.as_ref().and_then(|finished| finished.report.staged_files.clone()).unwrap_or_default();
+                (crate::repair::resume_after_unmet(problem, &files_staged), crate::repair::unmet_run(problem))
             } else if untouched {
                 // There are no errors to show: what went wrong is that the delegate ended without doing anything.
                 (crate::repair::resume_after_no_changes(), crate::repair::untouched_run())
@@ -1410,7 +1420,7 @@ impl RunCommand<'_> {
             } else {
                 waited_s = None;
             }
-            reason = if check_failed { "check-failed" } else if untouched { NO_CHANGES } else { "transient" };
+            reason = if check_failed { "check-failed" } else if untouched { NO_CHANGES } else if unmet_brief { BRIEF_UNMET } else { "transient" };
             round += 1;
             let can = client.is_some_and(crate::repair::can_resume);
             if can && session.is_some() && session != refused_session {

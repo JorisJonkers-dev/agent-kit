@@ -66,6 +66,8 @@ struct GitState {
     stage_first: VecDeque<Result<(), String>>,
     /// The answer to listing what was staged: a delegate that changed one file, unless the test says otherwise.
     staged: Option<Result<Vec<String>, String>>,
+    /// The answer to listing the files the delegate added, which no `not_added` glob is held to unless it is set.
+    added: Option<Result<Vec<String>, String>>,
     remove: Option<Result<(), String>>,
     branch: Option<Result<(), String>>,
     /// The answer to recording a watched worktree's git directory.
@@ -189,6 +191,12 @@ impl Git for FakeGit {
         let mut state = self.state.lock().expect("the git state");
         state.calls.push(format!("staged {path} {}", base.unwrap_or("-")));
         state.staged.clone().unwrap_or(Ok(Vec::new()))
+    }
+
+    fn added_files(&self, path: &str, base: &str) -> Result<Vec<String>, String> {
+        let mut state = self.state.lock().expect("the git state");
+        state.calls.push(format!("added {path} {base}"));
+        state.added.clone().unwrap_or(Ok(Vec::new()))
     }
 
     fn staged_diff(&self, path: &str, base: &str) -> Result<String, String> {
@@ -1476,6 +1484,7 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
             check: Some(CheckReport { command: "make test".into(), exit_code: 1, output_path: "/run/check-output.txt".into(), stages: None, failed_stage: None }),
             staged_files: None,
             worktree_error: Some("bad".into()),
+            brief_unmet: None,
             brief: Some(BriefReport { file: "delegate-brief.md".into(), chars: 3, truncated: false }),
             brief_error: Some("codex-brief.md: it is a symbolic link; it was not read".into()),
             inner_check: Some(InnerCheckReport { command: "sh x".into(), runs: 2, last_exit_code: None }),
@@ -1516,6 +1525,7 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
         check: None,
         staged_files: Some(vec!["a.txt".into()]),
         worktree_error: None,
+        brief_unmet: None,
         brief: None,
         brief_error: None,
         inner_check: None,
@@ -4054,4 +4064,117 @@ fn a_ladder_step_with_a_staged_check_and_rounds_is_advised_with_the_stage_the_pr
     assert_eq!(member(advice, "round"), Some(&Value::Num(2.0)));
     let packet = advisor_launches(&write).last().expect("an advisor call").stdin.clone().expect("a packet");
     assert!(packet.contains("stage `compile`") && packet.contains("cargo check"), "{packet}");
+}
+
+#[test]
+fn a_change_that_misses_a_document_the_brief_names_fails_the_run_before_its_check() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "all good\n", ""));
+    write.git.set(|state| state.staged = Some(Ok(vec!["src/lib.rs".to_string()])));
+
+    let result = write.run(&claude_write(r#","expect":{"changed":["src/*.rs","docs/*.md"]}"#)).expect("a result");
+
+    // The check would pass on a change the caller already knows is not the one it asked for, so none is run.
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "brief-unmet"));
+    let unmet = text(&result, "brief_unmet");
+    assert!(unmet.contains("`docs/*.md`") && !unmet.contains("`src/*.rs`"), "{unmet}");
+    assert_eq!(member(&result, "check"), None);
+    assert_eq!(member(&result, "worktree_error"), None);
+    assert_eq!(staged(&result), vec!["src/lib.rs".to_string()]);
+    assert_eq!(write.process.checks_run(), Vec::<String>::new());
+}
+
+#[test]
+fn a_change_that_adds_a_path_the_brief_forbids_fails_the_run_and_names_it() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    write.git.set(|state| {
+        state.staged = Some(Ok(vec!["src/lib.rs".to_string(), "scripts/tool.py".to_string()]));
+        state.added = Some(Ok(vec!["scripts/tool.py".to_string()]));
+    });
+
+    let result = write.run(&claude_write(r#","expect":{"not_added":["**/*.py"]}"#)).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "brief-unmet"));
+    let unmet = text(&result, "brief_unmet");
+    assert!(unmet.contains("`scripts/tool.py`") && unmet.contains("`**/*.py`"), "{unmet}");
+    assert!(write.git.calls().iter().any(|call| call.starts_with("added ")), "{:?}", write.git.calls());
+    assert_eq!(write.process.checks_run(), Vec::<String>::new());
+}
+
+#[test]
+fn a_change_that_touches_what_the_brief_names_and_adds_nothing_forbidden_runs_its_check() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "all good\n", ""));
+    // A file a `not_added` glob would catch is only forbidden as an addition: this change only modifies it.
+    write.git.set(|state| {
+        state.staged = Some(Ok(vec!["docs/writing-runs.md".to_string(), "scripts/tool.py".to_string()]));
+        state.added = Some(Ok(Vec::new()));
+    });
+
+    let result = write.run(&claude_write(r#","expect":{"changed":["docs/*.md"],"not_added":["**/*.py"]}"#)).expect("a result");
+
+    assert_eq!((text(&result, "status"), member(&result, "reason")), ("ok", None));
+    assert_eq!(member(&result, "brief_unmet"), None);
+    assert_eq!(write.process.checks_run(), vec!["make test".to_string()]);
+}
+
+#[test]
+fn a_git_that_cannot_list_what_the_change_adds_fails_the_run_as_a_listing_it_could_not_take() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    write.git.set(|state| state.added = Some(Err("fatal: bad object main".to_string())));
+
+    let result = write.run(&claude_write(r#","expect":{"not_added":["**/*.py"]}"#)).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "stage-list-failed"));
+    assert_eq!(text(&result, "worktree_error"), "fatal: bad object main");
+    assert_eq!(member(&result, "brief_unmet"), None);
+    assert_eq!(member(&result, "check"), None);
+}
+
+#[test]
+fn a_round_after_a_change_that_misses_the_brief_carries_its_message_and_the_check_runs_once_it_is_met() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer_check("make test", exited(0, "ok\n", ""));
+    write.git.set(|state| state.staged = Some(Ok(vec!["src/lib.rs".to_string()])));
+    // The resumed round writes the documentation the brief asks for as well.
+    let git = write.git.clone();
+    let launches = Arc::new(AtomicI64::new(0));
+    write.process.delegate_does(move |_| {
+        if launches.fetch_add(1, Ordering::SeqCst) > 0 {
+            git.set(|state| state.staged = Some(Ok(vec!["docs/writing-runs.md".to_string(), "src/lib.rs".to_string()])));
+        }
+    });
+
+    let result = write.run(&claude_write(r#","repair":{"max_rounds":1},"expect":{"changed":["docs/*.md"]}"#)).expect("a result");
+
+    assert_eq!((text(&result, "status"), member(&result, "reason")), ("ok", None));
+    let launches = write.process.launches();
+    assert_eq!(launches.len(), 2);
+    let told = launches[1].stdin.clone().expect("a prompt");
+    assert!(told.contains("does not meet the brief") && told.contains("`docs/*.md`") && told.contains("src/lib.rs"), "{told}");
+    let list = rounds(&result);
+    assert_eq!((text(list[1], "reason"), text(list[1], "via")), ("brief-unmet", "resumed"));
+    assert_eq!(write.process.checks_run(), vec!["make test".to_string()]);
+    assert!(events_of(&write, &result).contains(r#""reason":"brief-unmet""#));
+}
+
+#[test]
+fn two_rounds_that_miss_the_brief_the_same_way_end_the_loop_as_no_progress() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.git.set(|state| state.staged = Some(Ok(vec!["src/lib.rs".to_string()])));
+
+    let result = write.run(&claude_write(r#","repair":{"max_rounds":4},"expect":{"changed":["docs/*.md"]}"#)).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "brief-unmet"));
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "no-progress");
+    assert_eq!(write.process.launches().len(), 2);
+    assert_eq!(rounds(&result).len(), 2);
 }
