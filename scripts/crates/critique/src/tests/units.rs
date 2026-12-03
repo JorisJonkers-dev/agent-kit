@@ -167,11 +167,12 @@ fn the_system_git_reads_a_repository_and_words_its_failures_as_the_node_adapter_
     assert!(error.starts_with(&format!("git rev-parse --show-toplevel failed in {plain}: fatal: not a git repository")), "{error}");
     let missing = format!("{plain}/missing");
     assert_eq!(git.root(&missing), Err(format!("git cannot run in {missing}: the directory does not exist")));
-    // A program named git that is executable but cannot be run: the platform's own code.
+    // A program named git that is executable but cannot be run: the platform's own code. An empty file is a program
+    // macOS runs as nothing at all, so the fake names an interpreter no system has, which no system can start.
     let bin = format!("{plain}/bin");
     std::fs::create_dir_all(&bin).expect("bin");
     let broken = format!("{bin}/git");
-    std::fs::write(&broken, "").expect("file");
+    std::fs::write(&broken, "#!/nonexistent/interpreter\n").expect("file");
     std::fs::set_permissions(&broken, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     let error = system_git(&sandbox, &bin).root(&plain).expect_err("not runnable");
     assert!(error.starts_with("spawn git "), "{error}");
