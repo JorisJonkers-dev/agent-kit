@@ -1348,3 +1348,41 @@ fn the_personal_profiles_directory_is_recognised_however_it_is_written() {
     let bare_env: HashMap<String, String> = [("HOME".to_string(), format!("{root}/bare"))].into_iter().collect();
     assert_eq!(names_personal_dir(&bare, &bare_env, &format!("{root}/bare/.claude")), Some(false));
 }
+
+#[test]
+fn spawn_detached_starts_a_program_in_its_own_group_with_its_output_in_the_two_files() {
+    let sandbox = Sandbox::new();
+    let _guard = serialised();
+    let path = script(&sandbox.path, "detached", "#!/bin/sh\npwd\necho \"$GREETING\"\necho oops >&2\n");
+    let process = SystemProcess { env: env_with_path(&sandbox.text()) };
+    let (out, err) = (text(&sandbox.path.join("out")), text(&sandbox.path.join("err")));
+    let mut command = ProcessCommand::new(&text(&path), &[]);
+    command.env.insert("GREETING".to_string(), "hello".to_string());
+    command.cwd = Some(text(&sandbox.path));
+    let pid = process.spawn_detached(&command, &out, &err).expect("the program starts");
+    assert!(pid > 1);
+    // The program is not waited for: its output arrives when it has run.
+    let mut printed = String::new();
+    for _ in 0..200 {
+        printed = std::fs::read_to_string(&out).unwrap_or_default();
+        if printed.contains("hello") && std::fs::read_to_string(&err).unwrap_or_default().contains("oops") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert!(printed.ends_with("hello\n") && printed.lines().next().is_some_and(|dir| dir.ends_with(sandbox.path.file_name().and_then(|name| name.to_str()).unwrap_or_default())), "{printed}");
+    assert!(std::fs::read_to_string(&err).expect("stderr").contains("oops"));
+}
+
+#[test]
+fn spawn_detached_names_a_file_it_cannot_open_and_a_program_it_cannot_start() {
+    let sandbox = Sandbox::new();
+    let _guard = serialised();
+    let process = SystemProcess { env: env_with_path(&sandbox.text()) };
+    let (out, err) = (text(&sandbox.path.join("out")), text(&sandbox.path.join("err")));
+    let missing = text(&sandbox.path.join("nowhere/out"));
+    let opened = process.spawn_detached(&ProcessCommand::new("true", &[]), &missing, &err).expect_err("no directory");
+    assert!(opened.starts_with(&format!("open {missing} ")), "{opened}");
+    let program = text(&sandbox.path.join("no-such-program"));
+    assert_eq!(process.spawn_detached(&ProcessCommand::new(&program, &[]), &out, &err), Err(format!("spawn {program} ENOENT")));
+}

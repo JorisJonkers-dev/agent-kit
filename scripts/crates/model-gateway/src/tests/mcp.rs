@@ -764,3 +764,50 @@ fn a_gateway_the_server_started_deletes_its_input_file_after_reading_it_and_any_
     crate::cli::run_cli(&args, &machine.runtime);
     assert!(!std::path::Path::new(&file).exists(), "the private input outlived the read");
 }
+
+#[test]
+fn a_runner_that_cannot_detach_says_so() {
+    let error = Tree("1 x").spawn_detached(&ProcessCommand::new("x", &[]), "/out", "/err").expect_err("no detach");
+    assert_eq!(error, "this runner cannot start a detached program");
+}
+
+#[test]
+fn a_run_that_never_wrote_its_pid_but_left_a_message_is_an_error_and_without_one_is_starting() {
+    let (machine, spawner) = spawning(true);
+    let id = text_of(&data(&machine, "run", RUN_INPUT), "run_id");
+    std::fs::remove_file(spawn_file(&machine, &id, "pid")).expect("the pid file");
+    let starting = data(&machine, "result", &format!(r#"{{"run":"{id}"}}"#));
+    assert_eq!(text_of(&starting, "state"), "starting");
+    let err = spawner.started.lock().expect("starts")[0].2.clone();
+    std::fs::write(&err, "cannot start\n").expect("stderr");
+    let (failed, message) = call(&machine, "result", &format!(r#"{{"run":"{id}"}}"#));
+    assert!(failed && message.starts_with("start-failed") && message.contains("cannot start"), "{message}");
+}
+
+#[test]
+fn an_id_that_is_not_plain_links_to_nothing_and_clears_nothing() {
+    let machine = Machine::new(DEFAULTS);
+    crate::mcp_spawn::note_attempt(&machine.runtime, "a/b", "later");
+    assert_eq!(crate::mcp_spawn::latest_attempt(&machine.runtime, "a/b"), "a/b");
+    crate::mcp_spawn::finished(&machine.runtime, "a/b");
+}
+
+#[test]
+fn the_gateway_a_run_starts_is_the_one_the_environment_names_else_this_executable() {
+    let (mut machine, spawner) = spawning(true);
+    machine.runtime.env.insert(crate::mcp_spawn::PROGRAM_VARIABLE.to_string(), String::new());
+    data(&machine, "run", RUN_INPUT);
+    assert!(spawner.started.lock().expect("starts")[0].0.command.contains("model_gateway"), "an empty name is no name");
+    machine.runtime.env.insert(crate::mcp_spawn::PROGRAM_VARIABLE.to_string(), "/opt/gateway".to_string());
+    data(&machine, "run", RUN_INPUT);
+    assert_eq!(spawner.started.lock().expect("starts")[1].0.command, "/opt/gateway");
+}
+
+#[test]
+fn an_id_the_server_cannot_keep_a_file_under_is_refused_before_anything_starts() {
+    let (machine, spawner) = spawning(true);
+    let input = parse(RUN_INPUT).expect("input");
+    let error = crate::mcp_spawn::start(&machine.runtime, "run", input.as_object().expect("object"), crate::mcp_spawn::RUN_ID_VARIABLE, "a/b").err().expect("refused");
+    assert_eq!(error.code, "invalid-input");
+    assert!(spawner.started.lock().expect("starts").is_empty());
+}

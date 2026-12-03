@@ -226,10 +226,9 @@ fn declared_in(path: &str, text: &str) -> Vec<Declared> {
         json::parse(text).map(|document| json_servers(&document)).unwrap_or_default()
     } else if path.ends_with(".toml") {
         read_toml(text).map(|document| toml_servers(&document)).unwrap_or_default()
-    } else if path.ends_with(".yaml") || path.ends_with(".yml") {
-        yaml_servers(text)
     } else {
-        Vec::new()
+        // Only `.json`, `.toml`, `.yaml` and `.yml` files are ever looked at.
+        yaml_servers(text)
     }
 }
 
@@ -476,9 +475,7 @@ pub fn unmark_run(files: &dyn Files, run_dir: &str) {
 /// (`HOME`, `VIBE_HOME`, `CODEX_HOME`, `XDG_*`, `TMPDIR`, ...) and the working directory.
 fn places(runtime: &Runtime) -> Vec<String> {
     let mut places: Vec<String> = runtime.env.values().filter(|value| value.starts_with('/')).cloned().collect();
-    if let Ok(cwd) = std::env::current_dir() {
-        places.push(cwd.to_string_lossy().into_owned());
-    }
+    places.extend(std::env::current_dir().ok().map(|cwd| cwd.to_string_lossy().into_owned()));
     places.sort();
     places.dedup();
     places

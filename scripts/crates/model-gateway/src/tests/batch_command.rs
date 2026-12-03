@@ -701,3 +701,14 @@ fn a_billing_refusal_a_client_reports_in_its_structured_error_is_read_with_its_s
         assert!(!ledger.contains(leaked), "{leaked} leaked in {ledger}");
     }
 }
+
+#[test]
+fn a_batch_the_mcp_server_started_keeps_the_id_it_named_and_a_plain_one_makes_its_own() {
+    let mut machine = machine();
+    machine.runtime.env.insert(crate::mcp_spawn::BATCH_ID_VARIABLE.to_string(), "batch-named-1".to_string());
+    let result = batch(&machine, &plan(&[claude("a", &[])])).expect("a result");
+    assert_eq!(text(&result, "batch_id"), "batch-named-1");
+    machine.runtime.env.insert(crate::mcp_spawn::BATCH_ID_VARIABLE.to_string(), "not/plain".to_string());
+    let result = batch(&machine, &plan(&[claude("a", &[])])).expect("a result");
+    assert!(text(&result, "batch_id").starts_with("batch-2"), "{}", text(&result, "batch_id"));
+}

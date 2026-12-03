@@ -73,9 +73,8 @@ const ENDINGS: [&str; 5] = ["json", "err", "in", "pid", "last"];
 /// Removes every file kept for an id; `keep` names the endings that stay.
 fn remove_files(runtime: &Runtime, id: &str, keep: &[&str]) {
     for ending in ENDINGS.iter().filter(|ending| !keep.contains(ending)) {
-        if let Ok(path) = file_of(runtime, id, ending) {
-            let _ = runtime.files.remove_file(&path);
-        }
+        // Only a plain id reaches here, so the path is always made; a path that is not is simply not removed.
+        file_of(runtime, id, ending).iter().for_each(|path| drop(runtime.files.remove_file(path)));
     }
 }
 
@@ -86,8 +85,7 @@ fn program(runtime: &Runtime) -> String {
         .get(PROGRAM_VARIABLE)
         .filter(|path| !path.is_empty())
         .cloned()
-        .or_else(|| std::env::current_exe().ok().map(|path| path.to_string_lossy().into_owned()))
-        .unwrap_or_else(|| "model-gateway".to_string())
+        .or_else(|| std::env::current_exe().ok().map(|path| path.to_string_lossy().into_owned())).unwrap_or_else(|| "model-gateway".to_string())
 }
 
 /// What a started program came to, as far as the server knows.

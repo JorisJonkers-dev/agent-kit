@@ -351,10 +351,8 @@ fn status_of(runtime: &Runtime, args: &Object) -> Result<Reply, String> {
     }
     let result = commands::run(Command::Ps, "ps", &input, runtime).map_err(|error| failed(&error))?;
     let mut counts = Object::new();
-    let mut runs = match result.as_object().and_then(|object| object.get("runs")) {
-        Some(Value::Arr(runs)) => runs.clone(),
-        _ => Vec::new(),
-    };
+    // `ps` always answers a list of runs; a document without one is read as an empty list.
+    let mut runs = result.as_object().and_then(|object| object.get("runs")).and_then(|runs| if let Value::Arr(runs) = runs { Some(runs.clone()) } else { None }).unwrap_or_default();
     for run in &runs {
         let state = run.as_object().and_then(|object| object.get("state")).and_then(Value::as_str).unwrap_or("unknown");
         let seen = match counts.get(state) {

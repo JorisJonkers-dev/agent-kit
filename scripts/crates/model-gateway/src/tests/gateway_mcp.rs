@@ -424,3 +424,77 @@ fn a_launch_marks_its_run_directory_while_the_client_runs_and_clears_the_mark_af
     assert_eq!(*probe.marked.lock().expect("marked"), [true]);
     assert!(!std::path::Path::new(&marker).exists(), "the mark outlived the launch");
 }
+
+#[test]
+fn a_word_that_names_a_directory_is_not_the_gateway_binary() {
+    let machine = Machine::new(DEFAULTS);
+    let root = machine.sandbox.text();
+    std::fs::create_dir_all(format!("{root}/bin/folder")).expect("a folder");
+    std::fs::write(format!("{root}/bin/own"), "the gateway's bytes").expect("binary");
+    let own = std::path::Path::new(&format!("{root}/bin/own")).to_path_buf();
+    assert!(!names_gateway_as("gw", &format!("{root}/bin/folder"), &words(&["mcp"]), Some(&own)));
+}
+
+#[test]
+fn a_hermes_entry_with_other_keys_between_its_command_and_its_args_is_still_judged_by_what_it_starts() {
+    let machine = Machine::new(DEFAULTS);
+    let text = "mcp_servers:\n  gw:\n    command: model-gateway\n    env:\n      X: 1\n    args:\n      - mcp\n    timeout: 5\n  keep:\n    command: keep\n";
+    let dir = home_dir(&machine, "yaml-keys");
+    machine.write_at(&format!("{dir}/.hermes/config.yaml"), text);
+    prepare_home(machine.runtime.files.as_ref(), &dir).expect("stripped");
+    let after = std::fs::read_to_string(format!("{dir}/.hermes/config.yaml")).expect("the config");
+    assert!(!after.contains("model-gateway") && after.contains("keep:"), "{after}");
+}
+
+#[test]
+fn a_json_config_whose_servers_are_not_a_table_or_a_list_is_left_as_it_is() {
+    let machine = Machine::new(DEFAULTS);
+    let dir = home_dir(&machine, "json-scalar");
+    machine.write_at(&format!("{dir}/.claude.json"), r#"{"mcpServers":"none","keep":1}"#);
+    prepare_home(machine.runtime.files.as_ref(), &dir).expect("left");
+    assert!(std::fs::read_to_string(format!("{dir}/.claude.json")).expect("config").contains("\"none\""));
+}
+
+/// A process table with the one process of this test and no parent in it.
+struct Orphan;
+
+impl Process for Orphan {
+    fn resolve(&self, _binary: &str) -> Option<String> {
+        None
+    }
+    fn exec(&self, _command: &str, args: &[&str], _timeout_ms: Option<u64>) -> Result<ProcessResult, String> {
+        let own = std::process::id().to_string();
+        let stdout = if args.contains(&own.as_str()) { "777 /usr/bin/zsh -l\n".to_string() } else { String::new() };
+        Ok(ProcessResult { stdout, stderr: String::new(), exit_code: 0, timed_out: false })
+    }
+    fn run(&self, _command: &ProcessCommand) -> Result<ProcessResult, String> {
+        Err("no".to_string())
+    }
+}
+
+#[test]
+fn a_parent_the_process_table_does_not_list_ends_the_walk_without_a_delegation() {
+    let machine = Machine::with_process(DEFAULTS, super::machine::now_ms(), super::machine::FakeProcess::default(), Box::new(Orphan));
+    assert_eq!(crate::gateway_mcp::inside_a_delegation(&machine.runtime), None);
+}
+
+#[test]
+fn an_environment_naming_the_gateways_server_refuses_the_launch_and_a_marker_that_cannot_be_written_does_too() {
+    let named = r#"[{"name":"model-gateway","command":"model-gateway","args":["mcp"],"transport":"stdio"}]"#;
+    let (result, seen) = launch_vibe("host", OTHER_TOML, RunExtras { env: Some(BTreeMap::from([("OWNER_MCP_SERVERS".to_string(), named.to_string())])), ..RunExtras::default() });
+    assert_eq!(result.expect_err("refused").code, CODE);
+    assert!(seen.is_empty());
+    let mut machine = Machine::new(DEFAULTS);
+    machine.runtime.env.insert("AGENT_KIT_SANDBOX".to_string(), "host".to_string());
+    machine.write_at(&format!("{}/home/.vibe/config.toml", machine.sandbox.text()), OTHER_TOML);
+    let mut request = vibe_request(&machine, RunExtras::default());
+    // A run directory below a plain file can never hold the marker.
+    let file = format!("{}/not-a-directory", machine.sandbox.text());
+    std::fs::write(&file, "a file").expect("a file");
+    request.paths.run_dir = Some(format!("{file}/run"));
+    let machine = Arc::new(machine);
+    let probe = MarkerProbe { marker: String::new(), machine: machine.clone(), marked: Mutex::new(Vec::new()) };
+    let outcome = ClientRun { process: &probe, files: machine.runtime.files.as_ref(), clock: machine.runtime.clock.as_ref(), env: &machine.runtime.env }.launch(&request);
+    assert!(outcome.is_err(), "a run that cannot be marked does not start");
+    assert!(probe.marked.lock().expect("marked").is_empty());
+}
