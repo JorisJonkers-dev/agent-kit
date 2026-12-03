@@ -538,6 +538,12 @@ fn drop_login(files: &dyn Files, seeded: &Seed) -> Option<String> {
     files.remove(copy).err().map(|error| format!("the seed's copy of the login {copy} was not removed ({})", error.message))
 }
 
+/// The secret-store lookup a shell session gives the sandbox: none. A session signs in inside the sandbox, so no
+/// launch plan of the shell's names a key; one that did is refused rather than read.
+pub(crate) fn no_key(key: &str) -> Result<String, GatewayError> {
+    Err(GatewayError::new("sandbox-unsupported", format!("the shell reads no key from the secret store ({key})")))
+}
+
 /// A `GatewayError`'s message, for a caller that reports text alone.
 fn message_of(error: GatewayError) -> String {
     error.message
@@ -591,7 +597,7 @@ fn launch(parsed: &ShellArgs, runtime: &Runtime) -> Result<Outcome, String> {
     let seeded = fill_seed(files, env, client, &seed)?;
     let seed_login = seeded.login.as_ref().and_then(|(_, copy)| files.read_text(copy).ok());
     let command = plan_command(&workspace.path, &mounts, session_values(&credential, &seeded, env), &client_words(parsed, &seeded));
-    let mut sbx = sbx_launch::translate(client.run_client(), &name, &command, "", &|key| Err(GatewayError::new("sandbox-unsupported", format!("the shell reads no key from the secret store ({key})"))))
+    let mut sbx = sbx_launch::translate(client.run_client(), &name, &command, "", &no_key)
         .map_err(message_of)?;
     let (reference, mut warnings) = sbx_images::ensure(process, files, runtime.clock.as_ref(), env, client.as_str()).map_err(|error| error.message)?;
     sbx.image = reference;

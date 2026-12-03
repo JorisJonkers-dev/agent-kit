@@ -289,6 +289,12 @@ pub(super) struct Disk {
     pub(super) cwd: Option<String>,
     /// The paths a write is refused for, as a file system with no room for them would.
     pub(super) refuses: Vec<String>,
+    /// The paths a replacing write is refused for, as a file that can be made once and not overwritten.
+    pub(super) refuses_rewrite: Vec<String>,
+    /// The paths a removal is refused for, as a file another process keeps open would be.
+    pub(super) refuses_remove: Vec<String>,
+    /// The paths `mkdir -p` is refused for, as a directory that cannot be made would be.
+    pub(super) refuses_mkdir: Vec<String>,
 }
 
 impl Files for Disk {
@@ -301,7 +307,10 @@ impl Files for Disk {
     fn write_atomic(&self, path: &str, content: &str) -> Result<(), FsError> {
         self.write_private(path, content)
     }
-    fn mkdir_all(&self, _path: &str) -> Result<(), FsError> {
+    fn mkdir_all(&self, path: &str) -> Result<(), FsError> {
+        if self.refuses_mkdir.iter().any(|refused| refused == path) {
+            return Err(FsError { code: "EACCES".into(), message: format!("EACCES: {path}") });
+        }
         Ok(())
     }
     fn create_exclusive(&self, _path: &str) -> Result<bool, FsError> {
@@ -343,6 +352,10 @@ impl Files for Disk {
         if self.refuses.iter().any(|refused| refused == path) {
             return Err(FsError { code: "EACCES".into(), message: format!("EACCES: {path}") });
         }
+        let replaces = self.files.lock().expect("files").contains_key(path);
+        if replaces && self.refuses_rewrite.iter().any(|refused| refused == path) {
+            return Err(FsError { code: "EACCES".into(), message: format!("EACCES: {path}") });
+        }
         self.files.lock().expect("files").insert(path.to_string(), content.to_string());
         Ok(())
     }
@@ -360,7 +373,7 @@ impl Files for Disk {
     }
     fn remove(&self, path: &str) -> Result<(), FsError> {
         self.removed.lock().expect("removed").push(path.to_string());
-        if self.refuse_env_remove && path.ends_with("sbx.env") {
+        if (self.refuse_env_remove && path.ends_with("sbx.env")) || self.refuses_remove.iter().any(|refused| refused == path) {
             return Err(FsError { code: "EBUSY".into(), message: format!("EBUSY: {path}") });
         }
         Ok(())

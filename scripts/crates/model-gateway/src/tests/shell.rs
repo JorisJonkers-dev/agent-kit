@@ -322,6 +322,20 @@ fn a_workspace_that_cannot_be_resolved_or_whose_git_fails_is_refused() {
 }
 
 #[test]
+fn a_home_and_a_repository_root_that_cannot_be_resolved_are_used_as_they_were_written() {
+    // A relative path no working directory is known for cannot be resolved: the home is taken as the owner wrote it
+    // rather than dropped, and a root git names that way is the workspace as it stands.
+    let disk = super::sandbox::Disk::default();
+    let mut written = env();
+    written.insert("HOME".to_string(), "me".to_string());
+    let found = workspace(&disk, &FakeGit::none(), &written, Some(WS)).expect("a home that cannot be resolved");
+    assert_eq!(found.home, "me");
+    let found = workspace(&disk, &FakeGit::at("repo", &[]), &env(), Some(WS)).expect("a root that cannot be resolved");
+    assert_eq!(found.path, "repo");
+    assert_eq!(found.git_reads, ["/repo/.git/hooks".to_string(), "/repo/.git/config".to_string()]);
+}
+
+#[test]
 fn no_session_starts_in_the_owners_home_or_where_a_client_keeps_its_logins() {
     let disk = at_work();
     let none = FakeGit::none();
@@ -464,6 +478,40 @@ fn a_dry_run_is_the_plan_alone_and_the_host_backend_runs_nothing() {
     assert_eq!(code, 1);
     assert!(said.contains("a session runs in Docker Sandboxes only, and AGENT_KIT_SANDBOX=host names no sandbox; unset it"), "{said}");
     assert!(fake.calls().is_empty());
+}
+
+#[test]
+fn a_session_in_a_linked_worktree_mounts_the_common_git_directory_written() {
+    // A linked worktree's commits put their objects and refs in the common directory, so it is mounted written while
+    // the hooks and config the host would run stay read-only.
+    let worktree = FakeGit { git_dir: Ok("/repo/.git/worktrees/w".to_string()), common_dir: Ok("/repo/.git".to_string()), ..FakeGit::at("/repo/w", &[]) };
+    let mut dry = env();
+    dry.insert(SANDBOX_VARIABLE.to_string(), "sbx-dry-run".to_string());
+    let fake = Fake::new(all_well);
+    let (code, said) = shell(&["claude"], &runtime_with(dry, &fake, &at_work(), worktree));
+    assert_eq!(code, 1);
+    let name = sandbox_name(ShellClient::Claude, "/repo/w");
+    assert!(said.contains(&format!("would mount /repo/w, {}:ro, /repo/.git/hooks:ro, /repo/.git/config:ro, /repo/.git", seed_dir(STATE, &name))), "{said}");
+    assert!(fake.calls().is_empty(), "a dry run asks sbx nothing: {:?}", fake.calls());
+}
+
+#[test]
+fn a_machine_with_no_state_directory_and_a_backend_no_one_knows_is_refused_before_sbx_is_asked() {
+    let disk = at_work();
+    let fake = Fake::new(all_well);
+    let mut homeless = env();
+    homeless.remove("HOME");
+    homeless.remove("XDG_STATE_HOME");
+    let (code, said) = shell(&["claude"], &runtime(homeless, &fake, &disk));
+    assert_eq!(code, 1);
+    assert!(said.contains("model-gateway shell: required environment variable is missing: HOME"), "{said}");
+    assert!(fake.calls().is_empty(), "{:?}", fake.calls());
+    let mut unknown = env();
+    unknown.insert(SANDBOX_VARIABLE.to_string(), "vm".to_string());
+    let (code, said) = shell(&["claude"], &runtime(unknown, &fake, &disk));
+    assert_eq!(code, 1);
+    assert!(said.contains("model-gateway shell: AGENT_KIT_SANDBOX=vm names no sandbox backend; use sbx (the default) or sbx-dry-run"), "{said}");
+    assert!(fake.calls().is_empty(), "{:?}", fake.calls());
 }
 
 /// The `auth.json` the owner's Codex keeps, and the one a session refreshed.
@@ -681,6 +729,24 @@ fn a_seed_that_cannot_be_copied_in_refuses_the_session_before_the_client_starts(
 }
 
 #[test]
+fn a_seed_that_cannot_be_remade_or_made_refuses_the_session_before_the_sandbox_is() {
+    // The seed is made new for every session: one that is neither removed nor made stops it, and nothing is created.
+    let name = sandbox_name(ShellClient::Claude, WS);
+    let seed = seed_dir(STATE, &name);
+    for (disk, expected) in [
+        (super::sandbox::Disk { refuses_remove: vec![seed.clone()], ..at_work() }, format!("the seed {seed} could not be remade (EBUSY: {seed})")),
+        (super::sandbox::Disk { refuses_mkdir: vec![seed.clone()], ..at_work() }, format!("the seed {seed} could not be made (EACCES: {seed})")),
+    ] {
+        let fake = Fake::new(with_work_login);
+        let (code, said) = shell(&["claude"], &runtime(env(), &fake, &disk));
+        assert_eq!(code, 1, "{said}");
+        assert!(said.contains(&format!("model-gateway shell: {expected}")), "{said}");
+        assert!(!fake.calls().iter().any(|call| call.starts_with("sbx create")), "{:?}", fake.calls());
+        assert!(fake.attached().is_empty());
+    }
+}
+
+#[test]
 fn a_codex_session_takes_its_login_from_the_seed_and_puts_a_refreshed_one_back() {
     let disk = at_work();
     disk.files.lock().expect("files").insert(format!("{HOME}/.codex/auth.json"), CODEX_LOGIN.to_string());
@@ -726,6 +792,45 @@ fn a_codex_session_that_changed_nothing_writes_nothing_and_a_login_that_cannot_b
     let (code, said) = shell(&["codex"], &runtime(env(), &Fake::new(all_well), &at_work()));
     assert_eq!(code, 1);
     assert!(said.contains(&format!("codex: {HOME}/.codex/auth.json is not there; sign in with codex login")), "{said}");
+}
+
+#[test]
+fn a_refreshed_login_that_cannot_be_written_to_the_seed_is_a_warning_and_changes_nothing() {
+    // The seed's copy is where a refreshed login is put before it goes to the owner's file: one that cannot be
+    // replaced is said, and the owner's file is left as setup wrote it.
+    let name = sandbox_name(ShellClient::Codex, WS);
+    let copy = format!("{}/auth.json", seed_dir(STATE, &name));
+    let disk = at_work();
+    disk.files.lock().expect("files").insert(format!("{HOME}/.codex/auth.json"), CODEX_LOGIN.to_string());
+    let sealed = super::sandbox::Disk { refuses_rewrite: vec![copy.clone()], ..disk };
+    let fake = Fake::new(|command: &str, args: &[&str]| if command == "sbx" && args.get(2) == Some(&"cat") { answer(CODEX_REFRESHED, "", 0) } else { healthy(args) });
+    let (code, said) = shell(&["codex"], &runtime(env(), &fake, &sealed));
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains(&format!("model-gateway shell: the login codex refreshed in the sandbox could not be taken out (EACCES: {copy})")), "{said}");
+    let owner = sealed.files.lock().expect("files").get(format!("{HOME}/.codex/auth.json").as_str()).cloned().expect("the owner's login");
+    assert_eq!(owner, CODEX_LOGIN, "a login that could not be taken out changes nothing");
+}
+
+#[test]
+fn a_seed_copy_of_the_login_and_an_env_file_that_cannot_be_removed_are_warnings_beside_the_session() {
+    // The seed's copy of the login stays, and the session still ends on the client's own status.
+    let name = sandbox_name(ShellClient::Codex, WS);
+    let copy = format!("{}/auth.json", seed_dir(STATE, &name));
+    let disk = at_work();
+    disk.files.lock().expect("files").insert(format!("{HOME}/.codex/auth.json"), CODEX_LOGIN.to_string());
+    let held = super::sandbox::Disk { refuses_remove: vec![copy.clone()], ..disk };
+    let fake = Fake::new(|command: &str, args: &[&str]| if command == "sbx" && args.get(2) == Some(&"cat") { answer(CODEX_LOGIN, "", 0) } else { healthy(args) });
+    let (code, said) = shell(&["codex"], &runtime(env(), &fake, &held));
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains(&format!("model-gateway shell: the seed's copy of the login {copy} was not removed (EBUSY: {copy})")), "{said}");
+    // The session's env file stays too, and says so.
+    let name = sandbox_name(ShellClient::Claude, WS);
+    let file = env_file(&name);
+    let held = super::sandbox::Disk { refuses_remove: vec![file.clone()], ..at_work() };
+    let fake = Fake::new(with_work_login);
+    let (code, said) = shell(&["claude"], &runtime(env(), &fake, &held));
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains(&format!("model-gateway shell: the session's env file {file} was not removed (EBUSY: {file})")), "{said}");
 }
 
 #[test]
@@ -843,4 +948,11 @@ fn the_command_line_takes_a_shell_session_before_the_json_commands() {
     assert_eq!(code, 1);
     assert!(String::from_utf8(err).expect("text").starts_with(&format!("model-gateway shell: {USAGE}")));
     assert!(out.is_empty(), "a session prints nothing of its own on stdout");
+}
+
+#[test]
+fn a_shell_session_reads_no_key_from_the_secret_store() {
+    let refused = crate::shell::no_key("OPENCODE_KEY").expect_err("no key is read");
+    assert_eq!(refused.code, "sandbox-unsupported");
+    assert!(refused.message.contains("OPENCODE_KEY"), "{}", refused.message);
 }
