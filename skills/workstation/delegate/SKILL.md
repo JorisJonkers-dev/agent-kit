@@ -141,6 +141,9 @@ well-briefed change to a public repository, and a Flash worker could have done i
 - Who owns the repository does not raise the tier. A public or personal repository needs no strong model
   for that reason, and a nedap repository is limited to the clients `policy.md` allows, still the cheapest
   that covers the task.
+- `escalate` defaults to `true`, and its climb stays in the cost class, so a failed Claude Sonnet run moves on
+  to Claude Opus by itself (seen on 2026-12-03: a Sonnet plan that could not launch was retried on Opus).
+  Pass `"escalate": false` on any Claude run, or an escalation ladder with `stop_at`, unless Opus is meant.
 - Before you launch a writing run, run each `check` stage once on the `base`. A stage that already fails
   there (for example `cargo fmt --check` on a crate that is not formatted) burns every repair round.
 

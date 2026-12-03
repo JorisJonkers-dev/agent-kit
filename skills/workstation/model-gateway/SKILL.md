@@ -39,6 +39,7 @@ The `delegate` skill holds the rules; this is the short form for any agent that 
 - A strong Claude model is a short read-only plan or an `advisor`, or the writer of a frontier task, and
   then only after the owner hears the expected cost.
 - Run each `check` stage once on the `base` before launching.
+- Pass `"escalate": false` on a Claude run: the default climb moves Sonnet on to Opus.
 
 The MCP server sends the same rules as its instructions when a session connects.
 
