@@ -272,7 +272,7 @@ impl Bridge<'_> {
     }
 
     /// Every request there is, one at a time, until the client has ended.
-    fn answer_all(&self, dir: &dyn Directory, started_ms: f64, stop: &AtomicBool, tally: &Mutex<(u32, Option<i32>)>, refused: &mut u32) {
+    pub(crate) fn answer_all(&self, dir: &dyn Directory, started_ms: f64, stop: &AtomicBool, tally: &Mutex<(u32, Option<i32>)>, refused: &mut u32) {
         // The channel is the directory opened before the client started. If its name no longer leads to it (the
         // delegate moved it and put something else there), nothing is answered: its shim never sees an answer
         // and gives up at the run's time limit, and nothing is written where the name now leads.
