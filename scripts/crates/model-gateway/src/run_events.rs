@@ -14,7 +14,7 @@
 
 use crate::event_adapters::{self, Adapter, AdapterEvent};
 use crate::json::{self, Value};
-use crate::ports::{Clock, Files, LaunchWatch, Process, Reply, Stream};
+use crate::ports::{Appender, Clock, Files, LaunchWatch, Process, Reply, Stream};
 use crate::run_index::{IndexEntry, IndexKind, RunIndex};
 use crate::stall::{self, StallPolicy, StallStep};
 use crate::run_failure::{tail, TAIL_BYTES};
@@ -79,6 +79,18 @@ struct State {
     stall_warned: bool,
     cancelled_at: Option<Instant>,
     killed: bool,
+    /// The log, the client's stdout and its stderr, each opened once before the client starts and never through a
+    /// link: the run's directory is one the delegate can write, so a link it puts at one of these names must not
+    /// move the gateway's appends. `None` where the file system cannot hold a handle (the append is then by path,
+    /// which `append` also keeps from following a link).
+    sinks: Sinks,
+}
+
+#[derive(Default)]
+struct Sinks {
+    events: Option<Box<dyn Appender>>,
+    output: Option<Box<dyn Appender>>,
+    stderr: Option<Box<dyn Appender>>,
 }
 
 /// One run's event log, from `run.started` to `run.finished`. Dropped without a finish (an error of the
@@ -131,7 +143,12 @@ impl<'a> RunEvents<'a> {
     /// Opens the log and writes `run.started`, naming the gateway's own process id so a later gateway can tell
     /// whether this one is still there.
     pub fn start(files: &'a dyn Files, clock: &'a dyn Clock, run_dir: &str, identity: RunIdentity, start: &RunStart) -> RunEvents<'a> {
-        let state = State { adapter: event_adapters::for_client(&identity.client), ..State::default() };
+        let sinks = Sinks {
+            events: files.open_append(&join(&[run_dir, EVENTS_FILE])).ok(),
+            output: files.open_append(&join(&[run_dir, "output.json"])).ok(),
+            stderr: files.open_append(&join(&[run_dir, "stderr.txt"])).ok(),
+        };
+        let state = State { adapter: event_adapters::for_client(&identity.client), sinks, ..State::default() };
         let events = RunEvents { files, clock, run_dir: run_dir.to_string(), identity, heartbeat_ms: HEARTBEAT_MS, started: Instant::now(), started_ms: clock.monotonic_ms(), state: Mutex::new(state), mode: start.mode.to_string(), index: None, stall: None };
         events.emit(
             "run.started",
@@ -204,7 +221,10 @@ impl<'a> RunEvents<'a> {
     fn emit_locked(&self, state: &mut State, kind: &str, data: Value) {
         state.seq += 1;
         let line = format!("{}\n", json::compact(&envelope(&self.identity, state.seq, self.clock.now_ms(), kind, data)));
-        let _ = self.files.append(&self.path(EVENTS_FILE), &line);
+        match state.sinks.events.as_mut() {
+            Some(sink) => drop(sink.append(&line)),
+            None => drop(self.files.append(&self.path(EVENTS_FILE), &line)),
+        }
     }
 
     /// A line of any other kind the run has to say, such as the route it was rewritten to or the fallback it is.
@@ -273,6 +293,12 @@ impl<'a> RunEvents<'a> {
     /// A `diagnostic` line: `source` is `stderr` or `gateway`.
     pub fn diagnostic(&self, source: &str, level: &str, text: &str) {
         self.emit("diagnostic", json::object(vec![("level", Value::str(level)), ("source", Value::str(source)), ("text", Value::str(&clipped(text)))]));
+    }
+
+    /// Counts as the client's activity, for the stall policy: its silence is measured from here. A client that waits
+    /// for the gateway's answer (an inner check that takes minutes) writes nothing, and is not stalled.
+    pub fn note_activity(&self) {
+        self.lock().last_output = Some(Instant::now());
     }
 
     /// A `heartbeat` line: the client's process id, how long the run has gone, how much it wrote, and how long
@@ -451,13 +477,19 @@ impl LaunchWatch for RunEvents<'_> {
         match stream {
             Stream::Stdout => {
                 state.stdout_bytes += chunk.len() as u64;
-                let _ = self.files.append(&self.path("output.json"), &text);
+                match state.sinks.output.as_mut() {
+                    Some(sink) => drop(sink.append(&text)),
+                    None => drop(self.files.append(&self.path("output.json"), &text)),
+                }
                 state.line.extend_from_slice(chunk);
                 self.adapter_lines(&mut state, false);
             }
             Stream::Stderr => {
                 state.stderr_bytes += chunk.len() as u64;
-                let _ = self.files.append(&self.path("stderr.txt"), &text);
+                match state.sinks.stderr.as_mut() {
+                    Some(sink) => drop(sink.append(&text)),
+                    None => drop(self.files.append(&self.path("stderr.txt"), &text)),
+                }
                 state.partial.extend_from_slice(chunk);
                 self.stderr_lines(&mut state, false);
             }

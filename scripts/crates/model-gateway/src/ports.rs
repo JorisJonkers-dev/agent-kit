@@ -22,8 +22,8 @@ pub trait Files: Send + Sync {
     fn mkdir_all(&self, path: &str) -> Result<(), FsError>;
     /// `mkdir -p` with mode 0700 for what it makes: a directory a confined launch is granted to write, which the
     /// launcher refuses when it is not there yet.
-    fn mkdir_private(&self, path: &str) -> Result<(), FsError> {
-        self.mkdir_all(path)
+    fn mkdir_private(&self, _path: &str) -> Result<(), FsError> {
+        Err(FsError { code: "ENOSYS".into(), message: "ENOSYS: this file system cannot make a private directory".into() })
     }
     /// Creates the file, or reports `false` when it is already there.
     fn create_exclusive(&self, path: &str) -> Result<bool, FsError>;
@@ -75,6 +75,60 @@ pub trait Files: Send + Sync {
     fn size(&self, _path: &str) -> Option<u64> {
         None
     }
+    /// What the path is, without following a link at its last name; a file system that cannot tell says so, and
+    /// never that a path is a regular file.
+    fn kind(&self, _path: &str) -> Result<FileKind, FsError> {
+        Err(FsError { code: "ENOSYS".into(), message: "ENOSYS: this file system cannot tell what a path is".into() })
+    }
+    /// The path with every link resolved; a file system that cannot resolve says so, and never returns the path
+    /// as it was given.
+    fn real_path(&self, _path: &str) -> Result<String, FsError> {
+        Err(FsError { code: "ENOSYS".into(), message: "ENOSYS: this file system cannot resolve a path".into() })
+    }
+    /// At most the first `max_bytes` bytes of the file, as text, and whether the file went on past them. The rest
+    /// of a file is never read; a file system that cannot bound a read says so rather than reading it whole.
+    fn read_prefix(&self, _path: &str, _max_bytes: u64) -> Result<(String, bool), FsError> {
+        Err(FsError { code: "ENOSYS".into(), message: "ENOSYS: this file system cannot read a bounded prefix".into() })
+    }
+    /// A handle that appends to the file, which is created if it is not there. It is opened once and never follows a
+    /// link at the file's name, so what the name is later made to point at does not matter. A file system that
+    /// cannot say so, and the caller appends by path.
+    fn open_append(&self, _path: &str) -> Result<Box<dyn Appender>, FsError> {
+        Err(FsError { code: "ENOSYS".into(), message: "ENOSYS: this file system cannot hold an append handle".into() })
+    }
+    /// The directory, opened once without following a link at its name: every later call on the handle is made
+    /// against that directory, so a link put at its name afterwards leads nowhere. A file system that cannot says so.
+    fn open_dir(&self, _path: &str) -> Result<Box<dyn Directory>, FsError> {
+        Err(FsError { code: "ENOSYS".into(), message: "ENOSYS: this file system cannot hold a directory handle".into() })
+    }
+}
+
+/// An open file that text is appended to.
+pub trait Appender: Send {
+    fn append(&mut self, content: &str) -> Result<(), FsError>;
+}
+
+/// A directory held open: its entries are named, never paths.
+pub trait Directory: Send + Sync {
+    /// The names in it, sorted.
+    fn names(&self) -> Vec<String>;
+    /// Removes the entry (never what a link in it points at); says nothing when it is not there.
+    fn remove_file(&self, name: &str) -> Result<(), FsError>;
+    /// Makes the entry whole, from a file made new (exclusively, never through a link) and renamed into place.
+    fn write_atomic(&self, name: &str, content: &str) -> Result<(), FsError>;
+    /// Whether the path it was opened at still names this directory.
+    fn intact(&self) -> bool;
+}
+
+/// What a path is, as `lstat` finds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileKind {
+    Missing,
+    File,
+    Dir,
+    Symlink,
+    /// A socket, a pipe, a device.
+    Other,
 }
 
 /// An absolute path with `.`, `..` and repeated or trailing slashes resolved by its text alone; `None` for a path that

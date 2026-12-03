@@ -19,6 +19,7 @@ pub mod caps;
 pub mod catalog;
 pub mod chain;
 pub mod chain_report;
+pub mod check_confine;
 pub mod chain_run;
 pub mod chain_config;
 pub mod client_confine;

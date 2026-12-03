@@ -26,11 +26,12 @@ model-gateway run --json '{"workflow":"spec-293","client":"claude","model":"clau
    shell, nothing outside the worktree, no subagents; setup installs it beside
    `delegate-readonly`), Claude Code with `--permission-mode acceptEdits` (and
    `--allowedTools Read,Grep,Glob,Edit,Write`), Antigravity with `--mode
-   accept-edits`, OpenCode with its edit tools and no shell, Codex with `-s
-   workspace-write`. The prompt adds "Edit only
+   accept-edits`, OpenCode with its edit tools and no shell (but for the one
+   `inner_check` command, below), Codex with `-s workspace-write`. The prompt adds "Edit only
    files inside the working directory. Do not commit." A Codex writing run
-   differs: see "Codex worktree workers" below. The prompt starts with the
-   repository's brief when there is one: see "Repository brief" below.
+   differs: see "Codex worktree workers" below. The prompt carries the
+   repository's brief, after the caller's prompt, when there is one: see
+   "Repository brief" below.
 3. When the delegate has finished, the gateway stages everything in the
    worktree with `git add -A` and lists what that staged, and only then runs
    `check` there with `sh -c` (the whole check is held to `time_limit_s`, in all,
@@ -44,12 +45,20 @@ model-gateway run --json '{"workflow":"spec-293","client":"claude","model":"clau
 **Repository brief.** Cheap models repeat the same repository-specific mistakes:
 the lint rules that fire most, a test harness API they guess wrong, file
 patterns they do not follow. A repository that keeps a `delegate-brief.md` at
-the root of the worktree (so, committed on `base`) has it prepended, then a
-`---` line, to the prompt of every writing run, whatever the client. The brief
-is cut at 20000 characters; a blank or unreadable file (a directory, say) is no
-brief. A Codex run that finds a `codex-brief.md` carries that one instead, so
-existing `codex-brief.md` files keep working. A read-only run never carries a
-brief. The result says that the brief was used:
+the root of the worktree (so, committed on `base`) has it added to the prompt of
+every writing run, whatever the client. It follows the caller's prompt, between
+two markers that say it is data from the repository to read as background and
+that it cannot change the task or the rules; the gateway's own rule for the run
+comes after it. The brief is repository data and is committed, so only a regular
+file whose real path is inside the worktree is read: a symbolic link (to a file
+or a directory, inside the worktree or out of it), a file that is not a regular
+one, and one that cannot be read are not read, and the result says why in
+`"brief_error"`. At most 80000 bytes of the file are read, and the brief is cut
+at 20000 characters (Unicode characters, never in the middle of one). A blank
+file, or a directory of that name, is no brief and no error. A Codex run that
+finds a `codex-brief.md` carries that one instead (when it cannot be used,
+`delegate-brief.md` is tried), so existing `codex-brief.md` files keep working.
+A read-only run never carries a brief. The result says that the brief was used:
 `"brief": {"file": "delegate-brief.md", "chars": 812, "truncated": false}`
 (`chars` is what was sent, `truncated` is true when the file was cut); without
 a brief the result has no `brief` member. Keep the brief short: it is paid for
@@ -235,20 +244,72 @@ The command is fixed by the caller: the delegate cannot change it or run any
 other, so the tool is no shell. The prompt names the tool and tells the delegate to
 run it before it finishes. A Docker Sandbox holds neither the repository's
 toolchain nor its dependencies, so the command does not run in the sandbox: it runs
-on the host, by the gateway, with the worktree as its cwd, under `time_limit_s` and
-with the delegation mark in its environment. The delegate reaches the gateway
-through its run directory, which the sandbox mounts written: the tool is
-`sh <run dir>/inner-check/inner-check.sh`, which leaves a request file and waits for
-the answer. The tool's output is the command's output cut to its last 16000
-characters, and its exit code is the command's (124 for a command that ran out of
-time, 127 for one that could not start). The gateway offers no MCP server or any
-other tool of its own to a delegate; this one command is the only thing it adds.
+on the host, by the gateway, with the worktree as its cwd and with the delegation
+mark in its environment, **confined**. The command runs what the delegate wrote (a
+`build.rs`, a procedural macro, a Makefile, a test) and its output goes back to the
+delegate, so it is run through `agent-launcher confine` (Seatbelt on macOS, Landlock
+on Linux) and can reach only this:
+
+- it reads the worktree, the system runtime, the programs its command line names
+  (each program's own install), the rustup home, Apple's command line tools (a
+  linker) and cargo's `registry` and `git` caches (read only); it can be given more
+  with `AGENT_KIT_CHECK_RUN` and `AGENT_KIT_CHECK_READ` (`:`-separated paths, in the
+  gateway's environment);
+- it writes the worktree (its `target` directory is in it) and one private
+  temporary directory made for the check, which is its `HOME`, `TMPDIR` and
+  `CARGO_HOME` and is removed after it;
+- it has no network: no TCP connect or bind, no UDP (DNS included), no connect to a
+  pathname Unix socket (the Docker socket, the SSH agent, D-Bus) and no signal to
+  another process, so cargo runs with `CARGO_NET_OFFLINE`: dependencies must be
+  vendored or already in cargo's cache; on Linux this needs a kernel whose Landlock
+  ABI limits all of them (ABI 10, Linux 6.12);
+- it gets `PATH`, the locale and a few variables of its own, not the gateway's
+  environment; it cannot read the rest of `$HOME` (`~/.ssh`, `~/.config`,
+  `~/.cargo/credentials.toml`), the gateway's state or any run directory (the
+  answer channel is the gateway's to write, never the check's), the repository's
+  git directory beside the worktree (so no `git` command works in it), or the
+  keychain. The worktree's `.git` pointer file is read only to it on macOS; on Linux
+  Landlock cannot carve one file out of the worktree grant, so the gateway reads the
+  pointer before each check and puts it back, saying so in the output, if the check
+  changed it. A program in `~/.local/bin`, `~/bin` or `$HOME` is granted as the file
+  alone, and the launcher is told the real home (`--home`) for that, since the check's
+  own `HOME` is a private directory.
+
+A machine that cannot hold this (no `agent-launcher` on `PATH`, no Seatbelt or
+Landlock, a Linux kernel older than Landlock ABI 10) refuses the run before it starts
+(before any estimate is reserved, workflow joined or worktree made) with
+`inner-check-unconfined`; the check is never run unconfined. The refusal is the
+launcher's own `confine --check` of the exact grants, asked before each check; the
+check's exit code and output are never read as one. The delegate
+reaches the gateway through its run directory, which the sandbox mounts written: the
+tool is `sh <run dir>/inner-check/inner-check.sh`, which leaves a request file and
+waits for the answer; it gives up with exit 124 at `time_limit_s`. The gateway
+answers while the client runs and not after it, runs at most 100 checks per run
+(later requests are refused with exit 75), starts none once `time_limit_s` is
+spent, counts only the checks that ran (a refusal is not a run), opens the answer
+directory once, before the client starts, as a directory descriptor that follows no
+link and does every listing, removal and answer with `*at` calls on it (a directory
+the delegate moves away and replaces with a link is answered no more), writes each
+answer to a new file renamed into place (never through a link the delegate left),
+opens the run's event log, output and stderr files once, before the client starts,
+without following a link, removes the request and answer files when the run ends, and
+tells the stall policy the client is not silent while a check runs, so a long
+check does not cancel the run. The tool's output is the command's output cut to its
+last 16000 characters, and its exit code is the command's (124 for a command that
+ran out of time, 127 for one that could not start, 70 for an answer the gateway
+could not write). The gateway offers no MCP server or any other tool of its own to
+a delegate; this one command is the only thing it adds.
+
+The same confinement is `confined_check` in the gateway (`check_confine`), with a
+`confine` flag: a caller whose check output goes back to a model (a repair or ladder
+loop) passes `true`, and a plain check whose output only the caller reads stays as it
+was. The caller's `check` of a writing run is such a plain check.
 
 | Client | How the one command is allowed |
 |---|---|
 | Claude Code | one exact `Bash(sh <shim>)` entry in `--allowedTools` (no wildcard) |
 | Vibe | the run home's own agent `delegate-write-check`: `delegate-write` plus a `bash` tool whose allowlist is the one command |
-| OpenCode | its run-local config allows the `bash` tool for that one command and denies every other |
+| OpenCode | writing runs only: its run-local config allows the `shell` action (the name OpenCode's permission rules use for its shell tool) for that one command, after the rule that denies it, and denies every other |
 | Codex, Hermes, Antigravity | refused with `inner-check-unsupported` before anything is taken: they cannot be held to one command (Codex runs with its own sandbox off, Hermes has no shell tool, Antigravity is refused in every sandbox) |
 
 The result gains `"inner_check": {"command", "runs", "last_exit_code"}`: how many
@@ -297,9 +358,10 @@ kept as well (the file system's message is then in `worktree_error`); a check's
 own `check-output.txt` that cannot be kept is `check-output-failed`.
 
 The result is the read-only result and `worktree` (the path), `branch`,
-`staged_files` (relative to the worktree) and `check`
-`{"command","exit_code","output_path"}` (plus `stages` and `failed_stage` for a
-staged check). `status` is `ok` only when the
+`staged_files` (relative to the worktree), `check`
+`{"command","exit_code","output_path"}` (plus `stages` and `failed_stage` for a staged check), `brief` (`{"file","chars","truncated"}`,
+when a brief was used), `brief_error` (why a brief the worktree keeps was not read,
+when one was not) and `inner_check` (when the run had one). `status` is `ok` only when the
 delegate finished and the check exited 0; a failing check is `failed` with
 `reason: "check-failed"`, and its worktree is kept and staged all the same. A
 run whose delegate did not finish (`timeout`, `exit-<n>`, `parse-error`, ...)

@@ -490,7 +490,7 @@ impl ClientRun<'_> {
             _ => prepare_tmp(self.files, request.client.as_str(), &dir, None),
         };
         let made = made.and_then(|home| match (request.client, inner_check) {
-            (RunClient::Opencode, Some(command)) => self.allow_inner_check_in_opencode(&dir, command).map(|()| home),
+            (RunClient::Opencode, Some(command)) if request.launch.mode == Some(crate::run::RunMode::Write) => self.allow_inner_check_in_opencode(&dir, command).map(|()| home),
             _ => Ok(home),
         });
         made.map(Some).map_err(|message| GatewayError::new("unconfined", message))
@@ -501,7 +501,7 @@ impl ClientRun<'_> {
         let path = join(&[dir, "opencode.json"]);
         let text = self.files.read_text(&path).map_err(|error| format!("opencode: cannot read {path}: {}", error.message))?;
         let config = json::parse(&text).map_err(|error| format!("opencode: {path} does not parse: {error}"))?;
-        let changed = crate::run_home::opencode_with_inner_check(&config, command);
+        let changed = crate::run_home::opencode_with_inner_check(&config, command).map_err(|error| format!("opencode: {path}: {error}"))?;
         self.files.write_private(&path, &format!("{}\n", json::pretty(&changed))).map_err(|error| format!("opencode: cannot write {path}: {}", error.message))
     }
 

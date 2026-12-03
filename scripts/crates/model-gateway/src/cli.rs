@@ -196,6 +196,12 @@ run that times out leaves its worktree unstaged. Every writing worktree is kept
 until worktrees clean removes it, with its branch, for the workflow that ended
 ("workflow") or for all of them ("all": true).
 
+A writing run may carry "inner_check", a command the delegate runs from its worktree through one allowlisted tool
+(claude, vibe and opencode only). The command runs confined: it reads the worktree and the toolchain, writes the worktree
+and a private temporary directory, and has no network; a machine that cannot confine it refuses the run with
+inner-check-unconfined. The result adds "inner_check" (command, runs and last_exit_code); "brief" and "brief_error" say
+what the repository's delegate-brief.md did.
+
 batch hands a whole plan of delegations over in one call and prints one short
 result. It takes "workflow" and "delegations": each delegation has a unique
 "id" (letters, digits and . _ - only, at most 40), optionally "depends_on" (ids

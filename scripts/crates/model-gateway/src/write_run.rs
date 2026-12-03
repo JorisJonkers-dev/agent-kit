@@ -10,14 +10,13 @@
 use crate::error::GatewayError;
 use crate::json::{self, Value};
 use crate::kept_file::KeptStore;
-use crate::launchers::DELEGATION_MARK;
 use crate::locations;
-use crate::ports::{ProcessCommand, ProcessResult};
+use crate::check_confine::{confined_check, CheckRun};
+use crate::ports::ProcessResult;
 use crate::run::{Check, CheckStage, RunInput, RunMode, Worker};
 use crate::run_command::{Delegated, RunCommand, Workplace};
-use crate::text::{join, js_slice};
+use crate::text::join;
 use crate::timestamps::to_iso;
-use std::collections::BTreeMap;
 
 /// The brief a repository keeps for every writing run, in the worktree root. A Codex run that finds a
 /// `codex-brief.md` there carries that one instead.
@@ -26,10 +25,16 @@ pub const DELEGATE_BRIEF_FILE: &str = "delegate-brief.md";
 /// The brief a repository keeps for a Codex writing run, in the worktree the run works in.
 pub const CODEX_BRIEF_FILE: &str = "codex-brief.md";
 
-/// How much of a brief a run carries: a longer one is cut here.
+/// How much of a brief a run carries, in characters (Unicode scalar values): a longer one is cut here.
 pub const BRIEF_MAX_CHARS: f64 = 20_000.0;
 
-/// The brief a writing run's prompt starts with: the file it came from, and its text cut at the limit.
+/// Whether the run's client is Codex: the one test every Codex-only part of a writing run (its brief, its rule, its git
+/// directories) is decided by.
+pub fn is_codex(input: &RunInput) -> bool {
+    input.client == "codex"
+}
+
+/// The brief a writing run's prompt carries: the file it came from, and its text cut at the limit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Brief {
     pub file: &'static str,
@@ -165,6 +170,9 @@ pub struct WriteReport {
     pub worktree_error: Option<String>,
     /// The repository's brief the prompt started with; absent when the worktree keeps none.
     pub brief: Option<BriefReport>,
+    /// Why a brief the worktree keeps was not used (a link, a file outside the worktree, one that cannot be read);
+    /// absent when every brief it keeps was used or there is none.
+    pub brief_error: Option<String>,
     /// How the delegate's own runs of the inner check went; absent when the run had none.
     pub inner_check: Option<crate::inner_check::InnerCheckReport>,
 }
@@ -191,6 +199,9 @@ impl WriteReport {
         }
         if let Some(brief) = &self.brief {
             members.push(("brief", brief.to_json()));
+        }
+        if let Some(error) = &self.brief_error {
+            members.push(("brief_error", Value::str(error)));
         }
         if let Some(inner) = &self.inner_check {
             members.push(("inner_check", inner.to_json()));
@@ -310,7 +321,7 @@ impl RunCommand<'_> {
         let Some(write) = writing(input) else {
             return CodexWorker::default();
         };
-        if input.client != "codex" {
+        if !is_codex(input) {
             return CodexWorker::default();
         }
         let Some(git_writable) = self.codex_git_writable(run.work_dir, run.repo.unwrap_or(write.repo)) else {
@@ -341,27 +352,56 @@ impl RunCommand<'_> {
         Some(dirs)
     }
 
-    /// The brief a writing run's prompt starts with, cut at the limit: the worktree's `delegate-brief.md`, for
-    /// every client, except that a Codex run which finds a `codex-brief.md` carries that one. `None` for a
-    /// read-only run, and when the worktree keeps no brief or one that cannot be read (a directory, say).
-    pub(crate) fn write_brief(&self, run: &Delegated) -> Option<Brief> {
-        writing(run.input)?;
-        let codex = (run.input.client == "codex").then_some(CODEX_BRIEF_FILE);
-        codex.into_iter().chain([DELEGATE_BRIEF_FILE]).find_map(|file| self.read_brief(run.work_dir, file))
+    /// The brief a writing run's prompt carries, cut at the limit: the worktree's `delegate-brief.md`, for every
+    /// client, except that a Codex run which finds a `codex-brief.md` carries that one. `Ok(None)` for a read-only
+    /// run, and when the worktree keeps none (a directory of that name counts as none). A brief that is there and
+    /// cannot be used (a link, a file that is not a regular one, one that leaves the worktree, one that cannot be
+    /// read) is an `Err` naming the file and why, the result says so, and the next candidate is tried first.
+    pub(crate) fn write_brief(&self, run: &Delegated) -> (Option<Brief>, Vec<String>) {
+        if run.input.mode != RunMode::Write {
+            return (None, Vec::new());
+        }
+        let codex = is_codex(run.input).then_some(CODEX_BRIEF_FILE);
+        let mut problems = Vec::new();
+        for file in codex.into_iter().chain([DELEGATE_BRIEF_FILE]) {
+            match self.read_brief(run.work_dir, file) {
+                Ok(Some(brief)) => return (Some(brief), problems),
+                Ok(None) => {}
+                Err(problem) => problems.push(problem),
+            }
+        }
+        (None, problems)
     }
 
-    fn read_brief(&self, work_dir: &str, file: &'static str) -> Option<Brief> {
+    /// The repository's brief is repository data, and it is committed: a link it holds could name a file of the
+    /// machine (a key, the gateway's ledger) that the gateway, which runs outside every sandbox, would read and send
+    /// to a provider. So only a regular file whose real path is inside the worktree is read, and no more of it than
+    /// the limit allows is ever taken from the disk.
+    fn read_brief(&self, work_dir: &str, file: &'static str) -> Result<Option<Brief>, String> {
+        use crate::ports::FileKind;
+        let files = self.runtime.files.as_ref();
         let path = join(&[work_dir, file]);
-        if !self.runtime.files.exists(&path).ok()? {
-            return None;
+        let refused = |why: String| format!("{file}: {why}; it was not read");
+        match files.kind(&path).map_err(|error| refused(error.message))? {
+            FileKind::Missing | FileKind::Dir => return Ok(None),
+            FileKind::File => {}
+            FileKind::Symlink => return Err(refused("it is a symbolic link".to_string())),
+            FileKind::Other => return Err(refused("it is not a regular file".to_string())),
         }
-        let text = self.runtime.files.read_text(&path).ok()?;
+        let real = files.real_path(&path).map_err(|error| refused(error.message))?;
+        let inside = files.real_path(work_dir).map_err(|error| refused(error.message))?;
+        if !real.starts_with(&format!("{}/", inside.trim_end_matches('/'))) {
+            return Err(refused(format!("it resolves to {real}, outside the worktree")));
+        }
+        // A character is at most four bytes, so this many bytes always hold the limit's characters.
+        let (text, cut) = files.read_prefix(&real, (BRIEF_MAX_CHARS as u64) * 4).map_err(|error| refused(error.message))?;
         if text.trim().is_empty() {
-            return None;
+            return Ok(None);
         }
-        let cut = js_slice(&text, 0.0, Some(BRIEF_MAX_CHARS));
-        let truncated = cut != text;
-        Some(Brief { file, text: cut, truncated })
+        let chars = BRIEF_MAX_CHARS as usize;
+        let kept: String = text.chars().take(chars).collect();
+        let truncated = cut || kept.len() != text.len();
+        Ok(Some(Brief { file, text: kept, truncated }))
     }
 
     /// What happens to a writing run's worktree once the delegate has ended. A delegate that finished has its
@@ -394,6 +434,7 @@ impl RunCommand<'_> {
                     staged_files: staged.as_ref().map_or(Some(Vec::new()), |staged| staged.files.clone()),
                     worktree_error: staged.and_then(|staged| staged.error),
                     brief: None,
+                brief_error: None,
                 inner_check: None,
                 },
             };
@@ -401,14 +442,14 @@ impl RunCommand<'_> {
         let Some(staged) = staged else {
             return FinishedWrite {
                 reason: delegate_reason.map(str::to_string),
-                report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: Some(Vec::new()), worktree_error: None, brief: None, inner_check: None },
+                report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: Some(Vec::new()), worktree_error: None, brief: None, brief_error: None, inner_check: None },
             };
         };
         if staged.reason.as_deref() == Some(WORKTREE_GIT_TAMPERED) {
             // The check would run in a worktree whose git is not the gateway's: it is not started.
             return FinishedWrite {
                 reason: staged.reason,
-                report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: staged.files, worktree_error: staged.error, brief: None, inner_check: None },
+                report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: staged.files, worktree_error: staged.error, brief: None, brief_error: None, inner_check: None },
             };
         }
         let Some(check) = self.run_check(run, write, round, budget_end_ms) else {
@@ -422,6 +463,7 @@ impl RunCommand<'_> {
                     staged_files: staged.files,
                     worktree_error: staged.error,
                     brief: None,
+                brief_error: None,
                 inner_check: None,
                 },
             };
@@ -449,6 +491,7 @@ impl RunCommand<'_> {
                 staged_files: staged.files,
                 worktree_error: failure,
                 brief: None,
+                brief_error: None,
                 inner_check: None,
             },
         }
@@ -596,15 +639,20 @@ impl RunCommand<'_> {
     }
 
     /// One check command in the worktree; a command that cannot start has exit code 127 and the reason as its output.
+    /// This check's output is the caller's alone, never shown to a model, so it is the plain one: confining it is for
+    /// a caller whose check feeds a repair or a ladder (`confined_check` with `confine: true`).
     fn run_stage(&self, run: &Delegated, command: &str, timeout_ms: u64) -> ProcessResult {
-        let command = ProcessCommand {
-            command: "sh".to_string(),
-            args: vec!["-c".to_string(), command.to_string()],
-            cwd: Some(run.work_dir.to_string()),
-            env: BTreeMap::from([(DELEGATION_MARK.to_string(), "1".to_string())]),
-            timeout_ms: Some(timeout_ms),
-            stdin: None,
+        let temp = crate::run_command::temp_root(&self.runtime.env);
+        let check = CheckRun {
+            files: self.runtime.files.as_ref(),
+            process: self.runtime.process.as_ref(),
+            env: &self.runtime.env,
+            temp: &temp,
+            command,
+            work_dir: run.work_dir,
+            timeout_ms,
+            confine: false,
         };
-        self.runtime.process.run(&command).unwrap_or_else(|message| ProcessResult { stdout: String::new(), stderr: message, exit_code: 127, timed_out: false })
+        confined_check(&check).unwrap_or_else(|error| ProcessResult { stdout: String::new(), stderr: error.message, exit_code: 127, timed_out: false })
     }
 }
