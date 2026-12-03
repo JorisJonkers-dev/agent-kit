@@ -1,5 +1,23 @@
 # Changelog
 
+## [7.7.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.6.0...v7.7.0) (2026-12-03)
+
+
+### Features
+
+* a smoke test that starts each sbx launcher once against a scratch repository ([#1161](https://github.com/JorisJonkers-dev/agent-kit/issues/1161)) ([f237b7b](https://github.com/JorisJonkers-dev/agent-kit/commit/f237b7b053020043ba95bae7aaa30ece5a438b01)), closes [#1149](https://github.com/JorisJonkers-dev/agent-kit/issues/1149)
+* **delegate-gate:** a PreToolUse hook that refuses gateway delegations without the delegate skill ([#1153](https://github.com/JorisJonkers-dev/agent-kit/issues/1153)) ([877cad3](https://github.com/JorisJonkers-dev/agent-kit/commit/877cad33d510a5d3d4c592638562f57bcace7d6e))
+* **model-gateway:** a spend cap per workflow, read from the ledger ([#1155](https://github.com/JorisJonkers-dev/agent-kit/issues/1155)) ([c44f250](https://github.com/JorisJonkers-dev/agent-kit/commit/c44f2505fc39f0bc942a284ce65da99949081c05))
+* **model-gateway:** a writing run can name files it must change and paths it must not add ([#1156](https://github.com/JorisJonkers-dev/agent-kit/issues/1156)) ([69f8cf4](https://github.com/JorisJonkers-dev/agent-kit/commit/69f8cf4fbad8f903776aeb1b6ba7a03dadf99804))
+* **model-gateway:** check presets for agent-kit's coverage and migration-guard gates ([#1163](https://github.com/JorisJonkers-dev/agent-kit/issues/1163)) ([0d36705](https://github.com/JorisJonkers-dev/agent-kit/commit/0d36705943b3165550f1f8bac5256be78f8445f8))
+* **model-gateway:** require the delegate skill's rating on every run and batch ([#1143](https://github.com/JorisJonkers-dev/agent-kit/issues/1143)) ([4120775](https://github.com/JorisJonkers-dev/agent-kit/commit/4120775a7e5bd916e37b72cd678041cb890691d9))
+
+
+### Bug Fixes
+
+* **agent-launcher:** let a confined check signal every process it started ([#1158](https://github.com/JorisJonkers-dev/agent-kit/issues/1158)) ([4748dbe](https://github.com/JorisJonkers-dev/agent-kit/commit/4748dbe1ac68bf29ba469c27b6e958dee708182f)), closes [#1151](https://github.com/JorisJonkers-dev/agent-kit/issues/1151)
+* **model-gateway:** run cargo subcommands from a version manager's install in the confined check ([#1159](https://github.com/JorisJonkers-dev/agent-kit/issues/1159)) ([38e728e](https://github.com/JorisJonkers-dev/agent-kit/commit/38e728e4789b019f3e4726887f305a5b80e772e1)), closes [#1152](https://github.com/JorisJonkers-dev/agent-kit/issues/1152)
+
 ## [7.6.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.5.0...v7.6.0) (2026-12-03)
 
 
