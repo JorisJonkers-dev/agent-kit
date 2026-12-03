@@ -206,6 +206,14 @@ fn tcp_reaches_only_the_listed_ports_and_nothing_binds() {
 
 #[test]
 fn no_network_refuses_every_connect_and_bind() {
+    // A Linux kernel below the Landlock ABI that limits all of `--no-network` refuses it and starts nothing.
+    #[cfg(target_os = "linux")]
+    if !landlock_limits_udp() {
+        let out = confine(&["--no-network"], &["/bin/true"]);
+        assert_eq!(out.status.code(), Some(125), "{}", text(&out));
+        assert!(text(&out).contains("cannot hold --no-network") && text(&out).contains("nothing started"), "{}", text(&out));
+        return;
+    }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let said = net_probe(&["--no-network"], &format!("c{port},b"));
