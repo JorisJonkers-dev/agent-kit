@@ -10,9 +10,9 @@ stubbed (tests/setup_harness.py).
 from __future__ import annotations
 
 import json
-import urllib.parse
 import re
 import sys
+import urllib.parse
 from pathlib import Path
 
 import pytest
