@@ -11,7 +11,10 @@
 //!   `~/.local/bin`, `~/bin` or `$HOME` is the file alone, because the launcher is told the real home with
 //!   `--home` while the check itself gets a private one);
 //!   the rustup home, the Xcode command line tools (a linker), and the caller's registry and git caches of cargo,
-//!   read only. A caller adds more with `AGENT_KIT_CHECK_RUN` (programs' install directories) and
+//!   read only. A program behind a version manager's shim or a rustup proxy is run as the toolchain's own binary
+//!   (`check_toolchain`: its `bin` leads the check's `PATH`, inside the rustup home), and the caller's cargo
+//!   configuration is copied into the check's `CARGO_HOME` (lines that set a `token` left out, never
+//!   `credentials.toml`) so a source replacement finds its cached index offline. A caller adds more with `AGENT_KIT_CHECK_RUN` (programs' install directories) and
 //!   `AGENT_KIT_CHECK_READ`, each a `:`-separated list of paths that must exist.
 //! - **Write**: the worktree (its `target` directory is inside it) and one private temporary directory, made for
 //!   the check and removed after it, which is also its `HOME`, `TMPDIR` and `CARGO_HOME`. The worktree's `.git`
@@ -36,6 +39,7 @@
 //! A check whose output is not shown to a model (a plain `check` with no repair or ladder) is run as it always
 //! was, on the host, by passing `confine: false`.
 
+use crate::check_toolchain;
 use crate::error::GatewayError;
 use crate::launchers::DELEGATION_MARK;
 use crate::ports::{FileKind, Files, Process, ProcessCommand, ProcessResult};
@@ -139,6 +143,7 @@ fn first_line(text: &str) -> String {
 }
 
 /// What the launcher is given for one check: its grants and the environment it starts with.
+#[derive(Debug)]
 pub(crate) struct Plan {
     pub(crate) grants: Vec<String>,
     pub(crate) env: BTreeMap<String, String>,
@@ -200,11 +205,30 @@ pub(crate) fn plan(run: &CheckRun, private: &str, tools: &[&str], deny_pointer: 
             grant("--read", &source);
         }
     }
+    // The caller's cargo configuration (`config.toml`, and `config` without the extension), so a source replacement
+    // and its registry's cached index are found: copied without a line that sets a `token`, never `credentials.toml`.
+    for name in ["config.toml", "config"] {
+        let Some(text) = real_cargo.as_deref().and_then(|cargo| std::fs::read_to_string(join(&[cargo, name])).ok()) else { continue };
+        let kept: Vec<&str> = text.lines().filter(|line| line.split_once('=').is_none_or(|(key, _)| key.trim() != "token")).collect();
+        std::fs::write(join(&[&cargo_home, name]), kept.join("\n") + "\n").map_err(|error| unconfined(format!("cannot copy cargo's {name} into {cargo_home}: {error}")))?;
+    }
     for tools in tools.iter().copied().filter(|path| is_dir(path)) {
         grant("--run", tools);
     }
-    for program in programs(run.command, run.process) {
-        grant("--run-from", &program);
+    let named = programs(run.command, run.process);
+    // A program reached through a shim or a rustup proxy is run as the toolchain's own binary (see `check_toolchain`):
+    // its `bin` leads the check's PATH, inside the rustup home granted above, so neither the manager nor rustup is.
+    let mut path = run.env.get("PATH").cloned().unwrap_or_default();
+    if let Some(rustup) = &rustup_home {
+        let resolved: Vec<(String, String)> = named.iter().filter_map(|name| Some((name.clone(), if name.starts_with('/') { name.clone() } else { run.process.resolve(name)? }))).collect();
+        let cargo_bin = real_cargo.as_deref().map(|cargo| join(&[cargo, "bin"]));
+        let wanted = check_toolchain::wanted(run.env.get("RUSTUP_TOOLCHAIN").map(String::as_str), run.work_dir, rustup);
+        if let Some(bin) = check_toolchain::bin_dir(&resolved, rustup, cargo_bin.as_deref(), wanted.as_deref()) {
+            path = if path.is_empty() { bin } else { format!("{bin}:{path}") };
+        }
+    }
+    for program in &named {
+        grant("--run-from", program);
     }
     for (variable, flag) in [(RUN_VARIABLE, "--run"), (READ_VARIABLE, "--read")] {
         for path in run.env.get(variable).into_iter().flat_map(|paths| paths.split(':')).filter(|path| !path.is_empty()) {
@@ -218,11 +242,14 @@ pub(crate) fn plan(run: &CheckRun, private: &str, tools: &[&str], deny_pointer: 
         ("CARGO_HOME".to_string(), cargo_home),
         ("CARGO_NET_OFFLINE".to_string(), "true".to_string()),
     ]);
+    if !path.is_empty() {
+        env.insert("PATH".to_string(), path);
+    }
     if let Some(rustup) = rustup_home {
         env.insert("RUSTUP_HOME".to_string(), rustup);
     }
     args.push("--no-network".to_string());
-    for name in env.keys().filter(|name| !matches!(name.as_str(), "HOME" | "TMPDIR")) {
+    for name in env.keys().filter(|name| !matches!(name.as_str(), "HOME" | "TMPDIR" | "PATH")) {
         args.extend(["--env".to_string(), name.clone()]);
     }
     Ok(Plan { grants: args, env, command: run.command.to_string() })
