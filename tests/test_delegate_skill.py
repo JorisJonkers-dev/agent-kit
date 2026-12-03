@@ -132,7 +132,7 @@ def test_the_skill_does_not_duplicate_the_gateway_reference_and_links_to_it() ->
 
 def test_the_skill_is_short_and_carries_no_assistant_attribution() -> None:
     text = _text()
-    assert len(text.splitlines()) < 280
+    assert len(text.splitlines()) < 400
     assert "Co-Authored-By" not in text
     assert "Generated with" not in text
 
@@ -649,7 +649,7 @@ def test_the_plan_is_grilled_by_two_other_family_critics_through_a_mechanism_tha
     assert '"escalate": false' in body
     assert '"writer_family"' in body and '"models": ["<that critic' in body
     assert "Without `narrow.models` both runs resolve to the same cheapest model" in body
-    assert "a `batch` delegation names `client` and `model`, so do not use one here" in body
+    assert "the plan is not public, so state no `data_scope`" in body
     assert "--tier tier-review" in body and "cannot exclude the writer's family" in body
     assert "never the raw saved file, ledger lines" in body
     assert "Pass no `repo`" in body

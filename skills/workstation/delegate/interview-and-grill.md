@@ -38,11 +38,17 @@ The questions, in this order.
 2. **`correctness`**: for each model the plan uses, check and show: available now (`usage`), allowed for this
    repository (`models` with `repo`), the right tier for each item's difficulty. Flag a cheap model on a hard item
    and an expensive model on a trivial one, and a model with `tier: null`; for a free-only owner, `free_only: true`.
-3. **`ladder`**: the escalation's top step. Whether Claude may be used at all, and if so on which account:
-   `claude` or `claude-personal`. The account must be one that `models` lists as available (recommend checking
-   `models` for it before asking) and the data policy must allow the family (`anthropic` in a private
-   repository's allowlist entry). Claude is the scarcest class: recommend no Claude step unless the hardest items
-   measured as failing on every other model. With no Claude step, `escalate: false` on the Claude-capable items.
+3. **`ladder`**: whether a writing run climbs a ladder. It does only when its `escalate` is an object (`ladder`,
+   `start_at`, `stop_at`, `account`, `tier`; `run` only, a `batch` refuses it with `ladder-in-batch`). The
+   steps, cheapest first, are `settings.ladder.steps`: the non-Claude ones first, then Haiku,
+   Sonnet and Opus (in that order); each step is one model with the run's gates, in one worktree. Ask
+   whether Claude may be a step at all and on which account: `claude` or `claude-personal`, as a step's client or
+   `account` on the run; a Claude step naming none is refused with `claude-account-required`, and the gateway
+   never picks one or falls back from one to the other. The account must be one that `models` lists as available, and
+   the data policy must allow the family (`anthropic` in a private repository's allowlist entry), or the step is
+   `refused` and skipped (`no-ladder-step` when none is left). Claude is the scarcest class: recommend a `ladder`
+   that stops at the last non-Claude step (`stop_at`) unless the hardest items measured as failing on every
+   other model. With no Claude step, set `"escalate": false` on the Claude-capable items.
 4. **`budget`**: the real levers. Per run: `max_price_usd` (Vibe only) and the delegation's `time_limit_s`. Per
    campaign and per day: `settings.metered_personal_caps` (`per_workflow_usd`, `per_day_usd`) in the machine file
    `~/.config/agent-kit/model-gateway.json`, which caps metered-personal runs only (subsidised runs are not capped
@@ -50,8 +56,9 @@ The questions, in this order.
    owner raises the cap or the plan changes. Codex runs go through grants; each client's plan limits in `usage`
    bound the subsidised ones. The plan grill's own spend (it runs as `<workflow>-grill`) counts inside the
    approved budget. Recommend caps: the ledger's cost per model times the runs plus one retry each, plus the grill.
-5. **`gates`**: the one `check` command and the optional `inner_check` per writing run, `time_limit_s` per run,
-   and how flaky tests are handled (rerun once, or exclude them by name). A check whose output reaches a model (an
+5. **`gates`**: the `check` (one command, or a list of named stages run in order, so a cheap compile stage fails
+   before a long test stage), the optional `inner_check` per writing run, `repair` (rounds that resume the failed
+   session with the failing stage's errors before any climb), `time_limit_s` per run, and how flaky tests are handled (rerun once, or exclude them by name). A check whose output reaches a model (an
    `inner_check`, or a `check` with repair or a ladder) runs confined (seatbelt on macOS) under the gateway's
    sandbox rules; a plain `check` runs on the host, as today. Say which each gate is.
 6. **`chunking`**: the proposed split from [`rating-and-splitting.md`](rating-and-splitting.md), 3 to 5 items per
@@ -82,7 +89,7 @@ models and tiers, the gates, the caps, the ladder and the saved answers. Then ru
 
 1. Send it to critics of **other model families than the writers'**, as two read-only `run` commands started
    together, one per critic and each with its own model so the families differ (`profile` and `harness` are
-   resolved by `run` only; a `batch` delegation names `client` and `model`, so do not use one here). Send the plan
+   resolved as `run` does; the plan is not public, so state no `data_scope`). Send the plan
    only: a curated decision summary (runs, models, tiers, gates, caps, ladder, the answers' conclusions), never
    the raw saved file, ledger lines, other repositories' keys or any machine-wide data. Pass no `repo`: the run is
    then inline-only and claims no code. Name the workflow `<workflow>-grill`, cut so the whole name stays within
