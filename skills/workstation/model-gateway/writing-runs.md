@@ -417,7 +417,12 @@ on Linux) and can reach only this:
   else the rustup home's default), without running anything, and puts its `bin` first on
   the check's `PATH`. That directory is in the rustup home already granted, so neither the
   manager nor rustup is reachable; a toolchain that is not installed leaves `PATH` as it
-  was. The user's cargo configuration (`config.toml` and `config` in `$CARGO_HOME`) is
+  was. A cargo subcommand the command line runs (`cargo llvm-cov` is the program
+  `cargo-llvm-cov`) is found where the gateway's own `PATH` finds it — a version manager's
+  `shims` directory, or `~/.cargo/bin` — and is run from the install it leads to (the version
+  directory under the manager's `installs`, looked up by name without running the manager),
+  both granted run and leading the check's `PATH`, the install first, so the manager itself
+  stays out of reach. The user's cargo configuration (`config.toml` and `config` in `$CARGO_HOME`) is
   copied into the check's own `CARGO_HOME` without any line that sets a `token`, so a
   source replacement (a local registry) finds its cached index offline; `credentials.toml`
   is never copied;

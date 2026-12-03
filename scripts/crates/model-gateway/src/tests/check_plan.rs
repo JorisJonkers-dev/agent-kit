@@ -4,11 +4,21 @@
 
 use super::write_run::RefusingFiles;
 use crate::adapters::fs::SystemFiles;
-use crate::check_confine::{confined_check, plan, programs, CheckRun, UNCONFINED};
+use crate::check_confine::{confined_check, plan, walk, CheckRun, UNCONFINED};
 use crate::ports::{Process, ProcessCommand, ProcessResult};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
+
+/// The programs a command line starts, as the gateway finds them (see `check_confine::walk`).
+fn programs(command: &str, process: &dyn Process) -> Vec<String> {
+    walk(command, process).0
+}
+
+/// The cargo subcommands a command line runs, as the programs cargo looks them up.
+fn subcommands(command: &str, process: &dyn Process) -> Vec<String> {
+    walk(command, process).1
+}
 
 type Behaviour = Box<dyn Fn(&ProcessCommand) -> Result<ProcessResult, String> + Send + Sync>;
 
@@ -256,6 +266,27 @@ fn the_programs_of_a_command_line_through_escapes_trailing_words_and_a_shell_wit
     assert_eq!(programs("cargo test ", &process), vec!["cargo".to_string()]);
 }
 
+#[test]
+fn the_cargo_subcommands_of_a_command_line_as_the_programs_cargo_looks_up() {
+    let process = Scripted::passing();
+    assert_eq!(subcommands("cargo llvm-cov --workspace", &process), vec!["cargo-llvm-cov".to_string()]);
+    // A toolchain override and a flag are no subcommand; a once-named one is named once.
+    assert_eq!(subcommands("cargo +nightly nextest run", &process), vec!["cargo-nextest".to_string()]);
+    assert_eq!(subcommands("cargo --offline llvm-cov", &process), vec!["cargo-llvm-cov".to_string()]);
+    assert_eq!(subcommands("cargo llvm-cov && cargo llvm-cov report", &process), vec!["cargo-llvm-cov".to_string()]);
+    assert_eq!(subcommands("/usr/bin/cargo llvm-cov", &process), vec!["cargo-llvm-cov".to_string()]);
+    // Through the words before it, and into a shell's own script.
+    assert_eq!(subcommands("env -i X=1 cargo llvm-cov", &process), vec!["cargo-llvm-cov".to_string()]);
+    assert_eq!(subcommands("sh -c 'cargo llvm-cov --lcov'", &process), vec!["cargo-llvm-cov".to_string()]);
+    // A cargo with nothing after it, a line that is only an assignment, and a line that runs no cargo at all.
+    assert_eq!(subcommands("cargo", &process), Vec::<String>::new());
+    assert_eq!(subcommands("cargo --version", &process), Vec::<String>::new());
+    assert_eq!(subcommands("X=1", &process), Vec::<String>::new());
+    assert_eq!(subcommands("make test", &process), Vec::<String>::new());
+    // A cargo that is an argument of another program is no command cargo runs.
+    assert_eq!(subcommands("echo cargo llvm-cov", &process), Vec::<String>::new());
+}
+
 fn refusing(refuse: &str) -> RefusingFiles {
     RefusingFiles { inner: SystemFiles { cwd: "/".to_string() }, refuse: refuse.to_string(), elsewhere: None, blind: "", refuse_remove: String::new() }
 }
@@ -476,4 +507,136 @@ fn the_cargo_configuration_is_copied_into_the_checks_cargo_home_without_a_token_
     let refused = plan_of(&home, &work, &Scripted::passing(), &[], &root).expect_err("refused");
     assert_eq!(refused.code, UNCONFINED);
     assert!(refused.message.contains("config.toml"), "{}", refused.message);
+}
+
+/// A machine whose `cargo`, and the programs the test names, are the files it names; the launcher is fake.
+struct Named(HashMap<String, String>);
+
+impl Named {
+    fn of(files: &[(&str, &std::path::Path)]) -> Named {
+        Named(files.iter().map(|(name, path)| (name.to_string(), text(path))).collect())
+    }
+}
+
+impl Process for Named {
+    fn resolve(&self, binary: &str) -> Option<String> {
+        match binary {
+            "agent-launcher" => Some("/fake/agent-launcher".to_string()),
+            name => self.0.get(name).cloned(),
+        }
+    }
+    fn exec(&self, _command: &str, _args: &[&str], _timeout_ms: Option<u64>) -> Result<ProcessResult, String> {
+        Err("no exec here".to_string())
+    }
+    fn run(&self, _command: &ProcessCommand) -> Result<ProcessResult, String> {
+        Ok(done(0))
+    }
+}
+
+fn plan_with(command: &str, home: &std::path::Path, work: &std::path::Path, process: &dyn Process, root: &std::path::Path) -> Result<crate::check_confine::Plan, crate::error::GatewayError> {
+    let private = root.join("private");
+    std::fs::create_dir_all(&private).expect("the private directory");
+    let env = HashMap::from([("HOME".to_string(), text(home)), ("PATH".to_string(), "/usr/bin:/bin".to_string())]);
+    let files = SystemFiles { cwd: "/".to_string() };
+    let run = CheckRun { files: &files, process, env: &env, temp: &text(root), command, work_dir: &text(work), timeout_ms: 1_000, confine: true };
+    plan(&run, &text(&private), &[], false)
+}
+
+/// A mise shim for `name`: a link to the manager itself, as mise keeps them.
+fn mise_shim(home: &std::path::Path, name: &str) -> PathBuf {
+    let manager = home.join(".local/share/mise/bin/mise");
+    touch(&manager);
+    let shim = home.join(".local/share/mise/shims").join(name);
+    std::os::unix::fs::symlink(&manager, &shim).expect("a shim to the manager");
+    shim
+}
+
+#[test]
+fn a_cargo_subcommand_behind_a_shim_is_granted_the_install_it_leads_to_and_leads_the_path() {
+    let root = scratch("subcommand");
+    let work = root.join("work");
+    std::fs::create_dir_all(&work).expect("a worktree");
+    let (home, shim) = managed_home(&root);
+    let sub_shim = mise_shim(&home, "cargo-llvm-cov");
+    let install = home.join(".local/share/mise/installs/aqua-taiki-e-cargo-llvm-cov/1.2.3");
+    touch(&install.join("cargo-llvm-cov"));
+    let process = Named::of(&[("cargo", &shim), ("cargo-llvm-cov", &sub_shim)]);
+
+    let planned = plan_with("cargo llvm-cov --workspace --lcov", &home, &work, &process, &root).expect("a plan");
+
+    // The toolchain's own cargo still leads, then the install the subcommand runs from, then the shims it is found in:
+    // cargo finds `cargo-llvm-cov` in the install, so the manager the shim is never has to run.
+    let toolchain = text(&home.join(".rustup/toolchains/stable-aarch64-apple-darwin/bin"));
+    let shims = text(&home.join(".local/share/mise/shims"));
+    assert_eq!(planned.env.get("PATH"), Some(&format!("{toolchain}:{}:{shims}:/usr/bin:/bin", text(&install))), "{:?}", planned.env);
+    assert!(holds(&planned.grants, "--run", &text(&install)), "{:?}", planned.grants);
+    assert!(holds(&planned.grants, "--run", &shims), "{:?}", planned.grants);
+    // The manager itself is not granted: the shim is not the tool.
+    assert!(!planned.grants.iter().any(|grant| grant.contains("mise/bin")), "{:?}", planned.grants);
+}
+
+#[test]
+fn a_cargo_subcommand_in_the_callers_cargo_bin_is_granted_once_where_cargo_installed_it() {
+    let root = scratch("subcommand-cargo-bin");
+    let work = root.join("work");
+    std::fs::create_dir_all(&work).expect("a worktree");
+    let (home, shim) = managed_home(&root);
+    let bin = home.join(".cargo/bin");
+    touch(&bin.join("cargo-nextest"));
+    let process = Named::of(&[("cargo", &shim), ("cargo-nextest", &bin.join("cargo-nextest"))]);
+
+    let planned = plan_with("cargo +nightly nextest run", &home, &work, &process, &root).expect("a plan");
+
+    let toolchain = text(&home.join(".rustup/toolchains/stable-aarch64-apple-darwin/bin"));
+    assert_eq!(planned.env.get("PATH"), Some(&format!("{toolchain}:{}:/usr/bin:/bin", text(&bin))), "{:?}", planned.env);
+    // The file is the install, so the directory is granted once and named once.
+    let granted = planned.grants.windows(2).filter(|pair| pair[0] == "--run" && pair[1] == text(&bin)).count();
+    assert_eq!(granted, 1, "{:?}", planned.grants);
+}
+
+#[test]
+fn a_subcommand_the_manager_keeps_in_a_version_directory_is_found_without_running_anything() {
+    let root = scratch("subcommand-installs");
+    let work = root.join("work");
+    std::fs::create_dir_all(&work).expect("a worktree");
+    let (home, shim) = managed_home(&root);
+    let installs = home.join(".local/share/mise/installs");
+    // A tool directory that is a file, and a version that holds nothing of the name.
+    touch(&installs.join("rust"));
+    std::fs::create_dir_all(installs.join("aqua-taiki-e-cargo-mutants/1.0.0")).expect("a version");
+    // The newest version does not hold it; the one before keeps it in its own `bin`.
+    touch(&installs.join("aqua-taiki-e-cargo-nextest/1.0.0/bin/cargo-nextest"));
+    std::fs::create_dir_all(installs.join("aqua-taiki-e-cargo-nextest/2.0.0")).expect("a version");
+    let nextest = mise_shim(&home, "cargo-nextest");
+    let process = Named::of(&[("cargo", &shim), ("cargo-nextest", &nextest)]);
+
+    let planned = plan_with("cargo nextest run", &home, &work, &process, &root).expect("a plan");
+
+    let toolchain = text(&home.join(".rustup/toolchains/stable-aarch64-apple-darwin/bin"));
+    let version = text(&installs.join("aqua-taiki-e-cargo-nextest/1.0.0/bin"));
+    assert_eq!(planned.env.get("PATH"), Some(&format!("{toolchain}:{version}:{}:/usr/bin:/bin", text(&home.join(".local/share/mise/shims")))), "{:?}", planned.env);
+    assert!(holds(&planned.grants, "--run", &version), "{:?}", planned.grants);
+}
+
+#[test]
+fn a_subcommand_no_install_holds_is_granted_nothing_but_where_it_was_found() {
+    let root = scratch("subcommand-none");
+    let work = root.join("work");
+    std::fs::create_dir_all(&work).expect("a worktree");
+    let (home, shim) = managed_home(&root);
+    // No `installs` beside the shims at all, so nothing under it can hold the name.
+    let sub_shim = mise_shim(&home, "cargo-llvm-cov");
+    let process = Named::of(&[("cargo", &shim), ("cargo-llvm-cov", &sub_shim)]);
+    let planned = plan_with("cargo llvm-cov", &home, &work, &process, &root).expect("a plan");
+    let shims = text(&home.join(".local/share/mise/shims"));
+    assert!(holds(&planned.grants, "--run", &shims), "{:?}", planned.grants);
+    // A link to the manager that is kept outside a `shims` directory says nothing about where the tool is: the check
+    // is given that directory and no install, since only a `shims` directory names the `installs` beside it.
+    let elsewhere = home.join(".local/bin");
+    std::fs::create_dir_all(&elsewhere).expect("a directory");
+    std::os::unix::fs::symlink(home.join(".local/share/mise/bin/mise"), elsewhere.join("cargo-audit")).expect("a link");
+    let linked = Named::of(&[("cargo", &shim), ("cargo-audit", &elsewhere.join("cargo-audit"))]);
+    let planned = plan_with("cargo audit --version", &home, &work, &linked, &root).expect("a plan");
+    assert!(holds(&planned.grants, "--run", &text(&elsewhere)), "{:?}", planned.grants);
+    assert!(!planned.grants.iter().any(|grant| grant.contains("mise/bin")), "{:?}", planned.grants);
 }
