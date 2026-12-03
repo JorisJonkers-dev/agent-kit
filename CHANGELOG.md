@@ -1,5 +1,17 @@
 # Changelog
 
+## [7.5.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.4.0...v7.5.0) (2026-12-03)
+
+
+### Features
+
+* **model-gateway:** let nedap repositories reach the employer's clients, codex and claude, on opt-in ([#1104](https://github.com/JorisJonkers-dev/agent-kit/issues/1104)) ([885cee0](https://github.com/JorisJonkers-dev/agent-kit/commit/885cee0a62329ef01feddf4a1beac101e40d2f36))
+
+
+### Bug Fixes
+
+* **model-gateway:** launch Vibe delegates with the auto-approve policy ([#1108](https://github.com/JorisJonkers-dev/agent-kit/issues/1108)) ([6970c46](https://github.com/JorisJonkers-dev/agent-kit/commit/6970c467f524301fb97f4a1b639e594162f98508))
+
 ## [7.4.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.3.0...v7.4.0) (2026-12-03)
 
 
