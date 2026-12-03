@@ -38,7 +38,7 @@ pub fn program_of(client: RunClient) -> Option<&'static str> {
     match client {
         RunClient::Opencode => Some("opencode"),
         RunClient::Vibe => Some("vibe"),
-        RunClient::Claude | RunClient::ClaudePersonal => Some("claude"),
+        RunClient::Claude => Some("claude"),
         RunClient::Codex => Some("codex"),
         RunClient::Hermes => Some("hermes"),
         _ => None,
@@ -190,7 +190,12 @@ impl SbxLaunch {
     /// into the sandbox before the client starts (`into`), else out of it before the sandbox is removed. The
     /// directory is the script's argument, never part of its text. Only the sessions move, never a credential.
     pub fn state_args(&self, state: &str, into: bool) -> Vec<String> {
-        strings(&["exec", &self.name, "sh", "-c", &state_script(into, STATE_MAX_ENTRIES, STATE_MAX_KIB), "sh", state])
+        let script = if into {
+            r#"mkdir -p "$HOME/.claude/projects" && cp -R "$1"/. "$HOME/.claude/projects"/"#
+        } else {
+            r#"mkdir -p "$1" && cp -R "$HOME/.claude/projects"/. "$1"/"#
+        };
+        strings(&["exec", &self.name, "sh", "-c", script, "sh", state])
     }
 
     /// `sbx exec`: the client in the sandbox, from the plan's workdir, with the variables the launch names read from
@@ -376,7 +381,6 @@ pub fn run(process: &dyn Process, files: &dyn Files, sbx: &SbxLaunch, command: &
     let created = create.and_then(|()| sbx_call(process, &sbx.policy_args()));
     let created = created.and_then(|()| sbx.deny_args().map_or(Ok(()), |args| sbx_call(process, &args)));
     let created = created.and_then(|()| sbx.secret_args().map_or(Ok(()), |args| store_key(process, sbx, &args)));
-    let mut copy_in_warning = None;
     let ran = created.and_then(|()| {
         watch.sandbox(&sbx.name);
         watch.note(&format!("sandbox {} (sbx): {} from {}", sbx.name, sbx.program, sbx.image));
@@ -386,7 +390,6 @@ pub fn run(process: &dyn Process, files: &dyn Files, sbx: &SbxLaunch, command: &
             if files.exists(state).unwrap_or(false) {
                 if let Err(problem) = sbx_call(process, &sbx.state_args(state, true)) {
                     watch.note(&format!("the kept session state could not be copied into the sandbox: {problem}"));
-                    copy_in_warning = Some(format!("the kept session state could not be copied into sandbox {}: {problem}; the round starts without its earlier session", sbx.name));
                 }
             }
         }
@@ -404,14 +407,12 @@ pub fn run(process: &dyn Process, files: &dyn Files, sbx: &SbxLaunch, command: &
     }
     let made = created_ok;
     let mut state_warning = None;
-    // A client that never started (sbx's own 125 and 127) has written no session: nothing is copied out.
-    let started = ran.as_ref().is_ok_and(|launched| !matches!(launched.result.exit_code, 125 | 127));
-    if let (Some(state), true) = (&sbx.state, started) {
+    if let (Some(state), Ok(_)) = (&sbx.state, &ran) {
         // The sandbox goes next: what the client wrote to its sessions is copied out first, into the run home.
         state_warning = sbx_call(process, &sbx.state_args(state, false)).err().map(|problem| format!("the session state of sandbox {} could not be copied out for the next round: {problem}", sbx.name));
     }
     let removed = process.exec(SBX, &["rm", "--force", &sbx.name], Some(SBX_TIMEOUT_MS));
-    let mut warnings: Vec<String> = env_file_warning.into_iter().chain(copy_in_warning).chain(state_warning).collect();
+    let mut warnings: Vec<String> = env_file_warning.into_iter().chain(state_warning).collect();
     warnings.extend(match removed {
         Ok(result) if result.exit_code == 0 => Vec::new(),
         // A sandbox `sbx create` refused was never made: there is nothing left to warn about.
@@ -420,36 +421,6 @@ pub fn run(process: &dyn Process, files: &dyn Files, sbx: &SbxLaunch, command: &
         Err(reason) => vec![format!("sandbox {} was not removed ({reason}); remove it with sbx rm --force {}", sbx.name, sbx.name)],
     });
     SbxRun { ran: ran.map_err(|message| format!("sbx run failed: {message}")), warnings }
-}
-
-/// The most entries and the most kibibytes (as `du -sk` counts them) of Claude Code's session state the sandbox copies
-/// out to the host: the same bounds the host's own confined copy applies (20,000 files, 512 MiB), checked before
-/// anything is written so a delegate that filled its session directory cannot fill the host's disk first.
-pub const STATE_MAX_ENTRIES: u64 = 20_000;
-pub const STATE_MAX_KIB: u64 = 512 * 1024;
-
-/// The shell script of the session-state copy between the sandbox's `~/.claude/projects` and the run home directory
-/// `$1`. Out of the sandbox it first refuses a tree of more than `max_entries` entries, of more than `max_kib`
-/// kibibytes, or holding one file larger than that, and copies nothing then (exit 3, with the reason on stderr).
-/// A link the client (or a shell it ran) planted is copied as a link (`cp -P`) and then deleted, with every other
-/// entry that is not a file or a directory: the host never reads through one. The directory is the script's
-/// argument, never part of its text.
-pub fn state_script(into: bool, max_entries: u64, max_kib: u64) -> String {
-    if into {
-        return r#"mkdir -p "$HOME/.claude/projects" && cp -RP "$1"/. "$HOME/.claude/projects"/ && find "$HOME/.claude/projects" ! -type f ! -type d -delete"#.to_string();
-    }
-    format!(
-        r#"mkdir -p "$1" || exit 1
-src="$HOME/.claude/projects"
-[ -d "$src" ] || exit 1
-entries=$(find "$src" 2>/dev/null | head -n {over_entries} | wc -l)
-[ "$entries" -le {max_entries} ] || {{ echo "the session state holds more than {max_entries} entries: not copied out" >&2; exit 3; }}
-kib=$(du -sk "$src" 2>/dev/null | cut -f1)
-[ "${{kib:-0}}" -le {max_kib} ] || {{ echo "the session state is larger than {max_kib} KiB: not copied out" >&2; exit 3; }}
-[ -z "$(find "$src" -type f -size +{max_kib}k 2>/dev/null | head -n 1)" ] || {{ echo "a session file is larger than {max_kib} KiB: not copied out" >&2; exit 3; }}
-cp -RP "$src"/. "$1"/ && find "$1" ! -type f ! -type d -delete"#,
-        over_entries = max_entries + 1,
-    )
 }
 
 /// The `NAME=value` lines `sbx exec --env-file` reads, written 0600 into the launch's own directory.

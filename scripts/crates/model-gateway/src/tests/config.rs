@@ -557,7 +557,7 @@ fn the_shipped_defaults_parse() {
     let config = parse_defaults(&json(crate::SHIPPED_DEFAULTS)).expect("the shipped defaults");
     assert_eq!(config.version, 1.0);
     assert_eq!(config.disabled, Vec::<String>::new());
-    assert_eq!(config.clients.len(), 7);
+    assert_eq!(config.clients.len(), 6);
     assert_eq!(config.clients.get("codex").map(|client| client.cost_class), Some(CostClass::MeteredEmployer));
     assert_eq!(config.clients.get("vibe").map(|client| client.model_source), Some(ModelSource::Live));
     assert_eq!(config.clients.get("agy").and_then(|client| client.families.clone()), Some(vec!["google".to_string()]));
@@ -565,11 +565,11 @@ fn the_shipped_defaults_parse() {
         config.clients.get("opencode").and_then(|client| client.provider_cost_classes.clone()),
         Some(BTreeMap::from(["opencode-go", "litellm-opencode-go", "litellm-paid", "litellm-vibe", "litellm-vibe-study", "litellm-free", "litellm-local"].map(|provider| (provider.to_string(), CostClass::Subsidised))).into_iter().chain([("litellm-vibe-api".to_string(), CostClass::MeteredPersonal)]).collect())
     );
-    assert_eq!(config.models.len(), 60);
+    assert_eq!(config.models.len(), 64);
     assert_eq!(config.models[0].model, "claude-opus-5-5");
     assert_eq!(config.models[0].tier, Tier::Frontier);
-    assert_eq!(config.models[8].names, Some(vec!["zai-glm-5-3".to_string()]));
-    assert_eq!(config.models[6].prices.as_ref().map(|prices| prices.cached_input), Some(0.125));
+    assert_eq!(config.models[5].names, Some(vec!["zai-glm-5-3".to_string()]));
+    assert_eq!(config.models[3].prices.as_ref().map(|prices| prices.cached_input), Some(0.125));
     assert_eq!(config.settings.plan_warning_ratio, 0.8);
     assert_eq!(config.settings.summary_max_chars, 1500.0);
     assert_eq!(config.settings.max_parallel_per_client, 3.0);
@@ -1096,8 +1096,8 @@ fn an_override_reads_the_clients_before_the_disabled_list_and_the_models() {
 fn the_shipped_defaults_load_with_no_override() {
     let runtime = runtime(StubFiles::new(), StubGit::new(None, &[]), home_env("/home/me"));
     let config = load_config(&runtime).expect("the configuration");
-    assert_eq!(config.clients.len(), 7);
-    assert_eq!(config.models.len(), 60);
+    assert_eq!(config.clients.len(), 6);
+    assert_eq!(config.models.len(), 64);
 }
 
 #[test]
@@ -1108,7 +1108,7 @@ fn the_override_is_merged_over_the_shipped_defaults() {
     let config = load_config(&runtime).expect("the configuration");
     assert_eq!(config.settings.summary_max_chars, 500.0);
     assert_eq!(config.disabled, vec!["codex:gpt-5.5".to_string()]);
-    assert_eq!(config.clients.len(), 7);
+    assert_eq!(config.clients.len(), 6);
 }
 
 #[test]
@@ -1184,4 +1184,9 @@ fn a_client_may_say_its_data_scope_and_nothing_else_is_one() {
     assert!(with(r#""public""#).expect("public").clients["opencode"].public_only);
     assert!(!with(r#""any""#).expect("any").clients["opencode"].public_only);
     assert!(with(r#""private""#).is_err());
+}
+
+#[test]
+fn a_git_that_cannot_print_a_diff_says_so() {
+    assert_eq!(StubGit::new(None, &[]).staged_diff("/work", "main"), Err("this git cannot print a diff".to_string()));
 }

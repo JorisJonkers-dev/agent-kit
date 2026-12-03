@@ -119,7 +119,7 @@ pub struct Check {
 /// The oldest client version the primary source says takes the declared levels of a model, where it names one.
 /// Claude Code's model configuration page: Opus 5.5 needs v2.1.280, Sonnet 5.5 v2.1.284 and Haiku 5.5 v2.1.293.
 pub fn min_version(client: &str, model: &str) -> Option<&'static str> {
-    match (crate::run::harness_of(client), model) {
+    match (client, model) {
         ("claude", "claude-opus-5-5") => Some("2.1.280"),
         ("claude", "claude-sonnet-5-5") => Some("2.1.284"),
         ("claude", "claude-haiku-5-5") => Some("2.1.293"),
@@ -225,8 +225,6 @@ pub fn evaluate(check: &Check, client: &str, model: &str, effort: Option<&str>) 
 
 /// Where the saved check of one client at one digest is: one file per pair, so two checks never share a file.
 pub fn record_path(env: &HashMap<String, String>, client: &str, digest: &str) -> Result<String, GatewayError> {
-    // The check is of the image's own client: `claude-personal` runs the same `claude` in the same image.
-    let client = crate::run::harness_of(client);
     let hex = digest.strip_prefix("sha256:").unwrap_or(digest);
     Ok(join(&[&state_dir(env)?, "effort-images", &format!("{client}-{hex}.json")]))
 }
@@ -274,7 +272,6 @@ fn from_json(text: &str, client: &str, digest: &str) -> Option<Check> {
 
 /// The saved check of a client at a digest; missing, damaged and old-version records are not checks.
 pub fn read_check(files: &dyn Files, env: &HashMap<String, String>, client: &str, digest: &str) -> Option<Check> {
-    let client = crate::run::harness_of(client);
     let path = record_path(env, client, digest).ok()?;
     from_json(&files.read_text(&path).ok()?, client, digest)
 }
@@ -287,7 +284,7 @@ pub fn digest_of(reference: &str) -> Option<&str> {
 /// The digest the client's current image record pins, read from the records and never asked of the registry.
 fn recorded_digest(runtime: &Runtime, client: &str) -> Option<String> {
     let records = read_records(runtime.files.as_ref(), &records_path(&runtime.env).ok()?).ok()?;
-    records.get(crate::run::harness_of(client)).map(|record| record.digest.clone())
+    records.get(client).map(|record| record.digest.clone())
 }
 
 /// What `models` and `catalog` say of the image a client runs in: read from saved results alone.
@@ -408,8 +405,6 @@ fn confirm_closed(process: &dyn Process, name: &str) -> Result<(), String> {
 /// be made (nothing is saved for it); what could not be removed is named in it beside the error that came first.
 pub fn run_check(process: &dyn Process, files: &dyn Files, env: &HashMap<String, String>, now_ms: i64, client: &str, reference: &str) -> Result<Check, String> {
     let digest = digest_of(reference).ok_or_else(|| format!("{reference} is not pinned by digest"))?.to_string();
-    // The probe runs the image's own program: `claude-personal` is a client id, not a program in the claude image.
-    let client = crate::run::harness_of(client);
     let flag = flag_of(client).ok_or_else(|| format!("the gateway knows no effort option for {client}"))?;
     let program = client;
     preflight(process, &NetworkScope::default()).map_err(|error| error.message)?;
@@ -480,7 +475,7 @@ pub fn ensure_checked(runtime: &Runtime, client: &str, model: &str, effort: &str
     if SandboxBackend::select(&runtime.env)? == SandboxBackend::SbxDryRun {
         return dry_run(runtime, client, model, effort);
     }
-    let key = crate::run::harness_of(client);
+    let key = client;
     sweep_orphans(runtime.process.as_ref(), runtime.files.as_ref(), &runtime.env);
     let (reference, _warnings) = ensure(runtime.process.as_ref(), runtime.files.as_ref(), runtime.clock.as_ref(), &runtime.env, key)?;
     let digest = digest_of(&reference).ok_or_else(|| refused(client, model, effort, &format!("the image {reference} is not pinned by digest")))?;
@@ -515,7 +510,7 @@ pub fn sweep_orphans(process: &dyn Process, files: &dyn Files, env: &HashMap<Str
 /// At the launch: the image about to be run (`reference`, which a refresh may have moved since the check) must be the
 /// one a saved check passed for this effort. A digest that was never checked is refused, never launched.
 pub fn require_launch_digest(files: &dyn Files, env: &HashMap<String, String>, client: &str, model: &str, effort: &str, reference: &str) -> Result<(), GatewayError> {
-    let key = crate::run::harness_of(client);
+    let key = client;
     let digest = digest_of(reference).ok_or_else(|| refused(client, model, effort, &format!("the image {reference} is not pinned by digest")))?;
     let Some(check) = read_check(files, env, key, digest) else {
         return Err(refused(client, model, effort, &format!("the image about to run ({digest}) is not the one that was checked, or its check is gone; the next request that asks for an effort checks it")));

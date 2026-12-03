@@ -9,7 +9,7 @@ use crate::config::{CostClass, DelegationProfile, GatewayConfig, Tier, ToolList,
 use crate::error::GatewayError;
 use crate::json::{object, Object, Value};
 use crate::policy::PolicyDecision;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What a request narrows a profile to; every field may only take something away.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -133,6 +133,17 @@ pub struct Resolution {
     pub models: Vec<ProfileModel>,
     /// Set exactly when `models` is empty.
     pub error: Option<String>,
+    /// Whether the error is the sum of the models' own refusals (a verdict names each), as opposed to a rule of the
+    /// profile as a whole (its distinct families, the writer's family left unnamed), which no model's verdict states.
+    pub per_model: bool,
+}
+
+impl Resolution {
+    /// The refusal as a caller reads it: the models' verdicts follow an error they explain, and stand out of one they do not.
+    pub fn refusal(&self, each: &[Verdict]) -> Option<String> {
+        let error = self.error.as_ref()?;
+        Some(if self.per_model { explain(error, each) } else { error.clone() })
+    }
 }
 
 fn refused(message: impl Into<String>) -> GatewayError {
@@ -208,7 +219,7 @@ pub fn unenforceable(profile: &str, client: &str, tools: &ToolScope) -> Option<S
     if restricted.is_empty() {
         return None;
     }
-    if CONFINED_CLIENTS.contains(&crate::run::harness_of(client)) {
+    if CONFINED_CLIENTS.contains(&client) {
         let granted: Vec<&str> = TOOL_KINDS.into_iter().filter(|kind| matches!(tools.of(kind), ToolList::Only(items) if !items.is_empty())).collect();
         if granted.is_empty() {
             return None;
@@ -238,6 +249,104 @@ pub fn tools_json(scope: &ToolScope) -> Value {
     object(vec![("mcp", list(&scope.mcp)), ("plugins", list(&scope.plugins)), ("skills", list(&scope.skills))])
 }
 
+/// Why a model that a profile names is not usable now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Blocked {
+    /// `policy`, `unavailable`, `provider-refused`, `effort`, `absent` or `not-free`.
+    pub kind: &'static str,
+    pub reason: String,
+}
+
+/// What is known about the models profiles name beyond the data policy: the ones that cannot be used now, by
+/// `<client>:<model>` key, and why.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Standing {
+    pub blocked: BTreeMap<String, Blocked>,
+}
+
+/// What a request does to one model of a profile: it is allowed, or refused for one reason.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Verdict {
+    pub model: String,
+    pub allowed: bool,
+    /// `policy`, `unavailable`, `provider-refused`, `absent`, `not-free`, `not-on-harness`, `not-in-narrow-set`, `pinned`,
+    /// `writer-family` or `profile` (the rule of the profile as a whole); empty for an allowed model.
+    pub kind: &'static str,
+    pub reason: String,
+}
+
+impl Verdict {
+    pub fn to_json(&self) -> Value {
+        let mut members = vec![("allowed", Value::Bool(self.allowed)), ("model", Value::str(&self.model))];
+        if !self.allowed {
+            members.push(("kind", Value::str(self.kind)));
+            members.push(("reason", Value::str(&self.reason)));
+        }
+        object(members)
+    }
+}
+
+/// Whether a model of the profile runs on the harness the caller named.
+fn runs_on_harness(key: &str, harness: &str) -> bool {
+    key.split_once(':').is_some_and(|(client, model)| {
+        if harness == crate::run::HERMES {
+            client == "opencode" && model.split_once('/').is_some_and(|(provider, group)| crate::run::hermes_model_of(provider, group).is_some())
+        } else {
+            client == harness
+        }
+    })
+}
+
+/// What happens to each model a profile names, for one request: refused for the first reason that applies (it is
+/// outside the narrowed set, it is blocked now, the data policy does not permit it, it is not on the harness, it
+/// is the writer's family), or allowed. `available` is what the data policy permits.
+pub fn verdicts(
+    profile: &DelegationProfile,
+    available: &[ProfileModel],
+    policy_reason: &str,
+    narrow: Option<&Narrowing>,
+    harness: Option<&str>,
+    standing: &Standing,
+) -> Vec<Verdict> {
+    let refuse = |key: &String, kind: &'static str, reason: String| Verdict { model: key.clone(), allowed: false, kind, reason };
+    profile
+        .models
+        .iter()
+        .map(|key| {
+            if narrow.and_then(|narrow| narrow.models.as_ref()).is_some_and(|asked| !asked.contains(key)) {
+                return refuse(key, "not-in-narrow-set", "the request narrows the profile to other models".to_string());
+            }
+            if let Some(pin) = profile.pin.as_ref().filter(|pin| *pin != key) {
+                return refuse(key, "pinned", format!("the profile is pinned to {pin}"));
+            }
+            if let Some(blocked) = standing.blocked.get(key) {
+                return refuse(key, blocked.kind, blocked.reason.clone());
+            }
+            let Some(model) = available.iter().find(|model| model.key() == *key) else {
+                return refuse(key, "policy", format!("not permitted for this run: {policy_reason}"));
+            };
+            if harness.is_some_and(|harness| !runs_on_harness(key, harness)) {
+                let named = harness.unwrap_or_default();
+                return refuse(key, "not-on-harness", format!("it runs on {}, not on the {named} harness", model.client));
+            }
+            if profile.exclude_writer_family == Some(true) && narrow.and_then(|narrow| narrow.writer_family.as_ref()).is_some_and(|writer| *writer == model.family) {
+                return refuse(key, "writer-family", format!("the profile leaves out the writer's family, {}", model.family));
+            }
+            Verdict { model: key.clone(), allowed: true, kind: "", reason: String::new() }
+        })
+        .collect()
+}
+
+/// `headline`, then each model of the profile with why it was refused, and which would be allowed:
+/// `a (policy: ...); b (unavailable: ...). Would be allowed: c.`
+pub fn explain(headline: &str, verdicts: &[Verdict]) -> String {
+    let refused: Vec<String> = verdicts.iter().filter(|verdict| !verdict.allowed).map(|verdict| format!("{} ({}: {})", verdict.model, verdict.kind, verdict.reason)).collect();
+    let allowed: Vec<&str> = verdicts.iter().filter(|verdict| verdict.allowed).map(|verdict| verdict.model.as_str()).collect();
+    let refused = if refused.is_empty() { "none".to_string() } else { refused.join("; ") };
+    let allowed = if allowed.is_empty() { "none".to_string() } else { allowed.join(", ") };
+    format!("{headline}. Refused: {refused}. Would be allowed: {allowed}")
+}
+
 /// The models of the profile a request may use. `available` is what the data policy permits (and, for a
 /// listing, what is usable now), so the policy is the intersection; a profile with nothing left is an error
 /// with its reason. With `for_run`, a profile that leaves out the writer's family needs the writer's family named.
@@ -248,7 +357,8 @@ pub fn resolve_profile(profile: &DelegationProfile, available: &[ProfileModel], 
     let wanted: Vec<&String> = profile.models.iter().filter(|key| asked.contains(key) && profile.pin.as_ref().is_none_or(|pin| pin == *key)).collect();
     let permitted: Vec<ProfileModel> =
         wanted.iter().filter_map(|key| available.iter().find(|model| model.key() == **key)).cloned().collect();
-    let failed = |error: String| Resolution { models: Vec::new(), error: Some(error) };
+    let failed = |error: String| Resolution { models: Vec::new(), error: Some(error), per_model: true };
+    let whole = |error: String| Resolution { models: Vec::new(), error: Some(error), per_model: false };
     if permitted.is_empty() {
         return failed(format!(
             "profile {name} has no allowed model{pinned}: none of its {} models is both usable now and permitted by the data policy ({policy_reason})",
@@ -259,7 +369,7 @@ pub fn resolve_profile(profile: &DelegationProfile, available: &[ProfileModel], 
     if profile.exclude_writer_family == Some(true) {
         match narrow.and_then(|narrow| narrow.writer_family.as_ref()) {
             None if for_run => {
-                return failed(format!("profile {name} leaves out the writer's family, so the request must name it as narrow.writer_family"));
+                return whole(format!("profile {name} leaves out the writer's family, so the request must name it as narrow.writer_family"));
             }
             None => {}
             Some(writer) => {
@@ -274,7 +384,7 @@ pub fn resolve_profile(profile: &DelegationProfile, available: &[ProfileModel], 
     if let Some(distinct) = profile.distinct_families {
         if (families.len() as f64) < distinct {
             let seen: Vec<&str> = families.into_iter().collect();
-            return failed(format!(
+            return whole(format!(
                 "profile {name} needs {} distinct families but only {} remain ({})",
                 crate::json::number_text(distinct),
                 seen.len(),
@@ -287,17 +397,39 @@ pub fn resolve_profile(profile: &DelegationProfile, available: &[ProfileModel], 
         let cost = CostClass::ALL.iter().position(|candidate| *candidate == model.cost_class).unwrap_or(0);
         (cost, tier, profile.models.iter().position(|key| *key == model.key()))
     });
-    Resolution { models: left, error: None }
+    Resolution { models: left, error: None, per_model: false }
+}
+
+/// What a run is held to beyond the data policy: the models the machine's ledger holds unavailable now (`standing`),
+/// and the profile's models the gateway's catalogue does not name at all, which are absent whatever else is true.
+fn run_standing(config: &GatewayConfig, profile: &DelegationProfile, standing: &Standing) -> Standing {
+    let mut standing = standing.clone();
+    for key in &profile.models {
+        let known = key.split_once(':').is_some_and(|(client, model)| config.models.iter().any(|entry| entry.client == client && entry.model == model));
+        if !known {
+            standing.blocked.entry(key.clone()).or_insert_with(|| Blocked { kind: "absent", reason: "not in the gateway's catalogue: the profile names a model that left it".to_string() });
+        }
+    }
+    standing
 }
 
 /// The models a run's profile leaves it for the repository the decision was made about: the catalogue's models
-/// the data policy permits, cut to the profile's (narrowed) models.
-pub fn profile_models(config: &GatewayConfig, decision: &PolicyDecision, name: &str, narrow: Option<&Narrowing>) -> Result<Resolution, GatewayError> {
+/// the data policy permits and the ledger does not hold unavailable, cut to the profile's (narrowed) models.
+pub fn profile_models(config: &GatewayConfig, decision: &PolicyDecision, name: &str, narrow: Option<&Narrowing>, standing: &Standing) -> Result<Resolution, GatewayError> {
     let profile = require_profile(config, name)?;
     require_narrowing(profile, narrow)?;
+    let standing = run_standing(config, profile, standing);
+    let available: Vec<ProfileModel> = catalogue_available(config, decision).into_iter().filter(|model| !standing.blocked.contains_key(&model.key())).collect();
+    let mut resolution = resolve_profile(profile, &available, &decision.reason, narrow, true);
+    resolution.error = resolution.refusal(&verdicts(profile, &catalogue_available(config, decision), &decision.reason, narrow, None, &standing));
+    Ok(resolution)
+}
+
+/// The catalogue's models the data policy permits, as a profile picks among them.
+fn catalogue_available(config: &GatewayConfig, decision: &PolicyDecision) -> Vec<ProfileModel> {
     let permitted: BTreeSet<(&str, &str)> =
         decision.permissions.iter().filter(|permission| permission.permitted).map(|permission| (permission.client.as_str(), permission.model.as_str())).collect();
-    let available: Vec<ProfileModel> = config
+    config
         .models
         .iter()
         .filter(|entry| permitted.contains(&(entry.client.as_str(), entry.model.as_str())))
@@ -305,13 +437,13 @@ pub fn profile_models(config: &GatewayConfig, decision: &PolicyDecision, name: &
             let client = config.clients.get(&entry.client)?;
             Some(ProfileModel { client: entry.client.clone(), model: entry.model.clone(), family: entry.family.clone(), tier: Some(entry.tier), cost_class: client.cost_class })
         })
-        .collect();
-    Ok(resolve_profile(profile, &available, &decision.reason, narrow, true))
+        .collect()
 }
 
 /// Holds a run to its profile, or refuses it with the reason: the profile leaves no allowed model for the
 /// repository, the client model is not one of them, the request widens the profile, or the profile's tool scope
 /// names a limit the client cannot enforce.
+#[allow(clippy::too_many_arguments)]
 pub fn hold_to_profile(
     config: &GatewayConfig,
     decision: &PolicyDecision,
@@ -320,8 +452,9 @@ pub fn hold_to_profile(
     client: &str,
     model: &str,
     provider: Option<&str>,
+    standing: &Standing,
 ) -> Result<(), GatewayError> {
-    let resolution = profile_models(config, decision, name, narrow)?;
+    let resolution = profile_models(config, decision, name, narrow, standing)?;
     if let Some(error) = resolution.error {
         return Err(refused(error));
     }
@@ -332,11 +465,10 @@ pub fn hold_to_profile(
         None => (client, model),
     };
     if !resolution.models.iter().any(|allowed| allowed.client == allowed_as && allowed.model == allowed_model) {
-        let allowed: Vec<String> = resolution.models.iter().map(ProfileModel::key).collect();
-        return Err(refused(format!(
-            "{client}:{model} is not allowed by profile {name} here: the profile and the data policy leave {}",
-            allowed.join(", ")
-        )));
+        let profile = require_profile(config, name)?;
+        let each = verdicts(profile, &catalogue_available(config, decision), &decision.reason, narrow, None, &run_standing(config, profile, standing));
+        let outside = if profile.models.contains(&format!("{client}:{model}")) { "" } else { " (it is not one of the profile's models)" };
+        return Err(refused(explain(&format!("{client}:{model} is not allowed by profile {name} here{outside}"), &each)));
     }
     let profile = require_profile(config, name)?;
     if profile.unenforced_clients.as_ref().is_some_and(|clients| clients.iter().any(|named| named == client)) {
@@ -350,7 +482,7 @@ pub fn hold_to_profile(
 
 /// Every profile, by name, as `models` lists it: what it allows among the models `models` lists as permitted
 /// (the repository's data policy and what is usable now), or why it allows nothing.
-pub fn list_profiles(config: &GatewayConfig, permitted: &[ProfileModel], policy_reason: &str) -> Value {
+pub fn list_profiles(config: &GatewayConfig, permitted: &[ProfileModel], policy_reason: &str, standing: &Standing) -> Value {
     let strings = |items: &[String]| Value::Arr(items.iter().map(|item| Value::str(item)).collect());
     Value::Arr(
         config
@@ -358,12 +490,24 @@ pub fn list_profiles(config: &GatewayConfig, permitted: &[ProfileModel], policy_
             .values()
             .map(|profile| {
                 let resolution = resolve_profile(profile, permitted, policy_reason, None, false);
+                let mut each = verdicts(profile, permitted, policy_reason, None, None, standing);
+                // A rule of the profile as a whole that leaves it no model leaves none of the models allowed either.
+                if let (Some(error), false) = (&resolution.error, resolution.per_model) {
+                    for verdict in each.iter_mut().filter(|verdict| verdict.allowed) {
+                        *verdict = Verdict { model: verdict.model.clone(), allowed: false, kind: "profile", reason: error.clone() };
+                    }
+                }
+                let stale: Vec<Value> = each.iter().filter(|verdict| verdict.kind == "absent").map(|verdict| Value::str(&verdict.model)).collect();
                 let mut members = vec![
                     ("description", Value::str(&profile.description)),
                     ("models", Value::Arr(resolution.models.iter().map(ProfileModel::to_json).collect())),
+                    ("model_status", Value::Arr(each.iter().map(Verdict::to_json).collect())),
                     ("name", Value::str(&profile.name)),
                     ("tools", tools_json(&profile.tools)),
                 ];
+                if !stale.is_empty() {
+                    members.push(("stale", Value::Arr(stale)));
+                }
                 members.extend(profile.pin.as_deref().map(|pin| ("pin", Value::str(pin))));
                 members.extend(profile.ladder.as_deref().map(|ladder| ("ladder", strings(ladder))));
                 members.extend(profile.distinct_families.map(|count| ("distinct_families", Value::Num(count))));

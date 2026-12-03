@@ -319,6 +319,11 @@ fn snapshot(sandbox: &Sandbox, roots: &[&str]) -> BTreeMap<String, Option<String
         let Ok(kind) = std::fs::metadata(path) else {
             return;
         };
+        // The gateway's private copies of worktrees' git directories (binary indexes with the host's timestamps)
+        // are no part of what a scenario gives.
+        if path.file_name().is_some_and(|name| name == "git-seals") {
+            return;
+        }
         let relative = path.strip_prefix(sandbox).expect("under sandbox").to_string_lossy().into_owned();
         if kind.is_dir() {
             files.insert(format!("{relative}/"), None);

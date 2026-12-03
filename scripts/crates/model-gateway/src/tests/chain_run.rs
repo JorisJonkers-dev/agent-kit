@@ -482,29 +482,6 @@ fn the_swap_and_the_climb_never_move_a_plan_model_off_vibe_or_a_go_model_off_ope
     assert!(from_claude.iter().any(|candidate| candidate.client == "vibe") && from_claude.iter().any(|candidate| candidate.client == "claude"));
 }
 
-#[test]
-fn a_swap_or_a_climb_never_crosses_from_one_claude_account_to_the_other() {
-    use crate::escalation::candidate_pool;
-    use crate::policy::{decide_policy, resolve_scope, PolicySubject};
-    let machine = Machine::new(crate::SHIPPED_DEFAULTS);
-    let config = load_config(&machine.runtime).expect("the shipped defaults");
-    assert!(config.clients.contains_key("claude-personal"));
-    let scope = resolve_scope(&machine.runtime, None).expect("a scope");
-    let subjects: Vec<PolicySubject> = config.models.iter().map(|model| PolicySubject { client: model.client.clone(), model: model.model.clone(), family: model.family.clone() }).collect();
-    let decision = decide_policy(&config, &scope, &subjects);
-    let input = |client: &str, model: &str| {
-        crate::run::read_run_input(&parse(&format!(r#"{{"workflow":"w","client":"{client}","mode":"read-only","model":"{model}","prompt":"p"}}"#)).expect("JSON")).expect("an input")
-    };
-    let granted = Default::default();
-    let from_personal = candidate_pool(&config, &input("claude-personal", "claude-sonnet-5-5"), &decision.permissions, &granted);
-    assert!(from_personal.iter().any(|candidate| candidate.client == "claude-personal"));
-    assert!(!from_personal.iter().any(|candidate| candidate.client == "claude"), "the work account is never a fallback of the personal one");
-    for from in [input("claude", "claude-sonnet-5-5"), input("vibe", "deepseek-v4-1-flash-1017")] {
-        let pool = candidate_pool(&config, &from, &decision.permissions, &granted);
-        assert!(!pool.iter().any(|candidate| candidate.client == "claude-personal"), "the personal account is only reached when named");
-    }
-}
-
 /// A git that finds the private repository `acme/x`, whose allowlist entry lets every family read it.
 struct PrivateRepository;
 

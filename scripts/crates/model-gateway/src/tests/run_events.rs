@@ -530,25 +530,37 @@ fn a_stop_of_the_gateway_reaches_the_launch_and_refuses_the_next() {
 }
 
 #[test]
-fn a_later_launch_of_the_run_starts_with_no_half_line_of_the_last_and_a_fresh_stall_clock() {
+fn a_new_launch_starts_its_silence_afresh_and_does_not_join_the_lines_the_last_one_was_cut_off_in() {
     let sandbox = Sandbox::new();
     std::fs::create_dir(sandbox.path.join("r1")).expect("run dir");
     let files = SystemFiles { cwd: sandbox.text() };
-    let clock = FixedClock(1_795_000_000_000);
+    let clock = FixedClock(0);
     let events = RunEvents::start(&files, &clock, &format!("{}/r1", sandbox.text()), RunIdentity { client: "plain".into(), ..identity() }, &start());
     events.spawned(42);
-    events.output(Stream::Stderr, b"cut off mid");
-    events.next_launch();
-    events.output(Stream::Stderr, b"second launch\n");
-    events.next_launch();
+    events.output(Stream::Stderr, b"cut off in");
+    events.output(Stream::Stdout, b"{\"type\":\"te");
+    events.begin_launch();
+    events.output(Stream::Stderr, b"a new line\n");
     events.heartbeat();
     drop(events);
     let lines = lines(&sandbox, "r1");
     let texts: Vec<&str> = lines.iter().filter_map(|line| data(line, "text").as_str()).collect();
-    assert_eq!(texts, ["cut off mid", "second launch"]);
-    // No output yet from the launch now running: the silence is counted from its start, not from the last launch's output.
+    assert_eq!(texts, ["cut off in", "a new line"]);
     let beat = lines.iter().find(|line| member(line, "type").as_str() == Some("heartbeat")).expect("a heartbeat");
-    assert_eq!(data(beat, "last_output_age_s"), &Value::Null);
-    // The last launch's process is not this one's.
     assert_eq!(data(beat, "pid"), &Value::Null);
+}
+
+#[test]
+fn a_new_launch_counts_its_silence_from_its_start() {
+    let sandbox = Sandbox::new();
+    std::fs::create_dir(sandbox.path.join("r1")).expect("run dir");
+    let files = SystemFiles { cwd: sandbox.text() };
+    let clock = FixedClock(0);
+    let events = RunEvents::start(&files, &clock, &format!("{}/r1", sandbox.text()), identity(), &start());
+    events.begin_launch();
+    events.heartbeat();
+    drop(events);
+    let lines = lines(&sandbox, "r1");
+    let beat = lines.iter().find(|line| member(line, "type").as_str() == Some("heartbeat")).expect("a heartbeat");
+    assert_eq!(data(beat, "last_output_age_s"), &Value::Num(0.0));
 }

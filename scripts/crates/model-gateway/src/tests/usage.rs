@@ -83,6 +83,7 @@ fn record(at: &str, client: &str, cost_usd: f64, workflow: &str, reported: Optio
         allowance_usd: None,
         litellm_cost_usd: None,
         litellm_model_id: None,
+        detail: None,
     }
 }
 
@@ -104,7 +105,7 @@ fn failed_of(at: &str, client: &str, model: &str, reason: &str, unavailable_unti
 }
 
 fn reading(client: &str, installed: bool, status: Option<ClientStatusReading>) -> ClientReading {
-    ClientReading { client: client.to_string(), installed, reason: None, status }
+    ClientReading { client: client.to_string(), installed, status }
 }
 
 fn status(command: &str, signed_in: SignedIn, detail: &str) -> Option<ClientStatusReading> {
@@ -581,12 +582,14 @@ fn standing_refusals_keeps_an_answer_until_the_moment_it_named() {
                 client: "codex".to_string(),
                 model: "gpt-5.5".to_string(),
                 reason: "rate-limited at 2026-11-04T10:00:00.000Z: unavailable until 2026-11-04T13:00:00.000Z".to_string(),
+                provider_refused: false,
             },
             StandingRefusal {
                 at: "2026-11-04T10:30:00.000Z".to_string(),
                 client: "codex".to_string(),
                 model: "gpt-5.4".to_string(),
                 reason: "model-unavailable at 2026-11-04T10:30:00.000Z".to_string(),
+                provider_refused: false,
             },
         ]
     );

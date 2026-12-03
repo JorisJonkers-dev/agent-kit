@@ -64,7 +64,7 @@ pub enum Knowledge {
 /// The option a client takes its effort through. `None` for a client the gateway sets no effort on: Claude Code is the
 /// only one whose levels are known.
 pub(crate) fn flag_of(client: &str) -> Option<&'static str> {
-    (crate::run::harness_of(client) == "claude").then_some("--effort")
+    (client == "claude").then_some("--effort")
 }
 
 /// The arguments that pass an effort to a client: the client's own option and the level, as asked.
@@ -104,7 +104,7 @@ pub fn basis_text(basis: &str) -> &'static str {
 /// Claude Code's own levels for the three models the gateway declares. Every level is known; which can be set now is the
 /// saved check's call, from the image's own `--help`.
 fn declared(client: &str, model: &str) -> Option<Levels> {
-    let known = crate::run::harness_of(client) == "claude" && ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"].contains(&model);
+    let known = client == "claude" && ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"].contains(&model);
     known.then(|| Levels {
         accepted: ["low", "medium", "high", "xhigh", "max"].map(str::to_string).to_vec(),
         default: Some("medium".to_string()),
@@ -126,7 +126,7 @@ const AGY_REASON: &str = "Antigravity cannot run through the gateway: no sandbox
 /// What the gateway knows of the effort of `model` on `client`. Nothing here reads a file or starts a program.
 pub fn levels_of(client: &str, model: &str) -> Knowledge {
     let unknown = |reason: &str| Knowledge::Unknown { reason: reason.to_string() };
-    match crate::run::harness_of(client) {
+    match client {
         "codex" => Knowledge::Unsupported { reason: CODEX_REASON.to_string() },
         "hermes" => Knowledge::Unsupported { reason: HERMES_REASON.to_string() },
         "agy" => Knowledge::Unsupported { reason: AGY_REASON.to_string() },

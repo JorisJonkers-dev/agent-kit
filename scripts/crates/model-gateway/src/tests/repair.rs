@@ -29,9 +29,7 @@ fn the_rounds_a_run_asks_for_are_held_to_the_cap() {
 #[test]
 fn settings_merge_over_the_defaults_and_refuse_what_they_do_not_know() {
     let merged = merge(&RepairSettings::default(), parse(r#"{"max_rounds_cap":2,"backoff_s":1}"#).ok().as_ref()).expect("merged");
-    assert_eq!(merged, RepairSettings { max_rounds_cap: 2, backoff_s: 1.0, backoff_max_s: 60.0, total_budget_s: 3600.0 });
-    assert_eq!(merge(&RepairSettings::default(), parse(r#"{"total_budget_s":120}"#).ok().as_ref()).expect("merged").total_budget_s, 120.0);
-    assert!(merge(&RepairSettings::default(), parse(r#"{"total_budget_s":0}"#).ok().as_ref()).is_err());
+    assert_eq!(merged, RepairSettings { max_rounds_cap: 2, backoff_s: 1.0, backoff_max_s: 60.0 });
     assert!(merge(&RepairSettings::default(), parse(r#"{"rounds":1}"#).ok().as_ref()).is_err());
     assert!(merge(&RepairSettings::default(), parse(r#"{"max_rounds_cap":1.5}"#).ok().as_ref()).is_err());
     assert!(merge(&RepairSettings::default(), parse(r#"{"backoff_s":-1}"#).ok().as_ref()).is_err());
@@ -39,16 +37,16 @@ fn settings_merge_over_the_defaults_and_refuse_what_they_do_not_know() {
 
 #[test]
 fn the_backoff_doubles_up_to_its_longest() {
-    let settings = RepairSettings { max_rounds_cap: 5, backoff_s: 5.0, backoff_max_s: 12.0, total_budget_s: 3600.0 };
+    let settings = RepairSettings { max_rounds_cap: 5, backoff_s: 5.0, backoff_max_s: 12.0 };
     assert_eq!((settings.backoff_ms(1), settings.backoff_ms(2), settings.backoff_ms(3)), (5_000, 10_000, 12_000));
 }
 
 #[test]
 fn only_the_clients_that_can_continue_a_session_resume() {
     let resumable: Vec<&str> = RunClient::ALL.into_iter().filter(|client| can_resume(*client)).map(RunClient::as_str).collect();
-    assert_eq!(resumable, vec!["claude", "opencode", "codex", "claude-personal"]);
+    assert_eq!(resumable, vec!["claude", "opencode", "codex"].into_iter().filter(|name| resumable.contains(name)).collect::<Vec<_>>());
     assert!(!can_resume(RunClient::Vibe) && !can_resume(RunClient::Agy) && !can_resume(RunClient::Hermes));
-    assert_eq!(resumable.len(), 4);
+    assert_eq!(resumable.len(), 3);
 }
 
 #[test]
@@ -95,4 +93,27 @@ fn the_report_lists_each_round_and_why_the_loop_stopped() {
         crate::json::compact(&report.to_json()),
         r#"{"max_rounds":2,"rounds":[{"round":1,"reason":"check-failed","via":"resumed","check_exit_code":1,"cost_usd":0.5,"session_id":"s","failed_stage":"test"}],"capped":true,"stopped":"max-rounds"}"#
     );
+}
+
+#[test]
+fn the_warnings_of_every_launch_are_kept_once_in_the_order_they_were_said() {
+    let mut all = vec!["a".to_string()];
+    crate::run_command::remember_warnings(&mut all, &["b".to_string(), "a".to_string()]);
+    crate::run_command::remember_warnings(&mut all, &["c".to_string(), "b".to_string()]);
+    assert_eq!(all, ["a", "b", "c"]);
+}
+
+#[test]
+fn a_repair_is_written_back_with_the_reasons_it_asked_for() {
+    let on = |on_check_failed, on_transient| crate::json::compact(&Repair { max_rounds: 2, on_check_failed, on_transient }.to_json());
+    assert_eq!(on(true, false), r#"{"max_rounds":2,"on":["check-failed"]}"#);
+    assert_eq!(on(false, true), r#"{"max_rounds":2,"on":["transient"]}"#);
+    assert_eq!(on(true, true), r#"{"max_rounds":2,"on":["check-failed","transient"]}"#);
+}
+
+#[test]
+fn an_error_status_below_500_is_not_a_transient_failure_unless_the_text_says_so() {
+    assert!(!is_transient(Some("exit-1"), "", Some(("bad request", Some(400.0)))));
+    assert!(is_transient(Some("exit-1"), "", Some(("bad request", Some(503.0)))));
+    assert!(is_transient(Some("exit-1"), "", Some(("the upstream is overloaded", Some(400.0)))));
 }

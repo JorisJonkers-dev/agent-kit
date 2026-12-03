@@ -348,12 +348,7 @@ pub fn list_models(
     let mut skipped: Vec<SkippedModel> = Vec::new();
     for (id, client) in sorted_clients(config) {
         if !installed.contains(id) {
-            let reason = if id == crate::run::CLAUDE_PERSONAL {
-                format!("not available: {} is not on PATH, or the personal account has no login of its own (sign in with `claude-personal`; the work account's login is never used for it)", client.binary)
-            } else {
-                format!("not installed: {} is not on PATH", client.binary)
-            };
-            missing.push(MissingClient { client: id.clone(), reason });
+            missing.push(MissingClient { client: id.clone(), reason: format!("not installed: {} is not on PATH", client.binary) });
             continue;
         }
         if client.model_source == ModelSource::Declared {

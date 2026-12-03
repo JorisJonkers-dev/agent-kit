@@ -305,8 +305,7 @@ impl StepReport {
 }
 
 /// The problem the next step is told: the failing stage's errors, or why the attempt was cut short.
-fn problem_of(command: &RunCommand, task: &str, run: &crate::run_command::RunResult) -> String {
-    let Some(write) = &run.write else { return repair::dropped_run(run.reason.as_deref().unwrap_or("the run failed")) };
+fn problem_of(command: &RunCommand, task: &str, run: &crate::run_command::RunResult, write: &crate::write_run::WriteReport) -> String {
     match &write.check {
         Some(check) if check.exit_code != 0 => {
             let errors = command.failing_errors(check);
@@ -333,11 +332,9 @@ impl RunCommand<'_> {
         let (named_start, last) = window(&steps, request)?;
         // The run's input is read as a run of the first step; the steps decide the client and the model.
         let mut object = Object::new();
-        if let Some(given) = raw.as_object() {
-            for (key, value) in given.entries() {
-                if !matches!(key, "escalate" | "client" | "model") {
-                    object.set(key, value.clone());
-                }
+        for (key, value) in raw.as_object().map(Object::entries).unwrap_or_default() {
+            if !matches!(key, "escalate" | "client" | "model") {
+                object.set(key, value.clone());
             }
         }
         object.set("client", Value::str(&steps[0].client));
@@ -414,19 +411,14 @@ impl RunCommand<'_> {
             spent += run.cost_usd;
             tokens = RunTokens { cached: tokens.cached + run.tokens.cached, input: tokens.input + run.tokens.input, output: tokens.output + run.tokens.output };
             reports[at].status = if run.ok { Status::Passed } else { Status::Failed };
-            // A step whose client never started says why (a missing login, say), not only that the launch failed.
-            reports[at].reason = match (run.reason.as_deref(), run.stderr_tail.as_deref().map(str::trim).filter(|tail| !tail.is_empty())) {
-                (Some("launch-failed"), Some(tail)) => Some(format!("launch-failed: {tail}")),
-                _ => run.reason.clone(),
-            };
+            reports[at].reason = run.reason.clone();
             reports[at].run = Some(run.to_json());
             let (passed, stop) = (run.ok, ends_ladder(run.reason.as_deref()));
-            if let Some(report) = &run.write {
-                // The next step works in this worktree, told what is wrong with it.
-                self.stage(&report.worktree, write.base);
-                let diff = self.runtime.git.staged_diff(&report.worktree, write.base).unwrap_or_else(|message| format!("(the diff could not be read: {message})"));
-                shared = Some(SharedWork { dir: report.worktree.clone(), branch: report.branch.clone(), seed: Some((problem_of(self, &input.prompt, &run), diff)) });
-            }
+            // The next step works in this worktree, told what is wrong with it.
+            let report = run.write.as_ref().expect("a step of a ladder is a writing run, which reports its worktree");
+            self.stage(&report.worktree, write.base);
+            let diff = self.runtime.git.staged_diff(&report.worktree, write.base).unwrap_or_else(|message| format!("(the diff could not be read: {message})"));
+            shared = Some(SharedWork { dir: report.worktree.clone(), branch: report.branch.clone(), seed: Some((problem_of(self, &input.prompt, &run, report), diff)) });
             last_run = Some(run);
             if passed {
                 break;
@@ -440,16 +432,10 @@ impl RunCommand<'_> {
             report.reason = Some("an earlier step ended the ladder".to_string());
         }
         let ok = reports.iter().any(|report| report.status == Status::Passed);
-        let mut result = match &last_run {
-            Some(run) => match run.to_json() {
-                Value::Obj(object) => object,
-                _ => Object::new(),
-            },
-            None => Object::new(),
-        };
+        let mut result = last_run.as_ref().map_or_else(Object::new, crate::run_command::RunResult::to_object);
         result.set("status", Value::str(if ok { "ok" } else { "failed" }));
         result.set("cost_usd", Value::Num(spent));
-        result.set("tokens", json::object(vec![("cached", Value::Num(tokens.cached)), ("input", Value::Num(tokens.input)), ("output", Value::Num(tokens.output))]));
+        result.set("tokens", json::object(vec![("cached_input", Value::Num(tokens.cached)), ("input", Value::Num(tokens.input)), ("output", Value::Num(tokens.output))]));
         if ok {
             result.remove("reason");
         } else if let Some(stopped) = ended {

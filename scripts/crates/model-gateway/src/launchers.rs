@@ -182,6 +182,8 @@ pub struct LaunchExtras {
     pub agent: Option<String>,
     pub tools: Vec<String>,
     pub schema: Option<String>,
+    /// The one command a writing delegate may run besides its edit tools.
+    pub inner_check: Option<String>,
     pub env: BTreeMap<String, String>,
     /// The launch's own home, for a client that runs in one: its variables are set last.
     pub home: Option<RunHome>,
@@ -214,7 +216,7 @@ pub fn launcher(client: RunClient) -> &'static ClientLauncher {
     match client {
         RunClient::Vibe => &VIBE,
         RunClient::Agy => &AGY,
-        RunClient::Claude | RunClient::ClaudePersonal => &CLAUDE,
+        RunClient::Claude => &CLAUDE,
         RunClient::Opencode => &OPENCODE,
         RunClient::Hermes => &HERMES,
         RunClient::Codex => &CODEX,
@@ -318,7 +320,11 @@ fn vibe_command(binary: &str, input: &LaunchRequest, paths: &LaunchPaths, _promp
     if agent.is_none() {
         args.extend(strings(&["--model", &input.model]));
     }
-    let default_agent = if input.mode == Some(RunMode::Write) { WRITE_AGENT } else { READ_ONLY_AGENT };
+    let default_agent = match (input.mode == Some(RunMode::Write), extras.is_some_and(|extras| extras.inner_check.is_some())) {
+        (true, true) => crate::inner_check::VIBE_AGENT,
+        (true, false) => WRITE_AGENT,
+        (false, _) => READ_ONLY_AGENT,
+    };
     args.extend(strings(&["--agent", agent.unwrap_or(default_agent), "--trust", "--workdir", &paths.work_dir, "--output", "streaming"]));
     for tool in extras.map(|extras| extras.tools.as_slice()).unwrap_or_default() {
         args.extend(strings(&["--enabled-tools", tool]));
@@ -448,6 +454,12 @@ static AGY: ClientLauncher = ClientLauncher {
 /// own, so the outer timer is the limit.
 fn claude_command(binary: &str, input: &LaunchRequest, paths: &LaunchPaths, prompt: &str, extras: Option<&LaunchExtras>) -> ProcessCommand {
     let write = input.mode == Some(RunMode::Write);
+    // A writing run with an inner check may run that one command and no other: its pattern has no wildcard.
+    let allowed = match extras.and_then(|extras| extras.inner_check.as_deref()) {
+        Some(command) if write => format!("Read,Grep,Glob,Edit,Write,Bash({command})"),
+        _ if write => "Read,Grep,Glob,Edit,Write".to_string(),
+        _ => "Read,Grep,Glob".to_string(),
+    };
     let args = strings(&[
         "-p",
         "--model",
@@ -458,7 +470,7 @@ fn claude_command(binary: &str, input: &LaunchRequest, paths: &LaunchPaths, prom
         "--permission-mode",
         if write { "acceptEdits" } else { "plan" },
         "--allowedTools",
-        if write { "Read,Grep,Glob,Edit,Write" } else { "Read,Grep,Glob" },
+        &allowed,
         "--strict-mcp-config",
         "--disable-slash-commands",
     ]);

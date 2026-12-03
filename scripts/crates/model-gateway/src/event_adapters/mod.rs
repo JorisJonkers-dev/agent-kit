@@ -64,7 +64,7 @@ pub trait Adapter: Send {
 
 /// The adapter for a client of the gateway, `None` for one whose output is not read into events.
 pub fn for_client(client: &str) -> Option<Box<dyn Adapter>> {
-    Some(match crate::run::harness_of(client) {
+    Some(match client {
         "claude" => Box::new(Lines(claude::Claude::default())),
         "codex" => Box::new(Lines(codex::Codex)),
         "opencode" => Box::new(Lines(opencode::OpenCode)),

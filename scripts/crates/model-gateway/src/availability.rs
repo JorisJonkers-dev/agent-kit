@@ -14,10 +14,9 @@ use crate::usage::{self, Availability, ClientReading};
 pub fn read_clients<'a>(runtime: &Runtime, clients: impl Iterator<Item = (&'a String, &'a ClientConfig)>) -> Vec<ClientReading> {
     clients
         .map(|(id, client)| {
-            let why_not = crate::claude_accounts::unavailable_reason(runtime.process.as_ref(), runtime.files.as_ref(), &runtime.env, runtime.clock.now_ms(), id, &client.binary);
-            let installed = why_not.is_none();
+            let installed = runtime.process.resolve(&client.binary).is_some();
             let status = if installed { status::read_status(runtime, id, status::STATUS_TIMEOUT_MS) } else { None };
-            ClientReading { client: id.clone(), installed, reason: why_not.filter(|reason| reason == crate::claude_accounts::EXPIRED_REASON), status }
+            ClientReading { client: id.clone(), installed, status }
         })
         .collect()
 }

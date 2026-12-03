@@ -25,7 +25,7 @@ pub fn zen_hosts(client: RunClient, args: &[String]) -> Option<Vec<String>> {
 /// The hosts of a client that has no route file, as `host:port` rules; `None` for a client whose route names its own.
 pub fn fixed_hosts(client: RunClient) -> Option<Vec<String>> {
     let hosts: &[&str] = match client {
-        RunClient::Claude | RunClient::ClaudePersonal => &CLAUDE_HOSTS,
+        RunClient::Claude => &CLAUDE_HOSTS,
         RunClient::Codex => &CODEX_HOSTS,
         _ => return None,
     };

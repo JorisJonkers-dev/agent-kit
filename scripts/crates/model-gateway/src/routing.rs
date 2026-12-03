@@ -37,7 +37,7 @@ pub struct Routing {
 impl Routing {
     /// The routing of a run the gateway did not stand in front of: nothing seen, and why.
     pub fn unseen(client: &str) -> Routing {
-        Routing { capture: if NOT_LITELLM.contains(&crate::run::harness_of(client)) { Capture::NotLitellm } else { Capture::Hidden } }
+        Routing { capture: if NOT_LITELLM.contains(&client) { Capture::NotLitellm } else { Capture::Hidden } }
     }
 
     /// What the run's result and its `routing` event say: how the gateway knew the route, and whether the gateway

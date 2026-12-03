@@ -84,18 +84,6 @@ keychain has no item (Linux), the gateway takes its own `CLAUDE_CODE_OAUTH_TOKEN
 `~/.claude/.credentials.json`), read outside the sandbox; a login whose `expiresAt` has passed is refused
 (`credential-expired`). A Claude launch signs in with the subscription login only: `ANTHROPIC_API_KEY` and
 `ANTHROPIC_AUTH_TOKEN` are dropped from its variables.
-**`claude-personal`** is the same harness and image as `claude`, billed to the personal account, and
-the two never mix. Its login is the personal profile's own: the keychain item Claude Code names after
-`~/.claude-personal` (`Claude Code-credentials-<first 8 hex digits of the SHA-256 of that path>`), else
-`~/.claude-personal/.credentials.json`; never the work item, `CLAUDE_CODE_OAUTH_TOKEN` or `~/.claude`. With no login
-of its own the launch is refused (`credential-missing`) and `models` lists the client as missing, since the
-client would otherwise ask the keychain itself and find the work account's. A login that has expired makes
-the client unavailable too (`models` and `usage` say so). A `CLAUDE_CONFIG_DIR` that names the
-personal directory, however it is spelled (`..`, `.`, a relative path, a symlink, a trailing slash), is never
-read for `claude` either, and one that cannot be resolved is refused (`credential-missing`) and not read. No retry, climb or swap moves a run from one account to the
-other (a run on `claude-personal` is only ever swapped among its own models, and nothing but a run that names it
-reaches it); an expired personal login is refused by name. Each is a client of its own in the ledger, the caps and
-the policy; `claude-personal` is for the personal estate, and the work profile's boundary is the `claude` client.
 Codex signs in with the copy of `auth.json` in its run home (the home is mounted written, the owner's
 file never is), reaches `chatgpt.com`, `api.openai.com` and `auth.openai.com` on 443, runs with its own sandbox off
 (`-s danger-full-access`, the microVM is the sandbox), and the tokens it refreshed go back to the owner's file
@@ -157,12 +145,26 @@ run adds a `reason`: `timeout`, `parse-error`, `exit-<n>`, `rate-limited`,
 `denied-action` (Antigravity was denied an action), `client-error` (the
 client's own output reports an error), `failed` (Hermes' own usage report
 counts the run as failed) or, for a writing run, `check-failed`,
-`check-output-failed` or `stage-failed`. `rate-limited` and `auth` are what the
+`check-output-failed`, `stage-failed` or `worktree-git-tampered` (the
+delegate rewrote its worktree's `.git` pointer, git directory or branch; see
+`writing-runs.md`). `rate-limited` and `auth` are what the
 client's own error channel — its stderr, the error its structured output
 carries, or its exit code — said, never the delegate's answer, and they are
 what `usage` reads afterwards to report the client unavailable. The raw output
 is kept either way. A client at or above `plan_warning_ratio` of a plan window
 adds `warnings` to the result, the same lines `usage` prints for it.
+
+What a writing run's sandbox can reach of git: the worktree itself, which holds
+the `.git` pointer file, is writable, so a delegate can rewrite the pointer.
+The worktree's git directory (`<common>/worktrees/<name>`) is mounted read-only,
+except for a Codex writing run, which may write it, the repository's `objects`
+and the refs and reflogs of the `gateway` branches (never the owner's refs,
+`packed-refs`, `info`, `config` or `hooks`). None of it is trusted: the gateway
+runs git against a copy of the git directory it keeps outside every grant
+(`<common>/model-gateway/git-seals/`), and checks the pointer, the git directory's
+`commondir`, `gitdir` and `config.worktree` and the object store's alternates
+before and after every git call (`worktree-git-tampered`; see
+`writing-runs.md`), instead of relying on the mounts alone.
 
 A run with a `repo` keeps its directory in that repository's git common
 directory, `<git common dir>/model-gateway/runs/<run_id>/`, so a worktree's

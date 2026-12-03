@@ -58,6 +58,21 @@ fn is_delegation_id(id: &str) -> bool {
     (1..=DELEGATION_ID_MAX_CHARS).contains(&count) && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
+/// The plan's size cap, checked before anything costly is done for any delegation of it.
+pub fn refuse_oversized(count: usize, max_delegations: f64) -> Result<(), GatewayError> {
+    if count as f64 > max_delegations {
+        return Err(plan_refused(vec![PlanProblem {
+            code: "too-many-delegations".to_string(),
+            id: "(plan)".to_string(),
+            message: format!(
+                "the plan holds {count} delegations and this machine allows at most {} (settings.max_batch_delegations)",
+                json::number_text(max_delegations)
+            ),
+        }]));
+    }
+    Ok(())
+}
+
 /// Reads a plan, or says what is wrong with its shape: the workflow, the ids and each delegation's own fields.
 pub fn read_batch_input(raw: &Value, max_delegations: f64) -> Result<BatchInput, GatewayError> {
     let Some(object) = raw.as_object() else {
@@ -68,17 +83,7 @@ pub fn read_batch_input(raw: &Value, max_delegations: f64) -> Result<BatchInput,
         Some(Value::Arr(items)) if !items.is_empty() => items,
         _ => return Err(GatewayError::invalid_input("a batch must list its delegations: a non-empty list")),
     };
-    if items.len() as f64 > max_delegations {
-        return Err(plan_refused(vec![PlanProblem {
-            code: "too-many-delegations".to_string(),
-            id: "(plan)".to_string(),
-            message: format!(
-                "the plan holds {} delegations and this machine allows at most {} (settings.max_batch_delegations)",
-                items.len(),
-                json::number_text(max_delegations)
-            ),
-        }]));
-    }
+    refuse_oversized(items.len(), max_delegations)?;
     let mut delegations: Vec<BatchDelegation> = Vec::new();
     for (index, item) in items.iter().enumerate() {
         let delegation = read_delegation(item, index, &workflow)?;
@@ -108,15 +113,6 @@ fn read_delegation(raw: &Value, index: usize, workflow: &str) -> Result<BatchDel
             "delegation {id} names {forbidden}: the workflow is the batch's, and a delegation inside a batch cannot be a batch"
         )));
     }
-    // A ladder moves one delegation across clients and models, but a batch takes its reservations, its per-client
-    // slots and its ledger tag for the one client model a delegation names, before anything runs; a ladder run
-    // inside it would spend on models the batch never reserved or counted. So it is refused, not run.
-    if matches!(object.get("escalate"), Some(Value::Obj(_))) {
-        return Err(GatewayError::new(
-            "ladder-in-batch",
-            format!("delegation {id}: escalate as an object (the escalation ladder) is not allowed inside a batch: the batch reserves the price and a client slot of the one model each delegation names, and a ladder would spend on others; run the ladder with `run`, or give the delegation its own client and model and escalate true or false"),
-        ));
-    }
     let depends_on = read_depends_on(object.get("depends_on")).map_err(|error| named(&id, error))?;
     let mut input = Object::new();
     for (key, value) in object.entries() {
@@ -126,6 +122,11 @@ fn read_delegation(raw: &Value, index: usize, workflow: &str) -> Result<BatchDel
     }
     input.set("workflow", Value::str(workflow));
     let input = read_run_input(&Value::Obj(input)).map_err(|error| named(&id, error))?;
+    // The declaration vouches for the caller's own prompt. A delegation that waits for others is launched with their
+    // outputs added to it, which may come from a private repository, so the declaration cannot cover it.
+    if input.data_scope.is_some() && !depends_on.is_empty() {
+        return Err(named(&id, GatewayError::invalid_input("data_scope public cannot be declared by a delegation with depends_on: it is launched with the outputs of the delegations it waits for, which the caller did not vouch for")));
+    }
     Ok(BatchDelegation { id, depends_on, input })
 }
 

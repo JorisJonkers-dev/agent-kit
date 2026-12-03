@@ -19,7 +19,7 @@ use crate::error::GatewayError;
 use crate::escalation::{is_cannot_start, AttemptLink};
 use crate::escalation_run::AttemptError;
 use crate::json::{self, Object, Value};
-use crate::policy::resolve_scope;
+use crate::policy::resolve_declared_scope;
 use crate::retry_wait::Waiter;
 use crate::run::{read_run_input, RunInput};
 use crate::run_command::{ChainLink, RunCommand, RunOptions, RunResult};
@@ -155,7 +155,7 @@ impl ChainRunner<'_> {
         let input = read_run_input(&Value::Obj(object))?;
         self.command.refuse_nested()?;
         let address = input.model.clone();
-        let data = Data::of_scope(&resolve_scope(runtime, input.repo.as_deref())?);
+        let data = Data::of_scope(&resolve_declared_scope(runtime, input.repo.as_deref(), input.data_scope.as_deref())?);
         let config = load_config(runtime)?;
         let (capped, mut blocked) = (account_capped_steps(&config.chains), BTreeMap::new());
         let draws = crate::quota::draws(runtime, runtime.clock.now_ms());

@@ -519,22 +519,6 @@ fn the_check_is_made_once_per_client_and_digest_and_the_next_request_reads_what_
 }
 
 #[test]
-fn claude_personal_is_checked_as_claude_in_the_one_image_both_share() {
-    let sbx = FakeSbx::new();
-    let machine = machine(&sbx);
-    ensure_checked(&machine.runtime, "claude-personal", "claude-sonnet-5-5", "low").expect("passes");
-    // The probe ran the image's own `claude`, never a program named after the client id.
-    let calls = commands(&sbx);
-    assert!(calls.iter().any(|call| call.ends_with("claude --version")) && !calls.iter().any(|call| call.contains("claude-personal ")), "{calls:?}");
-    // One check and one image record serve both ids, whichever asks first.
-    ensure_checked(&machine.runtime, "claude", "claude-sonnet-5-5", "low").expect("claude reads the same check");
-    assert_eq!(sbx.calls_of("create").len(), 1);
-    assert!(read_check(machine.runtime.files.as_ref(), &machine.runtime.env, "claude-personal", DIGEST).is_some_and(|check| check.client == "claude"));
-    let records = std::fs::read_to_string(crate::sbx_images::records_path(&machine.runtime.env).expect("path")).expect("the image records");
-    assert!(records.contains("\"claude\"") && !records.contains("claude-personal"), "{records}");
-}
-
-#[test]
 fn a_digest_that_moved_since_the_last_check_is_checked_before_the_effort_goes_to_it() {
     let sbx = FakeSbx::new();
     let machine = machine(&sbx);

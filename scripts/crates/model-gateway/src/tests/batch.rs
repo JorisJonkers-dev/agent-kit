@@ -190,13 +190,3 @@ fn a_refused_plan_carries_every_problem_and_says_nothing_was_launched() {
         r#"{"code":"cycle","id":"a","message":"is in a cycle"}"#
     );
 }
-
-#[test]
-fn a_delegation_whose_escalate_is_a_ladder_is_refused_with_its_own_code_and_a_flag_is_not() {
-    let plan = |escalate: &str| format!(r#"{{"delegations":[{}],"workflow":"plan"}}"#, task("a").replace(r#""id":"a""#, &format!(r#""escalate":{escalate},"id":"a""#)));
-    let refused = read_batch_input(&parse(&plan(r#"{"ladder":["vibe:zai-glm-5-3-flash"]}"#)).expect("JSON"), 50.0).expect_err("a ladder");
-    assert_eq!(refused.code, "ladder-in-batch");
-    assert!(refused.message.starts_with("delegation a:") && refused.message.contains("reserves"), "{}", refused.message);
-    assert!(read_batch_input(&parse(&plan("true")).expect("JSON"), 50.0).is_ok());
-    assert!(read_batch_input(&parse(&plan("false")).expect("JSON"), 50.0).is_ok());
-}

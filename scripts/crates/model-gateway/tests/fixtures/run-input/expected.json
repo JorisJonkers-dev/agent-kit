@@ -102,8 +102,8 @@
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"not-supported-yet\",\"message\":\"only vibe, agy, claude, opencode, hermes, codex, claude-personal can run a delegation, not missing\"}\n",
-      "stderr": "model-gateway run: only vibe, agy, claude, opencode, hermes, codex, claude-personal can run a delegation, not missing\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"not-supported-yet\",\"message\":\"only vibe, agy, claude, opencode, hermes, codex can run a delegation, not missing\"}\n",
+      "stderr": "model-gateway run: only vibe, agy, claude, opencode, hermes, codex can run a delegation, not missing\n",
       "files": {
         "home/": null,
         "work/": null,
@@ -112,8 +112,8 @@
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"not-supported-yet\",\"message\":\"only vibe, agy, claude, opencode, hermes, codex, claude-personal can run a delegation, not \\\"nobody\\\"\"}\n",
-      "stderr": "model-gateway run: only vibe, agy, claude, opencode, hermes, codex, claude-personal can run a delegation, not \"nobody\"\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"not-supported-yet\",\"message\":\"only vibe, agy, claude, opencode, hermes, codex can run a delegation, not \\\"nobody\\\"\"}\n",
+      "stderr": "model-gateway run: only vibe, agy, claude, opencode, hermes, codex can run a delegation, not \"nobody\"\n",
       "files": {
         "home/": null,
         "work/": null,
@@ -122,8 +122,8 @@
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"not-supported-yet\",\"message\":\"only vibe, agy, claude, opencode, hermes, codex, claude-personal can run a delegation, not 5\"}\n",
-      "stderr": "model-gateway run: only vibe, agy, claude, opencode, hermes, codex, claude-personal can run a delegation, not 5\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"not-supported-yet\",\"message\":\"only vibe, agy, claude, opencode, hermes, codex can run a delegation, not 5\"}\n",
+      "stderr": "model-gateway run: only vibe, agy, claude, opencode, hermes, codex can run a delegation, not 5\n",
       "files": {
         "home/": null,
         "work/": null,
@@ -132,8 +132,8 @@
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"not-supported-yet\",\"message\":\"only vibe, agy, claude, opencode, hermes, codex, claude-personal can run a delegation, not \\\"VIBE\\\"\"}\n",
-      "stderr": "model-gateway run: only vibe, agy, claude, opencode, hermes, codex, claude-personal can run a delegation, not \"VIBE\"\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"not-supported-yet\",\"message\":\"only vibe, agy, claude, opencode, hermes, codex can run a delegation, not \\\"VIBE\\\"\"}\n",
+      "stderr": "model-gateway run: only vibe, agy, claude, opencode, hermes, codex can run a delegation, not \"VIBE\"\n",
       "files": {
         "home/": null,
         "work/": null,
@@ -142,8 +142,8 @@
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"not-supported-yet\",\"message\":\"only vibe, agy, claude, opencode, hermes, codex, claude-personal can run a delegation, not \\\"nope-\\\"\"}\n",
-      "stderr": "model-gateway run: only vibe, agy, claude, opencode, hermes, codex, claude-personal can run a delegation, not \"nope-\"\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"not-supported-yet\",\"message\":\"only vibe, agy, claude, opencode, hermes, codex can run a delegation, not \\\"nope-\\\"\"}\n",
+      "stderr": "model-gateway run: only vibe, agy, claude, opencode, hermes, codex can run a delegation, not \"nope-\"\n",
       "files": {
         "home/": null,
         "work/": null,
@@ -162,8 +162,8 @@
     },
     {
       "exit": 1,
-      "stdout": "{\"status\":\"error\",\"code\":\"not-supported-yet\",\"message\":\"only vibe, agy, claude, opencode, hermes, codex, claude-personal can run a delegation, not \\\"nope\\\"\"}\n",
-      "stderr": "model-gateway run: only vibe, agy, claude, opencode, hermes, codex, claude-personal can run a delegation, not \"nope\"\n",
+      "stdout": "{\"status\":\"error\",\"code\":\"not-supported-yet\",\"message\":\"only vibe, agy, claude, opencode, hermes, codex can run a delegation, not \\\"nope\\\"\"}\n",
+      "stderr": "model-gateway run: only vibe, agy, claude, opencode, hermes, codex can run a delegation, not \"nope\"\n",
       "files": {
         "home/": null,
         "work/": null,

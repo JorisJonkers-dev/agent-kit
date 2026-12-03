@@ -45,7 +45,7 @@ pub const IMAGES: [Image; 5] = [
 
 /// The image of a client the gateway knows, enabled or not.
 pub fn image_of(client: &str) -> Option<&'static Image> {
-    IMAGES.iter().find(|image| image.client == crate::run::harness_of(client))
+    IMAGES.iter().find(|image| image.client == client)
 }
 
 /// The tag a client runs, with the digest it is pinned by and the moment the registry was asked.
@@ -190,16 +190,14 @@ pub fn ensure(process: &dyn Process, files: &dyn Files, clock: &dyn Clock, env: 
         warnings.push(format!("{RECORDS_FILE} cannot be read ({reason}); the images are refreshed"));
         BTreeMap::new()
     });
-    // One record per image: `claude-personal` runs the image `claude` does, so they share its record and its refresh.
-    let key = crate::run::harness_of(client);
-    let existing = records.get(key).cloned();
+    let existing = records.get(client).cloned();
     if let Some(record) = existing.as_ref().filter(|record| fresh(record, clock.now_ms())) {
         return Ok((record.reference(image), warnings));
     }
     match refresh_one(process, clock, image) {
         Ok(record) => {
             let reference = record.reference(image);
-            records.insert(key.to_string(), record);
+            records.insert(client.to_string(), record);
             if let Err(reason) = write_records(files, &path, &records) {
                 warnings.push(format!("{RECORDS_FILE} was not written ({reason})"));
             }
