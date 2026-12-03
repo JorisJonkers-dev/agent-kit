@@ -17,7 +17,7 @@ use crate::network::NetworkScope;
 use crate::sandbox::{dry_run, SandboxBackend};
 use crate::sbx_images;
 use crate::sbx_launch;
-use crate::run_home::{sync_login, prepare_codex, prepare_hermes, prepare_opencode_attached, prepare_tmp, prepare_vibe, run_home_dir, RunHome};
+use crate::run_home::{sync_login, prepare_codex, prepare_hermes, prepare_opencode_attached, prepare_tmp, prepare_vibe, run_home_dir_of, RunHome};
 use std::collections::HashMap;
 
 /// The longest a keychain read may take: it may be locked, and an unattended run must not wait on a dialog.
@@ -476,7 +476,7 @@ impl ClientRun<'_> {
     /// it. A launch whose provider the owner's home does not declare, or whose login is not there, is refused rather
     /// than started in the owner's own home.
     fn home_of(&self, request: &ClientRunRequest) -> Result<Option<RunHome>, GatewayError> {
-        let dir = run_home_dir(&request.paths);
+        let dir = run_home_dir_of(&request.paths, request.extras.launch);
         // A run's directory is its own (run ids are unique), so a home that is already there is not this launch's: it is never reused.
         if self.files.exists(&dir).unwrap_or(false) {
             return Err(GatewayError::new("unconfined", format!("the launch's home {dir} already exists; a run home is made for one launch and never reused")));

@@ -312,9 +312,10 @@ impl RunCommand<'_> {
         let work_dir = files.temp_dir(&crate::run_command::temp_root(&self.runtime.env), "model-gateway-advice-").map_err(GatewayError::from_fs)?;
         let client = RunClient::parse(&advisor.client).expect("an advisor names a client the gateway launches");
         let paths = LaunchPaths {
-            export_dir: join(&[call.run_dir, "advisor"]),
+            // Its own export directory and home, beside the run's rather than in them: the run's launches own those.
+            export_dir: join(&[call.run_dir, &format!("advisor-round-{}", call.round)]),
             prompt_path,
-            run_dir: Some(call.run_dir.to_string()),
+            run_dir: None,
             work_dir: work_dir.clone(),
             git_view: crate::launchers::git_view(self.runtime.git.as_ref(), files, &work_dir, &[]),
             git_writable: None,

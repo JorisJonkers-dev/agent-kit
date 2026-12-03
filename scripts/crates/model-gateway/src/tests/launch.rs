@@ -596,6 +596,7 @@ fn checks_every_extra_name_against_the_client() {
         tools: Some(Vec::new()),
         resume: None,
         keep_home: None,
+        launch: 0,
         inner_check: None,
         no_tools: false,
     };

@@ -46,7 +46,7 @@ use crate::workflows;
 use crate::adapters::process::signal_name;
 use crate::ports::{Ending, LaunchWatch};
 use crate::run_events::{finished_data, recover_lost, RunEvents, RunIdentity, RunStart};
-use crate::run_failure::{failure_of, tail, Failure, FailureKind, TAIL_BYTES};
+use crate::run_failure::{failure_of, tail, Failure, FailureKind, GATEWAY_ERROR, TAIL_BYTES};
 use crate::write_run::{writing, Brief, FinishedWrite, WatchedWorktree, WriteReport};
 use std::collections::BTreeMap;
 
@@ -1035,7 +1035,7 @@ impl RunCommand<'_> {
             Some(said) => failure.map(|failure| Failure { kind: FailureKind::ProviderRefused, reason: said.clone(), ..failure }),
             None => failure,
         };
-        let never_started = delegate_reason.as_deref() == Some("launch-failed");
+        let never_started = matches!(delegate_reason.as_deref(), Some("launch-failed" | GATEWAY_ERROR));
         let summary = answer.as_deref().map_or_else(String::new, |answer| summary_of(answer, run.config.settings.summary_max_chars));
         Ok(RunResult {
             ok: reason.is_none(),
@@ -1072,7 +1072,7 @@ impl RunCommand<'_> {
 
     /// One launch of the client with `prompt`: the prompt on disk, the launch and what came of it. It resumes
     /// `resume`, the session of an earlier launch, when one is given.
-    fn launch_round(&self, run: &Delegated, input: &RunInput, task: &GatedTask, prompt_path: &str, prompt: &str, (resume, keep_home): (Option<&str>, Option<&str>)) -> Result<GatedRound, GatewayError> {
+    fn launch_round(&self, run: &Delegated, input: &RunInput, task: &GatedTask, prompt_path: &str, prompt: &str, (resume, keep_home, launch_no): (Option<&str>, Option<&str>, u32)) -> Result<GatedRound, GatewayError> {
         let files = self.runtime.files.as_ref();
         let mut paths = task.paths.clone();
         paths.prompt_path = prompt_path.to_string();
@@ -1080,7 +1080,7 @@ impl RunCommand<'_> {
         run.events.begin_launch();
         // A client the gateway drives over ACP is told what to ask it.
         run.events.drive(prompt, &paths.work_dir);
-        let (launched, output, failure, warnings, routing) = run.events.beating(|| self.launch(run.binary, input, &paths, prompt, task.network.clone(), run.events, (resume, keep_home)));
+        let (launched, output, failure, warnings, routing) = run.events.beating(|| self.launch(run.binary, input, &paths, prompt, task.network.clone(), run.events, (resume, keep_home, launch_no)));
         let exit = LaunchExit { exit_code: launched.0.exit_code, timed_out: launched.0.timed_out, stderr: crate::event_adapters::error_channel(&input.client, &launched.0.stderr) };
         let report = ClientReport { failure: output.failure.clone(), error: output.error.clone() };
         // A run the owner or the stall policy cancelled ends as cancelled, whatever the signal that stopped it looked like.
@@ -1122,6 +1122,7 @@ impl RunCommand<'_> {
         let (mut cost_usd, mut tokens, mut answer) = (0.0, NO_TOKENS, None::<String>);
         let mut transient_repairs = 0u32;
         let mut round = 0usize;
+        let mut launches = 0u32;
         // What went wrong in a round that resumed the session: the new-session prompt that takes its place if the
         // client refuses the session is made then, from the worktree as it is then.
         let mut pending_problem: Option<String> = None;
@@ -1149,7 +1150,11 @@ impl RunCommand<'_> {
             let round_input = &held;
             let mut refused = None;
             let (mut refused_cost, mut stop_after_refusal) = (0.0, None::<&'static str>);
-            let mut played = self.launch_round(run, round_input, task, &prompt_path, &prompt, (resume.as_deref(), kept.as_deref()))?;
+            // Every launch has a home of its own, numbered from 0 in the order the launches are made.
+            if round > 0 {
+                launches += 1;
+            }
+            let mut played = self.launch_round(run, round_input, task, &prompt_path, &prompt, (resume.as_deref(), kept.as_deref(), launches))?;
             if via == crate::repair::Via::Resumed && played.output.answer.is_none() && played.delegate_reason.is_some() && crate::repair::session_missing(&played.launched.0.stderr) {
                 // The client does not have the session: the round goes on as a new session on the same worktree.
                 refused = Some(crate::run_failure::tail(played.launched.0.stderr.trim(), 300));
@@ -1172,7 +1177,8 @@ impl RunCommand<'_> {
                     prompt = wrap(&crate::advisor::with_advice(&fresh, pending_advice.take().as_deref()), brief_text);
                     prompt_path = join(&[run.run_dir, &format!("prompt-repair-{round}-new-session.md")]);
                     let held = hold(round, cost_usd);
-                    played = self.launch_round(run, &held, task, &prompt_path, &prompt, (None, kept.as_deref()))?;
+                    launches += 1;
+                    played = self.launch_round(run, &held, task, &prompt_path, &prompt, (None, kept.as_deref(), launches))?;
                 }
             }
             remember_warnings(&mut warnings, &played.warnings);
@@ -1399,7 +1405,7 @@ impl RunCommand<'_> {
     /// gateway.
     /// It reports to `watch` as the client runs, and says how the client's process ended beside its result.
     #[allow(clippy::type_complexity, clippy::too_many_arguments)]
-    pub(crate) fn launch(&self, binary: &str, input: &RunInput, paths: &LaunchPaths, prompt: &str, network: NetworkScope, watch: &dyn LaunchWatch, (resume, keep_home): (Option<&str>, Option<&str>)) -> ((ProcessResult, Ending), ClientOutput, Option<String>, Vec<String>, Routing) {
+    pub(crate) fn launch(&self, binary: &str, input: &RunInput, paths: &LaunchPaths, prompt: &str, network: NetworkScope, watch: &dyn LaunchWatch, (resume, keep_home, launch_no): (Option<&str>, Option<&str>, u32)) -> ((ProcessResult, Ending), ClientOutput, Option<String>, Vec<String>, Routing) {
         let client = RunClient::parse(&input.client);
         let go = |env: &std::collections::HashMap<String, String>| {
             client.ok_or_else(|| ClientRunError::Spawn(format!("{} is not a client a run can launch", input.client))).and_then(|client| {
@@ -1423,6 +1429,7 @@ impl RunCommand<'_> {
                         network: Some(network.clone()),
                         resume: resume.map(str::to_string),
                         keep_home: keep_home.map(str::to_string),
+                        launch: launch_no,
                         inner_check: input.inner_check.as_ref().zip(paths.run_dir.as_deref()).map(|(_, run_dir)| crate::inner_check::command_of(run_dir)),
                         ..RunExtras::default()
                     },
@@ -1434,9 +1441,13 @@ impl RunCommand<'_> {
         match launched {
             Ok(outcome) => ((outcome.result, outcome.ending), outcome.output, None, outcome.warnings, routing),
             Err(error) => {
+                // A refusal by the gateway itself (its own home, its sandbox, its grants) in a later launch of a run is
+                // not the client's failure to start: the model is not blamed for it (`gateway-error`).
+                let own = launch_no > 0 && matches!(error, ClientRunError::Gateway(_));
                 let (ClientRunError::Gateway(GatewayError { message, .. }) | ClientRunError::Spawn(message)) = error;
                 let output = ClientOutput { answer: None, tokens: NO_TOKENS, charged: None, failure: None, error: None, session_id: None };
-                ((ProcessResult { stdout: String::new(), stderr: message, exit_code: 1, timed_out: false }, Ending::default()), output, Some("launch-failed".to_string()), Vec::new(), routing)
+                let reason = if own { GATEWAY_ERROR } else { "launch-failed" };
+                ((ProcessResult { stdout: String::new(), stderr: message, exit_code: 1, timed_out: false }, Ending::default()), output, Some(reason.to_string()), Vec::new(), routing)
             }
         }
     }
