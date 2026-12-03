@@ -329,7 +329,10 @@ fn vibe_command(binary: &str, input: &LaunchRequest, paths: &LaunchPaths, _promp
         (true, false) => WRITE_AGENT,
         (false, _) => READ_ONLY_AGENT,
     };
-    args.extend(strings(&["--agent", agent.unwrap_or(default_agent), "--trust", "--workdir", &paths.work_dir, "--output", "streaming"]));
+    // Vibe 3.1 ignores the tool permissions an agent file sets: the approval policy alone decides what runs
+    // without asking, and a headless ask is a refusal. The agent's enabled tools still bound what the delegate
+    // can call, and the run is confined, so every call it may make is approved.
+    args.extend(strings(&["--agent", agent.unwrap_or(default_agent), "--approval-policy", "auto-approve", "--trust", "--workdir", &paths.work_dir, "--output", "streaming"]));
     for tool in extras.map(|extras| extras.tools.as_slice()).unwrap_or_default() {
         args.extend(strings(&["--enabled-tools", tool]));
     }
