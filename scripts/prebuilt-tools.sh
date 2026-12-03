@@ -168,6 +168,10 @@ registry/litellm-tiers.json
 registry/generated/litellm/routes.json
 skills/workstation/critique/routing.json
 skills/workstation/model-gateway/defaults.json
+skills/workstation/model-gateway/guide-go.md
+skills/workstation/model-gateway/guide-python.md
+skills/workstation/model-gateway/guide-rust.md
+skills/workstation/model-gateway/guide-typescript.md
 docs/model-gateway/harness-matrix.json
 rust-toolchain
 rust-toolchain.toml

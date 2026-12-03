@@ -440,7 +440,7 @@ EOF
   echo 'x' >> "$repo/scripts/release-binaries.sh"; differs "release build script"; g checkout -q -- scripts/release-binaries.sh
   echo 'x' >> "$repo/.github/workflows/release.yml"; differs "release workflow"; g checkout -q -- .github/workflows
   echo 'x' >> "$repo/scripts/release-tools.list"; differs "tool list"; g checkout -q -- scripts/release-tools.list
-  for f in registry/litellm-tiers.json registry/generated/litellm/routes.json skills/workstation/critique/routing.json skills/workstation/model-gateway/defaults.json docs/model-gateway/harness-matrix.json; do
+  for f in registry/litellm-tiers.json registry/generated/litellm/routes.json skills/workstation/critique/routing.json skills/workstation/model-gateway/defaults.json skills/workstation/model-gateway/guide-go.md skills/workstation/model-gateway/guide-python.md skills/workstation/model-gateway/guide-rust.md skills/workstation/model-gateway/guide-typescript.md docs/model-gateway/harness-matrix.json; do
     echo x >> "$repo/$f"; differs "$f"; g checkout -q -- "$f"
   done
   g update-index --assume-unchanged scripts/Cargo.toml; echo x >> "$repo/scripts/Cargo.toml"; differs "assume-unchanged"; g update-index --no-assume-unchanged scripts/Cargo.toml; g checkout -q -- scripts/Cargo.toml

@@ -74,6 +74,7 @@ this list.
 | The event log, `ps`, `status`, `tail`, `logs`, `cancel` | [events-and-status.md](events-and-status.md) |
 | A delegation fails or cannot start; web tools in a Vibe run | [failures.md](failures.md) |
 | Writing runs and worktrees | [writing-runs.md](writing-runs.md) |
+| The language guides a writing run's brief carries | [guide-rust.md](guide-rust.md), [guide-typescript.md](guide-typescript.md), [guide-python.md](guide-python.md), [guide-go.md](guide-go.md) |
 | `batch` and the `workflow` commands | [batch.md](batch.md) |
 | Watching a batch as an orchestrator (the commands, in order) | [watching-a-batch.md](watching-a-batch.md) |
 | `grant`: spending an employer's money | [grants.md](grants.md) |
