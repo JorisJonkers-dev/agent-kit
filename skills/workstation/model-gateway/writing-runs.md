@@ -150,9 +150,10 @@ Each round is `{"round","reason","via","session_id","waited_s","check_exit_code"
 `reason` is `initial`, `check-failed` or `transient` (what made the round
 happen), `via` is `initial`, `resumed` or `new-session`, and `check_exit_code`
 is `null` for a round whose delegate failed so that no check ran. `stopped` is
-`max-rounds`, `price-limit`, `grant-expired` or `time-budget` when the gates
-still failed and no round was left or the run's price, grant or total time
-would be overrun. The run's
+`max-rounds`, `price-limit`, `grant-expired`, `time-budget` or `no-progress`
+when the gates still failed and no round was left, the run's price, grant or
+total time would be overrun, or the check failed the way it failed the round
+before (see the loop guard below). The run's
 `status` is `ok` only when the last round's check passed. Each round keeps its
 own files in the run directory: `prompt-repair-<n>.md` (and
 `prompt-repair-<n>-new-session.md` when the client refused the session and the
@@ -162,6 +163,61 @@ for the refused launch), and `check-output-r<n>.txt` (stage files
 `check-output-r<n>-<stage>.txt`), while `output.json`, `stderr.txt` and
 `check-output.txt` are the last round's. A later round is held to the price the
 first round left: a run whose rounds have spent `max_price_usd` stops.
+
+**Loop guard.** Cheap models often fail the same way round after round. When a
+round's check fails in the same stage with the same errors as the round before
+(each error line compared after the colour codes are dropped, the spaces
+collapsed and timings such as `0.31s` or `12ms` masked, as a set, so the order
+and repeats of lines do not matter), the loop stops with `stopped:
+"no-progress"` instead of spending another round; the run's `reason` stays
+`check-failed`. The guard is always on for a run with `repair`, whether or not
+it has an advisor; `max-rounds`, `price-limit`, `grant-expired` and
+`time-budget` are decided first. A dropped (transient) round forgets the
+previous failure.
+
+**Advisor.** A writing run may take `advisor`, off unless it is given:
+`{"client": "claude" | "claude-personal", "model": "...", "effort": "low",
+"max_output_tokens": 600}`. After a failed gate and before the next round, the
+gateway makes one small call to the advisor (one per round) and puts what it says
+at the top of that round's prompt, under `## Advice for this round`. The cheap
+worker does the work; the strong model only reads and points.
+
+- **The account is named.** `client` is `claude` or `claude-personal`, the
+  account the call is billed to; the gateway never picks one and never moves the
+  call from one to the other. An `advisor` with no such `client` is refused with
+  `advisor-needs-account`; any other client is `invalid-input` (only Claude Code
+  can be launched with no tools). `model` is required; `effort` defaults to
+  `low` and is held to the levels the model lists; `max_output_tokens` (default
+  600, 50 to 4000) is passed to the client and to the prompt.
+- **Judged before anything starts.** The advisor reads the repository's code, so
+  it is held to the data policy like any other call that carries it: a family
+  the repository's allowlist entry does not allow, a model the catalogue does not
+  know, a missing grant or an unchecked effort refuses the run (`policy-refused`,
+  `unknown-model`, `no-grant`, `effort-refused`) before a worktree is made. The
+  advisor is read-only: no tools (`--tools ""`), no worktree (an empty directory
+  of its own, removed after the call), no sandbox profile of the run's.
+- **A bounded packet, 12 KB at most:** the task, the failing stage's name and
+  command, its first errors (deduplicated, `file:line` kept), the diff stat of
+  the worktree, the hunks of the files the errors name (no other file), and the
+  advice it gave the round before. No repository dump and no history. The prompt
+  asks for a numbered list of specific edits ("in `src/x.rs` near `fn y`, ...").
+- **Saved and counted.** The advice is saved as `advice-round-<n>.md` in the
+  run directory (`n` is the round it is for; the packet's prompt is
+  `advice-prompt-round-<n>.md`) and listed in the result's `repair.advice`:
+  `[{"round","path","cost_usd","text"}]`. What the call costs counts in the run's
+  `cost_usd` and `tokens` and is held to `max_price_usd`: the call is made with
+  what the price leaves, and a run whose advice spent it stops with
+  `price-limit` instead of launching the round. An `advice` event is written to
+  the run's log.
+- **It can fail.** An advisor that cannot start, exits badly, times out or says
+  nothing gives no advice: the round gets the plain repair prompt, the result
+  carries a `warnings` entry saying why, and what the call cost still counts.
+  A transient (dropped-run) round is not advised: there are no errors to read.
+- **Ladders.** In an escalation ladder the advisor also reads a step that failed
+  its gates, when another step is still to run: its advice leads the next step's
+  prompt, is saved in the failed step's run directory and appears as `advice` on
+  that step in `ladder.steps`; its cost is the ladder's `cost_usd`. The
+  `advisor` input is the ladder run's own, outside `escalate`.
 
 **Total time.** The rounds of one attempt (every launch, backoff and check) have
 one budget in all, `settings.repair.total_budget_s` (3600 shipped; 1 to 86400),
@@ -268,7 +324,7 @@ ignored.
   and `tokens` of the whole ladder (`ok` only when a step passed every gate),
   and `ladder`: `{"steps":[...],"start","start_by","task_tier"}`. Each step is
   `{"step","client","model","account","tier","status","reason","run_id",
-  "cost_usd","tokens","check","staged_files","gates"}` where `status` is
+  "cost_usd","tokens","check","staged_files","gates","advice"}` where `status` is
   `passed`, `failed`, `refused` or `skipped`, `check` is the step's check and
   `gates` its repair rounds. A step keeps its run home only for its own repair
   rounds (see the run home above) and a later step starts a new session. A delegate can never reach

@@ -587,6 +587,7 @@ impl ClientRun<'_> {
             confinement: None,
             resume: extras.resume.clone(),
             lsp_plugin: None,
+            no_tools: extras.no_tools,
         })
     }
 

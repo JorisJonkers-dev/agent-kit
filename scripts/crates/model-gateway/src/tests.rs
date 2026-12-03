@@ -1,4 +1,5 @@
 mod scenarios;
+mod advisor;
 mod confined;
 mod units;
 mod adapters;

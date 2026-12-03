@@ -215,11 +215,11 @@ fn tokens_json(tokens: RunTokens) -> Value {
 }
 
 /// Where a client model stands for one delegation: the facts a run settles before it launches anything.
-struct Placed {
+pub(crate) struct Placed {
     repository: Option<String>,
-    client: ClientConfig,
+    pub(crate) client: ClientConfig,
     config: GatewayConfig,
-    entry: Option<ModelEntry>,
+    pub(crate) entry: Option<ModelEntry>,
     family: String,
     root: Option<String>,
 }
@@ -282,7 +282,7 @@ pub struct RunOptions<'a> {
 pub struct SharedWork {
     pub dir: String,
     pub branch: String,
-    pub seed: Option<(String, String)>,
+    pub seed: Option<(String, String, Option<String>)>,
 }
 
 /// What a run that is a step of a chain writes into its own log: the chain's events so far, then `step.start`, and
@@ -350,6 +350,8 @@ pub(crate) struct GatedTask<'a> {
 pub(crate) struct Seed {
     pub(crate) problem: String,
     pub(crate) diff: String,
+    /// What the advisor said of the failure, which leads the new model's prompt.
+    pub(crate) advice: Option<String>,
 }
 
 /// One launch of an attempt and what its output and its process said.
@@ -427,6 +429,8 @@ pub(crate) struct Delegated<'a> {
     pub(crate) ends_at_ms: Option<i64>,
     /// The run's event log, which the launch reports to as it goes.
     pub(crate) events: &'a RunEvents<'a>,
+    /// The seat of the run's advisor, when it asked for one.
+    pub(crate) advisor: Option<&'a crate::advisor::AdvisorSeat>,
     /// The ladder this run is a step of: the worktree it shares and what the step before it left.
     pub(crate) shared: Option<&'a SharedWork>,
     /// Whether the run is a step of a ladder (see `RunOptions::ladder`).
@@ -542,6 +546,8 @@ impl RunCommand<'_> {
         let given = rerouted.as_ref().map_or(asked, |(routed, _)| routed);
         let placed = self.place(given, options.family.as_deref(), options.chain.is_some())?;
         let Placed { repository, client, config, entry, family, root } = placed;
+        // The advisor is judged like any call that carries the repository's code, before anything is taken.
+        let advisor = self.place_advisor(given)?;
         let held = options.reservation.as_ref();
         let cost_class = run_cost_class(&client, given);
         // The other checkouts of the repository, watched from before anything is taken: the listing itself
@@ -671,6 +677,7 @@ impl RunCommand<'_> {
             events: &events,
             shared: options.shared.as_ref(),
             ladder: options.ladder,
+            advisor: advisor.as_ref(),
         });
         let warning = self.release(&workplace);
         // A run that ends in an error of the gateway's own (the machine could not confine the inner check once the
@@ -719,7 +726,7 @@ impl RunCommand<'_> {
 
     /// Checks the sandbox image an effort would go to, making the check when none is saved; a run that asks for no
     /// effort neither starts nor reads anything here.
-    fn require_image_checked(&self, input: &RunInput) -> Result<(), GatewayError> {
+    pub(crate) fn require_image_checked(&self, input: &RunInput) -> Result<(), GatewayError> {
         match input.effort.as_deref() {
             Some(effort) => crate::effort_image::ensure_checked(self.runtime, &input.client, &input.model, effort),
             None => Ok(()),
@@ -764,7 +771,7 @@ impl RunCommand<'_> {
 
     /// Where a client model stands for one delegation, or the refusal that says why it cannot run: the client
     /// and its provider, the model the catalogue places, the repository it works in and the data policy for it.
-    fn place(&self, input: &RunInput, family_hint: Option<&str>, chain_step: bool) -> Result<Placed, GatewayError> {
+    pub(crate) fn place(&self, input: &RunInput, family_hint: Option<&str>, chain_step: bool) -> Result<Placed, GatewayError> {
         let config = load_config(self.runtime)?;
         let Some(client) = config.clients.get(&input.client).cloned() else {
             return Err(GatewayError::new("unknown-model", format!("the gateway knows no client {}", input.client)));
@@ -881,7 +888,7 @@ impl RunCommand<'_> {
 
     /// What the run's estimate is held against: the grant that covers a metered-employer run, which it is
     /// refused without, or the metered-personal caps.
-    fn cap_source(&self, cost_class: CostClass, input: &RunInput) -> Result<CapSource, GatewayError> {
+    pub(crate) fn cap_source(&self, cost_class: CostClass, input: &RunInput) -> Result<CapSource, GatewayError> {
         if cost_class != CostClass::MeteredEmployer {
             return Ok(CapSource::MeteredPersonal);
         }
@@ -979,7 +986,7 @@ impl RunCommand<'_> {
             Some(_) => format!("{}\n\n{}", input.prompt, crate::inner_check::note(&crate::inner_check::command_of(run.run_dir))),
             None => input.prompt.clone(),
         };
-        let attempt = || self.gated_attempt(run, &GatedTask { task: &asked, paths: &paths, network: &network, worker: codex.worker.as_ref(), seed: run.shared.and_then(|shared| shared.seed.as_ref()).map(|(problem, diff)| Seed { problem: problem.clone(), diff: diff.clone() }) });
+        let attempt = || self.gated_attempt(run, &GatedTask { task: &asked, paths: &paths, network: &network, worker: codex.worker.as_ref(), seed: run.shared.and_then(|shared| shared.seed.as_ref()).map(|(problem, diff, advice)| Seed { problem: problem.clone(), diff: diff.clone(), advice: advice.clone() }) });
         // The bridge answers the delegate's requests across every round of the attempt.
         let (gated, inner_check) = match &bridge {
             Some(bridge) => {
@@ -1113,7 +1120,7 @@ impl RunCommand<'_> {
         let wrap = |text: &str, brief: Option<&str>| wrapped_prompt(text, settings.summary_max_chars, input.mode, task.worker, brief);
         let mut prompt = match &task.seed {
             None => wrap(task.task, brief_text),
-            Some(seed) => wrap(&crate::repair::new_session(task.task, &seed.diff, &seed.problem), brief_text),
+            Some(seed) => wrap(&crate::advisor::with_advice(&crate::repair::new_session(task.task, &seed.diff, &seed.problem), seed.advice.as_deref()), brief_text),
         };
         let mut prompt_path = task.paths.prompt_path.clone();
         // A run that can go on after a round (a repair) keeps its client's sessions between launches.
@@ -1128,6 +1135,12 @@ impl RunCommand<'_> {
         // What went wrong in a round that resumed the session: the new-session prompt that takes its place if the
         // client refuses the session is made then, from the worktree as it is then.
         let mut pending_problem: Option<String> = None;
+        // What the advisor said before the round that is resumed or started over, and what it said last.
+        let mut pending_advice: Option<String> = None;
+        let mut previous_advice: Option<String> = None;
+        let mut advice: Vec<crate::advisor::Advice> = Vec::new();
+        // How the check failed in the round before: a check that fails the same way again ends the loop.
+        let mut last_failure: Option<crate::advisor::Signature> = None;
         // The session id a client refused: it is never offered again, so a later round goes straight to a new session.
         let mut refused_session: Option<String> = None;
         // One budget in all for the rounds of this attempt (a ladder step has its own): no round or check outlives it.
@@ -1170,7 +1183,7 @@ impl RunCommand<'_> {
                     let problem = pending_problem.take().expect("a resumed round has the problem its new session is told");
                     let (fresh, warning) = self.new_session_prompt(run, write.as_ref().expect("a repair loop runs only for a writing run"), task.task, &problem);
                     warnings.extend(warning);
-                    prompt = wrap(&fresh, brief_text);
+                    prompt = wrap(&crate::advisor::with_advice(&fresh, pending_advice.take().as_deref()), brief_text);
                     prompt_path = join(&[run.run_dir, &format!("prompt-repair-{round}-new-session.md")]);
                     let held = hold(round, cost_usd);
                     launches += 1;
@@ -1218,7 +1231,7 @@ impl RunCommand<'_> {
                 && gate_reason.is_some()
                 && gate_reason == played.delegate_reason
                 && crate::repair::is_transient(played.delegate_reason.as_deref(), stderr, error);
-            let done = |played: GatedRound, finished: Option<FinishedWrite>, stopped| Gated {
+            let done = |played: GatedRound, finished: Option<FinishedWrite>, stopped, (cost_usd, tokens): (f64, RunTokens), warnings: &[String], advice: &[crate::advisor::Advice]| Gated {
                 last: played,
                 finished: finished.map(|mut finished| {
                     finished.report.brief = brief.as_ref().map(Brief::report);
@@ -1228,36 +1241,72 @@ impl RunCommand<'_> {
                 tokens,
                 cost_usd,
                 answer: answer.clone(),
-                warnings: warnings.clone(),
-                repair: repair.map(|_| crate::repair::RepairReport { max_rounds: limit, capped, rounds: records.clone(), stopped }),
+                warnings: warnings.to_vec(),
+                repair: repair.map(|_| crate::repair::RepairReport { max_rounds: limit, capped, rounds: records.clone(), stopped, advice: advice.to_vec() }),
                 lsp: lsp.as_ref().map(crate::lsp::LspPlan::report),
             };
             if let Some(stop) = stop_after_refusal {
-                return Ok(done(played, finished, Some(stop)));
+                return Ok(done(played, finished, Some(stop), (cost_usd, tokens), &warnings, &advice));
             }
             if !(check_failed || dropped) {
-                return Ok(done(played, finished, None));
+                return Ok(done(played, finished, None, (cost_usd, tokens), &warnings, &advice));
             }
             if round >= limit as usize {
-                return Ok(done(played, finished, Some("max-rounds")));
+                return Ok(done(played, finished, Some("max-rounds"), (cost_usd, tokens), &warnings, &advice));
             }
             if let Some(stop) = self.stop_before_launch(run, input, cost_usd, budget_end_ms) {
-                return Ok(done(played, finished, Some(stop)));
+                return Ok(done(played, finished, Some(stop), (cost_usd, tokens), &warnings, &advice));
             }
             // The wait before a dropped run's next round is part of the total budget: one that would leave no time for
             // that round ends the run instead of sleeping past the budget.
             if dropped && budget_end_ms.is_some_and(|end| end - self.runtime.clock.now_ms() - settings.repair.backoff_ms(transient_repairs + 1) as i64 <= 1000) {
-                return Ok(done(played, finished, Some("time-budget")));
+                return Ok(done(played, finished, Some("time-budget"), (cost_usd, tokens), &warnings, &advice));
             }
+            // The loop guard: a check that fails the way it failed the round before (the same stage, the same errors
+            // once normalised) will fail that way again, so no more rounds are spent on it.
+            let errors = check_failed.then(|| self.failing_errors(check.expect("a failed check has its report")));
+            let failure = errors.as_deref().map(|errors| crate::advisor::signature(check.and_then(|check| check.failed_stage.as_deref()), errors));
+            if failure.is_some() && failure == last_failure {
+                return Ok(done(played, finished, Some("no-progress"), (cost_usd, tokens), &warnings, &advice));
+            }
+            last_failure = failure;
             // The next round: what the model is told, resumed or in a new session.
             let write = write.as_ref().expect("a repair loop runs only for a writing run");
             let why = drop_note(&played, stderr);
+            let mut said = None::<String>;
             let (resume_text, problem) = if check_failed {
                 let check = check.expect("a failed check has its report");
-                let errors = self.failing_errors(check);
+                let errors = errors.as_deref().expect("a failed check has its errors");
                 let files_staged = finished.as_ref().and_then(|finished| finished.report.staged_files.clone()).unwrap_or_default();
                 let command = check.stages.as_ref().and_then(|stages| stages.iter().find(|stage| stage.exit_code != 0)).map_or(check.command.as_str(), |stage| stage.command.as_str());
-                let brief = crate::repair::Brief { task: task.task, stage: check.failed_stage.as_deref(), command, exit_code: check.exit_code, errors: &errors, files: &files_staged };
+                // The advisor reads what failed and says where the fix is, once per round, before the model is told.
+                if let (Some(seat), Some(advisor)) = (run.advisor, input.advisor.as_ref()) {
+                    self.stage(run.work_dir, write.base);
+                    let diff = self.runtime.git.staged_diff(run.work_dir, write.base).unwrap_or_else(|message| format!("(the diff could not be read: {message})"));
+                    let packet = crate::advisor::Packet { task: task.task, stage: check.failed_stage.as_deref(), command, exit_code: check.exit_code, errors, diff: &diff, previous: previous_advice.as_deref() };
+                    let call = crate::advisor::Call {
+                        run_dir: run.run_dir,
+                        round: round + 1,
+                        time_left_s: budget_end_ms.map(|end| ((end - self.runtime.clock.now_ms()) as f64 / 1000.0).max(1.0)),
+                        price_left_usd: input.max_price_usd.map(|max| (max - cost_usd).max(0.0)),
+                    };
+                    let advised = self.advise(seat, advisor, &packet, &call)?;
+                    cost_usd += advised.cost_usd;
+                    tokens = RunTokens { cached: tokens.cached + advised.tokens.cached, input: tokens.input + advised.tokens.input, output: tokens.output + advised.tokens.output };
+                    remember_warnings(&mut warnings, &advised.launch_warnings);
+                    warnings.extend(advised.warning);
+                    run.events.record("advice", json::object(vec![("round", Value::count(round + 1)), ("given", Value::Bool(advised.advice.is_some())), ("cost_usd", Value::Num(advised.cost_usd))]));
+                    if let Some(given) = advised.advice {
+                        said = Some(given.text.clone());
+                        previous_advice = said.clone();
+                        advice.push(given);
+                    }
+                    // What the advisor cost counts against the price the run was given, like any round.
+                    if let Some(stop) = self.stop_before_launch(run, input, cost_usd, budget_end_ms) {
+                        return Ok(done(played, finished, Some(stop), (cost_usd, tokens), &warnings, &advice));
+                    }
+                }
+                let brief = crate::repair::Brief { task: task.task, stage: check.failed_stage.as_deref(), command, exit_code: check.exit_code, errors, files: &files_staged };
                 (crate::repair::resume_after_check(&brief), crate::repair::failed_check(&brief))
             } else {
                 transient_repairs += 1;
@@ -1275,16 +1324,18 @@ impl RunCommand<'_> {
             if can && session.is_some() && session != refused_session {
                 via = crate::repair::Via::Resumed;
                 resume = session.clone();
-                prompt = wrap(&resume_text, None);
+                prompt = wrap(&crate::advisor::with_advice(&resume_text, said.as_deref()), None);
                 pending_problem = Some(problem);
+                pending_advice = said;
             } else {
                 // Only a new session needs the diff, so it is read (and the worktree staged) only here.
                 let (fresh, warning) = self.new_session_prompt(run, write, task.task, &problem);
                 warnings.extend(warning);
                 via = crate::repair::Via::NewSession;
                 resume = None;
-                prompt = wrap(&fresh, brief_text);
+                prompt = wrap(&crate::advisor::with_advice(&fresh, said.as_deref()), brief_text);
                 pending_problem = None;
+                pending_advice = None;
             }
             prompt_path = join(&[run.run_dir, &format!("prompt-repair-{round}.md")]);
             run.events.record(

@@ -303,8 +303,10 @@ pub struct RepairReport {
     pub max_rounds: u32,
     pub capped: bool,
     pub rounds: Vec<RoundRecord>,
-    /// `max-rounds`, `price-limit`, `grant-expired` or `time-budget` when the gates still failed and the loop stopped; `None` when it passed or nothing called for a repair.
+    /// `max-rounds`, `price-limit`, `grant-expired`, `time-budget` or `no-progress` (the failing errors were the last round's) when the gates still failed and the loop stopped; `None` when it passed or nothing called for a repair.
     pub stopped: Option<&'static str>,
+    /// What the advisor said before each round it advised, in order.
+    pub advice: Vec<crate::advisor::Advice>,
 }
 
 impl RepairReport {
@@ -318,6 +320,9 @@ impl RepairReport {
         }
         if let Some(stopped) = self.stopped {
             members.push(("stopped", Value::str(stopped)));
+        }
+        if !self.advice.is_empty() {
+            members.push(("advice", Value::Arr(self.advice.iter().map(crate::advisor::Advice::to_json).collect())));
         }
         json::object(members)
     }

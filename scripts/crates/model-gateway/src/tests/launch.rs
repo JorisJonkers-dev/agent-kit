@@ -607,6 +607,7 @@ fn checks_every_extra_name_against_the_client() {
         launch: 0,
         inner_check: None,
         lsp: None,
+        no_tools: false,
     };
     // Each client's first refusal is the first extra it cannot apply, in the order the names are listed.
     for (client, first) in [

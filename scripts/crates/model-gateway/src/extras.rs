@@ -64,4 +64,6 @@ pub struct RunExtras {
     pub inner_check: Option<String>,
     /// The language servers the run turns on, as the run itself settles them (#1094); never a caller's extra.
     pub lsp: Option<crate::lsp::LspPlan>,
+    /// The launch may use no tool at all; set by the run itself (the advisor's call), never a caller's extra. Only Claude Code applies it.
+    pub no_tools: bool,
 }
