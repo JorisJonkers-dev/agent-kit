@@ -200,7 +200,7 @@ pub fn failed_check(brief: &Brief) -> String {
     format!("The check did not pass: {stage}`{}` exited {}. These are its errors:\n\n```\n{}\n```", brief.command, brief.exit_code, brief.errors)
 }
 
-fn staged_note(files: &[String]) -> String {
+pub(crate) fn staged_note(files: &[String]) -> String {
     if files.is_empty() {
         String::new()
     } else {

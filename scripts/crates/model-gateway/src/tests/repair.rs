@@ -122,3 +122,9 @@ fn an_error_status_below_500_is_not_a_transient_failure_unless_the_text_says_so(
     assert!(is_transient(Some("exit-1"), "", Some(("bad request", Some(503.0)))));
     assert!(is_transient(Some("exit-1"), "", Some(("the upstream is overloaded", Some(400.0)))));
 }
+
+#[test]
+fn a_repair_prompt_names_the_staged_files_and_says_nothing_when_there_are_none() {
+    assert_eq!(staged_note(&[]), "");
+    assert_eq!(staged_note(&["a.rs".to_string(), "b.rs".to_string()]), "\n\nYour change so far is in the working directory and staged (a.rs, b.rs).");
+}
