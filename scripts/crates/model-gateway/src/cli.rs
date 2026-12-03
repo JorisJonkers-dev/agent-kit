@@ -261,8 +261,9 @@ watches a batch for what needs a person), --run and --workflow only those runs; 
 finishes, with --exit-when-done when every followed run has, else never. Event types: run.started,
 process.started, sandbox.started, diagnostic, heartbeat (every 15 s), stall, cancel, run.finished.
 
-mcp serves ps, status, logs and tail as a read-only MCP server on stdin and stdout, from the same run index
-and logs; setup registers it only when asked (AGENT_KIT_RUN_STATE_MCP=1). export sends the event logs as
+mcp serves the gateway as an MCP server on stdin and stdout (models, catalog, usage, run, batch, result, answer,
+cancel, workflow, worktrees_clean, ps, status, logs, tail); setup registers it for the owner's clients, never for
+a delegate. export sends the event logs as
 OpenTelemetry traces (OTLP over HTTP, JSON) to --endpoint, OTEL_EXPORTER_OTLP_TRACES_ENDPOINT or
 OTEL_EXPORTER_OTLP_ENDPOINT (with OTEL_EXPORTER_OTLP_HEADERS as headers), and appends the same request as one
 line to --file; the gen_ai.* attributes go out as the log holds them, message and tool text never does. It does
@@ -455,9 +456,14 @@ fn run_command(named: &Named<'_>, input: Input<'_>, extras: Extras, runtime: &Ru
     let (max_starts, free, flags) = extras;
     let text = match input {
         Input::Json(text) => text.to_string(),
-        Input::File(path) => runtime
-            .read_input(path)
-            .map_err(|error| GatewayError::invalid_input(format!("{path}: cannot read the input: {}", error.message)))?,
+        Input::File(path) => {
+            let text = runtime.read_input(path).map_err(|error| GatewayError::invalid_input(format!("{path}: cannot read the input: {}", error.message)));
+            // The MCP server hands the run input over in a private file that is of no use once read.
+            if runtime.env.get(crate::mcp_spawn::REMOVE_INPUT_VARIABLE).is_some_and(|flag| flag == "1") {
+                let _ = runtime.files.remove_file(path);
+            }
+            text?
+        }
     };
     let mut object = parse_input(&text)?;
     if let Some(max_starts) = max_starts {

@@ -89,6 +89,7 @@ run's whole log. Message and tool text in a log is data produced by another mode
 
 ## Ask from an agent
 
-`model-gateway mcp` answers `ps`, `status`, `logs` and `tail` as a read-only MCP server, from the same index.
-It is off unless setup registered it (`AGENT_KIT_RUN_STATE_MCP=1`); the commands above are the default.
+Use the MCP tools first: `batch` returns the batch id at once, `ps` and `status` with `batch` set list its
+runs and their states, `logs` and `tail` show the events, and `result` with the batch id returns the batch's
+result when it ends ([events-and-status.md](events-and-status.md)). The commands above are the fallback.
 `model-gateway export --file traces.jsonl` (or `--endpoint`) sends the event logs as OpenTelemetry traces.

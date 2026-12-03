@@ -98,6 +98,8 @@ pub struct RunView {
     /// The chain the run is a step of, folded from its `chain`, `step.*` and `fallback` events: every step, the state it
     /// stands in, the step that served, and whether the run fell through.
     pub chain: Option<ChainReport>,
+    /// The batch and delegation the run belongs to, from its `batch` event.
+    pub batch: Option<(String, String)>,
 }
 
 impl RunView {
@@ -141,6 +143,7 @@ impl RunView {
         members.extend(self.reason.as_deref().map(|reason| ("reason", Value::str(reason))));
         members.extend(self.failure.clone().map(|failure| ("failure", failure)));
         members.extend(self.chain.as_ref().map(|chain| ("chain", chain.to_json())));
+        members.extend(self.batch.as_ref().map(|(batch, delegation)| ("batch", json::object(vec![("batch_id", Value::str(batch)), ("delegation", Value::str(delegation))]))));
         members.extend(self.effort.as_ref().map(|(requested, option)| ("effort", json::object(vec![("option_passed", Value::str(option)), ("requested", Value::str(requested))]))));
         members.extend(self.client_pid.map(|pid| ("client_pid", Value::Num(f64::from(pid)))));
         members.extend(self.sandbox.as_deref().map(|name| ("sandbox", Value::str(name))));
@@ -217,6 +220,7 @@ pub fn view_of(runtime: &Runtime, run: &IndexedRun, now_ms: i64) -> RunView {
         retry: false,
         effort: None,
         chain: None,
+        batch: None,
     };
     let mut stalled_at: Option<f64> = None;
     for event in &events {
@@ -253,6 +257,7 @@ pub fn view_of(runtime: &Runtime, run: &IndexedRun, now_ms: i64) -> RunView {
             }
             "fallback" => view.gateway_fallback = true,
             "retry" => view.retry = true,
+            "batch" => view.batch = text_of(&data, "batch_id").zip(text_of(&data, "delegation")),
             "effort" => view.effort = text_of(&data, "requested").zip(text_of(&data, "option_passed")),
             "usage" => {
                 view.tokens_in += number_of(&data, "gen_ai.usage.input_tokens").unwrap_or(0.0);
@@ -365,6 +370,7 @@ pub fn ps(input: &Object, runtime: &Runtime) -> Result<Value, GatewayError> {
     let limit = flag_number(input, "limit")?.map_or(PS_LIMIT, |limit| limit as usize);
     let workflow = text_of(input, "workflow");
     let state = text_of(input, "state");
+    let batch = text_of(input, "batch");
     let recent_from = now - (RECENT_HOURS * HOUR_MS as f64) as i64;
     let mut views: Vec<RunView> = indexed_runs(runtime)?
         .iter()
@@ -373,6 +379,7 @@ pub fn ps(input: &Object, runtime: &Runtime) -> Result<Value, GatewayError> {
         .filter(|run| all || run.started_ms >= recent_from || run.finished.is_none())
         .map(|run| view_of(runtime, run, now))
         .filter(|view| state.as_deref().is_none_or(|state| view.state == state))
+        .filter(|view| batch.as_deref().is_none_or(|batch| view.batch.as_ref().is_some_and(|(id, _)| id == batch)))
         .filter(|view| all || !view.finished() || view.started_ms >= recent_from)
         .take(limit)
         .collect();
@@ -503,7 +510,9 @@ pub fn gc(input: &Object, runtime: &Runtime) -> Result<Value, GatewayError> {
             files.push(Value::str(&path));
         }
     }
-    Ok(ok_with(vec![("days", Value::Num(days)), ("dry_run", Value::Bool(dry)), ("removed", Value::Arr(removed)), ("skipped", Value::Arr(skipped)), ("index_files_removed", Value::Arr(files))]))
+    // What the MCP server kept of each start it made goes on the same clock.
+    let spawns: Vec<Value> = crate::mcp_spawn::sweep(runtime, cutoff, dry).into_iter().map(Value::Str).collect();
+    Ok(ok_with(vec![("days", Value::Num(days)), ("dry_run", Value::Bool(dry)), ("removed", Value::Arr(removed)), ("skipped", Value::Arr(skipped)), ("index_files_removed", Value::Arr(files)), ("spawn_files_removed", Value::Arr(spawns))]))
 }
 
 /// `gc` as a sentence.

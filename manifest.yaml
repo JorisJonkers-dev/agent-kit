@@ -308,10 +308,10 @@ model_gateway:
       sha256: 4427a4b5eb568186d644e8413bafc05197ff8ae323a946d122a0322bcc5226b6
       mode: "0644"
     - path: skills/workstation/model-gateway/events-and-status.md
-      sha256: 127072fbb99fbf8e8019f7206f234cebc2bf6a9d36b8fee8d9b7e03f2f48a79b
+      sha256: e60875ec84930d9695e464410825a6f156a4dd6d5d0e1c865eccf9115f6a3ce6
       mode: "0644"
     - path: skills/workstation/model-gateway/failures.md
-      sha256: e6c524d79097100bb43f8e9116ad6cb07aceb0a264a54ddc3479d677ceda8fc1
+      sha256: f2bd67f491863216c4584ac26413b7ba1ca69e742d03103f4176379c825c3920
       mode: "0644"
     - path: skills/workstation/model-gateway/grants.md
       sha256: d10088db403a5f837f058ed996f6fc52a124d71637e891f7ca4b39d2a41cd1b9
@@ -332,7 +332,7 @@ model_gateway:
       sha256: c35830b16a52d50053e256297a91790d98eeb3c4b34f8656a1801b7ad0953c84
       mode: "0644"
     - path: skills/workstation/model-gateway/watching-a-batch.md
-      sha256: 86bc2775db71f5bb803f6e743b32bb6fb567aa945820bd5cae493b1223546574
+      sha256: 92b96fea2a31989e3f412d0913e7fcb5485bd6fff1924d3d29164191808ffb39
       mode: "0644"
     - path: skills/workstation/model-gateway/writing-runs.md
       sha256: 3d9024002c8e16baca237fdc4a1c04afacc649f454c10e82479234aa1e7294b4

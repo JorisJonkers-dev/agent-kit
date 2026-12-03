@@ -275,6 +275,12 @@ pub trait Process: Send + Sync {
     fn signal_group(&self, _pid: u32, _signal: i32) -> bool {
         false
     }
+    /// Starts `command` as the leader of a group of its own, detached: stdin closed, stdout written to the file
+    /// `stdout` and stderr to the file `stderr`, and returns its process id without waiting. The program outlives
+    /// the caller. A runner that cannot detach says so.
+    fn spawn_detached(&self, _command: &ProcessCommand, _stdout: &str, _stderr: &str) -> Result<u32, String> {
+        Err("this runner cannot start a detached program".to_string())
+    }
     /// The path of the first executable file named `binary` in a folder of PATH; `None` when there is none.
     fn resolve(&self, binary: &str) -> Option<String>;
     /// Runs `command args` to its end, or kills it after `timeout_ms`; an `Err` is a command that could not start.

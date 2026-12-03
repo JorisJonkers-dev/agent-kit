@@ -49,8 +49,15 @@ An `mcp_servers:` entry with `opt_in_env: VAR` is registered with Claude Code an
 that has `VAR=1` in its environment, and a run without it removes the registration again. It is declared for
 both agents, so converge never prunes it, and it is on no generated file (Vibe, OpenCode, Antigravity, local
 Hermes). The renderer accepts it only on a local stdio server with `cloud: false`, no credential and no
-`session_only`. `run-state` is one: `AGENT_KIT_RUN_STATE_MCP=1 installer/setup-workstation.sh` registers
-`model-gateway mcp`, a read-only view of the gateway's run index.
+`session_only`. No entry uses it today.
+
+## The model-gateway server
+
+`model-gateway` is a plain `mcp_servers:` entry (`command: model-gateway`, `args: [mcp]`, workstation surface,
+`cloud: false`): setup registers it with Claude Code and Codex, writes it into every generated client file, and
+converge keeps it declared. Retiring it (`surfaces: []`) removes it from every surface, as it did the read-only
+`run-state` server it replaced. It is never inside a delegate: the gateway strips the entry from any client config
+it prepares for a run and refuses a run whose prepared config still names it (`gateway-mcp-in-sandbox`).
 
 ## code-nav and its roots
 

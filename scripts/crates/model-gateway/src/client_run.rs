@@ -102,6 +102,7 @@ pub fn require_supported_extras(client: RunClient, extras: &RunExtras) -> Result
     } else {
         None
     };
+    crate::gateway_mcp::refuse_attached(extras.mcp_servers.as_deref().unwrap_or_default())?;
     if let Some(web_tool) = web_tool {
         return Err(GatewayError::new(
             "extras-not-supported",
@@ -172,6 +173,9 @@ impl ClientRun<'_> {
             Ok(credential) => credential,
             Err(error) => {
                 home.iter().for_each(|home| drop(self.files.remove(&home.dir)));
+                if let Some(run) = request.paths.run_dir.as_deref() {
+                    crate::gateway_mcp::unmark_run(self.files, run);
+                }
                 return Err(error.into());
             }
         };
@@ -180,9 +184,18 @@ impl ClientRun<'_> {
         extras.env.extend(credential);
         let command = (launcher.command)(&request.binary, &request.launch, &request.paths, &request.prompt, Some(&extras));
         // The launch's own directories may hold a key or a link to a login: they go before any refusal.
-        let discard = || home.iter().map(|home| home.dir.clone()).for_each(|dir| {
-            let _ = self.files.remove(&dir);
-        });
+        let discard = || {
+            home.iter().map(|home| home.dir.clone()).for_each(|dir| {
+                let _ = self.files.remove(&dir);
+            });
+            if let Some(run) = request.paths.run_dir.as_deref() {
+                crate::gateway_mcp::unmark_run(self.files, run);
+            }
+        };
+        if let Err(error) = crate::gateway_mcp::refuse_env(&command.env) {
+            discard();
+            return Err(error.into());
+        }
         if backend == SandboxBackend::SbxDryRun {
             discard();
             return Err(dry_run(request.client.as_str(), &command).into());
@@ -222,6 +235,9 @@ impl ClientRun<'_> {
         let unsynced: Vec<String> = home.iter().filter_map(|home| home.login.as_ref()).filter_map(|(owner, copy)| sync_login(self.files, owner, copy).err()).collect();
         // A run home may hold a key, so it goes the moment the launch ends; a directory that stays is reported, never
         // left unsaid. `remove` does not follow a symlink.
+        if let Some(run) = request.paths.run_dir.as_deref() {
+            crate::gateway_mcp::unmark_run(self.files, run);
+        }
         let leftovers: Vec<String> = home
             .iter()
             .map(|home| home.dir.clone())
@@ -493,7 +509,20 @@ impl ClientRun<'_> {
             (RunClient::Opencode, Some(command)) if request.launch.mode == Some(crate::run::RunMode::Write) => self.allow_inner_check_in_opencode(&dir, command).map(|()| home),
             _ => Ok(home),
         });
-        made.map(Some).map_err(|message| GatewayError::new("unconfined", message))
+        let made = made.map_err(|message| GatewayError::new("unconfined", message))?;
+        // The gateway's own MCP server is never in a delegate's config: stripped from the copy, and the run refused if it is still named.
+        if let Err(error) = crate::gateway_mcp::prepare_home(self.files, &dir) {
+            let _ = self.files.remove(&dir);
+            return Err(error);
+        }
+        // The run's directory says it belongs to a delegation for as long as the launch goes (the gateway's own MCP server looks for it).
+        if let Some(run) = request.paths.run_dir.as_deref() {
+            if let Err(error) = crate::gateway_mcp::mark_run(self.files, run) {
+                let _ = self.files.remove(&dir);
+                return Err(error);
+            }
+        }
+        Ok(Some(made))
     }
 
     /// Lets an OpenCode run's config run the one inner check command.
@@ -508,7 +537,13 @@ impl ClientRun<'_> {
     /// The caller's extras as the launcher applies them, with the client's home servers resolved.
     fn extras_of(&self, request: &ClientRunRequest) -> Result<LaunchExtras, GatewayError> {
         let extras = &request.extras;
-        let home_servers = if extras.disable_home_mcp == Some(true) { home_mcp_servers(self.files, self.env)? } else { Vec::new() };
+        // Every server the home declares is switched off, the gateway's own among them whatever it is called: this is a
+        // list of what to turn off, so nothing in it is ever kept, and the gateway's entry is out of the run's copy too.
+        let home_servers = if extras.disable_home_mcp == Some(true) {
+            home_mcp_servers(self.files, self.env)?
+        } else {
+            Vec::new()
+        };
         Ok(LaunchExtras {
             agent: extras.agent.clone(),
             env: extras.env.clone().unwrap_or_default(),

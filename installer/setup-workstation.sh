@@ -1616,12 +1616,12 @@ converge_mcp() {
   [ "${CHECK_ONLY}" = 1 ] && args+=(--check)
   out=$(agent_kit_merge_current converge mcp \
     "${args[@]}" \
-    --declared claude=memory-api,n8n,n8n-mcp,kubernetes,code-nav,grimoire,outline,playwright,drawio,overleaf,run-state,hindsight \
-    --declared codex=memory-api,n8n,n8n-mcp,kubernetes,code-nav,grimoire,outline,playwright,drawio,overleaf,run-state,hindsight \
-    --declared vibe=memory-api,n8n,n8n-mcp,kubernetes,code-nav,grimoire,outline,playwright,drawio,overleaf,hindsight \
-    --declared vibe-private=memory-api,memory-private,n8n,n8n-mcp,kubernetes,code-nav,grimoire,outline,playwright,drawio,overleaf,hindsight \
-    --declared opencode=memory-api,n8n,n8n-mcp,kubernetes,code-nav,grimoire,outline,playwright,drawio,overleaf \
-    --retired memory-mcp,vuetify --private memory-private 2>&1) || rc=$?
+    --declared claude=memory-api,n8n,n8n-mcp,kubernetes,code-nav,model-gateway,grimoire,outline,playwright,drawio,overleaf,hindsight \
+    --declared codex=memory-api,n8n,n8n-mcp,kubernetes,code-nav,model-gateway,grimoire,outline,playwright,drawio,overleaf,hindsight \
+    --declared vibe=memory-api,n8n,n8n-mcp,kubernetes,code-nav,model-gateway,grimoire,outline,playwright,drawio,overleaf,hindsight \
+    --declared vibe-private=memory-api,memory-private,n8n,n8n-mcp,kubernetes,code-nav,model-gateway,grimoire,outline,playwright,drawio,overleaf,hindsight \
+    --declared opencode=memory-api,n8n,n8n-mcp,kubernetes,code-nav,model-gateway,grimoire,outline,playwright,drawio,overleaf \
+    --retired memory-mcp,run-state,vuetify --private memory-private 2>&1) || rc=$?
   while IFS= read -r line; do [ -n "${line}" ] && log "${line}"; done <<< "${out}"
   if [ "${rc}" = 127 ]; then
     warn "agent-kit-merge is not available${MERGE_WHY:-}; MCP servers not converged"; return 0
@@ -4230,40 +4230,33 @@ for install in installs:
       fi
     fi
 
-    # Read-only state of the model gateway's runs (ps, status, logs,
-    # tail), from the same run index as the command line.
+    # The model gateway as tools (models, catalog, usage, run,
+    # batch, result, answer, cancel, ps, status, logs, tail,
+    # workflow, worktrees_clean); runs start asynchronously and
+    # return ids.
     if [ "${CLOUD}" = 1 ]; then
-      log "run-state: not set up in cloud mode"
+      log "model-gateway: not set up in cloud mode"
     else
-      if [ "${AGENT_KIT_RUN_STATE_MCP:-0}" = 1 ]; then
-        if ! command -v model-gateway >/dev/null 2>&1; then
-          command -v model-gateway >/dev/null 2>&1 \
-            || warn "run-state: model-gateway is not on PATH; skipping"
-        fi
-        if command -v claude >/dev/null 2>&1; then
-          run claude_each_profile claude mcp remove --scope user run-state >/dev/null 2>&1 || true
-          if run_redacted "claude mcp add run-state" claude_each_profile claude mcp add --scope user run-state -- model-gateway mcp; then
-            ok "run-state registered (claude)"
-          else
-            fail "run-state registration failed (claude)"
-          fi
-        fi
-        if command -v codex >/dev/null 2>&1; then
-          run codex mcp remove run-state >/dev/null 2>&1 || true
-          if run_redacted "codex mcp add run-state" codex mcp add run-state -- model-gateway mcp; then
-            ok "run-state registered (codex)"
-          else
-            fail "run-state registration failed (codex)"
-          fi
-        fi
+      if ! command -v model-gateway >/dev/null 2>&1; then
+        warn "model-gateway: model-gateway is not on PATH; skipping"
+        skipped_mcp_names+=(model-gateway)
       else
         if command -v claude >/dev/null 2>&1; then
-          run claude_each_profile claude mcp remove --scope user run-state >/dev/null 2>&1 || true
+          run claude_each_profile claude mcp remove --scope user model-gateway >/dev/null 2>&1 || true
+          if run_redacted "claude mcp add model-gateway" claude_each_profile claude mcp add --scope user model-gateway -- model-gateway mcp; then
+            ok "model-gateway registered (claude)"
+          else
+            fail "model-gateway registration failed (claude)"
+          fi
         fi
         if command -v codex >/dev/null 2>&1; then
-          run codex mcp remove run-state >/dev/null 2>&1 || true
+          run codex mcp remove model-gateway >/dev/null 2>&1 || true
+          if run_redacted "codex mcp add model-gateway" codex mcp add model-gateway -- model-gateway mcp; then
+            ok "model-gateway registered (codex)"
+          else
+            fail "model-gateway registration failed (codex)"
+          fi
         fi
-        log "run-state: off (run setup with AGENT_KIT_RUN_STATE_MCP=1 to register it)"
       fi
     fi
 
@@ -4376,23 +4369,24 @@ for install in installs:
 
     # Self-hosted Overleaf — pull, push, compile, review comments.
     if ! command -v olcli-mcp >/dev/null 2>&1; then
-      command -v olcli-mcp >/dev/null 2>&1 \
-        || warn "overleaf: olcli-mcp is not on PATH; skipping"
-    fi
-    if command -v claude >/dev/null 2>&1; then
-      run claude_each_profile claude mcp remove --scope user overleaf >/dev/null 2>&1 || true
-      if run_redacted "claude mcp add overleaf" claude_each_profile claude mcp add --scope user overleaf --env OVERLEAF_BASE_URL="https://overleaf.jorisjonkers.dev" --env OVERLEAF_COOKIE_NAME="overleaf.sid" --env OLCLI_MCP_UNCONFIRMED_WRITES="1" --env OVERLEAF_SESSION="$(secret_ref OVERLEAF_SESSION optional)" -- olcli-mcp; then
-        ok "overleaf registered (claude)"
-      else
-        fail "overleaf registration failed (claude)"
+      warn "overleaf: olcli-mcp is not on PATH; skipping"
+      skipped_mcp_names+=(overleaf)
+    else
+      if command -v claude >/dev/null 2>&1; then
+        run claude_each_profile claude mcp remove --scope user overleaf >/dev/null 2>&1 || true
+        if run_redacted "claude mcp add overleaf" claude_each_profile claude mcp add --scope user overleaf --env OVERLEAF_BASE_URL="https://overleaf.jorisjonkers.dev" --env OVERLEAF_COOKIE_NAME="overleaf.sid" --env OLCLI_MCP_UNCONFIRMED_WRITES="1" --env OVERLEAF_SESSION="$(secret_ref OVERLEAF_SESSION optional)" -- olcli-mcp; then
+          ok "overleaf registered (claude)"
+        else
+          fail "overleaf registration failed (claude)"
+        fi
       fi
-    fi
-    if command -v codex >/dev/null 2>&1; then
-      run codex mcp remove overleaf >/dev/null 2>&1 || true
-      if run_redacted "codex mcp add overleaf" codex mcp add overleaf --env OVERLEAF_BASE_URL="https://overleaf.jorisjonkers.dev" --env OVERLEAF_COOKIE_NAME="overleaf.sid" --env OLCLI_MCP_UNCONFIRMED_WRITES="1" --env OVERLEAF_SESSION="${OVERLEAF_SESSION:-}" -- olcli-mcp; then
-        ok "overleaf registered (codex)"
-      else
-        fail "overleaf registration failed (codex)"
+      if command -v codex >/dev/null 2>&1; then
+        run codex mcp remove overleaf >/dev/null 2>&1 || true
+        if run_redacted "codex mcp add overleaf" codex mcp add overleaf --env OVERLEAF_BASE_URL="https://overleaf.jorisjonkers.dev" --env OVERLEAF_COOKIE_NAME="overleaf.sid" --env OLCLI_MCP_UNCONFIRMED_WRITES="1" --env OVERLEAF_SESSION="${OVERLEAF_SESSION:-}" -- olcli-mcp; then
+          ok "overleaf registered (codex)"
+        else
+          fail "overleaf registration failed (codex)"
+        fi
       fi
     fi
 
@@ -4407,11 +4401,11 @@ for install in installs:
           "${KIT_ROOT}/registry/generated/hermes/mcp-servers.local.yaml" \
           || fail "local Hermes MCP merge failed"
         agent_kit_merge hermes-mcp \
-          "${KIT_ROOT}/registry/generated/hermes/mcp-servers.local.yaml" --remove memory-mcp --remove vuetify \
+          "${KIT_ROOT}/registry/generated/hermes/mcp-servers.local.yaml" --remove memory-mcp --remove run-state --remove vuetify \
           || fail "local Hermes retired MCP cleanup failed"
         if [ "${CLOUD}" = 1 ]; then
           agent_kit_merge hermes-mcp \
-            "${KIT_ROOT}/registry/generated/hermes/mcp-servers.local.yaml" --remove n8n --remove kubernetes --remove code-nav --remove grimoire --remove outline \
+            "${KIT_ROOT}/registry/generated/hermes/mcp-servers.local.yaml" --remove n8n --remove kubernetes --remove code-nav --remove model-gateway --remove grimoire --remove outline \
             || fail "local Hermes MCP cleanup failed"
         fi
       fi
@@ -4427,7 +4421,7 @@ for install in installs:
         log "would merge Vibe MCP servers into ${VIBE_HOME}/config.toml"
       else
         vibe_remove=()
-        [ "${CLOUD}" = 1 ] && vibe_remove+=(--remove n8n --remove kubernetes --remove code-nav --remove grimoire --remove outline)
+        [ "${CLOUD}" = 1 ] && vibe_remove+=(--remove n8n --remove kubernetes --remove code-nav --remove model-gateway --remove grimoire --remove outline)
         agent_kit_merge vibe-mcp \
           "${KIT_ROOT}/registry/generated/vibe/mcp-servers.toml" --config "${VIBE_HOME}/config.toml" --remove memory-private ${vibe_remove[@]+"${vibe_remove[@]}"} \
           && ok "Vibe MCP servers merged" \
@@ -4453,7 +4447,7 @@ for install in installs:
       if [ "${CHECK_ONLY}" = 1 ]; then
         log "would merge Antigravity MCP servers into ${ANTIGRAVITY_HOME}/mcp_config.json"
       elif agent_kit_merge antigravity-mcp \
-        "${KIT_ROOT}/registry/generated/antigravity/mcp_config.json" --config "${ANTIGRAVITY_HOME}/mcp_config.json" --remove memory-mcp --remove vuetify --remove memory-private; then
+        "${KIT_ROOT}/registry/generated/antigravity/mcp_config.json" --config "${ANTIGRAVITY_HOME}/mcp_config.json" --remove memory-mcp --remove run-state --remove vuetify --remove memory-private; then
         ok "Antigravity MCP servers merged"
       else
         fail "Antigravity MCP merge failed"
@@ -4483,7 +4477,7 @@ for install in installs:
       elif [ "${CHECK_ONLY}" = 1 ]; then
         log "would merge OpenCode MCP servers into ${OPENCODE_HOME}/opencode.json"
       elif agent_kit_merge opencode-mcp \
-        "${KIT_ROOT}/registry/generated/opencode/opencode.json" --config "${OPENCODE_HOME}/opencode.json" --remove memory-mcp --remove vuetify --remove memory-private; then
+        "${KIT_ROOT}/registry/generated/opencode/opencode.json" --config "${OPENCODE_HOME}/opencode.json" --remove memory-mcp --remove run-state --remove vuetify --remove memory-private; then
         ok "OpenCode MCP servers merged"
       else
         fail "OpenCode MCP merge failed"
@@ -4553,7 +4547,7 @@ for install in installs:
       # Check all expected servers are registered
       expected_servers=(memory-api n8n-mcp playwright drawio overleaf)
       if [ "${CLOUD}" != 1 ]; then
-        expected_servers+=(n8n kubernetes code-nav grimoire outline)
+        expected_servers+=(n8n kubernetes code-nav model-gateway grimoire outline)
       fi
       for want in "${expected_servers[@]}"; do
         case " ${skipped_mcp_names[*]-} " in *" ${want} "*) continue ;; esac

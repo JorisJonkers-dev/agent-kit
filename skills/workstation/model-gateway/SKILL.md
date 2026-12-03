@@ -14,6 +14,20 @@ them; `batch`, a whole plan of delegations in one call; `ps`, `status`, `logs`, 
 `grant`, the owner's permission to spend their employer's money on one of
 them.
 
+## Use the MCP tools first, the command line as the fallback
+
+Setup registers the gateway's MCP server (`model-gateway mcp`, the `model-gateway` entry) for Claude Code,
+Codex and the other clients it configures, so its tools are in your session: `models`, `catalog`,
+`usage`, `run`, `batch`, `result`, `answer`, `cancel`, `workflow`, `worktrees_clean`, `ps`, `status`,
+`logs` and `tail`. Each has an input and an output schema, and answers with structured content.
+`run` and `batch` start the work detached and return the run or batch id at once; follow it with
+`ps` or `status` (filter by `workflow`, `state` or `batch`), then read `result` (the final result
+document, with the worktree, branch, staged files, check, brief and inner check of a writing run) and
+`answer` (just the model's final text; `cancel` and `worktrees_clean` with `all` need `confirm: true`), instead of blocking in a shell or digging through
+`output.json`. Use the command line below only when the tools are not listed in your session. A
+delegate never has this server: the gateway strips it from every client config it prepares and
+refuses a run that would carry it (`gateway-mcp-in-sandbox`, [failures.md](failures.md)).
+
 ## What is in here
 
 - The runner is the Rust `model-gateway` command on PATH (setup builds it with
@@ -29,7 +43,7 @@ them.
 The runner reads `defaults.json` from the folder it sits in, so the two always
 travel together.
 
-## Core commands
+## Core commands (the command line, when the tools are not there)
 
 ```sh
 model-gateway models [--free]                        # client models usable now, with tier and cost class

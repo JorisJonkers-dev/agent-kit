@@ -83,7 +83,8 @@ def test_cloud_mode_merges_once_with_its_removals() -> None:
     script = render_registry.render_setup_script(_registry())
     assert script.count('"${KIT_ROOT}/registry/generated/vibe/mcp-servers.toml" --config') == 1
     assert (
-        'vibe_remove+=(--remove n8n --remove kubernetes --remove code-nav --remove grimoire --remove outline)' in script
+        'vibe_remove+=(--remove n8n --remove kubernetes --remove code-nav '
+        '--remove model-gateway --remove grimoire --remove outline)' in script
     )
 
 

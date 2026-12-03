@@ -487,6 +487,9 @@ impl BatchCommand<'_> {
 
     /// The batch's own id, which every ledger line of its attempts carries.
     fn batch_id(&self) -> String {
+        if let Some(named) = self.runtime.env.get(crate::mcp_spawn::BATCH_ID_VARIABLE).filter(|id| crate::mcp_spawn::plain_id(id)) {
+            return named.clone();
+        }
         format!("batch-{}", crate::run::run_id(self.runtime.clock.now_ms(), &crate::commands::random_suffix()))
     }
 }

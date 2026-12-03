@@ -10,7 +10,7 @@ make in all.
 - **A failed result** is a run whose status is `failed`: a timeout, output the
   adapter cannot parse, a non-zero exit, or a writing run whose check failed.
   Refusals (`policy-refused`, `provider-not-allowed`, `cap-exceeded`,
-  `no-grant`, `no-estimate`, `workflow-ended` and the other error codes) are
+  `no-grant`, `no-estimate`, `workflow-ended`, `gateway-mcp-in-sandbox` and the other error codes) are
   errors before anything is launched and are never retried. The raw or partial output stays in
   the run directory (`output.json`, `stderr.txt` and `events.jsonl`) beside the
   `reason` and `failure` in `result.json`.
@@ -154,3 +154,22 @@ default tool set and remove the tools the run must not have with
 With that, `web_search` and `web_fetch` work. A delegation that needs the web
 through the gateway can instead go to a client with its own web access.
 
+## The gateway's own MCP server in a delegate (`gateway-mcp-in-sandbox`)
+
+A delegate never gets the `model-gateway` MCP server: one that could call the gateway could start runs of its
+own, escape the data policy and the caps, and recurse. The gateway removes the entry from every client config it
+prepares for a run (the copy of Vibe's `config.toml`, and any other config in the run's home, in an `sbx`
+sandbox or on the host). A run is refused with `gateway-mcp-in-sandbox` before the client starts when it
+attaches a server named `model-gateway` (or one that starts `model-gateway mcp`) in `mcp_servers`, when a prepared
+config still names the server after the strip (for instance as an inline array it cannot cut apart), or when the
+environment prepared for the client carries it. Nothing was reserved or started; remove the entry from what you
+passed, or from the config the message names, and run again. The server is recognised by what it starts, not by
+its entry name: a start of `model-gateway mcp` through a wrapper (`sh -c`, `env`, `npx`), a path, a link or a
+renamed copy of the binary is the same server. The MCP server itself exits with the same code when
+`AGENT_KIT_DELEGATION` is set, and also when it finds it is inside a run: the run's directory carries a marker
+file, found from any directory the environment or the working directory names, or a gateway running delegations
+is among its parent processes, so unsetting the variable does not give a delegate the server.
+
+Through the MCP tools, a `run` or `batch` the gateway refuses in its first moment returns the refusal as the tool
+error; one refused later shows as `result` with state `refused` and the code and message. A started program that
+crashes before it writes anything is `start-failed` with what it wrote on stderr.
