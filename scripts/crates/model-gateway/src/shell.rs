@@ -150,7 +150,7 @@ fn not_ready(client: ShellClient) -> Option<String> {
 /// the client's own words from there. `is_dir` says whether a word names a directory of this machine.
 pub fn parse(args: &[String], is_dir: &dyn Fn(&str) -> bool) -> Result<ShellArgs, String> {
     let Some(first) = args.first() else {
-        return Err(format!("{USAGE}: the command takes a client ({})", ShellClient::NAMES.join(", ")));
+        return Err(format!("{USAGE}: it takes a client ({})", ShellClient::NAMES.join(", ")));
     };
     let Some(client) = ShellClient::parse(first) else {
         return Err(not_a_launcher(first));
@@ -235,9 +235,9 @@ pub fn workspace(files: &dyn Files, git: &dyn Git, env: &HashMap<String, String>
     Ok(Workspace { path, home, identity: identify_repository(&remotes), remotes, git_reads, git_writes })
 }
 
-/// Whether `path` is `base` or inside it, by whole names and not by a shared prefix.
+/// Whether `path` is `base` or inside it, by whole names and not by a shared prefix. The root holds everything.
 fn inside(path: &str, base: &str) -> bool {
-    !base.is_empty() && (path == base || path.strip_prefix(base).is_some_and(|rest| rest.starts_with('/')))
+    !base.is_empty() && (path == base || path.strip_prefix(base).is_some_and(|rest| rest.starts_with('/') || base.ends_with('/')))
 }
 
 /// The client directory `path` is in, when it is one the shell never lets a sandbox write.
@@ -368,9 +368,11 @@ fn bypass(client: ShellClient) -> &'static str {
     if client == ShellClient::Codex { "--dangerously-bypass-approvals-and-sandbox" } else { "--dangerously-skip-permissions" }
 }
 
-/// The words the client is given: its bypass, what the seed adds, then the owner's own.
+/// The words after the plan command's `--`: the client's own program (the first word is where the plan finds the client
+/// it runs), the bypass its sandbox makes safe, what the seed adds, then the owner's own.
 fn client_words(parsed: &ShellArgs, seeded: &Seed) -> Vec<String> {
-    let mut words = vec![bypass(parsed.client).to_string()];
+    let program = sbx_launch::program_of(parsed.client.run_client()).unwrap_or_default();
+    let mut words = vec![program.to_string(), bypass(parsed.client).to_string()];
     words.extend(seeded.args.iter().cloned());
     words.extend(parsed.passthrough.iter().cloned());
     words
@@ -568,6 +570,14 @@ fn launch(parsed: &ShellArgs, runtime: &Runtime) -> Result<Outcome, String> {
     // An `sbx` that is missing or signed out is refused before a login is looked for, naming the install.
     sbx_launch::preflight(process, &scope).map_err(|error| error.message)?;
     let listed = sbx_listing(process)?;
+    // A sandbox an earlier session kept is read before a login is: what it was made with decides whether this session
+    // may run in it at all, so a record that cannot be read refuses the session instead of a login being sought.
+    let record_path = join(&[&dir, RECORD_FILE]);
+    let held = if !parsed.new && listed.lines().any(|line| line.trim() == name) {
+        Some(read_record(files, &record_path).map_err(|reason| format!("the sandbox {name} is there but {reason}; use --new to remake it"))?)
+    } else {
+        None
+    };
     let credential = session_credential(client, runtime)?;
     // The seed is made new for every session: what an earlier one refreshed went back to the owner's file, and a
     // session never reads what another one left there.
@@ -587,10 +597,7 @@ fn launch(parsed: &ShellArgs, runtime: &Runtime) -> Result<Outcome, String> {
         let _ = process.exec(SBX, &["rm", "--force", &name], Some(SBX_TIMEOUT_MS));
     }
     let record = LaunchRecord::of(&sbx);
-    let record_path = join(&[&dir, RECORD_FILE]);
-    let reused = !parsed.new && listed.lines().any(|line| line.trim() == name);
-    if reused {
-        let held = read_record(files, &record_path).map_err(|reason| format!("the sandbox {name} is there but {reason}; use --new to remake it"))?;
+    if let Some(held) = held {
         if held != record {
             return Err(format!("the sandbox {name} was made with other rules ({}); use --new to remake it", held.describe()));
         }
@@ -612,7 +619,11 @@ fn launch(parsed: &ShellArgs, runtime: &Runtime) -> Result<Outcome, String> {
             let _ = process.exec(SBX, &["rm", "--force", &name], Some(SBX_TIMEOUT_MS));
             return Err(format!("{reason}; the sandbox {name} was removed"));
         }
-        write_record(files, &record_path, &record)?;
+        // A sandbox nothing remembers is no sandbox: one whose record was not written is removed with it.
+        if let Err(reason) = write_record(files, &record_path, &record) {
+            let _ = process.exec(SBX, &["rm", "--force", &name], Some(SBX_TIMEOUT_MS));
+            return Err(format!("{reason}; the sandbox {name} was removed"));
+        }
     }
     sbx_launch::sbx_call(process, &copy_in(&name, &seed))?;
     // The variables go to a file only the owner reads, which no mount holds, and the client reads them from there.

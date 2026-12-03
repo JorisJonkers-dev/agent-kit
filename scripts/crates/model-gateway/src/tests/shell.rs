@@ -606,7 +606,8 @@ fn the_sessions_env_file_is_written_outside_every_mount_and_goes_whatever_happen
     assert!(fake.calls().iter().all(|call| !call.starts_with("sbx exec -i")), "{:?}", fake.calls());
     // A session that could not start says so, with what went wrong around it beside it, and its sandbox stays.
     let records = crate::sbx_images::records_path(&env()).expect("the records path");
-    let warned = super::sandbox::Disk { unreadable: Some(records), ..at_work() };
+    let warned = at_work();
+    warned.files.lock().expect("files").insert(records, "not json".to_string());
     let fake = Fake::new(with_work_login).refusing_to_attach("sbx: no such sandbox");
     let (code, said) = shell(&["claude"], &runtime(env(), &fake, &warned));
     assert_eq!(code, 1);
