@@ -339,6 +339,8 @@ fn merge_settings(base: &Settings, raw: Option<&Value>) -> Result<Settings, Gate
     let summary_max_chars = number_field(object, "summary_max_chars", base.summary_max_chars, "settings.")?;
     let stall = crate::stall::merge(&base.stall, object.get("stall"))?;
     let retry_wait = crate::retry_wait::merge(&base.retry_wait, object.get("retry_wait"))?;
+    let repair = crate::repair::merge(&base.repair, object.get("repair"))?;
+    let ladder = crate::ladder::merge(&base.ladder, object.get("ladder"))?;
     Ok(Settings {
         plan_warning_ratio,
         summary_max_chars,
@@ -349,6 +351,8 @@ fn merge_settings(base: &Settings, raw: Option<&Value>) -> Result<Settings, Gate
         output_allowance_tokens,
         stall,
         retry_wait,
+        repair,
+        ladder,
     })
 }
 
@@ -372,6 +376,8 @@ fn parse_settings(raw: &Object) -> Result<Settings, GatewayError> {
     let summary_max_chars = require_number(raw.get("summary_max_chars"), "settings.summary_max_chars")?;
     let stall = crate::stall::merge(&crate::stall::StallSettings::default(), raw.get("stall"))?;
     let retry_wait = crate::retry_wait::merge(&crate::retry_wait::RetryWaitSettings::default(), raw.get("retry_wait"))?;
+    let repair = crate::repair::merge(&crate::repair::RepairSettings::default(), raw.get("repair"))?;
+    let ladder = crate::ladder::merge(&crate::ladder::LadderSettings::default(), raw.get("ladder"))?;
     Ok(Settings {
         plan_warning_ratio,
         summary_max_chars,
@@ -382,6 +388,8 @@ fn parse_settings(raw: &Object) -> Result<Settings, GatewayError> {
         output_allowance_tokens,
         stall,
         retry_wait,
+        repair,
+        ladder,
     })
 }
 

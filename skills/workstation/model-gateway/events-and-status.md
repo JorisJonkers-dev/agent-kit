@@ -26,6 +26,7 @@ same for every client. Each line has `v` (the schema version, `1`), `seq`
 | `usage` | tokens and dollars the client reported: `gen_ai.usage.input_tokens` (the cached prompt included, as in the ledger), `gen_ai.usage.output_tokens`, `cached_input_tokens`, `cost_usd` (`null` when the client prices nothing) |
 | `stall` | the client wrote nothing for the threshold: `silent_s`, `threshold_s`, `cancel_at_s` |
 | `cancel` | the run is being cancelled: `by` (`owner` or `stall`) and `reason` |
+| `repair.resume` | a repair round of a writing run (writing-runs.md): `round`, `reason` (`check-failed`, `transient`), `via` (`resumed`, `new-session`), `session_id`, `waited_s` (the backoff, for a transient round), `of_run_id` |
 | `run.finished` | exactly once: `status` (`ok`, `failed`, `cancelled`, `lost`), `exit_code`, `signal`, `reason`, `failure`, `stderr_tail`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `cached_input_tokens`, `cost_usd`, `pid`, `duration_s` |
 
 `message`, `plan`, `tool.*` and `usage` come from the client's stdout, one
@@ -101,10 +102,15 @@ commands of those names); `run` and `batch`, which start a detached gateway and 
 batch id within a second (the run is the command line's own run, in the same run index and event
 log; a refusal in its first moment, such as `policy-refused` or `cap-exceeded`, comes back as the
 error); `result`, the run's final `result.json` with its state (`starting`, `running`, `stalled`, `ok`,
-`failed`, `cancelled`, `lost`, or `refused` with the refusal), and for a batch id the batch's result
-once it ends and its runs while it goes; `answer`, only the final answer text, taken from the client's
+`failed`, `cancelled`, `lost`, `unavailable`, or `refused` with the refusal), and for a batch id the batch's result
+once it ends and its runs while it goes (a refused or lost batch has the same shape, with that state). The
+id `run` returns is stable: when the delegation escalates (retry, climb or swap) `result`, `answer`, `status`
+and `logs` follow it to the newest attempt and name it in `run_id`, with the id you asked for in `requested`.
+A started gateway that dies without a result is `lost`, and one that ends with no model to run on is
+`unavailable`, not `starting`; `answer`, only the final answer text, taken from the client's
 own output stream (Vibe, Claude Code, Codex, Antigravity, OpenCode, Hermes) and null while the run
-goes; `cancel`; `workflow` (`action` start, end or list); `worktrees_clean`; and the run state:
+goes; `cancel` and `worktrees_clean` with `all`, which need `confirm: true` because they cannot be undone;
+`workflow` (`action` start, end or list); and the run state:
 `ps` and `status` filter by `workflow`, `state` and `batch` (a `status` with no run and a filter
 returns the matching runs and their count by state), and `logs` and `tail` return at most the newest
 200 lines. Every tool declares an input and an output schema and returns `structuredContent` beside

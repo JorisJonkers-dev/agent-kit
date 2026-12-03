@@ -985,7 +985,7 @@ fn hermes_merges_the_fragment_and_keeps_every_other_key() {
     assert!(names.contains(&"memory-api".to_string()));
     assert_eq!(fs::read_to_string(dir.path("config.yaml.bak")).unwrap().lines().next(), Some("model:"));
     let again = hermes(&config, &[]);
-    assert!(again.out.starts_with("hermes: already present; no change 9"), "{}", again.out);
+    assert!(again.out.starts_with("hermes: already present; no change 10"), "{}", again.out);
 }
 
 #[test]

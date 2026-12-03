@@ -89,6 +89,7 @@ fn gathered(catalogue: Option<&str>, profiles: Value) -> Gathered {
         profiles,
         policy_reason: "policy".into(),
         effort: std::collections::BTreeMap::new(),
+        standing: Default::default(),
     }
 }
 

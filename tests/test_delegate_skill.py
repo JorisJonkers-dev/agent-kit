@@ -132,7 +132,7 @@ def test_the_skill_does_not_duplicate_the_gateway_reference_and_links_to_it() ->
 
 def test_the_skill_is_short_and_carries_no_assistant_attribution() -> None:
     text = _text()
-    assert len(text.splitlines()) < 380
+    assert len(text.splitlines()) < 280
     assert "Co-Authored-By" not in text
     assert "Generated with" not in text
 

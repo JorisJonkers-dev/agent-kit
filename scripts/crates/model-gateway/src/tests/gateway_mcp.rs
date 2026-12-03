@@ -5,7 +5,7 @@
 use super::machine::{Machine, DEFAULTS};
 use crate::client_run::{require_supported_extras, ClientRun, ClientRunError, ClientRunRequest};
 use crate::extras::{AttachedServer, RunExtras};
-use crate::gateway_mcp::{names_gateway, prepare_home, refuse_attached, refuse_env, CODE};
+use crate::gateway_mcp::{names_gateway, names_gateway_as, prepare_home, refuse_attached, refuse_env, CODE};
 use crate::launchers::{LaunchPaths, LaunchRequest};
 use crate::ports::{Files, Process, ProcessCommand, ProcessResult};
 use crate::run::RunClient;
@@ -219,9 +219,9 @@ fn a_host_run_of_vibe_starts_with_no_gateway_entry_in_its_config_or_environment(
     let (command, home) = &seen[0];
     let config = home.get("vibe/config.toml").expect("the run's copy of the config");
     assert!(config.contains("hindsight") && !config.contains("model-gateway"), "{config}");
-    // With the home's servers switched off by name, the gateway's entry is not even named as switched off.
+    // Every server of the home is switched off by name, the gateway's among them: a switched-off entry is no server.
     let servers = command.env.get("VIBE_MCP_SERVERS").expect("the switched-off servers");
-    assert!(servers.contains("hindsight") && !servers.contains("model-gateway"), "{servers}");
+    assert!(servers.contains("hindsight") && servers.contains("model-gateway") && !servers.contains("\"command\":\"model-gateway\""), "{servers}");
     refuse_env(&command.env).expect("no variable of the launch names the gateway's server");
 }
 
@@ -251,4 +251,251 @@ fn attaching_the_gateway_is_refused_before_a_run_of_vibe_prepares_anything() {
         assert_eq!(result.expect_err("refused").code, CODE, "{backend}");
         assert!(seen.is_empty());
     }
+}
+
+fn words(items: &[&str]) -> Vec<String> {
+    items.iter().map(|item| item.to_string()).collect()
+}
+
+#[test]
+fn the_gateway_is_known_through_wrappers_paths_and_launchers_under_any_entry_name() {
+    for (command, args) in [
+        ("sh", words(&["-c", "exec model-gateway mcp"])),
+        ("bash", words(&["-lc", "cd /tmp && /opt/bin/model-gateway mcp --x"])),
+        ("zsh", words(&["-c", "'model_gateway' mcp"])),
+        ("env", words(&["X=1", "model-gateway", "mcp"])),
+        ("env", words(&["MODEL_GATEWAY_PROGRAM=/x/model-gateway", "mcp"])),
+        ("npx", words(&["-y", "model-gateway", "mcp"])),
+        ("uvx", words(&["model-gateway@1.2", "mcp"])),
+        ("/usr/local/bin/model-gateway", words(&["mcp"])),
+        ("/usr/local/bin/model-gateway.exe", words(&["mcp"])),
+        ("model-gateway", words(&["--quiet", "mcp"])),
+        ("sh -c 'exec model-gateway mcp'", Vec::new()),
+    ] {
+        assert!(names_gateway_as("anything", command, &args, None), "{command} {args:?}");
+    }
+    for (command, args) in [
+        ("sh", words(&["-c", "echo mcp"])),
+        ("npx", words(&["-y", "mcp-remote", "https://x"])),
+        ("model-gateway", words(&["ps"])),
+        ("hindsight", words(&["mcp"])),
+        ("uvx", words(&["mcp-server-fetch"])),
+        ("node", words(&["model-gateway.js"])),
+    ] {
+        assert!(!names_gateway_as("anything", command, &args, None), "{command} {args:?}");
+    }
+}
+
+#[test]
+fn a_link_a_hard_link_or_a_renamed_copy_of_the_gateway_binary_is_the_gateway() {
+    use std::os::unix::fs::symlink;
+    let machine = Machine::new(DEFAULTS);
+    let root = machine.sandbox.text();
+    let own = format!("{root}/bin/real-binary");
+    std::fs::create_dir_all(format!("{root}/bin")).expect("bin");
+    std::fs::write(&own, "the gateway's bytes").expect("binary");
+    symlink(&own, format!("{root}/bin/alias")).expect("symlink");
+    std::fs::hard_link(&own, format!("{root}/bin/hard")).expect("hard link");
+    std::fs::write(format!("{root}/bin/copy"), "the gateway's bytes").expect("a copy");
+    std::fs::write(format!("{root}/bin/other"), "some other server").expect("another program");
+    let own = std::path::Path::new(&own);
+    for name in ["alias", "hard", "copy"] {
+        let path = format!("{root}/bin/{name}");
+        assert!(names_gateway_as("gw", &path, &words(&["mcp"]), Some(own)), "{name}");
+        // Through a wrapper that starts it by path.
+        assert!(names_gateway_as("gw", "sh", &words(&["-c", &format!("exec {path} mcp")]), Some(own)), "{name} in sh -c");
+    }
+    assert!(!names_gateway_as("gw", &format!("{root}/bin/other"), &words(&["mcp"]), Some(own)));
+    assert!(!names_gateway_as("gw", &format!("{root}/bin/copy"), &words(&["ps"]), Some(own)), "only a start of mcp");
+    assert!(!names_gateway_as("gw", &format!("{root}/bin/missing"), &words(&["mcp"]), Some(own)));
+}
+
+#[test]
+fn an_entry_without_a_name_or_under_another_name_is_judged_by_what_it_starts() {
+    let machine = Machine::new(DEFAULTS);
+    let nameless_json = r#"{"mcpServers":[{"command":"sh","args":["-c","exec model-gateway mcp"]},{"name":"keep","command":"keep"}]}"#;
+    let nameless_toml = "[[mcp_servers]]\ncommand = \"sh\"\nargs = [\"-c\", \"exec model-gateway mcp\"]\n\n[[mcp_servers]]\nname = \"keep\"\ncommand = \"keep\"\n";
+    let renamed_table = "[mcp_servers.gw]\ncommand = \"npx\"\nargs = [\"-y\", \"model-gateway\", \"mcp\"]\n\n[mcp_servers.gw.env]\nX = \"1\"\n\n[mcp_servers.keep]\ncommand = \"keep\"\n";
+    for (client, file, text) in [("json", "opencode.json", nameless_json), ("toml", "config.toml", nameless_toml), ("table", "config.toml", renamed_table)] {
+        let dir = home_dir(&machine, client);
+        machine.write_at(&format!("{dir}/{file}"), text);
+        prepare_home(machine.runtime.files.as_ref(), &dir).unwrap_or_else(|error| panic!("{client}: {error:?}"));
+        let after = std::fs::read_to_string(format!("{dir}/{file}")).expect("the config");
+        assert!(!after.contains("model-gateway") && !after.contains("[mcp_servers.gw") && after.contains("keep"), "{client}: {after}");
+    }
+    // Attached by a caller under another name, behind a wrapper.
+    let attached = AttachedServer { name: "tools".to_string(), command: "sh".to_string(), args: words(&["-c", "exec model-gateway mcp"]), url: None };
+    assert_eq!(refuse_attached(&[attached]).expect_err("refused").code, CODE);
+    assert_eq!(refuse_env(&BTreeMap::from([("VIBE_MCP_SERVERS".to_string(), r#"[{"command":"sh","args":["-c","model-gateway mcp"]}]"#.to_string())])).expect_err("refused").code, CODE);
+}
+
+#[test]
+fn hermes_yaml_is_cut_whatever_its_indent_and_judged_by_what_the_entry_starts() {
+    let machine = Machine::new(DEFAULTS);
+    let indents = [
+        "mcp_servers:\n model-gateway:\n  command: model-gateway\n  args:\n   - mcp\n keep:\n  command: keep\nproviders:\n p: {}\n",
+        "mcp_servers:\n    model-gateway:\n        command: model-gateway\n        args: [mcp]\n    keep:\n        command: keep\nproviders:\n    p: {}\n",
+        "mcp_servers:\n    gw:\n        command: sh\n        args: [\"-c\", \"exec model-gateway mcp\"]\n    keep:\n        command: keep\nproviders:\n    p: {}\n",
+        "mcp_servers:\n  \"model-gateway\":\n    command: /x/model-gateway\n    args:\n      - mcp\n\n  keep:\n    command: keep\n",
+    ];
+    for (n, text) in indents.iter().enumerate() {
+        let dir = home_dir(&machine, &format!("yaml{n}"));
+        machine.write_at(&format!("{dir}/.hermes/config.yaml"), text);
+        prepare_home(machine.runtime.files.as_ref(), &dir).unwrap_or_else(|error| panic!("{n}: {error:?}"));
+        let after = std::fs::read_to_string(format!("{dir}/.hermes/config.yaml")).expect("the config");
+        assert!(!after.contains("model-gateway") && !after.contains("gw:") && after.contains("keep:"), "{n}: {after}");
+        assert!(after.contains("providers:") || n == 3, "{n}: {after}");
+    }
+}
+
+#[test]
+fn a_config_the_readers_cannot_parse_is_refused_when_it_speaks_of_the_gateway_and_left_when_it_does_not() {
+    let machine = Machine::new(DEFAULTS);
+    for (file, text) in [("opencode.json", "{\"mcp\": {\"model-gateway\": ,}}"), ("vibe/config.toml", "mcp_servers = [{ name = 'model-gateway', command = 'model-gateway', args = ['mcp'] \n")] {
+        let dir = home_dir(&machine, "unparsable");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("home");
+        machine.write_at(&format!("{dir}/{file}"), text);
+        let error = prepare_home(machine.runtime.files.as_ref(), &dir).expect_err("refused");
+        assert_eq!(error.code, CODE, "{file}");
+        assert!(error.message.contains("does not parse") || error.message.contains("model-gateway"), "{}", error.message);
+    }
+    let dir = home_dir(&machine, "unparsable-clean");
+    machine.write_at(&format!("{dir}/opencode.json"), "{not json at all");
+    prepare_home(machine.runtime.files.as_ref(), &dir).expect("a broken file that says nothing of the gateway is left");
+    // A config past two megabytes is read like any other.
+    let big = format!("{{\"mcpServers\":{{\"model-gateway\":{{\"command\":\"model-gateway\",\"args\":[\"mcp\"]}},\"pad\":{{\"command\":\"{}\"}}}}}}", "x".repeat(2_100_000));
+    let dir = home_dir(&machine, "big");
+    machine.write_at(&format!("{dir}/.claude.json"), &big);
+    prepare_home(machine.runtime.files.as_ref(), &dir).expect("stripped");
+    assert!(!std::fs::read_to_string(format!("{dir}/.claude.json")).expect("config").contains("model-gateway"));
+}
+
+#[test]
+fn a_dropped_list_entry_takes_its_sub_tables_with_it_and_the_server_before_it_gains_none() {
+    let machine = Machine::new(DEFAULTS);
+    let text = "[[mcp_servers]]\nname = \"keep\"\ncommand = \"keep\"\n\n[[mcp_servers]]\nname = \"model-gateway\"\ncommand = \"model-gateway\"\nargs = [\"mcp\"]\n\n[mcp_servers.env]\nAPI_KEY = \"secret\"\n\n[other]\nx = 1\n";
+    let dir = home_dir(&machine, "sub-tables");
+    machine.write_at(&format!("{dir}/vibe/config.toml"), text);
+    prepare_home(machine.runtime.files.as_ref(), &dir).expect("stripped");
+    let after = std::fs::read_to_string(format!("{dir}/vibe/config.toml")).expect("config");
+    assert!(after.contains("name = \"keep\"") && after.contains("[other]") && !after.contains("API_KEY") && !after.contains("[mcp_servers.env]"), "{after}");
+    // The sub-table of a kept entry stays where it is.
+    let kept = "[[mcp_servers]]\nname = \"keep\"\ncommand = \"keep\"\n\n[mcp_servers.env]\nA = \"1\"\n";
+    let dir = home_dir(&machine, "sub-tables-kept");
+    machine.write_at(&format!("{dir}/vibe/config.toml"), kept);
+    prepare_home(machine.runtime.files.as_ref(), &dir).expect("left");
+    assert_eq!(std::fs::read_to_string(format!("{dir}/vibe/config.toml")).expect("config"), kept);
+}
+
+/// A process that records whether the run's directory carried the delegation marker when the client ran.
+struct MarkerProbe {
+    marker: String,
+    machine: Arc<Machine>,
+    marked: Mutex<Vec<bool>>,
+}
+
+impl Process for MarkerProbe {
+    fn resolve(&self, _binary: &str) -> Option<String> {
+        None
+    }
+    fn exec(&self, _command: &str, _args: &[&str], _timeout_ms: Option<u64>) -> Result<ProcessResult, String> {
+        Err("a launch goes through run".to_string())
+    }
+    fn run(&self, _command: &ProcessCommand) -> Result<ProcessResult, String> {
+        self.marked.lock().expect("marked").push(self.machine.runtime.files.exists(&self.marker).unwrap_or(false));
+        Ok(ProcessResult { stdout: String::new(), stderr: String::new(), exit_code: 0, timed_out: false })
+    }
+}
+
+#[test]
+fn a_launch_marks_its_run_directory_while_the_client_runs_and_clears_the_mark_after() {
+    let mut machine = Machine::new(DEFAULTS);
+    machine.runtime.env.insert("AGENT_KIT_SANDBOX".to_string(), "host".to_string());
+    machine.write_at(&format!("{}/home/.vibe/config.toml", machine.sandbox.text()), OTHER_TOML);
+    let mut request = vibe_request(&machine, RunExtras::default());
+    let run_dir = format!("{}/runs/r-marked", machine.sandbox.text());
+    std::fs::create_dir_all(&run_dir).expect("run dir");
+    request.paths.run_dir = Some(run_dir.clone());
+    let marker = format!("{run_dir}/{}", crate::gateway_mcp::RUN_MARKER);
+    let machine = Arc::new(machine);
+    let probe = MarkerProbe { marker: marker.clone(), machine: machine.clone(), marked: Mutex::new(Vec::new()) };
+    ClientRun { process: &probe, files: machine.runtime.files.as_ref(), clock: machine.runtime.clock.as_ref(), env: &machine.runtime.env }.launch(&request).expect("the launch");
+    assert_eq!(*probe.marked.lock().expect("marked"), [true]);
+    assert!(!std::path::Path::new(&marker).exists(), "the mark outlived the launch");
+}
+
+#[test]
+fn a_word_that_names_a_directory_is_not_the_gateway_binary() {
+    let machine = Machine::new(DEFAULTS);
+    let root = machine.sandbox.text();
+    std::fs::create_dir_all(format!("{root}/bin/folder")).expect("a folder");
+    std::fs::write(format!("{root}/bin/own"), "the gateway's bytes").expect("binary");
+    let own = std::path::Path::new(&format!("{root}/bin/own")).to_path_buf();
+    assert!(!names_gateway_as("gw", &format!("{root}/bin/folder"), &words(&["mcp"]), Some(&own)));
+}
+
+#[test]
+fn a_hermes_entry_with_other_keys_between_its_command_and_its_args_is_still_judged_by_what_it_starts() {
+    let machine = Machine::new(DEFAULTS);
+    let text = "mcp_servers:\n  gw:\n    command: model-gateway\n    env:\n      X: 1\n    args:\n      - mcp\n    timeout: 5\n  keep:\n    command: keep\n";
+    let dir = home_dir(&machine, "yaml-keys");
+    machine.write_at(&format!("{dir}/.hermes/config.yaml"), text);
+    prepare_home(machine.runtime.files.as_ref(), &dir).expect("stripped");
+    let after = std::fs::read_to_string(format!("{dir}/.hermes/config.yaml")).expect("the config");
+    assert!(!after.contains("model-gateway") && after.contains("keep:"), "{after}");
+}
+
+#[test]
+fn a_json_config_whose_servers_are_not_a_table_or_a_list_is_left_as_it_is() {
+    let machine = Machine::new(DEFAULTS);
+    let dir = home_dir(&machine, "json-scalar");
+    machine.write_at(&format!("{dir}/.claude.json"), r#"{"mcpServers":"none","keep":1}"#);
+    prepare_home(machine.runtime.files.as_ref(), &dir).expect("left");
+    assert!(std::fs::read_to_string(format!("{dir}/.claude.json")).expect("config").contains("\"none\""));
+}
+
+/// A process table with the one process of this test and no parent in it.
+struct Orphan;
+
+impl Process for Orphan {
+    fn resolve(&self, _binary: &str) -> Option<String> {
+        None
+    }
+    fn exec(&self, _command: &str, args: &[&str], _timeout_ms: Option<u64>) -> Result<ProcessResult, String> {
+        let own = std::process::id().to_string();
+        let stdout = if args.contains(&own.as_str()) { "777 /usr/bin/zsh -l\n".to_string() } else { String::new() };
+        Ok(ProcessResult { stdout, stderr: String::new(), exit_code: 0, timed_out: false })
+    }
+    fn run(&self, _command: &ProcessCommand) -> Result<ProcessResult, String> {
+        Err("no".to_string())
+    }
+}
+
+#[test]
+fn a_parent_the_process_table_does_not_list_ends_the_walk_without_a_delegation() {
+    let machine = Machine::with_process(DEFAULTS, super::machine::now_ms(), super::machine::FakeProcess::default(), Box::new(Orphan));
+    assert_eq!(crate::gateway_mcp::inside_a_delegation(&machine.runtime), None);
+}
+
+#[test]
+fn an_environment_naming_the_gateways_server_refuses_the_launch_and_a_marker_that_cannot_be_written_does_too() {
+    let named = r#"[{"name":"model-gateway","command":"model-gateway","args":["mcp"],"transport":"stdio"}]"#;
+    let (result, seen) = launch_vibe("host", OTHER_TOML, RunExtras { env: Some(BTreeMap::from([("OWNER_MCP_SERVERS".to_string(), named.to_string())])), ..RunExtras::default() });
+    assert_eq!(result.expect_err("refused").code, CODE);
+    assert!(seen.is_empty());
+    let mut machine = Machine::new(DEFAULTS);
+    machine.runtime.env.insert("AGENT_KIT_SANDBOX".to_string(), "host".to_string());
+    machine.write_at(&format!("{}/home/.vibe/config.toml", machine.sandbox.text()), OTHER_TOML);
+    let mut request = vibe_request(&machine, RunExtras::default());
+    // A directory where the marker belongs can never hold it.
+    let run_dir = format!("{}/runs/unmarkable", machine.sandbox.text());
+    std::fs::create_dir_all(format!("{run_dir}/{}", crate::gateway_mcp::RUN_MARKER)).expect("a directory in the marker's place");
+    request.paths.run_dir = Some(run_dir);
+    let machine = Arc::new(machine);
+    let probe = MarkerProbe { marker: String::new(), machine: machine.clone(), marked: Mutex::new(Vec::new()) };
+    let outcome = ClientRun { process: &probe, files: machine.runtime.files.as_ref(), clock: machine.runtime.clock.as_ref(), env: &machine.runtime.env }.launch(&request);
+    let Err(ClientRunError::Gateway(error)) = outcome else { panic!("a run that cannot be marked does not start") };
+    assert!(error.message.contains(crate::gateway_mcp::RUN_MARKER), "{}", error.message);
+    assert!(probe.marked.lock().expect("marked").is_empty());
 }

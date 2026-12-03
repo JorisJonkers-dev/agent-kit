@@ -523,3 +523,13 @@ fn loopback_is_allowed_beside_the_listed_ports_and_never_the_rest_of_the_network
     let without = profile(&confined(&root, Some(vec![443]))).unwrap();
     assert!(!without.text.contains("localhost"), "{}", without.text);
 }
+
+#[test]
+fn no_port_at_all_leaves_out_the_resolver_and_every_outbound_rule() {
+    let root = scratch("confined-no-network");
+    let none = profile(&confined(&root, Some(Vec::new()))).unwrap();
+    assert!(!none.text.contains("network-outbound") && !none.text.contains("mDNSResponder") && !none.text.contains("(allow network*)"), "{}", none.text);
+    // One port is what it was: the port, and the resolver a name is looked up through.
+    let one = profile(&confined(&root, Some(vec![443]))).unwrap();
+    assert!(one.text.contains("(remote tcp \"*:443\")") && one.text.contains("mDNSResponder"), "{}", one.text);
+}

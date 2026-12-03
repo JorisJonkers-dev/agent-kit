@@ -269,6 +269,23 @@ fn a_log_starts_with_the_envelope_and_otel_names_and_finishes_once() {
 }
 
 #[test]
+fn a_client_waiting_on_the_gateways_answer_counts_as_active_for_the_stall_policy() {
+    let sandbox = Sandbox::new();
+    std::fs::create_dir(sandbox.path.join("r1")).expect("run dir");
+    let files = SystemFiles { cwd: sandbox.text() };
+    let clock = FixedClock(0);
+    let events = RunEvents::start(&files, &clock, &format!("{}/r1", sandbox.text()), identity(), &start());
+    events.heartbeat();
+    events.note_activity();
+    events.heartbeat();
+    drop(events);
+    let lines = lines(&sandbox, "r1");
+    // Silence is measured from the last output or the last noted activity: none, then now.
+    assert_eq!(data(&lines[1], "last_output_age_s"), &Value::Null);
+    assert_eq!(data(&lines[2], "last_output_age_s"), &Value::Num(0.0));
+}
+
+#[test]
 fn a_heartbeat_before_the_client_started_or_wrote_has_nulls() {
     let sandbox = Sandbox::new();
     std::fs::create_dir(sandbox.path.join("r1")).expect("run dir");
@@ -352,6 +369,7 @@ fn result(ok: bool) -> RunResult {
         routing: crate::routing::Routing::unseen("opencode"),
         effort: None,
         chain: None,
+        repair: None,
     }
 }
 
@@ -526,4 +544,58 @@ fn a_stop_of_the_gateway_reaches_the_launch_and_refuses_the_next() {
     assert!(watch.notes.lock().expect("notes").iter().any(|note| note.contains("stopped by SIGINT; sent SIGTERM")));
     let refused = process().launch(&shell("true"), 5_000, &watch, &|| 1).expect_err("refused");
     assert_eq!(refused, "spawn sh refused: the gateway was stopped by SIGHUP");
+}
+
+#[test]
+fn a_new_launch_starts_its_silence_afresh_and_does_not_join_the_lines_the_last_one_was_cut_off_in() {
+    let sandbox = Sandbox::new();
+    std::fs::create_dir(sandbox.path.join("r1")).expect("run dir");
+    let files = SystemFiles { cwd: sandbox.text() };
+    let clock = FixedClock(0);
+    let events = RunEvents::start(&files, &clock, &format!("{}/r1", sandbox.text()), RunIdentity { client: "plain".into(), ..identity() }, &start());
+    events.spawned(42);
+    events.output(Stream::Stderr, b"cut off in");
+    events.output(Stream::Stdout, b"{\"type\":\"te");
+    events.begin_launch();
+    events.output(Stream::Stderr, b"a new line\n");
+    events.heartbeat();
+    drop(events);
+    let lines = lines(&sandbox, "r1");
+    let texts: Vec<&str> = lines.iter().filter_map(|line| data(line, "text").as_str()).collect();
+    assert_eq!(texts, ["cut off in", "a new line"]);
+    let beat = lines.iter().find(|line| member(line, "type").as_str() == Some("heartbeat")).expect("a heartbeat");
+    assert_eq!(data(beat, "pid"), &Value::Null);
+}
+
+#[test]
+fn a_new_launch_counts_its_silence_from_its_start() {
+    let sandbox = Sandbox::new();
+    std::fs::create_dir(sandbox.path.join("r1")).expect("run dir");
+    let files = SystemFiles { cwd: sandbox.text() };
+    let clock = FixedClock(0);
+    let events = RunEvents::start(&files, &clock, &format!("{}/r1", sandbox.text()), identity(), &start());
+    events.begin_launch();
+    events.heartbeat();
+    drop(events);
+    let lines = lines(&sandbox, "r1");
+    let beat = lines.iter().find(|line| member(line, "type").as_str() == Some("heartbeat")).expect("a heartbeat");
+    assert_eq!(data(beat, "last_output_age_s"), &Value::Num(0.0));
+    // The last launch's process is not this one's.
+    assert_eq!(data(beat, "pid"), &Value::Null);
+}
+
+#[test]
+fn a_file_system_that_holds_no_append_handle_gets_the_log_and_both_outputs_by_path() {
+    let sandbox = Sandbox::new();
+    std::fs::create_dir(sandbox.path.join("r1")).expect("run dir");
+    let files = super::write_run::RefusingFiles { inner: SystemFiles { cwd: sandbox.text() }, refuse: "never".to_string(), elsewhere: None, blind: "", refuse_remove: String::new() };
+    let clock = FixedClock(0);
+    let events = RunEvents::start(&files, &clock, &format!("{}/r1", sandbox.text()), identity(), &start());
+    events.output(Stream::Stdout, b"{\"type\":\"text\"}\n");
+    events.output(Stream::Stderr, b"a line\n");
+    events.finish(Value::Null);
+    drop(events);
+    assert_eq!(types(&lines(&sandbox, "r1")), ["run.started", "message", "diagnostic", "run.finished"]);
+    assert_eq!(std::fs::read_to_string(sandbox.path.join("r1/output.json")).expect("output"), "{\"type\":\"text\"}\n");
+    assert_eq!(std::fs::read_to_string(sandbox.path.join("r1/stderr.txt")).expect("stderr"), "a line\n");
 }

@@ -7,7 +7,7 @@
 use crate::error::GatewayError;
 use crate::extras::AttachedServer;
 use crate::json::{self, Value};
-use crate::ports::Files;
+use crate::ports::{Files, Runtime};
 use crate::text::{basename, join};
 use crate::toml::read_toml;
 use std::collections::BTreeMap;
@@ -18,14 +18,70 @@ pub const SERVER: &str = "model-gateway";
 /// The error code of a run that would hand a delegate the gateway's own MCP server.
 pub const CODE: &str = "gateway-mcp-in-sandbox";
 
-/// How deep under a run home its config files are looked for, and the largest one read.
+/// How deep under a run home its config files are looked for.
 const DEPTH: usize = 4;
-const MAX_BYTES: u64 = 2_000_000;
 
-/// Whether a server of this name, program and arguments is the gateway's own: registered under its name, or a start
-/// of `model-gateway mcp` under any name.
+/// A word of a command line that names the gateway program: `model-gateway` or `model_gateway` under any directory,
+/// optionally with a suffix (`model-gateway-0.9`, `model-gateway.exe`).
+fn gateway_word(word: &str) -> bool {
+    let name = basename(word).to_ascii_lowercase();
+    name.starts_with("model-gateway") || name.starts_with("model_gateway")
+}
+
+/// The words of a program and its arguments, split where a shell would look for another word, so a wrapper such as
+/// `sh -c "exec /opt/bin/model-gateway mcp"` or `env X=1 npx model-gateway mcp` shows what it starts.
+fn words_of(command: &str, args: &[String]) -> Vec<String> {
+    std::iter::once(command)
+        .chain(args.iter().map(String::as_str))
+        .flat_map(|word| word.split(|c: char| c.is_whitespace() || ";&|()\"'`=,[]{}$<>".contains(c)))
+        .filter(|word| !word.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The file a word names as a program: a path as it is, a bare name looked up in `PATH`.
+fn program_file(word: &str) -> Option<std::path::PathBuf> {
+    if word.contains('/') {
+        return Some(std::path::PathBuf::from(word));
+    }
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path).map(|folder| folder.join(word)).find(|candidate| candidate.is_file())
+}
+
+/// Whether `candidate` is the gateway's own executable: the same file (a link, a hard link) or a copy of it under any name.
+fn is_the_gateway_binary(candidate: &str, own: &std::path::Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Some(file) = program_file(candidate) else { return false };
+    let (Ok(theirs), Ok(ours)) = (std::fs::metadata(&file), std::fs::metadata(own)) else { return false };
+    if !theirs.is_file() {
+        return false;
+    }
+    if (theirs.dev(), theirs.ino()) == (ours.dev(), ours.ino()) {
+        return true;
+    }
+    theirs.len() == ours.len() && matches!((std::fs::read(&file), std::fs::read(own)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// Whether a server of this name, program and arguments is the gateway's own, judged by what it starts and not by what
+/// it is called: registered under its name; a word that names the gateway program followed by `mcp`, through any
+/// wrapper (`sh -c`, `env`, `npx`) or path; or a start of `mcp` by a file that is this very executable, a link to it or
+/// a renamed copy of it.
 pub fn names_gateway(name: &str, command: &str, args: &[String]) -> bool {
-    name.eq_ignore_ascii_case(SERVER) || (basename(command) == SERVER && args.first().is_some_and(|first| first == "mcp"))
+    names_gateway_as(name, command, args, std::env::current_exe().ok().as_deref())
+}
+
+/// `names_gateway`, with the gateway's own executable named.
+pub fn names_gateway_as(name: &str, command: &str, args: &[String], own: Option<&std::path::Path>) -> bool {
+    if name.eq_ignore_ascii_case(SERVER) {
+        return true;
+    }
+    let words = words_of(command, args);
+    let Some(first_mcp) = words.iter().position(|word| word == "mcp") else { return false };
+    if words[..first_mcp].iter().any(|word| gateway_word(word)) {
+        return true;
+    }
+    // Only a start of `mcp` is worth reading files for.
+    own.is_some_and(|own| words[..first_mcp].iter().take(8).any(|word| is_the_gateway_binary(word, own)))
 }
 
 fn refusal(what: &str) -> GatewayError {
@@ -75,7 +131,8 @@ fn servers_of(value: &Value) -> Vec<Declared> {
             .iter()
             .filter(|item| !disabled(item))
             .filter_map(|item| {
-                let name = item.as_object()?.get("name")?.as_str()?.to_string();
+                let object = item.as_object()?;
+                let name = object.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
                 let (command, args) = program_of(item);
                 Some((name, command, args))
             })
@@ -114,9 +171,55 @@ fn toml_servers(document: &Value) -> Vec<Declared> {
     document.as_object().and_then(|root| root.get("mcp_servers")).map(servers_of).unwrap_or_default()
 }
 
-/// The names under a YAML file's top-level `mcp_servers`, which is all Hermes' home writes of them.
+/// The unquoted text of a YAML scalar.
+fn unquoted(text: &str) -> String {
+    text.trim().trim_matches('"').trim_matches('\'').to_string()
+}
+
+/// The servers under a YAML file's top-level `mcp_servers`, which is what Hermes' home writes of them: each entry's
+/// name, its `command` and its `args` (a flow list or block items), however deep the file indents.
 fn yaml_servers(text: &str) -> Vec<Declared> {
-    crate::run_home::yaml_children(text, "mcp_servers").into_iter().map(|name| (name, String::new(), Vec::new())).collect()
+    let mut found: Vec<Declared> = Vec::new();
+    let (mut inside, mut entry_indent, mut in_args) = (false, None::<usize>, false);
+    for line in text.lines() {
+        let body = line.trim();
+        if body.is_empty() || body.starts_with('#') {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        if indent == 0 {
+            inside = body == "mcp_servers:";
+            entry_indent = None;
+            in_args = false;
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        let at = *entry_indent.get_or_insert(indent);
+        if indent == at {
+            found.push((unquoted(body.split(':').next().unwrap_or_default()), String::new(), Vec::new()));
+            in_args = false;
+        } else {
+            // The first indented line sets the entry indent, so an entry is always found by the time a deeper line comes.
+            let entry = found.last_mut().expect("an entry comes before its keys");
+            if let Some(command) = body.strip_prefix("command:") {
+                entry.1 = unquoted(command);
+                in_args = false;
+            } else if let Some(args) = body.strip_prefix("args:") {
+                let args = args.trim();
+                in_args = args.is_empty();
+                if let Some(list) = args.strip_prefix('[') {
+                    entry.2 = list.trim_end_matches(']').split(',').map(unquoted).filter(|arg| !arg.is_empty()).collect();
+                }
+            } else if let (true, Some(item)) = (in_args, body.strip_prefix('-')) {
+                entry.2.push(unquoted(item));
+            } else {
+                in_args = false;
+            }
+        }
+    }
+    found
 }
 
 /// The servers a config file declares, by its extension; a file that does not parse declares none.
@@ -125,10 +228,9 @@ fn declared_in(path: &str, text: &str) -> Vec<Declared> {
         json::parse(text).map(|document| json_servers(&document)).unwrap_or_default()
     } else if path.ends_with(".toml") {
         read_toml(text).map(|document| toml_servers(&document)).unwrap_or_default()
-    } else if path.ends_with(".yaml") || path.ends_with(".yml") {
-        yaml_servers(text)
     } else {
-        Vec::new()
+        // Only `.json`, `.toml`, `.yaml` and `.yml` files are ever looked at.
+        yaml_servers(text)
     }
 }
 
@@ -140,6 +242,8 @@ fn gateway_among(declared: Vec<Declared>) -> Option<String> {
 /// their header line, so what a stripped section held goes with it and the rest stays byte for byte; an entry of the
 /// `[[mcp_servers]]` list is judged by what it declares.
 fn strip_toml(text: &str) -> String {
+    // The tables that declare the gateway by what they start, under whatever name.
+    let others: Vec<String> = gateway_names(&declared_in("x.toml", text));
     let mut kept = String::new();
     let mut section = String::new();
     let mut keep_section = true;
@@ -153,7 +257,7 @@ fn strip_toml(text: &str) -> String {
         let header = line.trim();
         if header.starts_with('[') {
             flush(&mut section, keep_section, &mut kept);
-            keep_section = !toml_header_names_gateway(header);
+            keep_section = !toml_header_names_gateway(header, &others);
         }
         section.push_str(line);
     }
@@ -161,12 +265,17 @@ fn strip_toml(text: &str) -> String {
     drop_array_entries(&kept)
 }
 
-/// Whether a `[mcp_servers.NAME]` header, or a table below it, is the gateway's.
-fn toml_header_names_gateway(header: &str) -> bool {
+/// The lowercase names of the declared servers that are the gateway's.
+fn gateway_names(declared: &[Declared]) -> Vec<String> {
+    declared.iter().filter(|(name, command, args)| names_gateway(name, command, args)).map(|(name, _, _)| name.to_ascii_lowercase()).collect()
+}
+
+/// Whether a `[mcp_servers.NAME]` header, or a table below it, is the gateway's: by its name, or one of `others`.
+fn toml_header_names_gateway(header: &str, others: &[String]) -> bool {
     let inner = header.trim_start_matches('[').trim_end_matches(']');
     let Some(rest) = inner.strip_prefix("mcp_servers.") else { return false };
     let name = rest.split('.').next().unwrap_or_default().trim().trim_matches('"').trim_matches('\'');
-    name.eq_ignore_ascii_case(SERVER)
+    name.eq_ignore_ascii_case(SERVER) || (!name.is_empty() && others.contains(&name.to_ascii_lowercase()))
 }
 
 /// The `[[mcp_servers]]` entries that declare the gateway's server, cut out of the text.
@@ -183,7 +292,9 @@ fn drop_array_entries(text: &str) -> String {
     };
     for line in text.split_inclusive('\n') {
         let header = line.trim();
-        if header.starts_with('[') {
+        // A `[mcp_servers.env]` table after an entry of the list belongs to that entry, so it goes with it.
+        let belongs = in_entry && header.starts_with("[mcp_servers.");
+        if header.starts_with('[') && !belongs {
             if in_entry {
                 finish(&mut entry, &mut out);
             }
@@ -243,18 +354,27 @@ fn without_gateway(servers: &Value) -> Value {
     }
 }
 
-/// The text of Hermes' `config.yaml` without the gateway's entry under `mcp_servers`.
+/// The text of Hermes' `config.yaml` without the gateway's entries under `mcp_servers`: by name or by what they start,
+/// however deep the file indents its entries.
 fn strip_yaml(text: &str) -> String {
+    let gateway = gateway_names(&yaml_servers(text));
     let mut out = String::new();
-    let mut inside = false;
-    let mut skipping = false;
+    let (mut inside, mut skipping, mut entry_indent) = (false, false, None::<usize>);
     for line in text.split_inclusive('\n') {
-        let bare = line.trim_end_matches('\n');
-        if !bare.starts_with(' ') && !bare.trim().is_empty() {
-            inside = bare == "mcp_servers:";
-            skipping = false;
-        } else if inside && bare.starts_with("  ") && !bare.starts_with("   ") {
-            skipping = bare.trim().trim_end_matches(':').trim_matches('"').eq_ignore_ascii_case(SERVER);
+        let body = line.trim();
+        let indent = line.len() - line.trim_start().len();
+        if !body.is_empty() && !body.starts_with('#') {
+            if indent == 0 {
+                inside = body == "mcp_servers:";
+                skipping = false;
+                entry_indent = None;
+            } else if inside {
+                let at = *entry_indent.get_or_insert(indent);
+                if indent == at {
+                    let name = unquoted(body.split(':').next().unwrap_or_default());
+                    skipping = name.eq_ignore_ascii_case(SERVER) || gateway.contains(&name.to_ascii_lowercase());
+                }
+            }
         }
         if !skipping {
             out.push_str(line);
@@ -272,7 +392,7 @@ fn config_files(files: &dyn Files, dir: &str, depth: usize, found: &mut Vec<Stri
             if depth > 0 && name != "tmp" {
                 config_files(files, &path, depth - 1, found);
             }
-        } else if name != "auth.json" && [".json", ".toml", ".yaml", ".yml"].iter().any(|ending| name.ends_with(ending)) && files.size(&path).is_none_or(|size| size <= MAX_BYTES) {
+        } else if name != "auth.json" && [".json", ".toml", ".yaml", ".yml"].iter().any(|ending| name.ends_with(ending)) {
             found.push(path);
         }
     }
@@ -294,12 +414,16 @@ pub fn prepare_home(files: &dyn Files, dir: &str) -> Result<(), GatewayError> {
         }
     }
     for path in &paths {
+        // The run home holds only files the gateway wrote or copied for this launch, so a config it cannot parse is
+        // abnormal: it is refused when it speaks of the gateway, never read as declaring nothing.
+        // A file that cannot be read cannot be handed to a client either: the launch's own checks refuse it.
         let Ok(text) = files.read_text(path) else { continue };
         let stripped = if path.ends_with(".toml") {
             strip_toml(&text)
         } else if path.ends_with(".json") {
             match json::parse(&text) {
                 Ok(document) => format!("{}\n", json::pretty(&strip_json(&document))),
+                Err(_) if mentions_gateway(&text) => return Err(refusal(&format!("the config {path} prepared for the run, which does not parse"))),
                 Err(_) => continue,
             }
         } else {
@@ -311,12 +435,104 @@ pub fn prepare_home(files: &dyn Files, dir: &str) -> Result<(), GatewayError> {
         }
     }
     for path in &paths {
+        // A file that cannot be read cannot be handed to a client either: the launch's own checks refuse it.
         let Ok(text) = files.read_text(path) else { continue };
         if let Some(name) = gateway_among(declared_in(path, &text)) {
             return Err(refusal(&format!("the config {path} prepared for the run (server {name})")));
         }
+        // A file the readers could not parse and the strip could not cut, that still speaks of the gateway.
+        if !path.ends_with(".json") && read_unparsed(path, &text) && mentions_gateway(&text) {
+            return Err(refusal(&format!("the config {path} prepared for the run, which does not parse")));
+        }
     }
     Ok(())
+}
+
+/// Whether the gateway's own readers cannot parse a TOML or YAML config: only a TOML file can fail to.
+fn read_unparsed(path: &str, text: &str) -> bool {
+    path.ends_with(".toml") && read_toml(text).is_err()
+}
+
+/// Whether a text speaks of the gateway program at all.
+fn mentions_gateway(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains(SERVER) || lower.contains("model_gateway")
+}
+
+/// The file in a run's directory that says the run's home and everything it starts belong to a delegation. It sits
+/// beside the home, not in it, so the home holds only what the client is given.
+pub const RUN_MARKER: &str = ".model-gateway-run";
+
+/// Marks a run's directory for as long as its launch goes, so a gateway server started from inside the delegation can tell.
+pub fn mark_run(files: &dyn Files, run_dir: &str) -> Result<(), GatewayError> {
+    files.write_private(&join(&[run_dir, RUN_MARKER]), "a delegation's directory: the owner's gateway tools are not for it\n").map_err(GatewayError::from_fs)
+}
+
+/// Takes the mark off a run's directory once its launch has ended.
+pub fn unmark_run(files: &dyn Files, run_dir: &str) {
+    let _ = files.remove_file(&join(&[run_dir, RUN_MARKER]));
+}
+
+/// The directories whose ancestors are looked at for a run home's marker: every absolute path in the environment
+/// (`HOME`, `VIBE_HOME`, `CODEX_HOME`, `XDG_*`, `TMPDIR`, ...) and the working directory.
+fn places(runtime: &Runtime) -> Vec<String> {
+    let mut places: Vec<String> = runtime.env.values().filter(|value| value.starts_with('/')).cloned().collect();
+    places.extend(std::env::current_dir().ok().map(|cwd| cwd.to_string_lossy().into_owned()));
+    places.sort();
+    places.dedup();
+    places
+}
+
+/// Whether the command line of a process is a gateway running delegations: the gateway program (this executable, or
+/// any word that names it) with `run`, `batch` or `chain` after it.
+fn runs_delegations(line: &str, own: Option<&std::path::Path>) -> bool {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let Some(program) = words.first() else { return false };
+    let ours = own.is_some_and(|own| line.trim_start().starts_with(&own.to_string_lossy().into_owned()));
+    (ours || gateway_word(program)) && words.iter().skip(1).any(|word| ["run", "batch", "chain"].contains(word))
+}
+
+/// `(parent process id, command line)` of a process, from `ps`.
+fn process_line(runtime: &Runtime, pid: u32) -> Option<(u32, String)> {
+    let output = runtime.process.exec("/bin/ps", &["-o", "ppid=,command=", "-p", &pid.to_string()], Some(3000)).ok()?;
+    let line = output.stdout.lines().find(|line| !line.trim().is_empty())?.trim_start().to_string();
+    let (parent, command) = line.split_once(char::is_whitespace)?;
+    Some((parent.parse().ok()?, command.trim().to_string()))
+}
+
+/// Why this process is inside a delegation, or `None` when it is not. Something a child cannot simply unset must say
+/// so, because the environment mark alone is one `env -u` away from gone: the mark; a run home's marker file at or
+/// above any directory the environment or the working directory names; or a gateway running delegations among the
+/// process's ancestors.
+pub fn inside_a_delegation(runtime: &Runtime) -> Option<String> {
+    if runtime.env.contains_key(crate::launchers::DELEGATION_MARK) {
+        return Some(format!("{} is set in this environment", crate::launchers::DELEGATION_MARK));
+    }
+    for place in places(runtime) {
+        let mut at = Some(place.as_str());
+        for _ in 0..12 {
+            let Some(dir) = at.filter(|dir| !dir.is_empty() && *dir != "/") else { break };
+            if runtime.files.exists(&join(&[dir, RUN_MARKER])).unwrap_or(false) {
+                return Some(format!("{dir} is a delegation's run home"));
+            }
+            at = Some(crate::text::dirname(dir));
+        }
+    }
+    let own = std::env::current_exe().ok();
+    let mut pid = std::process::id();
+    for _ in 0..40 {
+        let Some((parent, _)) = process_line(runtime, pid) else { break };
+        if parent <= 1 || parent == pid {
+            break;
+        }
+        if let Some((_, line)) = process_line(runtime, parent) {
+            if runs_delegations(&line, own.as_deref()) {
+                return Some(format!("process {parent} is a gateway running delegations"));
+            }
+        }
+        pid = parent;
+    }
+    None
 }
 
 /// Refuses a launch whose environment names the gateway's server: a variable that carries a list or table of MCP

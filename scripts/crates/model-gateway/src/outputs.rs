@@ -21,6 +21,8 @@ pub struct ClientOutput {
     pub failure: Option<String>,
     /// The error the client's own structured output carries; `None` when it reports none.
     pub error: Option<ClientError>,
+    /// The id of the client's session, when its output names one: what a repair round resumes.
+    pub session_id: Option<String>,
 }
 
 /// A non-blank string, or `None`.
@@ -88,7 +90,7 @@ fn http_status(value: &Object) -> Option<f64> {
 }
 
 fn nothing() -> ClientOutput {
-    ClientOutput { answer: None, charged: None, error: None, failure: None, tokens: NO_TOKENS }
+    ClientOutput { answer: None, charged: None, error: None, failure: None, tokens: NO_TOKENS, session_id: None }
 }
 
 /// Vibe: the journal on stdout holds the answer, and the export it wrote holds the tokens, the dollars and any error.
@@ -99,6 +101,7 @@ pub fn vibe_output(stdout: &str, exported: Option<&Value>) -> ClientOutput {
         error: exported.and_then(structured_error),
         failure: None,
         tokens: run_tokens(exported),
+        session_id: None,
     }
 }
 
@@ -131,6 +134,7 @@ pub fn agy_output(stdout: &str) -> ClientOutput {
             input: count(usage.get("input_tokens")),
             output: count(usage.get("output_tokens")),
         },
+        session_id: None,
     }
 }
 
@@ -174,8 +178,9 @@ pub fn claude_output(stdout: &str) -> ClientOutput {
         // `--output-format stream-json`: one event per line, the last of them the result.
         None => stdout.split('\n').filter_map(parse_json).rfind(is_result),
     };
+    let session_id = session_in(stdout, "session_id");
     let Some(object) = result.as_ref().and_then(Value::as_object) else {
-        return nothing();
+        return ClientOutput { session_id, ..nothing() };
     };
     let usage = object.get("usage").and_then(Value::as_object).cloned().unwrap_or_default();
     let cached = count(usage.get("cache_read_input_tokens"));
@@ -192,7 +197,14 @@ pub fn claude_output(stdout: &str) -> ClientOutput {
             input: count(usage.get("input_tokens")) + cached + count(usage.get("cache_creation_input_tokens")),
             output: count(usage.get("output_tokens")),
         },
+        session_id,
     }
+}
+
+/// The first non-empty string `key` names in an event of `stdout`, one event per line: the id of the session an
+/// agent client started (Claude Code's `session_id`, Codex's `thread_id`, OpenCode's `sessionID`).
+fn session_in(stdout: &str, key: &str) -> Option<String> {
+    stdout.split('\n').filter_map(parse_json).find_map(|event| text_of(event.as_object()?.get(key)).map(str::to_string))
 }
 
 /// Hermes, one-shot: `hermes -z` prints the response text alone, and the usage
@@ -206,7 +218,7 @@ pub fn hermes_output(stdout: &str, usage: Option<&Value>) -> ClientOutput {
     // dollars and a failure Hermes reports in its usage file count as they did for a one-shot run.
     if let Some(run) = crate::event_adapters::transcript(stdout) {
         let failure = run.error.as_ref().map(|_| "client-error".to_string()).or_else(|| report.failed.then(|| "failed".to_string()));
-        return ClientOutput { answer: run.answer, charged: report.cost, error: run.error.map(|text| ClientError { text, status: None }), failure, tokens: run.tokens };
+        return ClientOutput { answer: run.answer, charged: report.cost, error: run.error.map(|text| ClientError { text, status: None }), failure, tokens: run.tokens, session_id: None };
     }
     ClientOutput {
         answer: one_shot_answer(stdout),
@@ -214,6 +226,7 @@ pub fn hermes_output(stdout: &str, usage: Option<&Value>) -> ClientOutput {
         error: None,
         failure: report.failed.then(|| "failed".to_string()),
         tokens: report.tokens,
+        session_id: None,
     }
 }
 
@@ -251,7 +264,7 @@ pub fn codex_output(stdout: &str) -> ClientOutput {
             error = structured_error(&Value::Obj(event.clone())).or_else(|| said_of(&event));
         }
     }
-    ClientOutput { answer, charged: None, error, failure, tokens: sum }
+    ClientOutput { answer, charged: None, error, failure, tokens: sum, session_id: session_in(stdout, "thread_id") }
 }
 
 /// OpenCode, `--format json`: one event per line. The answer is the text of the
@@ -289,5 +302,5 @@ pub fn open_code_output(stdout: &str) -> ClientOutput {
             error = structured_error(&Value::Obj(event));
         }
     }
-    ClientOutput { answer, charged: charged_amount(charged), error, failure, tokens: sum }
+    ClientOutput { answer, charged: charged_amount(charged), error, failure, tokens: sum, session_id: session_in(stdout, "sessionID") }
 }

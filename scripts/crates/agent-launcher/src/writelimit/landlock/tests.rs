@@ -230,3 +230,30 @@ fn loopback_at_any_port_is_refused_because_landlock_cannot_name_a_port_chosen_at
         assert!(message.contains("--net-loopback cannot be held by Landlock"), "{message}");
     }
 }
+
+#[test]
+fn no_network_is_refused_below_the_abi_that_limits_tcp_udp_unix_sockets_and_signals() {
+    for abi in [4, 6, 9] {
+        let message = handled_for(&confined(Some(Vec::new())), abi).unwrap_err();
+        assert!(message.contains("cannot hold --no-network") && message.contains("ABI 10"), "{abi}: {message}");
+    }
+    let attr = handled_for(&confined(Some(Vec::new())), 10).unwrap();
+    assert_eq!(attr.handled_access_net, NET_BIND_TCP | NET_CONNECT_TCP | NET_BIND_UDP | NET_CONNECT_SEND_UDP);
+    assert_ne!(attr.handled_access_fs & RESOLVE_UNIX, 0);
+    assert_eq!(attr.scoped, SCOPE_ABSTRACT_UNIX_SOCKET | SCOPE_SIGNAL);
+}
+
+#[test]
+fn no_network_grants_no_udp_not_even_dns() {
+    let policy = confined(Some(Vec::new()));
+    let attr = handled_for(&policy, 10).unwrap();
+    assert!(net_rules(&policy, &attr).is_empty());
+}
+
+#[test]
+fn a_confinement_cannot_keep_a_file_unwritable_inside_a_grant_and_says_so() {
+    let mut policy = confined(None);
+    policy.guarded = vec![std::path::PathBuf::from("/tmp/.git")];
+    let message = Landlock.prepare(&policy).err().unwrap();
+    assert!(message.contains("--deny-write") && message.contains("macOS"), "{message}");
+}

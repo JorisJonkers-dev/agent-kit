@@ -27,7 +27,7 @@ ROUTING = KIT_ROOT / "skills" / "workstation" / "critique" / "routing.json"
 # list until the catalogue sync has run and the snapshot is refreshed. Their defaults are declared ahead of
 # the refresh; once the snapshot lists a route as a provider, its defaults must resolve like any other.
 AWAITING_SYNC: set[str] = set()
-NOT_VIA_LITELLM = {"claude", "codex", "agy", "hermes"}
+NOT_VIA_LITELLM = {"claude", "claude-personal", "codex", "agy", "hermes"}
 
 
 _spec = importlib.util.spec_from_file_location("litellm_catalogue", KIT_ROOT / "scripts" / "litellm_catalogue.py")

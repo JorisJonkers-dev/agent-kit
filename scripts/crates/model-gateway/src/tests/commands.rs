@@ -139,3 +139,80 @@ fn models_with_no_arguments_is_models_with_an_empty_object_and_free_alone_filter
     assert_eq!(refused.exit_code, 1);
     assert!(refused.stdout.contains("models takes one of --json '<object>' or --input <file>, or no arguments"), "{}", refused.stdout);
 }
+
+#[test]
+fn claude_personal_is_available_only_when_claude_is_installed_and_the_personal_profile_has_a_login_of_its_own() {
+    use crate::claude_accounts::{available, personal_dir};
+    let machine = super::machine::Machine::new(crate::SHIPPED_DEFAULTS);
+    machine.process.install("claude");
+    let (process, files, env) = (machine.runtime.process.as_ref(), machine.runtime.files.as_ref(), &machine.runtime.env);
+    assert!(available(process, files, env, 0, "claude", "claude"));
+    // No login of the personal profile: the work account's login does not make the personal client available.
+    machine.write_at(&format!("{}/.claude/.credentials.json", env["HOME"]), r#"{"claudeAiOauth":{"accessToken":"work"}}"#);
+    assert!(!available(process, files, env, 0, "claude-personal", "claude"));
+    machine.write_at(&format!("{}/.credentials.json", personal_dir(env).expect("a home")), r#"{"claudeAiOauth":{"accessToken":"personal"}}"#);
+    assert!(available(process, files, env, 0, "claude-personal", "claude"));
+    // Not installed: neither.
+    assert!(!available(process, files, env, 0, "claude-personal", "claude-not-here"));
+}
+
+#[test]
+fn claude_personal_with_an_expired_login_is_unavailable_and_says_why() {
+    use crate::claude_accounts::{available, personal_dir, unavailable_reason};
+    let machine = super::machine::Machine::new(crate::SHIPPED_DEFAULTS);
+    machine.process.install("claude");
+    let (process, files, env) = (machine.runtime.process.as_ref(), machine.runtime.files.as_ref(), &machine.runtime.env);
+    let login = |expires: &str| format!(r#"{{"claudeAiOauth":{{"accessToken":"personal","expiresAt":{expires}}}}}"#);
+    let file = format!("{}/.credentials.json", personal_dir(env).expect("a home"));
+    machine.write_at(&file, &login("1000"));
+    assert!(!available(process, files, env, 2000, "claude-personal", "claude"));
+    let reason = unavailable_reason(process, files, env, 2000, "claude-personal", "claude").expect("a reason");
+    assert!(reason.contains("expired"), "{reason}");
+    // The work account is untouched by it, and a login that has not lapsed is available.
+    assert!(available(process, files, env, 2000, "claude", "claude"));
+    assert!(available(process, files, env, 500, "claude-personal", "claude"));
+    machine.write_at(&file, &login("\"soon\""));
+    assert!(!available(process, files, env, 500, "claude-personal", "claude"));
+    machine.write_at(&file, &login("9999999999999"));
+    assert!(available(process, files, env, 2000, "claude-personal", "claude"));
+}
+
+/// A `security` whose keychain item the test chooses: `-w` prints `shown`, and every call ends with `exit`.
+struct Keychain {
+    shown: &'static str,
+    exit: i32,
+}
+
+impl crate::ports::Process for Keychain {
+    fn resolve(&self, binary: &str) -> Option<String> {
+        Some(format!("/bin/{binary}"))
+    }
+
+    fn exec(&self, command: &str, args: &[&str], _timeout_ms: Option<u64>) -> Result<crate::ports::ProcessResult, String> {
+        assert_eq!(command, "/usr/bin/security");
+        let stdout = if args.contains(&"-w") { self.shown.to_string() } else { String::new() };
+        Ok(crate::ports::ProcessResult { stdout, stderr: String::new(), exit_code: self.exit, timed_out: false })
+    }
+
+    fn run(&self, _command: &crate::ports::ProcessCommand) -> Result<crate::ports::ProcessResult, String> {
+        unreachable!("the test runs no launch")
+    }
+}
+
+#[test]
+fn the_personal_login_is_read_from_its_keychain_item_first_and_an_item_that_holds_no_login_still_exists() {
+    use crate::claude_accounts::{personal_login, LoginState};
+    let machine = super::machine::Machine::new(crate::SHIPPED_DEFAULTS);
+    let mut env = machine.runtime.env.clone();
+    env.insert("USER".to_string(), "me".to_string());
+    let files = machine.runtime.files.as_ref();
+    let state = |shown: &'static str, exit: i32| personal_login(&Keychain { shown, exit }, files, &env, 2000);
+    assert_eq!(state(r#"{"claudeAiOauth":{"accessToken":"t","expiresAt":9999999999999}}"#, 0), LoginState::Valid);
+    assert_eq!(state(r#"{"claudeAiOauth":{"accessToken":"t","expiresAt":1000}}"#, 0), LoginState::Expired);
+    // An item that holds no login the gateway can read is still a login that is there, to be read by the client.
+    assert_eq!(state("not a login", 0), LoginState::Valid);
+    // No item, and no credentials file either: there is no login.
+    assert_eq!(state("", 44), LoginState::Missing);
+    // A `security` that cannot be started (no keychain, as on Linux) is no item either.
+    assert_eq!(personal_login(machine.runtime.process.as_ref(), files, &env, 2000), LoginState::Missing);
+}

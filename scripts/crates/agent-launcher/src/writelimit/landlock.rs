@@ -193,6 +193,10 @@ impl WriteLimit for Landlock {
         if !policy.read_denied.is_empty() {
             return Err("Landlock cannot deny reads under the employer roots; the read limit is held on the work Mac (sandbox-exec) only".into());
         }
+        // A confinement runs the command whole, with no process left behind to put a guarded file back.
+        if policy.reads.is_some() && !policy.guarded.is_empty() {
+            return Err("Landlock cannot keep a file unwritable inside a writable directory (--deny-write is held on macOS only); nothing here can put it back after the command".into());
+        }
         let abi = abi_from(Sys::version())?;
         build(policy, handled_for(policy, abi)?)
     }
@@ -207,6 +211,14 @@ fn handled_for(policy: &Policy, abi: i64) -> Result<RulesetAttr, String> {
     if policy.connect_ports.is_some() && abi < ABI_NET {
         return Err(format!(
             "Landlock ABI {abi} cannot limit the network; the confinement needs ABI {ABI_NET} or newer (Linux 6.7)"
+        ));
+    }
+    // `--no-network` (a port limit with no port) promises that nothing leaves the process: no TCP, no UDP (DNS is a
+    // message to any host too), no pathname Unix socket (the Docker socket is root on the host, D-Bus is the user's
+    // session) and no signal to another process. A kernel that cannot hold every one of those refuses.
+    if policy.connect_ports.as_ref().is_some_and(Vec::is_empty) && abi < ABI_UDP {
+        return Err(format!(
+            "Landlock ABI {abi} cannot hold --no-network: UDP, pathname Unix sockets and signals are not limited below ABI {ABI_UDP}; the confinement needs ABI {ABI_UDP} or newer (Linux 6.12)"
         ));
     }
     let confined = policy.reads.is_some();
@@ -255,7 +267,8 @@ fn build(policy: &Policy, handled: RulesetAttr) -> Result<Armed, String> {
 /// ruleset handles UDP, datagrams to the DNS port and the ephemeral source port (port 0) a first send binds to.
 fn net_rules(policy: &Policy, handled: &RulesetAttr) -> Vec<(u64, u16)> {
     let mut rules: Vec<(u64, u16)> = policy.connect_ports.iter().flatten().map(|port| (NET_CONNECT_TCP, *port)).collect();
-    if handled.handled_access_net & NET_CONNECT_SEND_UDP != 0 {
+    // With no port at all nothing is allowed, DNS included: a name sent is a message sent.
+    if handled.handled_access_net & NET_CONNECT_SEND_UDP != 0 && !rules.is_empty() {
         rules.extend([(NET_CONNECT_SEND_UDP, DNS_PORT), (NET_BIND_UDP, 0)]);
     }
     rules

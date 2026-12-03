@@ -19,7 +19,7 @@ use crate::error::GatewayError;
 use crate::escalation::{is_cannot_start, AttemptLink};
 use crate::escalation_run::AttemptError;
 use crate::json::{self, Object, Value};
-use crate::policy::resolve_scope;
+use crate::policy::resolve_declared_scope;
 use crate::retry_wait::Waiter;
 use crate::run::{read_run_input, RunInput};
 use crate::run_command::{ChainLink, RunCommand, RunOptions, RunResult};
@@ -155,7 +155,7 @@ impl ChainRunner<'_> {
         let input = read_run_input(&Value::Obj(object))?;
         self.command.refuse_nested()?;
         let address = input.model.clone();
-        let data = Data::of_scope(&resolve_scope(runtime, input.repo.as_deref())?);
+        let data = Data::of_scope(&resolve_declared_scope(runtime, input.repo.as_deref(), input.data_scope.as_deref())?);
         let config = load_config(runtime)?;
         let (capped, mut blocked) = (account_capped_steps(&config.chains), BTreeMap::new());
         let draws = crate::quota::draws(runtime, runtime.clock.now_ms());
@@ -186,7 +186,7 @@ impl ChainRunner<'_> {
             let step_input = RunInput { client: planned.client.clone(), model, provider: None, ..input.clone() };
             let chain = |before: History| ChainLink { before, index, step: planned.step.clone(), effort_passed: input.effort.clone(), account_capped: capped.contains(&planned.step) };
             let link = first_run.as_ref().map(|first| AttemptLink { attempt: launches + 1, attempt_of: Some(first.clone()) });
-            let options = RunOptions { link, start_check: Some(&check), reservation: None, tag: None, fallback: None, retry: None, chain: Some(chain(history.clone())), family: family.clone() };
+            let options = RunOptions { link, start_check: Some(&check), reservation: None, tag: None, fallback: None, retry: None, chain: Some(chain(history.clone())), family: family.clone(), shared: None };
             let mut run = match self.command.run_once(&step_input, &options) {
                 Ok(run) => run,
                 Err(error) => {
@@ -216,6 +216,7 @@ impl ChainRunner<'_> {
                     retry: Some(wait.report),
                     chain: Some(chain(history.clone())),
                     family: family.clone(),
+                    shared: None,
                 };
                 let Ok(retried) = self.command.run_once(&step_input, &again) else { break };
                 launches += 1;

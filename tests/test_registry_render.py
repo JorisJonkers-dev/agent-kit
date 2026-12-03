@@ -1542,6 +1542,18 @@ def _gateway_server(data: dict[str, Any]) -> dict[str, Any]:
     return next(s for s in data["mcp_servers"] if s["name"] == "model-gateway")
 
 
+def test_a_binary_nothing_installs_gates_its_registration_and_the_warning_says_so() -> None:
+    script = render_registry.render_setup_script(_registry())
+    start = script.index("if ! command -v model-gateway >/dev/null 2>&1; then")
+    block = script[start : script.index("# Grimoire", start)]
+    assert 'warn "model-gateway: model-gateway is not on PATH; skipping"' in block
+    # The skip is real: the names are recorded, the registrations are in the else branch, and no test negates itself.
+    assert "skipped_mcp_names+=(model-gateway)" in block
+    assert block.index("else") < block.index("claude mcp add --scope user model-gateway")
+    assert block.index("else") < block.index("codex mcp add model-gateway")
+    assert block.count("command -v model-gateway") == 1
+
+
 def test_model_gateway_is_declared_and_installed_for_every_workstation_client() -> None:
     data = _registry()
     server = _gateway_server(data)
@@ -1587,7 +1599,11 @@ def test_retiring_model_gateway_removes_it_from_every_surface() -> None:
     retire = next(line for line in script.splitlines() if "--retired " in line and "memory-mcp" in line)
     assert "model-gateway" in retire
     assert "model-gateway" not in next(line for line in script.splitlines() if "--declared claude=" in line)
-    for render in (render_registry.render_vibe_mcp, render_registry.render_opencode_mcp, render_registry.render_antigravity_mcp):
+    for render in (
+        render_registry.render_vibe_mcp,
+        render_registry.render_opencode_mcp,
+        render_registry.render_antigravity_mcp,
+    ):
         assert "model-gateway" not in render(data), render.__name__
 
 

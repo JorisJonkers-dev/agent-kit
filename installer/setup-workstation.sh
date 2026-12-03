@@ -3140,14 +3140,14 @@ if ! command -v claude >/dev/null 2>&1; then
   fail "claude is not on PATH; skipping plugins, language servers and MCP"
 else
   log "plugin marketplaces"
-  ensure_marketplace claude-plugins-official anthropics/claude-plugins-official 0fbfda5a91f4adc311daca25acc99132f40f0b6e agent-kit-official
+  ensure_marketplace claude-plugins-official anthropics/claude-plugins-official e599fbcef8b361848e833ec5e3f5de10f450dac7 agent-kit-official
   ensure_marketplace caveman JuliusBrussee/caveman 8b0c1d3699b8d83e87fe4605b378da20c41555e0
   ensure_marketplace drawio jgraph/drawio-mcp b7941af5541ba45edb72d6db164302294bf6cb40
   ensure_marketplace kubernetes-skill LukasNiessen/kubernetes-skill 34f93c1e409156958cc7c410ab1aa88ab512f10f
   if [ "${CLOUD}" = 1 ]; then
     log "ai-software-architect: not set up in cloud mode"
   else
-    ensure_marketplace ai-software-architect codenamev/ai-software-architect df305282f4a01bde8be0cf09e731593ece7a3915
+    ensure_marketplace ai-software-architect codenamev/ai-software-architect 8d83ed379c37074b3068abe8aa3210e15f545665
   fi
 
   log "plugins"
@@ -3372,7 +3372,7 @@ for install in installs:
         plugin_drift+=("drawio: ${installed_commit:0:12} vs ${expected_commit:0:12}")
       fi
     fi
-    expected_commit="$(expected_plugin_commit "${AGENT_KIT_MARKETPLACES:-${HOME}/.local/share/agent-kit/marketplaces}/claude-plugins-official" frontend-design 0fbfda5a91f4adc311daca25acc99132f40f0b6e)"
+    expected_commit="$(expected_plugin_commit "${AGENT_KIT_MARKETPLACES:-${HOME}/.local/share/agent-kit/marketplaces}/claude-plugins-official" frontend-design e599fbcef8b361848e833ec5e3f5de10f450dac7)"
     installed_commit="$(installed_plugin_commit "${manifest}" "frontend-design@agent-kit-official")"
     if [ -z "${expected_commit}" ]; then
       warn "frontend-design: its marketplace entry pins no commit, so it cannot be pinned"
@@ -3390,7 +3390,7 @@ for install in installs:
         plugin_drift+=("frontend-design: ${installed_commit:0:12} vs ${expected_commit:0:12}")
       fi
     fi
-    expected_commit="$(expected_plugin_commit "${AGENT_KIT_MARKETPLACES:-${HOME}/.local/share/agent-kit/marketplaces}/claude-plugins-official" mattpocock-skills 0fbfda5a91f4adc311daca25acc99132f40f0b6e)"
+    expected_commit="$(expected_plugin_commit "${AGENT_KIT_MARKETPLACES:-${HOME}/.local/share/agent-kit/marketplaces}/claude-plugins-official" mattpocock-skills e599fbcef8b361848e833ec5e3f5de10f450dac7)"
     installed_commit="$(installed_plugin_commit "${manifest}" "mattpocock-skills@agent-kit-official")"
     if [ -z "${expected_commit}" ]; then
       warn "mattpocock-skills: its marketplace entry pins no commit, so it cannot be pinned"
@@ -3408,7 +3408,7 @@ for install in installs:
         plugin_drift+=("mattpocock-skills: ${installed_commit:0:12} vs ${expected_commit:0:12}")
       fi
     fi
-    expected_commit="$(expected_plugin_commit "${AGENT_KIT_MARKETPLACES:-${HOME}/.local/share/agent-kit/marketplaces}/claude-plugins-official" security-guidance 0fbfda5a91f4adc311daca25acc99132f40f0b6e)"
+    expected_commit="$(expected_plugin_commit "${AGENT_KIT_MARKETPLACES:-${HOME}/.local/share/agent-kit/marketplaces}/claude-plugins-official" security-guidance e599fbcef8b361848e833ec5e3f5de10f450dac7)"
     installed_commit="$(installed_plugin_commit "${manifest}" "security-guidance@agent-kit-official")"
     if [ -z "${expected_commit}" ]; then
       warn "security-guidance: its marketplace entry pins no commit, so it cannot be pinned"
@@ -3444,7 +3444,7 @@ for install in installs:
         plugin_drift+=("kubernetes-skill: ${installed_commit:0:12} vs ${expected_commit:0:12}")
       fi
     fi
-    expected_commit="$(expected_plugin_commit "${AGENT_KIT_MARKETPLACES:-${HOME}/.local/share/agent-kit/marketplaces}/claude-plugins-official" github 0fbfda5a91f4adc311daca25acc99132f40f0b6e)"
+    expected_commit="$(expected_plugin_commit "${AGENT_KIT_MARKETPLACES:-${HOME}/.local/share/agent-kit/marketplaces}/claude-plugins-official" github e599fbcef8b361848e833ec5e3f5de10f450dac7)"
     installed_commit="$(installed_plugin_commit "${manifest}" "github@agent-kit-official")"
     if [ -z "${expected_commit}" ]; then
       warn "github: its marketplace entry pins no commit, so it cannot be pinned"
@@ -3462,7 +3462,7 @@ for install in installs:
         plugin_drift+=("github: ${installed_commit:0:12} vs ${expected_commit:0:12}")
       fi
     fi
-    expected_commit="$(expected_plugin_commit "${AGENT_KIT_MARKETPLACES:-${HOME}/.local/share/agent-kit/marketplaces}/ai-software-architect" ai-software-architect df305282f4a01bde8be0cf09e731593ece7a3915)"
+    expected_commit="$(expected_plugin_commit "${AGENT_KIT_MARKETPLACES:-${HOME}/.local/share/agent-kit/marketplaces}/ai-software-architect" ai-software-architect 8d83ed379c37074b3068abe8aa3210e15f545665)"
     installed_commit="$(installed_plugin_commit "${manifest}" "ai-software-architect@ai-software-architect")"
     if [ -z "${expected_commit}" ]; then
       warn "ai-software-architect: its marketplace entry pins no commit, so it cannot be pinned"
@@ -4238,23 +4238,24 @@ for install in installs:
       log "model-gateway: not set up in cloud mode"
     else
       if ! command -v model-gateway >/dev/null 2>&1; then
-        command -v model-gateway >/dev/null 2>&1 \
-          || warn "model-gateway: model-gateway is not on PATH; skipping"
-      fi
-      if command -v claude >/dev/null 2>&1; then
-        run claude_each_profile claude mcp remove --scope user model-gateway >/dev/null 2>&1 || true
-        if run_redacted "claude mcp add model-gateway" claude_each_profile claude mcp add --scope user model-gateway -- model-gateway mcp; then
-          ok "model-gateway registered (claude)"
-        else
-          fail "model-gateway registration failed (claude)"
+        warn "model-gateway: model-gateway is not on PATH; skipping"
+        skipped_mcp_names+=(model-gateway)
+      else
+        if command -v claude >/dev/null 2>&1; then
+          run claude_each_profile claude mcp remove --scope user model-gateway >/dev/null 2>&1 || true
+          if run_redacted "claude mcp add model-gateway" claude_each_profile claude mcp add --scope user model-gateway -- model-gateway mcp; then
+            ok "model-gateway registered (claude)"
+          else
+            fail "model-gateway registration failed (claude)"
+          fi
         fi
-      fi
-      if command -v codex >/dev/null 2>&1; then
-        run codex mcp remove model-gateway >/dev/null 2>&1 || true
-        if run_redacted "codex mcp add model-gateway" codex mcp add model-gateway -- model-gateway mcp; then
-          ok "model-gateway registered (codex)"
-        else
-          fail "model-gateway registration failed (codex)"
+        if command -v codex >/dev/null 2>&1; then
+          run codex mcp remove model-gateway >/dev/null 2>&1 || true
+          if run_redacted "codex mcp add model-gateway" codex mcp add model-gateway -- model-gateway mcp; then
+            ok "model-gateway registered (codex)"
+          else
+            fail "model-gateway registration failed (codex)"
+          fi
         fi
       fi
     fi
@@ -4368,23 +4369,24 @@ for install in installs:
 
     # Self-hosted Overleaf — pull, push, compile, review comments.
     if ! command -v olcli-mcp >/dev/null 2>&1; then
-      command -v olcli-mcp >/dev/null 2>&1 \
-        || warn "overleaf: olcli-mcp is not on PATH; skipping"
-    fi
-    if command -v claude >/dev/null 2>&1; then
-      run claude_each_profile claude mcp remove --scope user overleaf >/dev/null 2>&1 || true
-      if run_redacted "claude mcp add overleaf" claude_each_profile claude mcp add --scope user overleaf --env OVERLEAF_BASE_URL="https://overleaf.jorisjonkers.dev" --env OVERLEAF_COOKIE_NAME="overleaf.sid" --env OLCLI_MCP_UNCONFIRMED_WRITES="1" --env OVERLEAF_SESSION="$(secret_ref OVERLEAF_SESSION optional)" -- olcli-mcp; then
-        ok "overleaf registered (claude)"
-      else
-        fail "overleaf registration failed (claude)"
+      warn "overleaf: olcli-mcp is not on PATH; skipping"
+      skipped_mcp_names+=(overleaf)
+    else
+      if command -v claude >/dev/null 2>&1; then
+        run claude_each_profile claude mcp remove --scope user overleaf >/dev/null 2>&1 || true
+        if run_redacted "claude mcp add overleaf" claude_each_profile claude mcp add --scope user overleaf --env OVERLEAF_BASE_URL="https://overleaf.jorisjonkers.dev" --env OVERLEAF_COOKIE_NAME="overleaf.sid" --env OLCLI_MCP_UNCONFIRMED_WRITES="1" --env OVERLEAF_SESSION="$(secret_ref OVERLEAF_SESSION optional)" -- olcli-mcp; then
+          ok "overleaf registered (claude)"
+        else
+          fail "overleaf registration failed (claude)"
+        fi
       fi
-    fi
-    if command -v codex >/dev/null 2>&1; then
-      run codex mcp remove overleaf >/dev/null 2>&1 || true
-      if run_redacted "codex mcp add overleaf" codex mcp add overleaf --env OVERLEAF_BASE_URL="https://overleaf.jorisjonkers.dev" --env OVERLEAF_COOKIE_NAME="overleaf.sid" --env OLCLI_MCP_UNCONFIRMED_WRITES="1" --env OVERLEAF_SESSION="${OVERLEAF_SESSION:-}" -- olcli-mcp; then
-        ok "overleaf registered (codex)"
-      else
-        fail "overleaf registration failed (codex)"
+      if command -v codex >/dev/null 2>&1; then
+        run codex mcp remove overleaf >/dev/null 2>&1 || true
+        if run_redacted "codex mcp add overleaf" codex mcp add overleaf --env OVERLEAF_BASE_URL="https://overleaf.jorisjonkers.dev" --env OVERLEAF_COOKIE_NAME="overleaf.sid" --env OLCLI_MCP_UNCONFIRMED_WRITES="1" --env OVERLEAF_SESSION="${OVERLEAF_SESSION:-}" -- olcli-mcp; then
+          ok "overleaf registered (codex)"
+        else
+          fail "overleaf registration failed (codex)"
+        fi
       fi
     fi
 

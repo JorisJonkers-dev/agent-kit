@@ -23,7 +23,7 @@ Codex and the other clients it configures, so its tools are in your session: `mo
 `run` and `batch` start the work detached and return the run or batch id at once; follow it with
 `ps` or `status` (filter by `workflow`, `state` or `batch`), then read `result` (the final result
 document, with the worktree, branch, staged files, check, brief and inner check of a writing run) and
-`answer` (just the model's final text), instead of blocking in a shell or digging through
+`answer` (just the model's final text; `cancel` and `worktrees_clean` with `all` need `confirm: true`), instead of blocking in a shell or digging through
 `output.json`. Use the command line below only when the tools are not listed in your session. A
 delegate never has this server: the gateway strips it from every client config it prepares and
 refuses a run that would carry it (`gateway-mcp-in-sandbox`, [failures.md](failures.md)).

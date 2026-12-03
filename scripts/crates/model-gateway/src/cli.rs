@@ -102,7 +102,8 @@ its status, run id, workflow, client model, family, mode, tokens, cost, the
 path of its full output and a summary of at most "summary_max_chars"
 characters. It takes "workflow", "client" (vibe, agy, claude, opencode or
 hermes), "model", "mode", "prompt", and optionally "repo", "carries" (code and
-history), "time_limit_s" (900 by default), "max_price_usd" (Vibe only),
+history), "data_scope" ("public": a read-only run with no repo says its prompt holds only public
+material and reaches the free route; a repo that is not public refuses it), "time_limit_s" (900 by default), "max_price_usd" (Vibe only),
 "provider" (which a hermes run must name, and which this machine must allow),
 "escalate", "family_binding", "max_attempts" and "effort".
 "effort" sets the reasoning effort in the client's own word, given to the client as it was asked (only
@@ -195,12 +196,19 @@ run that times out leaves its worktree unstaged. Every writing worktree is kept
 until worktrees clean removes it, with its branch, for the workflow that ended
 ("workflow") or for all of them ("all": true).
 
+A writing run may carry "inner_check", a command the delegate runs from its worktree through one allowlisted tool
+(claude, vibe and opencode only). The command runs confined: it reads the worktree and the toolchain, writes the worktree
+and a private temporary directory, and has no network; a machine that cannot confine it refuses the run with
+inner-check-unconfined. The result adds "inner_check" (command, runs and last_exit_code); "brief" and "brief_error" say
+what the repository's delegate-brief.md did.
+
 batch hands a whole plan of delegations over in one call and prints one short
 result. It takes "workflow" and "delegations": each delegation has a unique
 "id" (letters, digits and . _ - only, at most 40), optionally "depends_on" (ids
 it waits for), and the fields of a run (client, model, mode, prompt, repo,
 base, check, carries, time_limit_s, escalate and so on, but not workflow): the
-caller names each delegation's client model, the gateway chooses no tier. The
+caller names each delegation's client model, or a profile with a harness as run does
+(resolved before the plan is checked, so its price and slot are those of the resolved model). The
 whole plan is checked before anything runs, and a plan with a cycle, a
 "depends_on" naming no delegation, an unknown client model or one the data
 policy forbids for its repository, a metered-employer delegation no live grant
@@ -448,9 +456,14 @@ fn run_command(named: &Named<'_>, input: Input<'_>, extras: Extras, runtime: &Ru
     let (max_starts, free, flags) = extras;
     let text = match input {
         Input::Json(text) => text.to_string(),
-        Input::File(path) => runtime
-            .read_input(path)
-            .map_err(|error| GatewayError::invalid_input(format!("{path}: cannot read the input: {}", error.message)))?,
+        Input::File(path) => {
+            let text = runtime.read_input(path).map_err(|error| GatewayError::invalid_input(format!("{path}: cannot read the input: {}", error.message)));
+            // The MCP server hands the run input over in a private file that is of no use once read.
+            if runtime.env.get(crate::mcp_spawn::REMOVE_INPUT_VARIABLE).is_some_and(|flag| flag == "1") {
+                let _ = runtime.files.remove_file(path);
+            }
+            text?
+        }
     };
     let mut object = parse_input(&text)?;
     if let Some(max_starts) = max_starts {

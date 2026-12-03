@@ -3,4 +3,5 @@
 pub mod clock;
 pub mod fs;
 pub mod git;
+pub mod git_seal;
 pub mod process;

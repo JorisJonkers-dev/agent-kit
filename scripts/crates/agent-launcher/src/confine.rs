@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! agent-launcher confine [--check] [--read PATH]... [--run PATH]... [--run-from PROGRAM]...
-//!                        [--write PATH]... [--net-connect PORT]... [--net-loopback] [--keychain] [--preferences] [--env NAME]... -- COMMAND [ARGS...]
+//!                        [--write PATH]... [--deny-write PATH]... [--home PATH] [--net-connect PORT]... [--no-network] [--net-loopback] [--keychain] [--preferences] [--env NAME]... -- COMMAND [ARGS...]
 //! ```
 //!
 //! * `--read`: readable (files read, directories listed), never executable.
@@ -15,8 +15,19 @@
 //!   on `PATH`), readable and executable: see [`program_grants`].
 //! * `--write`: a directory that may be read, written and changed beneath, or a
 //!   file that may be read and written (and nothing beside it).
+//! * `--deny-write`: a path (a file, or a directory with everything beneath it) that stays unwritable though a
+//!   `--write` directory holds it: it cannot be changed, replaced, removed or created over. Held on macOS (a
+//!   Seatbelt denial); Landlock only grants and cannot carve a path out of a directory grant, so on Linux the
+//!   confinement is refused rather than started with less (the caller verifies and restores the path instead).
+//! * `--home`: the directory that is the user's home for `--run-from`, which never grants it whole (nor `~/.local`,
+//!   `~/.cargo`, `~/.nvm`) and narrows a program there to the file itself. Without it the launcher's own `HOME`
+//!   is used, which a caller that gives the command another `HOME` must not leave to decide.
 //! * `--net-connect`: a TCP port a connect may reach; given once or more, no
 //!   other port can be reached and no TCP port can be bound.
+//! * `--no-network`: the command may open no TCP connection, send no UDP datagram (DNS included), bind no port,
+//!   connect to no pathname Unix socket and signal no other process. Linux holds all of that only from Landlock
+//!   ABI 10 on and refuses below it, so the refusal is never a quieter confinement than the one asked for. It
+//!   excludes `--net-connect` and `--net-loopback`.
 //! * `--net-loopback`: (macOS) the command may also bind, accept and connect on
 //!   loopback (`localhost`) at any port, which a client that serves itself on a
 //!   port chosen at run time needs; with `--net-connect` the rest of the network
@@ -124,6 +135,8 @@ pub struct Spec {
     pub run: Vec<PathBuf>,
     pub run_from: Vec<OsString>,
     pub write: Vec<PathBuf>,
+    pub deny_write: Vec<PathBuf>,
+    pub home: Option<PathBuf>,
     pub ports: Option<Vec<u16>>,
     pub loopback: bool,
     pub keychain: bool,
@@ -135,6 +148,7 @@ pub struct Spec {
 /// Reads the arguments after `confine`.
 pub fn parse(args: &[OsString]) -> Result<Spec, String> {
     let mut spec = Spec::default();
+    let mut no_network = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let flag = arg.to_string_lossy();
@@ -151,6 +165,10 @@ pub fn parse(args: &[OsString]) -> Result<Spec, String> {
                 spec.loopback = true;
                 continue;
             }
+            "--no-network" => {
+                no_network = true;
+                continue;
+            }
             "--keychain" => {
                 spec.keychain = true;
                 continue;
@@ -162,7 +180,7 @@ pub fn parse(args: &[OsString]) -> Result<Spec, String> {
             _ => {}
         }
         let value = match flag.as_ref() {
-            "--read" | "--run" | "--run-from" | "--write" | "--net-connect" | "--env" => rest.next().ok_or(format!("{flag} needs a value"))?,
+            "--read" | "--run" | "--run-from" | "--write" | "--deny-write" | "--home" | "--net-connect" | "--env" => rest.next().ok_or(format!("{flag} needs a value"))?,
             _ => return Err(format!("unknown confine option {flag:?}")),
         };
         match flag.as_ref() {
@@ -170,9 +188,17 @@ pub fn parse(args: &[OsString]) -> Result<Spec, String> {
             "--run" => spec.run.push(PathBuf::from(value)),
             "--run-from" => spec.run_from.push(value.clone()),
             "--write" => spec.write.push(PathBuf::from(value)),
+            "--deny-write" => spec.deny_write.push(PathBuf::from(value)),
+            "--home" => spec.home = Some(PathBuf::from(value)),
             "--env" => spec.env.push(env_name(value)?),
             _ => spec.ports.get_or_insert_with(Vec::new).push(port(value)?),
         }
+    }
+    if no_network {
+        if spec.ports.is_some() || spec.loopback {
+            return Err("--no-network excludes --net-connect and --net-loopback".into());
+        }
+        spec.ports = Some(Vec::new());
     }
     if spec.command.is_empty() != spec.check {
         return Err("confine needs a command after --, or --check and no command".into());
@@ -271,6 +297,15 @@ impl Env {
             home: std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from),
         }
     }
+
+    /// The process's, with the home `--home` names in place of its own `HOME`.
+    fn for_spec(spec: &Spec) -> Env {
+        let mut env = Env::from_process();
+        if spec.home.is_some() {
+            env.home = spec.home.clone();
+        }
+        env
+    }
 }
 
 /// The policy for `spec`: its own grants and the system's, or why a
@@ -303,9 +338,12 @@ pub fn policy(spec: &Spec, env: &Env) -> Result<Policy, String> {
         let home = env.home.iter().map(|home| home.join("Library/Keychains/login.keychain-db"));
         read.extend(home.chain([PathBuf::from("/Library/Keychains/System.keychain")]).filter(|path| path.is_file()));
     }
+    // Each path kept unwritable inside a grant must be there, and is kept as what it resolves to.
+    let guarded: Vec<PathBuf> = spec.deny_write.iter().map(|path| resolve_grant("--deny-write", path)).collect::<Result<_, _>>()?;
     Ok(Policy {
         dirs: written_dirs,
         files,
+        guarded,
         reads: Some(Reads { read, run }),
         connect_ports: spec.ports.clone(),
         loopback: spec.loopback,
@@ -371,7 +409,7 @@ fn holds_home(dir: &Path, env: &Env) -> bool {
 fn shared(dir: &Path, env: &Env) -> bool {
     const PREFIXES: [&str; 6] = ["/", "/usr", "/usr/local", "/opt", "/opt/homebrew", "/opt/local"];
     let is_prefix = |d: &Path| {
-        PREFIXES.iter().any(|p| d == Path::new(p)) || env.home.as_deref().is_some_and(|home| d == home || d == home.join(".local") || d == home.join(".cargo") || d == home.join(".nvm"))
+        PREFIXES.iter().any(|p| d == Path::new(p)) || env.home.as_deref().is_some_and(|home| d == home || [".local", ".cargo", ".nvm", "bin", "go"].iter().any(|name| d == home.join(name)))
     };
     let bin = dir.file_name().is_some_and(|n| n == "bin" || n == "sbin");
     holds_home(dir, env) || is_prefix(dir) || (bin && dir.parent().is_some_and(is_prefix))
@@ -525,11 +563,11 @@ fn confine_from(args: &[OsString], limit: &dyn WriteLimit, first_fd: libc::c_uin
         Ok(spec) => spec,
         Err(message) => {
             eprintln!("{NAME}: {message}");
-            eprintln!("usage: {NAME} confine [--check] [--read PATH]... [--run PATH]... [--run-from PROGRAM]... [--write PATH]... [--net-connect PORT]... [--net-loopback] [--keychain] [--preferences] [--env NAME]... -- COMMAND [ARGS...]");
+            eprintln!("usage: {NAME} confine [--check] [--read PATH]... [--run PATH]... [--run-from PROGRAM]... [--write PATH]... [--deny-write PATH]... [--home PATH] [--net-connect PORT]... [--no-network] [--net-loopback] [--keychain] [--preferences] [--env NAME]... -- COMMAND [ARGS...]");
             return 2;
         }
     };
-    let armed = match policy(&spec, &Env::from_process()).and_then(|policy| limit.prepare(&policy).map(|armed| (armed, policy))) {
+    let armed = match policy(&spec, &Env::for_spec(&spec)).and_then(|policy| limit.prepare(&policy).map(|armed| (armed, policy))) {
         Ok(armed) => armed,
         Err(message) => {
             eprintln!("{NAME}: confine: the confinement cannot be applied here: {message}; nothing started");
@@ -548,7 +586,7 @@ fn confine_from(args: &[OsString], limit: &dyn WriteLimit, first_fd: libc::c_uin
     let mut command = match prefix.split_first() {
         Some((program, leading)) => {
             let mut command = Command::new(program);
-            command.args(leading).arg(resolved(&spec.command[0], &Env::from_process())).args(&spec.command[1..]);
+            command.args(leading).arg(resolved(&spec.command[0], &Env::for_spec(&spec))).args(&spec.command[1..]);
             command
         }
         None => {
@@ -582,6 +620,7 @@ fn grants(policy: &Policy) -> String {
 fn summary(policy: &Policy) -> String {
     let reads = policy.reads.as_ref().map_or(0, |r| r.read.len() + r.run.len());
     let net = match &policy.connect_ports {
+        Some(ports) if ports.is_empty() => "no network".into(),
         Some(ports) => format!("TCP connect to port(s) {}", ports.iter().map(u16::to_string).collect::<Vec<_>>().join(", ")),
         None => "network not limited".into(),
     };

@@ -7,7 +7,9 @@
 //! Setup registers the server for the owner's own clients on the host (registry/estate-tooling.yaml, entry
 //! `model-gateway`). It is never inside a delegate: the gateway strips the entry from every client config it
 //! prepares for a run and refuses a run whose prepared config names it (`crate::gateway_mcp`), and this server
-//! refuses to start in an environment a delegate runs in.
+//! refuses to start where a delegate runs: with the delegation mark in its environment, from a run home (a marker file
+//! the gateway writes there, found from any directory the environment or the working directory names), or below a
+//! gateway that runs delegations, so unsetting the mark alone does not give a delegate the server.
 
 use crate::commands::{self, Command};
 use crate::json::{self, Object, Value};
@@ -52,13 +54,13 @@ const TOOLS: [ToolDef; 14] = [
     ToolDef {
         name: "run",
         description: "Start one delegation and return at once. The run continues detached, exactly as `model-gateway run` would run it, and is followed with `status`, `logs` and `tail` and read with `result` and `answer`. Takes the command line's run input: workflow, prompt and either client and model, or profile and harness, or tier; mode (read-only or write); repo; and the rest. A refusal the gateway makes in its first moment (policy, cap, unknown model) comes back as the error.",
-        input: r#"{"type":"object","properties":{"workflow":{"type":"string","description":"The workflow the run belongs to"},"prompt":{"type":"string"},"client":{"type":"string","description":"vibe, agy, claude, opencode, hermes or codex"},"model":{"type":"string"},"profile":{"type":"string"},"harness":{"type":"string"},"tier":{"type":"string"},"mode":{"type":"string","enum":["read-only","write"]},"repo":{"type":"string"},"base":{"type":"string","description":"A writing run's base branch"},"check":{"type":"string","description":"A writing run's check command"},"time_limit_s":{"type":"number"},"effort":{"type":"string"}},"required":["workflow","prompt"],"additionalProperties":true}"#,
+        input: r#"{"type":"object","properties":{"workflow":{"type":"string","description":"The workflow the run belongs to"},"prompt":{"type":"string"},"client":{"type":"string","description":"vibe, agy, claude, claude-personal, opencode, hermes or codex"},"model":{"type":"string"},"profile":{"type":"string"},"harness":{"type":"string"},"tier":{"type":"string"},"mode":{"type":"string","enum":["read-only","write"]},"repo":{"type":"string"},"base":{"type":"string","description":"A writing run's base branch"},"check":{"description":"A writing run's check: one command, or a list of {name, command} stages run in order that stop at the first to fail","oneOf":[{"type":"string"},{"type":"array","minItems":1,"maxItems":16,"items":{"type":"object","properties":{"name":{"type":"string"},"command":{"type":"string"}},"required":["name","command"]}}]},"repair":{"type":"object","description":"A writing run's repair loop: more rounds after a failed check or a transient failure","properties":{"max_rounds":{"type":"integer","minimum":1},"on":{"type":"array","items":{"enum":["check-failed","transient"]}}},"required":["max_rounds"]},"escalate":{"description":"true or false, or an escalation ladder object","oneOf":[{"type":"boolean"},{"type":"object","properties":{"ladder":{"type":"array"},"start_at":{},"stop_at":{},"account":{"enum":["claude","claude-personal"]},"tier":{"enum":["trivial","routine","hard","frontier"]}}}]},"data_scope":{"type":"string","enum":["public"],"description":"A read-only run with no repo says its prompt holds only public material"},"time_limit_s":{"type":"number"},"effort":{"type":"string"}},"required":["workflow","prompt"],"additionalProperties":true}"#,
         output: r#"{"type":"object","properties":{"status":{"const":"started"},"run_id":{"type":"string"},"workflow":{"type":"string"},"pid":{"type":"integer"},"next":{"type":"string"}},"required":["status","run_id","workflow","pid"]}"#,
     },
     ToolDef {
         name: "batch",
         description: "Start a plan of delegations and return at once with the batch id. The batch continues detached, exactly as `model-gateway batch` would run it. Follow it with `ps` or `status` filtered by `batch`, and read it with `result` given the batch id.",
-        input: r#"{"type":"object","properties":{"workflow":{"type":"string"},"delegations":{"type":"array","minItems":1,"items":{"type":"object","properties":{"id":{"type":"string"},"depends_on":{"type":"array","items":{"type":"string"}},"client":{"type":"string"},"model":{"type":"string"},"mode":{"type":"string"},"prompt":{"type":"string"},"repo":{"type":"string"}},"required":["id","prompt"],"additionalProperties":true}}},"required":["workflow","delegations"],"additionalProperties":true}"#,
+        input: r#"{"type":"object","properties":{"workflow":{"type":"string"},"delegations":{"type":"array","minItems":1,"items":{"type":"object","properties":{"id":{"type":"string"},"depends_on":{"type":"array","items":{"type":"string"}},"client":{"type":"string","description":"vibe, agy, claude, claude-personal, opencode, hermes or codex"},"model":{"type":"string"},"profile":{"type":"string"},"harness":{"type":"string"},"mode":{"type":"string"},"prompt":{"type":"string"},"repo":{"type":"string"},"base":{"type":"string"},"check":{"description":"One command, or a list of {name, command} stages run in order","oneOf":[{"type":"string"},{"type":"array","minItems":1,"maxItems":16,"items":{"type":"object","properties":{"name":{"type":"string"},"command":{"type":"string"}},"required":["name","command"]}}]},"repair":{"type":"object","properties":{"max_rounds":{"type":"integer","minimum":1},"on":{"type":"array","items":{"enum":["check-failed","transient"]}}},"required":["max_rounds"]},"escalate":{"type":"boolean","description":"An escalation ladder object is refused in a batch"},"data_scope":{"type":"string","enum":["public"]}},"required":["id","prompt"],"additionalProperties":true}}},"required":["workflow","delegations"],"additionalProperties":true}"#,
         output: r#"{"type":"object","properties":{"status":{"const":"started"},"batch_id":{"type":"string"},"workflow":{"type":"string"},"delegations":{"type":"array","items":{"type":"string"}},"pid":{"type":"integer"},"next":{"type":"string"}},"required":["status","batch_id","workflow","delegations","pid"]}"#,
     },
     ToolDef {
@@ -75,8 +77,8 @@ const TOOLS: [ToolDef; 14] = [
     },
     ToolDef {
         name: "cancel",
-        description: "End a run and everything it started: the client's process group gets SIGTERM and then SIGKILL, and its sandbox is removed. May take several seconds while the run writes its finish.",
-        input: r#"{"type":"object","properties":{"run":{"type":"string","description":"A run id, or the start of one"}},"required":["run"]}"#,
+        description: "Needs `confirm: true`. End a run and everything it started: the client's process group gets SIGTERM and then SIGKILL, and its sandbox is removed. May take several seconds while the run writes its finish.",
+        input: r#"{"type":"object","properties":{"run":{"type":"string","description":"A run id, or the start of one"},"confirm":{"type":"boolean","description":"Must be true: cancel ends the run and everything it started, and cannot be undone"}},"required":["run","confirm"]}"#,
         output: r#"{"type":"object","properties":{"status":{"type":"string"},"run_id":{"type":"string"},"state":{"type":"string"}},"additionalProperties":true}"#,
     },
     ToolDef {
@@ -87,8 +89,8 @@ const TOOLS: [ToolDef; 14] = [
     },
     ToolDef {
         name: "worktrees_clean",
-        description: "Remove the writing worktrees and branches that a workflow's runs kept: the workflow that ended, or all of them. Destructive: take what you want from the branches first.",
-        input: r#"{"type":"object","properties":{"workflow":{"type":"string"},"all":{"type":"boolean"}}}"#,
+        description: "Remove the writing worktrees and branches that a workflow's runs kept: the workflow that ended, or all of them. Destructive: take what you want from the branches first, and pass `confirm: true` with `all`.",
+        input: r#"{"type":"object","properties":{"workflow":{"type":"string"},"all":{"type":"boolean","description":"Every kept worktree of every workflow; needs confirm: true"},"confirm":{"type":"boolean","description":"Must be true with all: it removes every kept worktree and its branch, and cannot be undone"}}}"#,
         output: r#"{"type":"object","properties":{"status":{"const":"ok"},"removed":{"type":"array","items":{"type":"object"}}},"required":["status"],"additionalProperties":true}"#,
     },
     ToolDef {
@@ -259,7 +261,10 @@ fn tool(runtime: &Runtime, name: &str, args: &Object) -> Result<Reply, String> {
         "batch" => start_batch(runtime, args),
         "result" => result_of(runtime, args),
         "answer" => answer_of(runtime, args),
-        "cancel" => ask(Command::Cancel, &["run"]).map(Reply::document),
+        "cancel" => {
+            confirmed(args, "cancel ends the run and everything it started")?;
+            ask(Command::Cancel, &["run"]).map(Reply::document)
+        }
         "workflow" => {
             let command = match text_arg(args, "action") {
                 Some("start") => Command::WorkflowStart,
@@ -269,37 +274,32 @@ fn tool(runtime: &Runtime, name: &str, args: &Object) -> Result<Reply, String> {
             };
             ask(command, &["name"]).map(Reply::document)
         }
-        "worktrees_clean" => ask(Command::WorktreesClean, &["workflow", "all"]).map(Reply::document),
+        "worktrees_clean" => {
+            if args.get("all") == Some(&Value::Bool(true)) {
+                confirmed(args, "worktrees_clean with all removes every kept worktree and its branch, for every workflow")?;
+            }
+            ask(Command::WorktreesClean, &["workflow", "all"]).map(Reply::document)
+        }
         "ps" => {
             let result = ask(Command::Ps, &["workflow", "state", "batch", "all", "limit"])?;
             Ok(Reply { text: crate::run_status::ps_table(&result), data: result })
         }
-        "status" => {
-            if args.get("run").is_some() {
-                let result = ask(Command::Status, &["run"])?;
-                return Ok(Reply { text: crate::run_status::status_text(&result), data: result });
-            }
-            if ["workflow", "state", "batch"].iter().all(|key| args.get(key).is_none()) {
-                return Err("invalid-input: name the run, or filter by workflow, state or batch".to_string());
-            }
-            let result = ask(Command::Ps, &["workflow", "state", "batch", "limit"])?;
-            let mut counts = Object::new();
-            if let Some(Value::Arr(runs)) = result.as_object().and_then(|object| object.get("runs")) {
-                for run in runs {
-                    let state = run.as_object().and_then(|object| object.get("state")).and_then(Value::as_str).unwrap_or("unknown");
-                    let seen = match counts.get(state) {
-                        Some(Value::Num(number)) => *number,
-                        _ => 0.0,
-                    };
-                    counts.set(state, Value::Num(seen + 1.0));
+        "status" => status_of(runtime, args),
+        "logs" => {
+            let Some(key) = text_arg(args, "run") else {
+                return Err("invalid-input: name the run: its id, or the start of it".to_string());
+            };
+            let mut input = input_of(args, &["types"]);
+            input.set("run", Value::Str(latest_of(runtime, key)));
+            match commands::run(Command::Logs, "logs", &input, runtime) {
+                Ok(result) => Ok(lines_reply(newest(&crate::run_status::logs_text(&result), limit_of(args, DEFAULT_LINES)))),
+                Err(error) => {
+                    let pending = unlisted(runtime, key, error)?;
+                    let state = pending.data.as_object().and_then(|object| object.get("state")).cloned().unwrap_or(Value::Null);
+                    let data = json::object(vec![("status", Value::str("ok")), ("lines", Value::Arr(Vec::new())), ("state", state)]);
+                    Ok(Reply { text: format!("the run {key} has no events yet\n"), data })
                 }
             }
-            let text = crate::run_status::ps_table(&result);
-            Ok(Reply { text, data: with(&result, vec![("counts", Value::Obj(counts))]) })
-        }
-        "logs" => {
-            let result = ask(Command::Logs, &["run", "types"])?;
-            Ok(lines_reply(newest(&crate::run_status::logs_text(&result), limit_of(args, DEFAULT_LINES))))
         }
         "tail" => {
             let mut argv = vec!["-n".to_string(), limit_of(args, crate::tail::LINES).to_string()];
@@ -316,6 +316,58 @@ fn tool(runtime: &Runtime, name: &str, args: &Object) -> Result<Reply, String> {
         }
         other => Err(format!("unknown tool: {other}")),
     }
+}
+
+/// The refusal of a destructive tool that was not told, with `confirm: true`, that the caller means it.
+fn confirmed(args: &Object, what: &str) -> Result<(), String> {
+    if args.get("confirm") == Some(&Value::Bool(true)) {
+        return Ok(());
+    }
+    Err(format!("confirmation-required: {what}; call again with \"confirm\": true to do it"))
+}
+
+/// `status`: one run, or the runs a filter selects with their count by state.
+fn status_of(runtime: &Runtime, args: &Object) -> Result<Reply, String> {
+    if let Some(key) = text_arg(args, "run") {
+        let mut input = Object::new();
+        input.set("run", Value::Str(latest_of(runtime, key)));
+        return match commands::run(Command::Status, "status", &input, runtime) {
+            Ok(result) => Ok(Reply { text: crate::run_status::status_text(&result), data: result }),
+            Err(error) => {
+                let pending = unlisted(runtime, key, error)?;
+                let text = format!("run_id: {key}\nstate: {}\n", pending.data.as_object().and_then(|object| object.get("state")).and_then(Value::as_str).unwrap_or("starting"));
+                Ok(Reply { text, data: json::object(vec![("status", Value::str("ok")), ("run", pending.data)]) })
+            }
+        };
+    }
+    if ["workflow", "state", "batch"].iter().all(|key| text_arg(args, key).is_none()) {
+        return Err("invalid-input: name the run, or filter by workflow, state or batch".to_string());
+    }
+    // The counts describe everything the filter selects; only the list is cut to `limit`.
+    let mut input = input_of(args, &["workflow", "state", "batch"]);
+    input.set("limit", Value::Num(1_000_000.0));
+    if text_arg(args, "batch").is_some() {
+        input.set("all", Value::Bool(true));
+    }
+    let result = commands::run(Command::Ps, "ps", &input, runtime).map_err(|error| failed(&error))?;
+    let mut counts = Object::new();
+    // `ps` always answers a list of runs; a document without one is read as an empty list.
+    let mut runs = result.as_object().and_then(|object| object.get("runs")).and_then(|runs| if let Value::Arr(runs) = runs { Some(runs.clone()) } else { None }).unwrap_or_default();
+    for run in &runs {
+        let state = run.as_object().and_then(|object| object.get("state")).and_then(Value::as_str).unwrap_or("unknown");
+        let seen = match counts.get(state) {
+            Some(Value::Num(number)) => *number,
+            _ => 0.0,
+        };
+        counts.set(state, Value::Num(seen + 1.0));
+    }
+    let total = runs.len();
+    if let Some(Value::Num(limit)) = args.get("limit").filter(|limit| matches!(limit, Value::Num(number) if *number >= 1.0)) {
+        runs.truncate(*limit as usize);
+    }
+    let cut = with(&result, vec![("runs", Value::Arr(runs)), ("total", Value::Num(total as f64))]);
+    let text = crate::run_status::ps_table(&cut);
+    Ok(Reply { text, data: with(&cut, vec![("counts", Value::Obj(counts))]) })
 }
 
 /// `run`: starts the run detached and answers with its id.
@@ -357,6 +409,12 @@ fn start_batch(runtime: &Runtime, args: &Object) -> Result<Reply, String> {
     ])))
 }
 
+/// The run an id names, followed to the newest attempt of its delegation: the id `run` answers with is the first
+/// attempt's, and a retry, a climb or a swap takes a fresh id that the first one is linked to.
+fn latest_of(runtime: &Runtime, key: &str) -> String {
+    crate::mcp_spawn::latest_attempt(runtime, key)
+}
+
 /// `result`: a run's final document with its state, or a batch's.
 fn result_of(runtime: &Runtime, args: &Object) -> Result<Reply, String> {
     if let Some(batch) = text_arg(args, "batch") {
@@ -365,7 +423,7 @@ fn result_of(runtime: &Runtime, args: &Object) -> Result<Reply, String> {
     let Some(key) = text_arg(args, "run") else {
         return Err("invalid-input: name the run (or the batch): its id, or the start of it".to_string());
     };
-    let run = match crate::run_status::locate(runtime, key) {
+    let run = match crate::run_status::locate(runtime, &latest_of(runtime, key)) {
         Ok(run) => run,
         Err(error) => return unlisted(runtime, key, error),
     };
@@ -373,34 +431,49 @@ fn result_of(runtime: &Runtime, args: &Object) -> Result<Reply, String> {
     let view = crate::run_status::view_of(runtime, &run, now);
     let path = crate::text::join(&[&run.run_dir, "result.json"]);
     let document = runtime.files.read_text(&path).ok().and_then(|text| json::parse(&text).ok());
-    Ok(Reply::document(json::object(vec![
+    let mut members = vec![
         ("status", Value::str("ok")),
         ("run_id", Value::str(&view.run_id)),
         ("state", Value::str(&view.state)),
         ("finished", Value::Bool(view.finished())),
         ("result", document.unwrap_or(Value::Null)),
         ("run", view.to_json(now)),
-    ])))
+    ];
+    if view.run_id != key {
+        members.push(("requested", Value::str(key)));
+    }
+    if view.finished() {
+        crate::mcp_spawn::finished(runtime, key);
+    }
+    Ok(Reply::document(json::object(members)))
 }
 
-/// A run the index does not list: one `run` has started but not yet written, or one it refused, or none at all.
+/// The document of a start that ended without a run of its own to show: its refusal, or what it printed.
+fn ended(id_key: &str, id: &str, state: &str, result: Value) -> Reply {
+    Reply::document(json::object(vec![("status", Value::str("ok")), (id_key, Value::str(id)), ("state", Value::str(state)), ("finished", Value::Bool(true)), ("result", result)]))
+}
+
+fn error_document(code: &str, message: &str) -> Value {
+    json::object(vec![("status", Value::str("error")), ("code", Value::str(code)), ("message", Value::str(message))])
+}
+
+/// A run the index does not list: one `run` has started but not yet written, one it refused, one that ended without
+/// a run (`unavailable`), one whose gateway died, or none at all.
 fn unlisted(runtime: &Runtime, key: &str, error: crate::error::GatewayError) -> Result<Reply, String> {
     if error.code != "unknown-run" || !crate::mcp_spawn::plain_id(key) || runtime.files.exists(&crate::mcp_spawn::out_path(runtime, key).unwrap_or_default()) != Ok(true) {
         return Err(failed(&error));
     }
-    if let Some(refusal) = crate::mcp_spawn::printed_error(runtime, key) {
-        return Ok(Reply::document(json::object(vec![
-            ("status", Value::str("ok")),
-            ("run_id", Value::str(key)),
-            ("state", Value::str("refused")),
-            ("finished", Value::Bool(true)),
-            ("result", json::object(vec![("status", Value::str("error")), ("code", Value::str(&refusal.code)), ("message", Value::str(&refusal.message))])),
-        ])));
+    use crate::mcp_spawn::Fate;
+    match crate::mcp_spawn::fate(runtime, key) {
+        Fate::Refused(refusal) => Ok(ended("run_id", key, "refused", error_document(&refusal.code, &refusal.message))),
+        Fate::Printed(document) => {
+            let state = document.as_object().and_then(|object| object.get("status")).and_then(Value::as_str).unwrap_or("finished").to_string();
+            Ok(ended("run_id", key, &state, document))
+        }
+        Fate::Lost(crash) => Ok(ended("run_id", key, "lost", error_document("start-failed", &crash.unwrap_or_else(|| "the run's gateway ended without writing a run or a result".to_string())))),
+        Fate::Unknown(Some(crash)) => Err(format!("start-failed: the run's gateway wrote {crash}")),
+        Fate::Alive | Fate::Unknown(None) => Ok(Reply::document(json::object(vec![("status", Value::str("ok")), ("run_id", Value::str(key)), ("state", Value::str("starting")), ("finished", Value::Bool(false)), ("result", Value::Null)]))),
     }
-    if let Some(crash) = crate::mcp_spawn::printed_stderr(runtime, key) {
-        return Err(format!("start-failed: the run's gateway wrote {crash}"));
-    }
-    Ok(Reply::document(json::object(vec![("status", Value::str("ok")), ("run_id", Value::str(key)), ("state", Value::str("starting")), ("finished", Value::Bool(false)), ("result", Value::Null)])))
 }
 
 /// A batch's document once its gateway printed it, and its runs so far while it goes.
@@ -408,11 +481,18 @@ fn batch_result(runtime: &Runtime, batch: &str) -> Result<Reply, String> {
     if !crate::mcp_spawn::plain_id(batch) || runtime.files.exists(&crate::mcp_spawn::out_path(runtime, batch).unwrap_or_default()) != Ok(true) {
         return Err(format!("unknown-batch: no batch {batch} was started by this machine's server"));
     }
-    if let Some(refusal) = crate::mcp_spawn::printed_error(runtime, batch) {
-        return Err(failed(&refusal));
-    }
-    if let Some(document) = crate::mcp_spawn::printed(runtime, batch) {
-        return Ok(Reply::document(json::object(vec![("status", Value::str("ok")), ("batch_id", Value::str(batch)), ("state", Value::str("finished")), ("finished", Value::Bool(true)), ("result", document)])));
+    use crate::mcp_spawn::Fate;
+    let fate = crate::mcp_spawn::fate(runtime, batch);
+    match &fate {
+        Fate::Refused(refusal) => return Ok(ended("batch_id", batch, "refused", error_document(&refusal.code, &refusal.message))),
+        Fate::Printed(document) => {
+            crate::mcp_spawn::finished(runtime, batch);
+            return Ok(ended("batch_id", batch, "finished", document.clone()));
+        }
+        Fate::Lost(crash) | Fate::Unknown(crash @ Some(_)) => {
+            return Ok(ended("batch_id", batch, "lost", error_document("start-failed", crash.as_deref().unwrap_or("the batch's gateway ended without writing a result"))));
+        }
+        Fate::Alive | Fate::Unknown(None) => {}
     }
     let mut input = Object::new();
     input.set("batch", Value::str(batch));
@@ -427,7 +507,17 @@ fn answer_of(runtime: &Runtime, args: &Object) -> Result<Reply, String> {
     let Some(key) = text_arg(args, "run") else {
         return Err("invalid-input: name the run: its id, or the start of it".to_string());
     };
-    let run = crate::run_status::locate(runtime, key).map_err(|error| failed(&error))?;
+    let run = match crate::run_status::locate(runtime, &latest_of(runtime, key)) {
+        Ok(run) => run,
+        Err(error) => {
+            let pending = unlisted(runtime, key, error)?;
+            let get = |name: &str| pending.data.as_object().and_then(|object| object.get(name)).cloned().unwrap_or(Value::Null);
+            let (state, finished) = (get("state"), get("finished"));
+            let text = format!("the run {key} is {}", state.as_str().unwrap_or("starting"));
+            let data = json::object(vec![("status", Value::str("ok")), ("run_id", Value::str(key)), ("state", state), ("finished", finished), ("client", Value::str("")), ("model", Value::str("")), ("answer", Value::Null)]);
+            return Ok(Reply { text, data });
+        }
+    };
     let view = crate::run_status::view_of(runtime, &run, runtime.clock.now_ms());
     let answer = if view.finished() {
         let output = runtime.files.read_text(&crate::text::join(&[&run.run_dir, "output.json"])).unwrap_or_default();
@@ -454,8 +544,8 @@ pub fn run(args: &[String], runtime: &Runtime, input: &mut dyn BufRead, out: &mu
         let _ = writeln!(err, "model-gateway mcp: takes no arguments; it serves the MCP protocol on stdin and stdout");
         return 1;
     }
-    if runtime.env.contains_key(crate::launchers::DELEGATION_MARK) {
-        let _ = writeln!(err, "model-gateway mcp: {}: a delegate never gets the gateway's own tools; {} is set in this environment", crate::gateway_mcp::CODE, crate::launchers::DELEGATION_MARK);
+    if let Some(reason) = crate::gateway_mcp::inside_a_delegation(runtime) {
+        let _ = writeln!(err, "model-gateway mcp: {}: a delegate never gets the gateway's own tools; {reason}", crate::gateway_mcp::CODE);
         return 1;
     }
     match serve(runtime, input, out) {
