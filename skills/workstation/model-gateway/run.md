@@ -6,7 +6,7 @@ succeeded or failed; only a refusal is an error, and it prints
 `{"status":"error","code":"<slug>","message":"<one line>"}` and exits 1.
 
 ```sh
-model-gateway run --json '{"workflow":"review","client":"vibe","model":"mistral-large-latest","mode":"read-only","prompt":"Review src/app.ts","repo":"/path/to/repo"}'
+model-gateway run --json '{"workflow":"review","client":"vibe","model":"mistral-large-latest","mode":"read-only","prompt":"Review src/app.ts","repo":"/path/to/repo","rating":{"tier":"routine","reason":"one file, read once"}}'
 model-gateway run --input <file.json>
 ```
 
@@ -25,8 +25,10 @@ for a repository that is not public, independent of `escalate`),
 `settings.retry_wait` (see "Waiting for a free model" below),
 `max_attempts` (default 3), `headless` (a boolean that
 changes nothing else: a run marked headless is refused and launched exactly
-like any other), `tier` (see below), `free_only` (a boolean; see below) and
-`effort` (see "Setting the effort" below).
+like any other), `tier` (see below), `free_only` (a boolean; see below),
+`effort` (see "Setting the effort" below), `rating` (which every delegation a
+caller sends carries; see "Rating the task" below) and `over_tier_reason` (the
+reason a model above the rating may run it).
 `free_only: true` refuses the run, before anything starts, with code
 `free-only-refused` unless the model is `free` (the one definition above); it also turns off the retry,
 the climb and the fall-through, so a free-only run never moves to another
@@ -61,6 +63,24 @@ apply to a pinned run as to any other; a `nedap` repository is reached only by
 (policy.md). No profile, tier or critique route may
 name a provider's own model id on a provider's route; the ones that still do are
 listed in `tests/address_audit.rs`, and the list can only shrink.
+
+### Rating the task
+
+Every delegation a caller sends carries the rating the delegate skill's rating step gives it: `rating` is
+`{"tier": "trivial" | "routine" | "hard" | "frontier", "reason": "<one line: what makes the task that hard>"}`.
+`run` and `batch` refuse an input without one before anything else, with code `rating-required` and the message
+`rate the task first (the delegate skill's rating step): rating {tier, reason}`; a batch names the delegation that has
+none. A malformed rating (a shape that is not an object, a tier the delegate skill does not name, a reason that is empty)
+is `invalid-input`. The gateway's own calls — an advisor, a chain step, an escalation step, a free fallback — inherit
+the rating of the run that makes them, so they are never asked for one.
+
+A model whose tier is above the rating's is refused, with code `over-tier` and both tiers in the message, unless the
+caller says what a rating could not see in `over_tier_reason` (a non-empty text): the caller knows things about the
+model it picked that the rating step did not. A `profile` run is held to the tier of the model the profile resolves to,
+and the gateway's own climb and free fallback to the tier of the model they move to: a climb above the rating stops the
+delegation, with the refusal in `stopped_reason`. A chain's own step, each step of a `tier` run, is the chain's choice
+and is never held to it, and a model the catalogue gives no tier is left to the other checks. The rating and any `over_tier_reason` are written on the
+run's ledger line and on its result, as `rating` and `over_tier_reason`, so the owner can audit who rated what.
 
 ### Setting the effort
 
@@ -205,6 +225,10 @@ client or mode is `code: "not-supported-yet"`.
 
 Everything that can refuse the run happens before anything is launched:
 
+- `rating-required` — the input a caller sends carries no `rating`: the task is rated first (the delegate skill's
+  rating step). A batch names the delegation without one, and counts it a refusal of the whole plan.
+- `over-tier` — the model is rated above the task's rating, and the input gives no `over_tier_reason`: pick a model of
+  that tier, or say why this one may run it. A chain's own step is never refused this way.
 - `nested-delegation` — the gateway sets `AGENT_KIT_DELEGATION=1` in every
   delegate's environment and refuses any call made under it, so a delegate
   cannot delegate on.

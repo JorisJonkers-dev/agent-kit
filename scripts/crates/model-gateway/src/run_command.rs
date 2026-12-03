@@ -35,7 +35,7 @@ use crate::retry_wait::RetryReport;
 use crate::routing::Routing;
 use crate::run::{
     Worker, input_json, named_reset, price_run, read_only_proof, read_run_input, require_allowed_provider, run_failure_reason, run_id, summary_of, wrapped_prompt,
-    ClientReport, LaunchExit, ReadOnlyProof, RunClient, RunInput, RunMode, RunTokens, FORBIDDEN_PROVIDERS, NO_TOKENS, PROVIDER_CLIENTS,
+    ClientReport, LaunchExit, Rating, ReadOnlyProof, RunClient, RunInput, RunMode, RunTokens, FORBIDDEN_PROVIDERS, NO_TOKENS, PROVIDER_CLIENTS,
 };
 use crate::slots::SlotGuard;
 use crate::state_file::Workflows;
@@ -97,6 +97,10 @@ pub struct RunResult {
     pub routing: Routing,
     /// The effort the run asked for and the option its client was given. Not what the provider used.
     pub effort: Option<Requested>,
+    /// The task the delegation was rated as, when the caller sent one: carried so the owner can audit it.
+    pub rating: Option<Rating>,
+    /// The reason the caller gave for a model the task's rating does not cover.
+    pub over_tier_reason: Option<String>,
     /// The chain this run is the last launch of, when it was run by address: every step, which one served and why each
     /// other did not (docs/model-gateway/routes.md section 5).
     pub chain: Option<Value>,
@@ -153,6 +157,8 @@ impl RunResult {
             ("warnings", (!self.warnings.is_empty()).then(|| Value::Arr(self.warnings.iter().map(|line| Value::str(line)).collect()))),
             ("rewritten", self.rewrite.as_ref().map(Rewrite::to_json)),
             ("effort", self.effort.as_ref().map(Requested::to_json)),
+            ("rating", self.rating.as_ref().map(Rating::to_json)),
+            ("over_tier_reason", self.over_tier_reason.as_deref().map(Value::str)),
         ];
         members.extend(optional.into_iter().filter_map(|(key, value)| value.map(|value| (key, value))));
         members.extend(self.fallback.iter().flat_map(FallbackReport::members));
@@ -787,6 +793,22 @@ impl RunCommand<'_> {
         require_provider(input, &client)?;
         let entry = catalogue_entry(&config, &input.client, &input.model)?;
         crate::litellm_catalogue::require_usable(self.runtime, &config, &input.client, &input.model)?;
+        // A model above the task's rating is refused, unless the caller gave the reason the rating could not see. A
+        // model the catalogue gives no tier is not refused here (the other rules decide it), and a chain's own step is
+        // the chain's choice, never the caller's.
+        let over_tier = input.rating.as_ref().zip(entry.as_ref()).filter(|(rating, entry)| !chain_step && entry.tier > rating.tier && input.over_tier_reason.is_none());
+        if let Some((rating, entry)) = over_tier {
+            return Err(GatewayError::new(
+                "over-tier",
+                format!(
+                    "{}:{} is {}, above the task's rating {}: pick a model of that tier, or give over_tier_reason",
+                    input.client,
+                    input.model,
+                    entry.tier.as_str(),
+                    rating.tier.as_str()
+                ),
+            ));
+        }
         // A chain step on the free proxy is the chain's own: its address says free, and the chain never leaves the free half.
         if !chain_step && crate::run::is_free_only(&input.client, &input.model) && !self.is_free(&config, &input.client, &input.model) {
             return Err(GatewayError::new(
@@ -1035,7 +1057,12 @@ impl RunCommand<'_> {
         files.write_text(&output_path, &result.stdout).map_err(GatewayError::from_fs)?;
         files.write_text(&join(&[run.run_dir, "stderr.txt"]), &result.stderr).map_err(GatewayError::from_fs)?;
         let failure = delegate_reason.as_deref().map(|why| failure_of(why, &result, &ending, output.error.as_ref().map(|error| error.text.as_str())));
+        // The owner's cancel says so in its own words; the stall policy's says the client was silent, and its
+        // failure is a stall's, not a cancel's.
         let failure = match cancelled {
+            Some(why) if why == crate::stall::STALLED => {
+                failure.map(|failure| Failure { kind: FailureKind::Stalled, reason: crate::stall::stall_why(files, run.run_dir), ..failure })
+            }
             Some(why) => failure.map(|failure| Failure { kind: FailureKind::Cancelled, reason: if why.is_empty() { "cancelled".to_string() } else { why }, ..failure }),
             None => failure,
         };
@@ -1079,6 +1106,8 @@ impl RunCommand<'_> {
             rewrite: None,
             routing,
             effort: input.effort.as_deref().map(|effort| Requested::of(&input.client, effort)),
+            rating: input.rating.clone(),
+            over_tier_reason: input.over_tier_reason.clone(),
             chain: None,
             repair,
             lsp,
@@ -1098,15 +1127,16 @@ impl RunCommand<'_> {
         let (launched, output, failure, warnings, routing) = run.events.beating(|| self.launch(run.binary, input, &paths, prompt, task.network.clone(), run.events, (resume, keep_home, launch_no, lsp)));
         let exit = LaunchExit { exit_code: launched.0.exit_code, timed_out: launched.0.timed_out, stderr: crate::event_adapters::error_channel(&input.client, &launched.0.stderr) };
         let report = ClientReport { failure: output.failure.clone(), error: output.error.clone() };
-        // A run the owner or the stall policy cancelled ends as cancelled, whatever the signal that stopped it looked like.
+        // A run the owner cancelled ends as cancelled, and one the stall policy cancelled as stalled, whatever the
+        // signal that stopped it looked like.
         let cancelled = crate::stall::cancel_reason(files, run.run_dir);
         // A client the adapter stopped, because its own output said the provider will not serve the model now, ends
-        // with the reason it gave rather than with the signal that stopped it.
+        // with the reason it gave rather than with the signal that stopped it. A stall cancel keeps its own reason.
         let stopped = run.events.stopped().filter(|_| cancelled.is_none());
         let delegate_reason = stopped
             .as_ref()
             .map(|stop| stop.reason.to_string())
-            .or_else(|| cancelled.as_ref().map(|_| "cancelled".to_string()))
+            .or_else(|| cancelled.as_ref().map(|why| if why == crate::stall::STALLED { crate::stall::STALLED } else { "cancelled" }.to_string()))
             .or(failure)
             .or_else(|| run_failure_reason(&exit, output.answer.as_deref(), Some(&report)));
         Ok(GatedRound { launched, output, warnings, routing, delegate_reason, cancelled, stopped })
@@ -1242,13 +1272,15 @@ impl RunCommand<'_> {
                 self.archive_round(run, round, &played, false)?;
             }
             // What calls for another round: a failed check after a finished delegate, a delegate that changed no
-            // file, or a dropped run.
+            // file, or a dropped run. A stall is a dropped provider call, which the repair resumes after the backoff as
+            // it does a 5xx; a cancel the owner or the caller made is final.
             let stderr = &played.launched.0.stderr;
             let error = played.output.error.as_ref().map(|error| (error.text.as_str(), error.status));
             let check_failed = repair.is_some_and(|repair| repair.on_check_failed) && played.delegate_reason.is_none() && gate_reason.as_deref() == Some("check-failed");
             let untouched = repair.is_some_and(|repair| repair.on_check_failed) && played.delegate_reason.is_none() && gate_reason.as_deref() == Some(NO_CHANGES);
+            let owner_cancelled = played.cancelled.as_deref().is_some_and(|why| why != crate::stall::STALLED);
             let dropped = repair.is_some_and(|repair| repair.on_transient)
-                && played.cancelled.is_none()
+                && !owner_cancelled
                 && gate_reason.is_some()
                 && gate_reason == played.delegate_reason
                 && crate::repair::is_transient(played.delegate_reason.as_deref(), stderr, error);
@@ -1298,7 +1330,12 @@ impl RunCommand<'_> {
             last_untouched = untouched;
             // The next round: what the model is told, resumed or in a new session.
             let write = write.as_ref().expect("a repair loop runs only for a writing run");
-            let why = drop_note(&played, stderr);
+            // A stall cancel has nothing on stderr: the silence the policy's marker holds is what the model is told.
+            let why = if played.cancelled.as_deref() == Some(crate::stall::STALLED) {
+                crate::stall::stall_why(self.runtime.files.as_ref(), run.run_dir)
+            } else {
+                drop_note(&played, stderr)
+            };
             let mut said = None::<String>;
             let (resume_text, problem) = if check_failed {
                 let check = check.expect("a failed check has its report");
@@ -1378,6 +1415,9 @@ impl RunCommand<'_> {
                     ("of_run_id", Value::str(run.id)),
                 ]),
             );
+            // The marker a stall cancel left goes before the next launch: the round that resumes the session is
+            // not a cancelled one, and an owner's cancel during it is still marked. An owner's marker stays.
+            crate::stall::clear_stalled(self.runtime.files.as_ref(), run.run_dir);
             self.reset_output(run)?;
         }
     }
@@ -1531,6 +1571,9 @@ impl RunCommand<'_> {
             ("tool_scope", profile.1.as_ref().map(tools_json)),
             // The effort asked for and the option the client was given, which the provider may not have honoured.
             ("effort", result.effort.as_ref().map(Requested::to_json)),
+            // The task the delegation was rated as, and the reason a model above it was allowed.
+            ("rating", result.rating.as_ref().map(Rating::to_json)),
+            ("over_tier_reason", result.over_tier_reason.as_deref().map(Value::str)),
         ];
         members.extend(optional.into_iter().filter_map(|(key, value)| value.map(|value| (key, value))));
         // A batch's tag goes last, as the node runner spreads it.

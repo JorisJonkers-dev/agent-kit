@@ -47,6 +47,16 @@ both operating systems.
 - **The event log is unchanged** (ADR-0017): the gateway runs the sandbox's command as the child process and
   pumps its output live, as it does today.
 
+### Interactive sessions
+
+The owner's own launchers (`claude-sbx`, `vibe-study-sbx`, …) are the other case, and there the sandbox persists:
+`model-gateway shell <client>` makes one per workspace and client family (`ak-<family>-<12 hex of the workspace's
+real path>`) and keeps it, so a second session in that workspace starts where the first left off, with the client's
+own home and sign-in still in it. Nothing of the rules is looser for that: the mounts, hosts and reach are the ones
+the record the sandbox was made with holds, a session that would run under other rules is refused rather than
+started under the old ones, and `--new` removes it and makes it again. It is not named `mg-*`, so the orphan prune
+leaves it alone. A per-run sandbox is still removed when the run ends, however it ended.
+
 ## Templates
 
 A sandbox starts from Docker's prebuilt image for its client, `docker.io/sbx/<name>-image` (`pi`, `opencode`, `claude`, `codex`, `vibe` and `hermes-agent`), pinned by digest: the launch's `sbx create` names `docker.io/sbx/<name>-image@sha256:...` and passes `--pull missing`. The gateway builds no image of its own, so there is no Dockerfile or build script here; the images hold the client's own install and an `agent` user, and the gateway drives them with `sbx exec`.

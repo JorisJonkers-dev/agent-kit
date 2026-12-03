@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# managed by agent-kit setup-workstation.sh
+#
+# opencode-sbx [--new] [--net REACH] [--allow HOST]... [PATH] [-- ARGS]
+#
+# OpenCode, on a LiteLLM route or one of its free models, in a Docker Sandbox of its own that
+# persists per workspace; see skills/workstation/model-gateway/sandbox.md, "Interactive launchers".
+set -euo pipefail
+exec model-gateway shell opencode "$@"

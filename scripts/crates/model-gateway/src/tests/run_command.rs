@@ -317,6 +317,8 @@ fn a_run_result_says_what_the_escalation_asks_and_prints_every_optional_member_i
         rewrite: None,
         routing: crate::routing::Routing::unseen("claude"),
         effort: None,
+        rating: None,
+        over_tier_reason: None,
         chain: None,
         repair: None,
         lsp: None,
@@ -766,6 +768,8 @@ pub(super) fn a_result() -> RunResult {
         rewrite: None,
         routing: crate::routing::Routing::unseen("opencode"),
         effort: None,
+        rating: None,
+        over_tier_reason: None,
         chain: None,
         repair: None,
         lsp: None,
@@ -780,7 +784,7 @@ fn run_command_line(machine: &Machine, json: &str) -> crate::cli::CliResult {
 #[test]
 fn a_tier_stands_where_the_model_stands_and_names_nothing_else() {
     let machine = machine();
-    let base = r#""workflow":"w","mode":"read-only","prompt":"p""#;
+    let base = r#""workflow":"w","mode":"read-only","prompt":"p","rating":{"tier":"frontier","reason":"a tier is all this test names"}"#;
     for (extra, why) in [
         (r#","tier":5"#, "tier must be a non-empty string"),
         (r#","tier":"""#, "tier must be a non-empty string"),
@@ -795,4 +799,65 @@ fn a_tier_stands_where_the_model_stands_and_names_nothing_else() {
     let named = run_command_line(&machine, &format!(r#"{{{base},"tier":"tier-nowhere"}}"#));
     assert_ne!(named.exit_code, 0);
     assert!(!format!("{}{}", named.stdout, named.stderr).contains("name tier alone"), "{}{}", named.stdout, named.stderr);
+}
+
+/// A read-only Claude input with `extra` members added: the model is `claude-sonnet-5-5`, which the catalogue rates hard.
+fn rated_input(extra: &str) -> crate::run::RunInput {
+    let raw = format!(r#"{{"workflow":"w","client":"claude","mode":"read-only","model":"claude-sonnet-5-5","prompt":"p","escalate":false{extra}}}"#);
+    crate::run::read_run_input(&parse(&raw).expect("JSON")).expect("an input")
+}
+
+#[test]
+fn a_model_above_the_tasks_rating_is_refused_unless_the_caller_says_why_it_may_run() {
+    let machine = machine();
+    let runs = RunCommand { runtime: &machine.runtime };
+    let routine = r#","rating":{"tier":"routine","reason":"one flag, with its tests"}"#;
+    let refused = runs.place(&rated_input(routine), None, false).err().expect("over-tier");
+    assert_eq!(refused.code, "over-tier");
+    assert_eq!(
+        refused.message,
+        "claude:claude-sonnet-5-5 is hard, above the task's rating routine: pick a model of that tier, or give over_tier_reason"
+    );
+    // The reason the caller gives is the one the rating could not see, and it lets the model run.
+    assert!(runs.place(&rated_input(&format!(r#"{routine},"over_tier_reason":"the flag is the hard part""#)), None, false).is_ok());
+    // A model of the rating's tier, or below it, stands.
+    assert!(runs.place(&rated_input(r#","rating":{"tier":"hard","reason":"crosses modules"}"#), None, false).is_ok());
+    assert!(runs.place(&rated_input(r#","rating":{"tier":"frontier","reason":"open ended"}"#), None, false).is_ok());
+    // A run the gateway builds itself carries no rating, and a chain's own step is the chain's choice.
+    assert!(runs.place(&rated_input(""), None, false).is_ok());
+    assert!(runs.place(&rated_input(routine), None, true).is_ok());
+}
+
+#[test]
+fn the_run_and_its_ledger_line_carry_the_rating_and_the_reason_a_model_above_it_was_allowed() {
+    let machine = machine();
+    let result = run(
+        &machine,
+        r#"{"workflow":"w","client":"claude","mode":"read-only","model":"claude-haiku-5","prompt":"p","escalate":false,"rating":{"tier":"trivial","reason":"a rename"},"over_tier_reason":"the interface is the patient here"}"#,
+    )
+    .expect("a run");
+    assert_eq!(text(&result, "status"), "ok");
+    let rating = result.as_object().and_then(|object| object.get("rating")).map(crate::json::compact).expect("the rating");
+    assert_eq!(rating, r#"{"tier":"trivial","reason":"a rename"}"#);
+    assert_eq!(text(&result, "over_tier_reason"), "the interface is the patient here");
+    let ledger = machine.ledger_text();
+    assert!(ledger.contains(r#""rating":{"tier":"trivial","reason":"a rename"}"#), "{ledger}");
+    assert!(ledger.contains(r#""over_tier_reason":"the interface is the patient here""#), "{ledger}");
+}
+
+#[test]
+fn a_run_on_the_command_line_must_carry_the_rating_the_delegate_skills_rating_step_gives() {
+    let machine = machine();
+    let base = r#""workflow":"w","client":"claude","mode":"read-only","model":"claude-sonnet-5-5","prompt":"p""#;
+    let refused = run_command_line(&machine, &format!("{{{base}}}"));
+    assert_eq!(refused.exit_code, 1);
+    assert!(refused.stdout.contains(r#""code":"rating-required""#), "{}", refused.stdout);
+    assert!(refused.stdout.contains("rate the task first (the delegate skill's rating step)"), "{}", refused.stdout);
+    // A rating of the wrong type is malformed input, not a missing one.
+    let malformed = run_command_line(&machine, &format!(r#"{{{base},"rating":"routine"}}"#));
+    assert_eq!(malformed.exit_code, 1);
+    assert!(malformed.stdout.contains(r#""code":"invalid-input""#), "{}", malformed.stdout);
+    // With the rating, the run it names goes ahead.
+    let rated = run_command_line(&machine, &format!(r#"{{{base},"rating":{{"tier":"hard","reason":"crosses modules"}}}}"#));
+    assert_eq!(rated.exit_code, 0, "{} {}", rated.stdout, rated.stderr);
 }

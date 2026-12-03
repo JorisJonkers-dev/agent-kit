@@ -31,8 +31,10 @@ pub enum FailureKind {
     HarnessError,
     /// The gateway itself stopped before the run's result was written (an error of its own, or it was killed).
     GatewayError,
-    /// The owner's `cancel` or the stall policy ended the run.
+    /// The owner's `cancel` ended the run.
     Cancelled,
+    /// The stall policy ended the run: the client wrote nothing, so the provider call behind it was dropped.
+    Stalled,
     /// The provider behind a model refused to serve it until billing is set up (`health::billing_refusal`).
     ProviderRefused,
 }
@@ -47,6 +49,7 @@ impl FailureKind {
             FailureKind::HarnessError => "harness-error",
             FailureKind::GatewayError => "gateway-error",
             FailureKind::Cancelled => "cancelled",
+            FailureKind::Stalled => "stalled",
             FailureKind::ProviderRefused => "provider-refused",
         }
     }

@@ -13,7 +13,7 @@ use crate::run_command::{RunCommand, RunResult};
 use crate::inner_check::InnerCheckReport;
 use crate::write_run::{BriefReport, CheckReport, WriteReport};
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// A clock the test moves: the client's launch can put it past the moment a grant lapses.
@@ -1493,6 +1493,8 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
         rewrite: None,
         routing: crate::routing::Routing::unseen("claude"),
         effort: None,
+        rating: None,
+        over_tier_reason: None,
         chain: None,
         repair: None,
         lsp: None,
@@ -1722,6 +1724,91 @@ fn a_run_dropped_with_a_502_backs_off_and_resumes_the_session() {
     assert_eq!((text(list[0], "reason"), member(list[0], "check_exit_code"), text(list[0], "delegate_reason")), ("initial", Some(&Value::Null), "exit-2"));
     assert_eq!((text(list[1], "reason"), text(list[1], "via"), member(list[1], "waited_s")), ("transient", "resumed", Some(&Value::Num(5.0))));
     assert!(events_of(&write, &result).contains(r#""reason":"transient""#));
+}
+
+/// Leaves a cancel marker in the run's directory as its first client runs, so that round ends cancelled without
+/// a real hanging client: `Some(silence)` is the stall policy's marker (`stalled`, with the silence on the line
+/// below it) and `None` the owner's own words. A run is one per machine here, and its directory is made before
+/// its first client starts.
+fn cancelled_at_launch(write: &WriteMachine, marker: Option<&str>) {
+    let runs = format!("{}/model-gateway/runs", write.common());
+    let root = write.machine.sandbox.text();
+    let marker = marker.map(str::to_string);
+    let once = Arc::new(AtomicBool::new(true));
+    *write.process.on_launch.lock().expect("the hook") = Some(Arc::new(move |_command: &ProcessCommand| {
+        if !once.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        let files = SystemFiles { cwd: root.clone() };
+        let dir = std::fs::read_dir(&runs).expect("the runs").find_map(|entry| entry.ok()).expect("the run's directory").path();
+        let dir = dir.to_string_lossy().to_string();
+        if let Some(silence) = &marker {
+            crate::stall::mark_stalled(&files, &dir, silence);
+        } else {
+            crate::stall::mark_cancelled(&files, &dir, "cancelled by the owner");
+        }
+    }));
+}
+
+#[test]
+fn a_run_the_stall_policy_cancelled_resumes_its_session_after_the_backoff() {
+    let write = machine();
+    cancelled_at_launch(&write, Some("the client wrote nothing for 540 s (threshold 180 s, cancel at 540 s)"));
+    // The silent client named its session before it went quiet, and was ended by SIGTERM.
+    write.process.queue("claude", exited(143, "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"S1\"}\n", ""));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+
+    let result = write.run(&repairing(2)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    assert_eq!(*write.slept.lock().expect("the sleeps"), vec![5_000]);
+    let launches = write.process.launches();
+    assert_eq!(launches.len(), 2);
+    assert!(launches[1].args.contains(&"--resume".to_string()) && launches[1].args.contains(&"S1".to_string()));
+    // The model is told the silence itself: a stall leaves nothing on stderr to quote.
+    let told = launches[1].stdin.clone().expect("a prompt");
+    assert!(told.contains("continuing an interrupted turn") && told.contains("the client wrote nothing for 540 s"), "{told}");
+    let list = rounds(&result);
+    assert_eq!((text(list[0], "reason"), text(list[0], "via"), text(list[0], "delegate_reason")), ("initial", "initial", "stalled"));
+    assert_eq!((text(list[1], "reason"), text(list[1], "via"), member(list[1], "waited_s")), ("transient", "resumed", Some(&Value::Num(5.0))));
+    let log = events_of(&write, &result);
+    assert!(log.contains(r#""reason":"transient""#), "{log}");
+    // The marker the policy left is gone: the round that resumed was not a cancelled one.
+    let run_dir = format!("{}/model-gateway/runs/{}", write.common(), text(&result, "run_id"));
+    assert!(!std::path::Path::new(&format!("{run_dir}/cancel.requested")).exists());
+}
+
+#[test]
+fn a_stall_without_a_repair_ends_the_run_stalled_which_a_caller_can_tell_from_its_own_cancel() {
+    let write = machine();
+    cancelled_at_launch(&write, Some("the client wrote nothing for 540 s (threshold 180 s, cancel at 540 s)"));
+    write.process.queue("claude", exited(143, "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"S1\"}\n", ""));
+
+    let result = write.run(&claude_write("")).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "stalled"));
+    assert_eq!(write.process.launches().len(), 1, "no repair was asked for, so nothing resumed");
+    let failure = member(&result, "failure").expect("a failure");
+    assert_eq!((text(failure, "kind"), text(failure, "reason")), ("stalled", "the client wrote nothing for 540 s (threshold 180 s, cancel at 540 s)"));
+    assert_eq!(member(&result, "repair"), None);
+}
+
+#[test]
+fn a_cancel_the_owner_made_ends_the_run_even_when_it_asked_for_transient_repairs() {
+    let write = machine();
+    cancelled_at_launch(&write, None);
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+
+    let result = write.run(&repairing(2)).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "cancelled"));
+    assert_eq!(write.process.launches().len(), 1, "a cancel the owner made is final");
+    let failure = member(&result, "failure").expect("a failure");
+    assert_eq!((text(failure, "kind"), text(failure, "reason")), ("cancelled", "cancelled by the owner"));
+    let list = rounds(&result);
+    assert_eq!((list.len(), text(list[0], "delegate_reason")), (1, "cancelled"));
 }
 
 #[test]

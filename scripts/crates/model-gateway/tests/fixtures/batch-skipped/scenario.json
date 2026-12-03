@@ -4,7 +4,7 @@
       "argv": [
         "batch",
         "--json",
-        "{\"delegations\":[{\"client\":\"claude\",\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Fail.\",\"escalate\":false,\"id\":\"a\"},{\"client\":\"claude\",\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"After a.\",\"depends_on\":[\"a\"],\"id\":\"b\"},{\"client\":\"claude\",\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"After b.\",\"depends_on\":[\"b\"],\"id\":\"c\"},{\"client\":\"claude\",\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Independent.\",\"id\":\"d\"}],\"workflow\":\"w\"}"
+        "{\"delegations\":[{\"client\":\"claude\",\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Fail.\",\"escalate\":false,\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"id\":\"a\"},{\"client\":\"claude\",\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"After a.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"depends_on\":[\"a\"],\"id\":\"b\"},{\"client\":\"claude\",\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"After b.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"depends_on\":[\"b\"],\"id\":\"c\"},{\"client\":\"claude\",\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Independent.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"id\":\"d\"}],\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"

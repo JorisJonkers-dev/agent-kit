@@ -22,8 +22,10 @@ pub const FAILURE_TAIL_CHARS: usize = 1000;
 /// the same terms, so none is retried. Refusals are errors that stop the call before anything is launched; the
 /// codes are listed here as well so one that surfaces as a result's reason (the caps and the grants) is still
 /// never retried. A run whose delegate tampered with its worktree's git is listed too: a second attempt, or a
-/// stronger model, would only be a second try at it.
-const REFUSAL_REASONS: [&str; 22] = [
+/// stronger model, would only be a second try at it. A stall is listed for the same reason a cancel is: only a
+/// `repair` on transient resumes the session a stall interrupted, and a fresh attempt would leave the worktree
+/// the delegate worked in behind.
+const REFUSAL_REASONS: [&str; 23] = [
     "cancelled",
     "cap-exceeded",
     "effort-refused",
@@ -39,6 +41,7 @@ const REFUSAL_REASONS: [&str; 22] = [
     "policy-refused",
     "provider-not-allowed",
     "repository-unreadable",
+    "stalled",
     "unknown-client",
     "unknown-model",
     "unknown-workflow",

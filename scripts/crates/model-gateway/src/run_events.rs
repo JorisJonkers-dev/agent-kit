@@ -401,9 +401,10 @@ impl<'a> RunEvents<'a> {
                 self.emit_locked(&mut state, "stall", Value::Obj(stall::stall_data(silent_ms / 1000, &policy)));
             }
             StallStep::Cancel => {
-                let why = format!("cancelled by the stall policy: the client wrote nothing for {} s (threshold {} s, cancel at {} s)", silent_ms / 1000, policy.threshold_ms / 1000, policy.cancel_ms() / 1000);
-                // A cancel the owner made first already left its marker and its signal.
-                if stall::mark_cancelled(self.files, &self.run_dir, &why) {
+                let why = format!("the client wrote nothing for {} s (threshold {} s, cancel at {} s)", silent_ms / 1000, policy.threshold_ms / 1000, policy.cancel_ms() / 1000);
+                // A cancel the owner made first already left its marker and its signal; the policy's own says
+                // `stalled`, so a repair on transient resumes the session behind it.
+                if stall::mark_stalled(self.files, &self.run_dir, &why) {
                     process.signal_group(pid, 15);
                 }
                 state.cancelled_at = Some(Instant::now());

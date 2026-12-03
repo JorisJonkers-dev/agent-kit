@@ -108,9 +108,12 @@ free (`free-only-refused` otherwise).
 A role's model is an OpenCode model on the proxy's provider of its pricing, and any harness can be chosen per run:
 
 ```sh
-model-gateway run --profile red-team --harness opencode --json '{"workflow": "w", "mode": "read-only", "prompt": "...", "narrow": {"writer_family": "anthropic"}}'
+model-gateway run --profile red-team --harness opencode --json '{"workflow": "w", "mode": "read-only", "prompt": "...", "narrow": {"writer_family": "anthropic"}, "rating": {"tier": "routine", "reason": "one claim, checked"}}'
 model-gateway run --profile research --harness hermes --json '{...}'
 ```
+
+Both inputs carry the `rating` every `run` must take (run.md, "Rating the task"); a profile run is held to the tier
+of the model the profile resolves to.
 
 `--profile ROLE` and `--harness H` (or `profile` and `harness` in the input;
 the flags win) replace `client` and `model`: the gateway resolves the profile's
@@ -149,7 +152,8 @@ routes that take any data. The route's key is read from the secret store into th
 
 A tier (`tier-free`, `tier-vibe`, `tier-go-cheap`, `tier-strong-open`, `tier-review`) is a chain the gateway walks: an
 ordered list of steps (a harness, a route and a model each), stated in `defaults.json` under `tiers`
-(`docs/model-gateway/routes.md`). `model-gateway run --tier tier-free --json '{...}'` (or `"tier"` in the input) runs the
+(`docs/model-gateway/routes.md`). `model-gateway run --tier tier-free --json '{...}'` (or `"tier"` in the input, with
+the `rating` every `run` carries) runs the
 tier as the model: the gateway tries each step in order, never changes the model within a step, and reports which step
 served and why each other one did not (`chain` in the result and in the run events). An unknown tier is a refused model,
 and `--tier` is not combined with `--profile`, `--harness`, `client` or `model`. Every run's ledger line records the

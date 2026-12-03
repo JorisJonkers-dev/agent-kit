@@ -4,7 +4,7 @@
       "argv": [
         "batch",
         "--json",
-        "{\"delegations\":[{\"base\":\"main\",\"check\":\"test -f new.txt\",\"client\":\"claude\",\"id\":\"add\",\"mode\":\"write\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Add the new file.\",\"repo\":\"@SANDBOX@/repo\"}],\"workflow\":\"w\"}"
+        "{\"delegations\":[{\"base\":\"main\",\"check\":\"test -f new.txt\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"client\":\"claude\",\"id\":\"add\",\"mode\":\"write\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Add the new file.\",\"repo\":\"@SANDBOX@/repo\"}],\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -86,7 +86,7 @@
       "argv": [
         "batch",
         "--json",
-        "{\"delegations\":[{\"base\":\"main\",\"check\":\"echo 'the build broke'; exit 3\",\"client\":\"claude\",\"id\":\"break\",\"mode\":\"write\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Break the build.\",\"repo\":\"@SANDBOX@/repo\",\"escalate\":false}],\"workflow\":\"w\"}"
+        "{\"delegations\":[{\"base\":\"main\",\"check\":\"echo 'the build broke'; exit 3\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"client\":\"claude\",\"id\":\"break\",\"mode\":\"write\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Break the build.\",\"repo\":\"@SANDBOX@/repo\",\"escalate\":false}],\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"

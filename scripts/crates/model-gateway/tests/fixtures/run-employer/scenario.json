@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-6.2-sol\",\"mode\":\"read-only\",\"prompt\":\"No grant.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"client\":\"codex\",\"mode\":\"read-only\",\"model\":\"gpt-6.2-sol\",\"prompt\":\"No grant.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -83,7 +83,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-6.2-sol\",\"mode\":\"read-only\",\"prompt\":\"A grant that ends in thirty seconds.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"client\":\"codex\",\"mode\":\"read-only\",\"model\":\"gpt-6.2-sol\",\"prompt\":\"A grant that ends in thirty seconds.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -104,7 +104,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-6.2-sol\",\"mode\":\"read-only\",\"prompt\":\"A grant that lapsed.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"client\":\"codex\",\"mode\":\"read-only\",\"model\":\"gpt-6.2-sol\",\"prompt\":\"A grant that lapsed.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -126,7 +126,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-6.2-sol\",\"mode\":\"read-only\",\"prompt\":\"A grant too small.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"client\":\"codex\",\"mode\":\"read-only\",\"model\":\"gpt-6.2-sol\",\"prompt\":\"A grant too small.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -148,7 +148,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-6.2-sol\",\"mode\":\"read-only\",\"prompt\":\"A grant that ends in ten minutes.\",\"repo\":\"@SANDBOX@/repo\",\"time_limit_s\":900}"
+        "{\"client\":\"codex\",\"mode\":\"read-only\",\"model\":\"gpt-6.2-sol\",\"prompt\":\"A grant that ends in ten minutes.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"time_limit_s\":900,\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -170,7 +170,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-6.2-sol\",\"mode\":\"read-only\",\"prompt\":\"The workflow ended.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"client\":\"codex\",\"mode\":\"read-only\",\"model\":\"gpt-6.2-sol\",\"prompt\":\"The workflow ended.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -193,7 +193,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"claude\",\"model\":\"claude-haiku-5-5\",\"mode\":\"read-only\",\"prompt\":\"Never swaps into a costlier class.\",\"family_binding\":false,\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"client\":\"claude\",\"family_binding\":false,\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Never swaps into a costlier class.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"

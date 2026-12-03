@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"write\",\"client\":\"claude\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"No base.\",\"repo\":\"@SANDBOX@/repo\",\"check\":\"true\"}"
+        "{\"check\":\"true\",\"client\":\"claude\",\"mode\":\"write\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"No base.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -75,7 +75,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"write\",\"client\":\"claude\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"No check.\",\"repo\":\"@SANDBOX@/repo\",\"base\":\"main\"}"
+        "{\"base\":\"main\",\"client\":\"claude\",\"mode\":\"write\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"No check.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -94,7 +94,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"write\",\"client\":\"claude\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"A base git cannot find.\",\"repo\":\"@SANDBOX@/repo\",\"base\":\"nope\",\"check\":\"true\"}"
+        "{\"base\":\"nope\",\"check\":\"true\",\"client\":\"claude\",\"mode\":\"write\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"A base git cannot find.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -113,7 +113,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"write\",\"client\":\"claude\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Not a repository.\",\"repo\":\"@SANDBOX@/work\",\"base\":\"main\",\"check\":\"true\"}"
+        "{\"base\":\"main\",\"check\":\"true\",\"client\":\"claude\",\"mode\":\"write\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Not a repository.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/work\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -132,7 +132,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"write\",\"client\":\"codex\",\"model\":\"gpt-6.2-sol\",\"prompt\":\"No grant.\",\"repo\":\"@SANDBOX@/repo\",\"base\":\"main\",\"check\":\"true\"}"
+        "{\"base\":\"main\",\"check\":\"true\",\"client\":\"codex\",\"mode\":\"write\",\"model\":\"gpt-6.2-sol\",\"prompt\":\"No grant.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -172,7 +172,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"write\",\"client\":\"claude\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"A family the entry does not allow.\",\"repo\":\"@SANDBOX@/repo\",\"base\":\"main\",\"check\":\"true\"}"
+        "{\"base\":\"main\",\"check\":\"true\",\"client\":\"claude\",\"mode\":\"write\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"A family the entry does not allow.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -194,7 +194,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"write\",\"client\":\"claude\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Nested.\",\"repo\":\"@SANDBOX@/repo\",\"base\":\"main\",\"check\":\"true\"}"
+        "{\"base\":\"main\",\"check\":\"true\",\"client\":\"claude\",\"mode\":\"write\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Nested.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"

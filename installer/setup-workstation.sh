@@ -3291,6 +3291,14 @@ else
   if [ "${CLOUD}" != 1 ]; then
     install_kit_command vibe-study
     install_kit_command vibe-private
+    # The interactive launchers: one per client, each `model-gateway shell` in
+    # the sandbox of its workspace. They are sbx's, so no cloud session gets them.
+    install_kit_command claude-sbx
+    install_kit_command claude-personal-sbx
+    install_kit_command codex-sbx
+    install_kit_command opencode-sbx
+    install_kit_command vibe-sbx
+    install_kit_command vibe-study-sbx
     # Antigravity's MCP config cannot hold a token, so Shared Memory reaches
     # it through this stdio proxy, which reads the token from the keychain.
     if [ "${ANTIGRAVITY_READY}" = 1 ]; then

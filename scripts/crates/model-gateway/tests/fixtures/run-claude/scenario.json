@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"claude\",\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Summarise the diff.\"}"
+        "{\"client\":\"claude\",\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Summarise the diff.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -50,7 +50,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"claude\",\"mode\":\"read-only\",\"model\":\"claude-sonnet-5-5\",\"prompt\":\"List of events.\"}"
+        "{\"client\":\"claude\",\"mode\":\"read-only\",\"model\":\"claude-sonnet-5-5\",\"prompt\":\"List of events.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"

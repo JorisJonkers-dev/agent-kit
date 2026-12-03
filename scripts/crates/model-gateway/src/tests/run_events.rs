@@ -72,13 +72,15 @@ fn a_time_limit_stops_the_whole_process_group_and_says_what_it_did() {
     let _guard = serialised();
     let watch = Recording::default();
     let mut stubborn = ProcessCommand::new("perl", &["-e", "$SIG{TERM} = 'IGNORE'; sleep 30"]);
-    // Long enough for perl to ignore SIGTERM before it comes.
-    stubborn.timeout_ms = Some(300);
+    // Seconds, not milliseconds: perl installs its handler a moment after it is started, and on a loaded runner
+    // that moment can be longer than a short limit, so the limit waits well past it rather than racing it. The
+    // grace below stays short, so the test does not wait for it.
+    stubborn.timeout_ms = Some(3_000);
     let launched = process().watch_with_grace(&stubborn, 100, &watch).expect("the shell starts");
     assert!(launched.result.timed_out);
     assert_eq!(launched.ending.signal, Some(9));
     let notes = watch.notes.lock().expect("notes").join("\n");
-    assert!(notes.contains("time limit of 300 ms; sent SIGTERM"), "{notes}");
+    assert!(notes.contains("time limit of 3000 ms; sent SIGTERM"), "{notes}");
     assert!(notes.contains("ignored SIGTERM for 100 ms; sent SIGKILL"), "{notes}");
 }
 
@@ -368,6 +370,8 @@ fn result(ok: bool) -> RunResult {
         rewrite: None,
         routing: crate::routing::Routing::unseen("opencode"),
         effort: None,
+        rating: None,
+        over_tier_reason: None,
         chain: None,
         repair: None,
         lsp: None,

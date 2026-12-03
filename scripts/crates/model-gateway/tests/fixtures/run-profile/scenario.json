@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-paid/paid/ministral-8b\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"cheap-research\"}"
+        "{\"client\":\"opencode\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"litellm-paid/paid/ministral-8b\",\"profile\":\"cheap-research\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -53,7 +53,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-paid/paid/mistral-small\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"cheap-research\",\"narrow\":{\"models\":[\"opencode:litellm-paid/paid/mistral-small\"],\"max_spend_usd\":0.1,\"mcp\":[]}}"
+        "{\"client\":\"opencode\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"litellm-paid/paid/mistral-small\",\"narrow\":{\"models\":[\"opencode:litellm-paid/paid/mistral-small\"],\"max_spend_usd\":0.1,\"mcp\":[]},\"profile\":\"cheap-research\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -72,7 +72,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-paid/paid/ministral-8b\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"cheap-research\",\"repo\":\"@SANDBOX@/repo\",\"narrow\":{\"skills\":[],\"plugins\":[]}}"
+        "{\"client\":\"opencode\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"litellm-paid/paid/ministral-8b\",\"narrow\":{\"skills\":[],\"plugins\":[]},\"profile\":\"cheap-research\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -126,7 +126,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-paid/paid/glm-5.3\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"implement-cheap\"}"
+        "{\"client\":\"opencode\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"litellm-paid/paid/glm-5.3\",\"profile\":\"implement-cheap\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -145,7 +145,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-paid/paid/glm-5.3-flash\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"cross-critic\",\"narrow\":{\"writer_family\":\"mistral\"},\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"client\":\"opencode\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"litellm-paid/paid/glm-5.3-flash\",\"narrow\":{\"writer_family\":\"mistral\"},\"profile\":\"cross-critic\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -167,7 +167,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-paid/paid/mistral-small\",\"prompt\":\"Look it up.\",\"profile\":\"cheap-research\"}"
+        "{\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-paid/paid/mistral-small\",\"profile\":\"cheap-research\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
