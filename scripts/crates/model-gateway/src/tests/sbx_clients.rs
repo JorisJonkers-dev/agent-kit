@@ -217,6 +217,33 @@ fn a_personal_launch_reads_the_personal_credentials_file_where_there_is_no_keych
     assert!(message.starts_with("claude-personal:") && !message.contains("linux-secret"), "{message}");
 }
 
+/// `security` holds an item that names no login, as `{}` does.
+fn keychain_without_a_login(args: &[&str]) -> Result<crate::ports::ProcessResult, String> {
+    if args.first() == Some(&"find-generic-password") {
+        return answer("{}", "", 0);
+    }
+    healthy(args)
+}
+
+#[test]
+fn a_personal_launch_with_no_home_or_with_logins_that_hold_no_token_is_refused_or_goes_on_to_its_file() {
+    // No home: there is no profile directory to look in.
+    let mut env = claude_env();
+    env.remove("HOME");
+    let (code, message) = personal_launch(&Disk::default(), &Sbx::new(no_keychain), &env).expect_err("refused");
+    assert_eq!((code.as_str(), message.contains("HOME is not set")), ("credential-missing", true), "{message}");
+    // A keychain item with no login in it does not decide: the profile's own file is read next.
+    let disk = Disk::default();
+    disk.files.lock().expect("files").insert(format!("{PERSONAL_DIR}/.credentials.json"), r#"{"claudeAiOauth":{"accessToken":"personal-file-secret"}}"#.to_string());
+    let file = personal_launch(&disk, &Sbx::new(keychain_without_a_login), &claude_env()).expect("a run");
+    assert!(file.lines().any(|line| line == "CLAUDE_CODE_OAUTH_TOKEN=personal-file-secret"), "{file}");
+    // A file with no login in it is no login either.
+    let disk = Disk::default();
+    disk.files.lock().expect("files").insert(format!("{PERSONAL_DIR}/.credentials.json"), "{}".to_string());
+    let (code, _) = personal_launch(&disk, &Sbx::new(keychain_without_a_login), &claude_env()).expect_err("refused");
+    assert_eq!(code, "credential-missing");
+}
+
 #[test]
 fn the_work_account_never_reads_the_personal_profiles_config_directory() {
     let disk = Disk::default();

@@ -179,6 +179,14 @@ fn a_copy_that_fails_is_a_warning_and_a_half_kept_state_is_not_left_behind() {
 }
 
 #[test]
+fn a_kept_state_the_client_removed_that_cannot_be_removed_is_a_warning() {
+    // The client removed its sessions during the round, and what was kept of them cannot be removed either.
+    let home = Refusing { inner: Tree::default().with("/k/sessions/s1.jsonl", "old"), copy_fails: "<none>", remove_fails: "/k/sessions" };
+    let warnings = keep(&home, RunClient::Codex, "/h", "/k");
+    assert_eq!(warnings, ["the codex state sessions kept before could not be removed: not permitted"]);
+}
+
+#[test]
 fn a_credential_that_cannot_be_removed_is_a_warning_and_nothing_of_the_copy_stays() {
     let home = Refusing { inner: Tree::default().with("/h/sessions/s1.jsonl", "x").with("/h/sessions/auth.json", "token"), copy_fails: "<none>", remove_fails: "auth.json" };
     let warnings = keep(&home, RunClient::Codex, "/h", "/k");
@@ -405,6 +413,7 @@ fn an_opencode_session_in_its_run_home_is_in_the_next_rounds_home_and_its_sign_i
 
 mod links {
     use crate::adapters::fs::SystemFiles;
+    use crate::ports::Files;
     use crate::kept_home::{keep, restore};
     use crate::run::RunClient;
     use std::path::Path;
@@ -477,6 +486,29 @@ mod links {
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert!(warnings[0].contains("could not be restored"), "{warnings:?}");
         assert!(!Path::new(&format!("{home}/sessions")).exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_link_as_the_source_is_not_copied_a_destination_that_leads_out_is_refused_and_a_tree_that_is_too_deep_fails() {
+        let root = scratch("edges");
+        let files = SystemFiles { cwd: root.clone() };
+        let (home, kept) = (format!("{root}/home"), format!("{root}/kept"));
+        std::fs::create_dir_all(&home).expect("home");
+        std::fs::write(format!("{home}/real.txt"), "x").expect("a file");
+        std::os::unix::fs::symlink(format!("{home}/real.txt"), format!("{home}/link.txt")).expect("a link inside the home");
+        // A link as the source itself, even one that points inside its root, is not followed: nothing is copied.
+        assert!(files.copy_tree_confined(&format!("{home}/link.txt"), &home, &format!("{kept}/link.txt"), &kept).is_ok());
+        assert!(!Path::new(&format!("{kept}/link.txt")).exists());
+        // A directory of the kept state that is a link out of it: the destination leads out and is refused.
+        std::fs::create_dir_all(format!("{root}/outside")).expect("outside");
+        std::fs::create_dir_all(&kept).expect("kept");
+        std::os::unix::fs::symlink(format!("{root}/outside"), format!("{kept}/out")).expect("a link out of the kept directory");
+        assert!(files.copy_tree_confined(&format!("{home}/real.txt"), &home, &format!("{kept}/out/real.txt"), &kept).is_err());
+        assert!(!Path::new(&format!("{root}/outside/real.txt")).exists());
+        // A tree nested deeper than a session ever is fails the copy.
+        std::fs::create_dir_all(format!("{home}/deep{}", "/d".repeat(20))).expect("a deep tree");
+        assert!(files.copy_tree_confined(&format!("{home}/deep"), &home, &format!("{kept}/deep"), &kept).is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
 

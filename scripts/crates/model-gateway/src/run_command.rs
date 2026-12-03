@@ -1110,11 +1110,11 @@ impl RunCommand<'_> {
                 // that guard a next round guard it too, and it is held to what is left.
                 stop_after_refusal = self.stop_before_launch(run, input, cost_usd, budget_end_ms);
                 if stop_after_refusal.is_none() {
-                    if let Some(problem) = pending_problem.take() {
-                        let (fresh, warning) = self.new_session_prompt(run, write.as_ref().expect("a repair loop runs only for a writing run"), task.task, &problem);
-                        warnings.extend(warning);
-                        prompt = wrap(&fresh, brief_text);
-                    }
+                    // A resumed round always has what went wrong beside it: the prompt of the new session is made from it.
+                    let problem = pending_problem.take().expect("a resumed round has the problem its new session is told");
+                    let (fresh, warning) = self.new_session_prompt(run, write.as_ref().expect("a repair loop runs only for a writing run"), task.task, &problem);
+                    warnings.extend(warning);
+                    prompt = wrap(&fresh, brief_text);
                     prompt_path = join(&[run.run_dir, &format!("prompt-repair-{round}-new-session.md")]);
                     let held = hold(round, cost_usd);
                     played = self.launch_round(run, &held, task, &prompt_path, &prompt, (None, kept.as_deref()))?;

@@ -176,3 +176,41 @@ fn claude_personal_with_an_expired_login_is_unavailable_and_says_why() {
     machine.write_at(&file, &login("9999999999999"));
     assert!(available(process, files, env, 2000, "claude-personal", "claude"));
 }
+
+/// A `security` whose keychain item the test chooses: `-w` prints `shown`, and every call ends with `exit`.
+struct Keychain {
+    shown: &'static str,
+    exit: i32,
+}
+
+impl crate::ports::Process for Keychain {
+    fn resolve(&self, binary: &str) -> Option<String> {
+        Some(format!("/bin/{binary}"))
+    }
+
+    fn exec(&self, command: &str, args: &[&str], _timeout_ms: Option<u64>) -> Result<crate::ports::ProcessResult, String> {
+        assert_eq!(command, "/usr/bin/security");
+        let stdout = if args.contains(&"-w") { self.shown.to_string() } else { String::new() };
+        Ok(crate::ports::ProcessResult { stdout, stderr: String::new(), exit_code: self.exit, timed_out: false })
+    }
+
+    fn run(&self, _command: &crate::ports::ProcessCommand) -> Result<crate::ports::ProcessResult, String> {
+        unreachable!("the test runs no launch")
+    }
+}
+
+#[test]
+fn the_personal_login_is_read_from_its_keychain_item_first_and_an_item_that_holds_no_login_still_exists() {
+    use crate::claude_accounts::{personal_login, LoginState};
+    let machine = super::machine::Machine::new(crate::SHIPPED_DEFAULTS);
+    let mut env = machine.runtime.env.clone();
+    env.insert("USER".to_string(), "me".to_string());
+    let files = machine.runtime.files.as_ref();
+    let state = |shown: &'static str, exit: i32| personal_login(&Keychain { shown, exit }, files, &env, 2000);
+    assert_eq!(state(r#"{"claudeAiOauth":{"accessToken":"t","expiresAt":9999999999999}}"#, 0), LoginState::Valid);
+    assert_eq!(state(r#"{"claudeAiOauth":{"accessToken":"t","expiresAt":1000}}"#, 0), LoginState::Expired);
+    // An item that holds no login the gateway can read is still a login that is there, to be read by the client.
+    assert_eq!(state("not a login", 0), LoginState::Valid);
+    // No item, and no credentials file either: there is no login.
+    assert_eq!(state("", 44), LoginState::Missing);
+}

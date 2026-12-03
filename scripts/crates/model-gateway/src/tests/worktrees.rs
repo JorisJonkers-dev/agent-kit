@@ -404,3 +404,31 @@ fn a_git_that_records_nothing_seals_and_verifies_nothing() {
     assert_eq!(git.seal("/repo", "/repo/work"), Ok(()));
     assert_eq!(git.verify_worktree("/repo/work"), Ok(()));
 }
+
+#[test]
+fn a_kept_home_that_cannot_be_removed_is_a_warning_on_workflow_end_and_on_clean() {
+    use std::os::unix::fs::PermissionsExt;
+    let sandbox = Sandbox::new();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    write_kept(&sandbox, &format!(r#"{{"version":1,"worktrees":[{{"run_id":"{ID_A}","workflow":"w","repo":"/r","path":"/a","branch":"ba"}}]}}"#));
+    let mut runtime = runtime(&sandbox, &calls);
+    with_tmp(&sandbox, &mut runtime);
+    let home = plant_kept_home(&sandbox, ID_A);
+    // A directory entry cannot be removed from a directory that may not be written to.
+    let run_dir = format!("{}/common/model-gateway/runs/{ID_A}", sandbox.text());
+    std::fs::set_permissions(&run_dir, std::fs::Permissions::from_mode(0o555)).expect("a read-only run directory");
+    let argv = |words: [&str; 4]| -> Vec<String> { words.iter().map(|word| word.to_string()).collect() };
+    run_cli(&argv(["workflow", "start", "--json", r#"{"name":"w"}"#]), &runtime);
+
+    let ended = run_cli(&argv(["workflow", "end", "--json", r#"{"name":"w"}"#]), &runtime);
+    let cleaned = clean(&runtime, r#"{"workflow":"w"}"#);
+
+    std::fs::set_permissions(&run_dir, std::fs::Permissions::from_mode(0o755)).expect("writable again");
+    assert!(std::path::Path::new(&home).exists());
+    assert!(ended.stdout.contains("was not removed"), "{}", ended.stdout);
+    let warnings = match cleaned.as_object().and_then(|object| object.get("warnings")) {
+        Some(Value::Arr(items)) => items.len(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(warnings, 1);
+}
