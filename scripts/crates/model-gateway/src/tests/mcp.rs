@@ -54,6 +54,7 @@ fn it_introduces_itself_lists_every_tool_with_both_schemas_and_ignores_notificat
     let init = ask(&machine, r#"{"jsonrpc":"2.0","id":"a","method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#);
     let text = crate::json::compact(&init);
     assert!(text.contains(r#""id":"a""#) && text.contains("2025-03-26") && text.contains(r#""name":"model-gateway""#), "{text}");
+    assert!(text.contains(r#""instructions":"Choose the cheapest worker"#), "{text}");
     assert!(crate::json::compact(&ask(&machine, r#"{"id":1,"method":"initialize"}"#)).contains("2024-11-05"));
     assert!(crate::json::compact(&ask(&machine, r#"{"id":2,"method":"ping"}"#)).contains(r#""result":{}"#));
     let listed = ask(&machine, r#"{"id":3,"method":"tools/list"}"#);

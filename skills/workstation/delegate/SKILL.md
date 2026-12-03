@@ -117,10 +117,16 @@ falling back.
   acceptable reason to move up a cost class: the gateway will not do it and
   neither will you.
 
+## Price within a cost class
+
+A cost class says who pays, not how much: Claude is `subsidised` like the Flash models, and costs far more. Read
+[`price-within-a-class.md`](price-within-a-class.md) before you pick a writer or a strong model.
+
 ## Read next
 
 The rest of this skill is split into part files in this folder. Open the one you need; the rules in them are part of this skill.
 
 - [`rating-and-splitting.md`](rating-and-splitting.md): Rate each task; Splitting tasks
 - [`interview-and-grill.md`](interview-and-grill.md): Interview the owner first; Grill the plan
+- [`price-within-a-class.md`](price-within-a-class.md): Rank within a cost class; measured costs; escalation
 - [`after-choosing-the-model.md`](after-choosing-the-model.md): When nothing covers a tier; Send one batch; Verify results; Claude subagents and the Workflow tool; Money rules

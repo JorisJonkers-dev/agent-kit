@@ -11,5 +11,11 @@ outside_workdir = "deny"
 enable_subagents = false
 include_project_context = false
 
+[tools.read_file]
+permission = "always"
+
+[tools.grep]
+permission = "always"
+
 [session_logging]
 enabled = false
