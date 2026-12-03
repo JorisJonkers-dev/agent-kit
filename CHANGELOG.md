@@ -1,5 +1,17 @@
 # Changelog
 
+## [7.4.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.3.0...v7.4.0) (2026-12-03)
+
+
+### Features
+
+* **model-gateway:** steer orchestrators to the cheapest worker that covers a task ([#1103](https://github.com/JorisJonkers-dev/agent-kit/issues/1103)) ([8e5c221](https://github.com/JorisJonkers-dev/agent-kit/commit/8e5c2213d79b23f8f649634efb3cc287ddf88307))
+
+
+### Bug Fixes
+
+* **model-gateway:** let Vibe delegates use their tools, and make the advisor's directory before launching it ([#1105](https://github.com/JorisJonkers-dev/agent-kit/issues/1105)) ([1a98129](https://github.com/JorisJonkers-dev/agent-kit/commit/1a981290eb03b43517bc82978823a3e9102cbc2f))
+
 ## [7.3.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.2.0...v7.3.0) (2026-12-03)
 
 
