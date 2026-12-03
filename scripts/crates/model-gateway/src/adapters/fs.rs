@@ -44,6 +44,11 @@ pub fn fail(error: &std::io::Error, syscall: &str, path: Option<&str>) -> FsErro
     FsError { code: code.to_string(), message: format!("{code}: {text}, {syscall}{place}") }
 }
 
+/// An I/O failure worded as Node words it, for the call `syscall` made on `path`.
+pub(crate) fn io_at<T>(result: std::io::Result<T>, syscall: &str, path: &str) -> Result<T, FsError> {
+    result.map_err(|error| fail(&error, syscall, Some(path)))
+}
+
 /// A temporary file name beside `path`, as `writeFileAtomic` makes one: twelve hex digits and `.tmp`.
 fn temporary_name(path: &str) -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -177,7 +182,7 @@ impl Files for SystemFiles {
             .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
             .open(&target)
             .map_err(|error| fail(&error, "open", Some(path)))?;
-        file.write_all(content.as_bytes()).map_err(|error| fail(&error, "write", Some(path)))
+        io_at(file.write_all(content.as_bytes()), "write", path)
     }
 
     /// `mkdtemp`: the directory is made at once, so two callers never get the same one (a name taken is an error, which
@@ -231,14 +236,14 @@ impl Files for SystemFiles {
     }
 
     fn canonical(&self, path: &str) -> Result<String, FsError> {
-        std::fs::canonicalize(resolve(&self.cwd, path)).map(|real| real.to_string_lossy().into_owned()).map_err(|error| fail(&error, "realpath", Some(path)))
+        io_at(std::fs::canonicalize(resolve(&self.cwd, path)), "realpath", path).map(|real| real.to_string_lossy().into_owned())
     }
 
     fn read_prefix(&self, path: &str, max_bytes: u64) -> Result<(String, bool), FsError> {
         let file = std::fs::File::open(resolve(&self.cwd, path)).map_err(|error| fail(&error, "open", Some(path)))?;
         let mut bytes = Vec::new();
         // One byte more than asked tells a file that ends there from one that goes on.
-        file.take(max_bytes + 1).read_to_end(&mut bytes).map_err(|error| fail(&error, "read", Some(path)))?;
+        io_at(file.take(max_bytes + 1).read_to_end(&mut bytes), "read", path)?;
         let cut = bytes.len() as u64 > max_bytes;
         bytes.truncate(max_bytes as usize);
         Ok((String::from_utf8_lossy(&bytes).into_owned(), cut))
@@ -281,7 +286,7 @@ fn write_new_then_rename(temporary: &str, target: &str, content: &str, mode: u32
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(temporary)
         .map_err(|error| fail(&error, "open", Some(temporary)))?;
-    file.write_all(content.as_bytes()).map_err(|error| fail(&error, "write", Some(temporary)))?;
+    io_at(file.write_all(content.as_bytes()), "write", temporary)?;
     drop(file);
     std::fs::rename(temporary, target).map_err(|error| fail(&error, "rename", Some(&format!("{temporary}' -> '{target}"))))
 }
@@ -333,7 +338,8 @@ impl NoFollowDir {
         }
         // SAFETY: the kernel returned a new descriptor that nothing else owns.
         let fd = unsafe { std::os::fd::OwnedFd::from_raw_fd(raw) };
-        let meta = std::fs::File::from(fd.try_clone().map_err(|error| fail(&error, "dup", Some(path)))?).metadata().map_err(|error| fail(&error, "fstat", Some(path)))?;
+        let copy = io_at(fd.try_clone(), "dup", path)?;
+        let meta = io_at(std::fs::File::from(copy).metadata(), "fstat", path)?;
         Ok(NoFollowDir { fd, path: path.to_string(), identity: (meta.dev(), meta.ino()) })
     }
 
@@ -402,7 +408,7 @@ impl Directory for NoFollowDir {
         }
         // SAFETY: the kernel returned a new descriptor that nothing else owns.
         let mut file = unsafe { std::fs::File::from_raw_fd(raw) };
-        let written = file.write_all(content.as_bytes()).map_err(|error| fail(&error, "write", Some(&temporary_name)));
+        let written = io_at(file.write_all(content.as_bytes()), "write", &temporary_name);
         drop(file);
         let renamed = written.and_then(|()| {
             // SAFETY: a live directory descriptor twice and two NUL-terminated names.

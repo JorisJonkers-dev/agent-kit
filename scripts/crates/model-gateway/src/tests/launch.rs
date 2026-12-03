@@ -28,6 +28,8 @@ struct Memory {
     write_fails: Vec<String>,
     /// Paths whose first private write is garbled, and paths whose rewrite fails.
     garbled: Vec<String>,
+    /// Paths whose first private write is an empty JSON object.
+    emptied: Vec<String>,
     rewrite_fails: Vec<String>,
     /// What a launch wrote privately (its run home), and what it removed.
     written: Mutex<BTreeMap<String, String>>,
@@ -57,6 +59,11 @@ impl Memory {
 
     fn garbled(mut self, path: &str) -> Memory {
         self.garbled.push(path.to_string());
+        self
+    }
+
+    fn emptied(mut self, path: &str) -> Memory {
+        self.emptied.push(path.to_string());
         self
     }
 
@@ -138,6 +145,7 @@ impl Files for Memory {
             return Err(denied(path));
         }
         let content = if self.garbled.iter().any(|garbled| garbled == path) && !written.contains_key(path) { "{not json" } else { content };
+        let content = if self.emptied.iter().any(|emptied| emptied == path) && !written.contains_key(path) { "{}" } else { content };
         written.insert(path.to_string(), content.to_string());
         Ok(())
     }
@@ -1136,6 +1144,17 @@ fn an_opencode_writing_run_with_an_inner_check_gets_one_allowed_command_in_its_c
     let config = written.get("/run/export.client-home/opencode.json").expect("the config");
     assert!(config.contains(CHECK) && config.contains("\"bash\": true"), "{config}");
     assert!(!config.contains("\"mcp\""), "{config}");
+}
+
+#[test]
+fn an_opencode_config_without_the_members_the_allow_needs_fails_the_launch_before_anything_runs() {
+    let process = Fake::answering("");
+    let asked = with_inner_check(request(RunClient::Opencode, "opencode", "litellm-opencode-go/glm-5.3", RunExtras::default()));
+    let bare = opencode_home().emptied("/run/export.client-home/opencode.json");
+    let error = gateway(launch(&bare, &process, &asked).expect_err("refused"));
+    assert_eq!(error.code, "unconfined");
+    assert!(error.message.contains("opencode: /run/export.client-home/opencode.json: the OpenCode config has no `permissions` as an array"), "{}", error.message);
+    assert_eq!(process.count(), 0);
 }
 
 #[test]

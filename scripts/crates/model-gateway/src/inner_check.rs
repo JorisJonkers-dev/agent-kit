@@ -230,14 +230,23 @@ impl Bridge<'_> {
     /// Runs `work` (the client) and answers the delegate's requests while it runs; what the check did comes back
     /// beside what `work` returned. The answer files are gone when it returns.
     pub fn serving<T>(&self, work: impl FnOnce() -> T) -> (T, InnerCheckReport) {
+        let mut value = None;
+        let mut work = Some(work);
+        let report = self.serve(&mut || value = work.take().map(|work| work()));
+        (value.expect("the client ran"), report)
+    }
+
+    /// `serving` without the client's type: one function for every client, so what it does is the same everywhere.
+    fn serve(&self, work: &mut dyn FnMut()) -> InnerCheckReport {
         // With no channel (`prepare` was not called, so there is no shim either) nothing is answered.
         let Some(dir) = self.channel.get() else {
-            return (work(), InnerCheckReport { command: self.command.to_string(), runs: 0, last_exit_code: None });
+            work();
+            return InnerCheckReport { command: self.command.to_string(), runs: 0, last_exit_code: None };
         };
         let stop = AtomicBool::new(false);
         let tally = Mutex::new((0u32, None));
         let started_ms = self.clock.monotonic_ms();
-        let value = std::thread::scope(|scope| {
+        std::thread::scope(|scope| {
             scope.spawn(|| {
                 let mut refused = 0;
                 while !stop.load(Ordering::SeqCst) {
@@ -246,11 +255,11 @@ impl Bridge<'_> {
                 }
             });
             let _stop = Stop(&stop);
-            work()
+            work();
         });
         self.clear(dir.as_ref());
         let (runs, last_exit_code) = tally.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
-        (value, InnerCheckReport { command: self.command.to_string(), runs, last_exit_code })
+        InnerCheckReport { command: self.command.to_string(), runs, last_exit_code }
     }
 
     /// Removes what is left in the bridge's directory but the shim: requests nobody will answer, answers nobody read.

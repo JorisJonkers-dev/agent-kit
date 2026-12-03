@@ -222,7 +222,11 @@ fn a_run_whose_delegate_never_asked_reports_no_runs_and_no_exit_code() {
     let process = Answers::new(done("", "", 0, false));
     let bridge = bridge(&files, &process, &run_dir);
     bridge.prepare().expect("the shim");
-    let (value, report) = bridge.serving(|| 7);
+    // The client lasts long enough for the answering thread to look once.
+    let (value, report) = bridge.serving(|| {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        7
+    });
     assert_eq!(value, 7);
     assert_eq!(report.runs, 0);
     assert_eq!(report.last_exit_code, None);
@@ -519,7 +523,10 @@ fn a_work_closure_that_panics_does_not_hang_the_run() {
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            bridge.serving(|| -> u32 { panic!("the client failed") });
+            bridge.serving(|| -> u32 {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                panic!("the client failed")
+            });
         }));
         let _ = sender.send(outcome.is_err());
     });

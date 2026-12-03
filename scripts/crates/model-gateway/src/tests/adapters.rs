@@ -1269,3 +1269,43 @@ fn an_answer_that_cannot_be_made_or_put_in_place_leaves_nothing_behind_and_says_
     assert!(error.message.contains("open"), "{}", error.message);
     std::fs::remove_dir_all(&dir).expect("clean up");
 }
+
+#[test]
+fn an_io_failure_is_worded_as_node_words_it_with_the_call_and_the_path() {
+    use crate::adapters::fs::io_at;
+    let error = io_at::<()>(Err(std::io::Error::from_raw_os_error(libc::ENOENT)), "open", "/p").expect_err("a failure");
+    assert_eq!((error.code.as_str(), error.message.as_str()), ("ENOENT", "ENOENT: no such file or directory, open '/p'"));
+    assert_eq!(io_at(Ok(3), "open", "/p"), Ok(3));
+}
+
+#[test]
+fn a_write_that_fails_names_the_file_it_was_for() {
+    use std::io::Write;
+    struct Full;
+    impl std::io::Write for Full {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::from_raw_os_error(libc::ENOSPC))
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let error = crate::adapters::fs::io_at(Full.write_all(b"x"), "write", "/p/tmp").expect_err("no room");
+    assert_eq!(error.message, "ENOSPC: no space left on device, write '/p/tmp'");
+}
+
+#[test]
+fn a_path_that_cannot_be_resolved_or_read_says_so_and_a_name_with_a_nul_is_invalid() {
+    let dir = scratch_dir("odd-paths");
+    let files = SystemFiles { cwd: "/".to_string() };
+    assert_eq!(files.canonical(&dir.join("missing").to_string_lossy()).expect_err("no such path").code, "ENOENT");
+    // A directory opens but cannot be read as a file.
+    assert_eq!(files.read_prefix(&dir.to_string_lossy(), 10).expect_err("a directory").code, "EISDIR");
+    assert!(matches!(files.open_dir("a\0b"), Err(error) if error.code == "EINVAL"));
+    let held = files.open_dir(&dir.to_string_lossy()).expect("open");
+    assert!(held.write_atomic("a\0b", "x").is_err() && held.remove_file("a\0b").is_err());
+    // An entry that is a directory with something in it is not removed as a file.
+    std::fs::create_dir_all(dir.join("full/inside")).expect("a directory");
+    assert!(held.remove_file("full").is_err());
+    std::fs::remove_dir_all(&dir).expect("clean up");
+}

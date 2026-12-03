@@ -586,7 +586,7 @@ fn a_new_launch_counts_its_silence_from_its_start() {
 fn a_file_system_that_holds_no_append_handle_gets_the_log_and_both_outputs_by_path() {
     let sandbox = Sandbox::new();
     std::fs::create_dir(sandbox.path.join("r1")).expect("run dir");
-    let files = super::write_run::RefusingFiles { inner: SystemFiles { cwd: sandbox.text() }, refuse: "never".to_string(), elsewhere: None };
+    let files = super::write_run::RefusingFiles { inner: SystemFiles { cwd: sandbox.text() }, refuse: "never".to_string(), elsewhere: None, blind: "" };
     let clock = FixedClock(0);
     let events = RunEvents::start(&files, &clock, &format!("{}/r1", sandbox.text()), identity(), &start());
     events.output(Stream::Stdout, b"{\"type\":\"text\"}\n");

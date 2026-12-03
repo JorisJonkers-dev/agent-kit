@@ -162,12 +162,15 @@ fn launcher_that(act: impl Fn(&str) + Send + Sync + 'static) -> Scripted {
     })
 }
 
+/// What a check does to the worktree, given its path.
+type Attack = fn(&str);
+
 const POINTER: &str = "gitdir: /real/repo/.git/worktrees/w\n";
 
 #[test]
 fn a_worktree_pointer_a_check_changed_removed_or_replaced_is_put_back_and_the_output_says_so() {
     let files = SystemFiles { cwd: "/".to_string() };
-    let attacks: [(&str, fn(&str)); 3] = [
+    let attacks: [(&str, Attack); 3] = [
         ("rewritten", |work| std::fs::write(format!("{work}/.git"), "gitdir: /evil\n").expect("rewrite")),
         ("removed", |work| std::fs::remove_file(format!("{work}/.git")).expect("remove")),
         ("replaced", |work| {
@@ -195,7 +198,7 @@ fn a_worktree_pointer_a_check_changed_removed_or_replaced_is_put_back_and_the_ou
 fn a_pointer_that_cannot_be_put_back_is_said_so() {
     let work = scratch("stuck");
     std::fs::write(work.join(".git"), POINTER).expect("a pointer");
-    let files = RefusingFiles { inner: SystemFiles { cwd: "/".to_string() }, refuse: ".git".to_string(), elsewhere: None };
+    let files = RefusingFiles { inner: SystemFiles { cwd: "/".to_string() }, refuse: ".git".to_string(), elsewhere: None, blind: "" };
     let result = confined(&launcher_that(|work| std::fs::write(format!("{work}/.git"), "gitdir: /evil\n").expect("rewrite")), &files, &work).expect("a result");
     assert!(result.stderr.contains("could NOT be put back") && result.stderr.contains("EACCES"), "{}", result.stderr);
 }
@@ -233,4 +236,33 @@ fn the_programs_of_a_command_line_through_escapes_trailing_words_and_a_shell_wit
     // A line that ends on a separator or on blanks has no word still open.
     assert_eq!(programs("cargo test;", &process), vec!["cargo".to_string()]);
     assert_eq!(programs("cargo test ", &process), vec!["cargo".to_string()]);
+}
+
+fn refusing(refuse: &str) -> RefusingFiles {
+    RefusingFiles { inner: SystemFiles { cwd: "/".to_string() }, refuse: refuse.to_string(), elsewhere: None, blind: "" }
+}
+
+#[test]
+fn a_private_directory_that_cannot_be_made_is_a_refusal_and_the_check_never_runs() {
+    let work = scratch("no-private");
+    let process = Scripted::passing();
+    // The directory of the check itself, for a check and for the question asked before it.
+    let refused = confined(&process, &refusing("model-gateway-check-"), &work).expect_err("refused");
+    assert_eq!(refused.code, UNCONFINED);
+    assert!(refused.message.contains("cannot make the check's private directory"), "{}", refused.message);
+    let env = HashMap::new();
+    let temp = text(&std::env::temp_dir());
+    let files = refusing("model-gateway-check-");
+    let run = CheckRun { files: &files, process: &process, env: &env, temp: &temp, command: "make", work_dir: &text(&work), timeout_ms: 1_000, confine: true };
+    assert_eq!(crate::check_confine::probe_check(&run).expect_err("refused").code, UNCONFINED);
+    // A directory inside it that cannot be made.
+    let refused = confined(&process, &refusing("cargo-home"), &work).expect_err("refused");
+    assert!(refused.message.contains("cannot make") && refused.message.contains("cargo-home"), "{}", refused.message);
+    assert!(process.seen.lock().expect("the commands").is_empty());
+}
+
+#[test]
+fn a_program_named_by_its_path_is_granted_when_it_is_a_file_and_left_out_when_it_is_not() {
+    let process = Scripted::passing();
+    assert_eq!(programs("/bin/sh -c true; /no/such/program", &process), vec!["/bin/sh".to_string()]);
 }
