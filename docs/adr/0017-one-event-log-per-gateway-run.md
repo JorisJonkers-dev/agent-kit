@@ -67,6 +67,20 @@ not the client, so it reads the same for every harness.
 - **Tail.** `tail -f` prints at most one line per run every 10 seconds, with the number of events a line
   stands for. `stall`, `cancel` and `run.finished` are never held back.
 
+## A harness that says its provider will not serve it now (#1113)
+
+A client can print its own reason for waiting. An OpenCode run whose LiteLLM deployment is out of allowance writes one
+`retry` line (`provider.rate-limit`, `all_deployments_in_cooldown`, HTTP 429) with the wait it names, and then writes
+nothing at all: the stall policy found it at three times the threshold and cancelled it. A cancelled run is never
+retried, so the chain stopped there and nothing said the model was rate-limited.
+
+The adapter now reads `retry`. When the refusal is a rate limit or a cooldown, or the wait it names is longer than the
+stall threshold, the run does not wait: the gateway stops the client's process group, writes a `stop` event with
+`by: adapter` and the provider's own words, and the attempt ends as `rate-limited`, its failure holding those words. A
+wait the provider says will pass is a `diagnostic` and nothing more, so a client that retries and answers is read as
+it was. The adapter reads a rate limit with the same patterns the client's error channel is read with
+(`run::says_rate_limited`), so one vocabulary decides both.
+
 ## Sandbox denials are not captured
 
 On macOS 27 a denial inside an `agent-launcher confine` profile does not show in

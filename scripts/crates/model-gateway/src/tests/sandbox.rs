@@ -159,7 +159,7 @@ use crate::error::GatewayError;
 use crate::ports::{Ending, FileStamp, Files, FsError, LaunchWatch, Launched, Process, ProcessResult, Stream};
 use crate::run::{RunClient, RunMode};
 use crate::sbx_launch::{self, SbxLaunch};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 mod reach;
 
@@ -270,18 +270,31 @@ impl Process for Sbx {
     }
 }
 
-/// A file system in memory: what the gateway writes, what it removes.
-#[derive(Default)]
+/// A file system in memory: what the gateway writes, what it removes. Its state is shared, so a test keeps a copy of
+/// it while the runtime holds another.
+#[derive(Clone, Default)]
 pub(super) struct Disk {
-    pub(super) files: Mutex<HashMap<String, String>>,
-    pub(super) removed: Mutex<Vec<String>>,
+    pub(super) files: Arc<Mutex<HashMap<String, String>>>,
+    pub(super) removed: Arc<Mutex<Vec<String>>>,
     /// A file that cannot be read once the launch has written it, as one the owner removed under it would be.
-    unreadable: Option<String>,
+    pub(super) unreadable: Option<String>,
     /// Refuses the one write a loopback route makes: a config whose content names the sandbox's host.
-    refuse_rewrite: bool,
+    pub(super) refuse_rewrite: bool,
     /// Refuses the write of an sbx env file, and the removal of one.
-    refuse_env_file: bool,
-    refuse_env_remove: bool,
+    pub(super) refuse_env_file: bool,
+    pub(super) refuse_env_remove: bool,
+    /// The paths that are directories, for a launcher that asks what a word names.
+    pub(super) dirs: Vec<String>,
+    /// The directory a relative path is resolved against, as the command line's own is.
+    pub(super) cwd: Option<String>,
+    /// The paths a write is refused for, as a file system with no room for them would.
+    pub(super) refuses: Vec<String>,
+    /// The paths a replacing write is refused for, as a file that can be made once and not overwritten.
+    pub(super) refuses_rewrite: Vec<String>,
+    /// The paths a removal is refused for, as a file another process keeps open would be.
+    pub(super) refuses_remove: Vec<String>,
+    /// The paths `mkdir -p` is refused for, as a directory that cannot be made would be.
+    pub(super) refuses_mkdir: Vec<String>,
 }
 
 impl Files for Disk {
@@ -294,7 +307,10 @@ impl Files for Disk {
     fn write_atomic(&self, path: &str, content: &str) -> Result<(), FsError> {
         self.write_private(path, content)
     }
-    fn mkdir_all(&self, _path: &str) -> Result<(), FsError> {
+    fn mkdir_all(&self, path: &str) -> Result<(), FsError> {
+        if self.refuses_mkdir.iter().any(|refused| refused == path) {
+            return Err(FsError { code: "EACCES".into(), message: format!("EACCES: {path}") });
+        }
         Ok(())
     }
     fn create_exclusive(&self, _path: &str) -> Result<bool, FsError> {
@@ -310,6 +326,19 @@ impl Files for Disk {
         let files = self.files.lock().expect("files");
         Ok(files.contains_key(path) || files.keys().any(|key| key.starts_with(&format!("{path}/"))))
     }
+    fn canonical(&self, path: &str) -> Option<String> {
+        let resolved = match path.strip_prefix('/') {
+            Some(_) => path.to_string(),
+            None => format!("{}/{}", self.cwd.as_deref()?, path),
+        };
+        crate::ports::lexical_absolute(&resolved)
+    }
+    fn kind(&self, path: &str) -> Result<crate::ports::FileKind, FsError> {
+        if self.dirs.iter().any(|dir| dir == path) {
+            return Ok(crate::ports::FileKind::Dir);
+        }
+        Err(FsError { code: "ENOENT".into(), message: format!("ENOENT: {path}") })
+    }
     fn append(&self, _path: &str, _content: &str) -> Result<(), FsError> {
         Ok(())
     }
@@ -318,6 +347,13 @@ impl Files for Disk {
     }
     fn write_private(&self, path: &str, content: &str) -> Result<(), FsError> {
         if self.refuse_rewrite && content.contains("host.docker.internal") || self.refuse_env_file && path.ends_with("sbx.env") {
+            return Err(FsError { code: "EACCES".into(), message: format!("EACCES: {path}") });
+        }
+        if self.refuses.iter().any(|refused| refused == path) {
+            return Err(FsError { code: "EACCES".into(), message: format!("EACCES: {path}") });
+        }
+        let replaces = self.files.lock().expect("files").contains_key(path);
+        if replaces && self.refuses_rewrite.iter().any(|refused| refused == path) {
             return Err(FsError { code: "EACCES".into(), message: format!("EACCES: {path}") });
         }
         self.files.lock().expect("files").insert(path.to_string(), content.to_string());
@@ -337,7 +373,7 @@ impl Files for Disk {
     }
     fn remove(&self, path: &str) -> Result<(), FsError> {
         self.removed.lock().expect("removed").push(path.to_string());
-        if self.refuse_env_remove && path.ends_with("sbx.env") {
+        if (self.refuse_env_remove && path.ends_with("sbx.env")) || self.refuses_remove.iter().any(|refused| refused == path) {
             return Err(FsError { code: "EBUSY".into(), message: format!("EBUSY: {path}") });
         }
         Ok(())

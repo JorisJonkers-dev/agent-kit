@@ -1,6 +1,7 @@
-//! The repair loop of a writing run: when the caller's check fails, or the provider drops the run, the gateway
-//! asks the same client session to fix it (or a new session on the same worktree, for a client that cannot
-//! resume), up to `max_rounds` times, instead of leaving the caller to start a fresh run.
+//! The repair loop of a writing run: when the caller's check fails, when the delegate ends without changing a file, or
+//! when the provider drops the run, the gateway asks the same client session to fix it (or a new session on the same
+//! worktree, for a client that cannot resume), up to `max_rounds` times, instead of leaving the caller to start a fresh
+//! run.
 //!
 //! This module holds what is pure: the input and its limits, the settings that cap it, what counts as a transient
 //! failure, which lines of a check's output a model is shown, the prompts of a repair round and the report of the
@@ -209,7 +210,7 @@ pub fn failed_check(brief: &Brief) -> String {
     format!("The check did not pass: {stage}`{}` exited {}. These are its errors:\n\n```\n{}\n```", brief.command, brief.exit_code, brief.errors)
 }
 
-fn staged_note(files: &[String]) -> String {
+pub(crate) fn staged_note(files: &[String]) -> String {
     if files.is_empty() {
         String::new()
     } else {
@@ -227,12 +228,23 @@ pub fn resume_after_drop(why: &str) -> String {
     format!("Your previous turn was interrupted before it finished ({why}). You are continuing an interrupted turn: your edits so far are in the working directory. Carry on with the task from where you stopped, and finish it.")
 }
 
+/// The prompt that resumes a session whose delegate ended without changing a file: there are no errors to show, only
+/// the one thing that went wrong, which is that nothing was done.
+pub fn resume_after_no_changes() -> String {
+    "You ended without changing any file, so nothing was done. The task needs changes to the files: do it now, then end.".to_string()
+}
+
 /// How much of the diff so far a new session is shown.
 const DIFF_MAX_CHARS: usize = 30_000;
 
 /// What a dropped run tells the model that takes over from it.
 pub fn dropped_run(why: &str) -> String {
     format!("It was interrupted before it finished ({why}).")
+}
+
+/// What a delegate that ended without changing a file tells the model that takes over from it.
+pub fn untouched_run() -> String {
+    "It ended without changing any file, so nothing was done.".to_string()
 }
 
 /// The prompt of a new session on the worktree an earlier session worked in: the task, what went wrong (the
@@ -267,7 +279,7 @@ impl Via {
 #[derive(Clone, Debug, PartialEq)]
 pub struct RoundRecord {
     pub round: usize,
-    /// `initial`, `check-failed` or `transient`: what made this round happen.
+    /// `initial`, `check-failed`, `no-changes` or `transient`: what made this round happen.
     pub reason: &'static str,
     pub via: Via,
     pub session_id: Option<String>,

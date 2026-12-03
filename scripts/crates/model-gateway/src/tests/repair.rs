@@ -85,6 +85,9 @@ fn the_prompts_carry_the_errors_the_task_the_diff_and_what_happened() {
     let fresh = new_session("do it", "+added", &failed_check(&brief));
     assert!(fresh.starts_with("do it") && fresh.contains("error: boom") && fresh.contains("+added") && fresh.contains("```diff"), "{fresh}");
     assert!(new_session("t", "d", &dropped_run("reset")).contains("interrupted before it finished (reset)"));
+    // A round after a delegate that changed nothing has no errors to show, only that nothing was done.
+    assert_eq!(resume_after_no_changes(), "You ended without changing any file, so nothing was done. The task needs changes to the files: do it now, then end.");
+    assert!(new_session("do it", "", &untouched_run()).contains("It ended without changing any file, so nothing was done."));
 }
 
 #[test]
@@ -118,6 +121,12 @@ fn an_error_status_below_500_is_not_a_transient_failure_unless_the_text_says_so(
     assert!(!is_transient(Some("exit-1"), "", Some(("bad request", Some(400.0)))));
     assert!(is_transient(Some("exit-1"), "", Some(("bad request", Some(503.0)))));
     assert!(is_transient(Some("exit-1"), "", Some(("the upstream is overloaded", Some(400.0)))));
+}
+
+#[test]
+fn a_repair_prompt_names_the_staged_files_and_says_nothing_when_there_are_none() {
+    assert_eq!(staged_note(&[]), "");
+    assert_eq!(staged_note(&["a.rs".to_string(), "b.rs".to_string()]), "\n\nYour change so far is in the working directory and staged (a.rs, b.rs).");
 }
 
 #[test]
