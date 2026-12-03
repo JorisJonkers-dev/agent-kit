@@ -1599,7 +1599,11 @@ def test_retiring_model_gateway_removes_it_from_every_surface() -> None:
     retire = next(line for line in script.splitlines() if "--retired " in line and "memory-mcp" in line)
     assert "model-gateway" in retire
     assert "model-gateway" not in next(line for line in script.splitlines() if "--declared claude=" in line)
-    for render in (render_registry.render_vibe_mcp, render_registry.render_opencode_mcp, render_registry.render_antigravity_mcp):
+    for render in (
+        render_registry.render_vibe_mcp,
+        render_registry.render_opencode_mcp,
+        render_registry.render_antigravity_mcp,
+    ):
         assert "model-gateway" not in render(data), render.__name__
 
 
