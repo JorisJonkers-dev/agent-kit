@@ -267,3 +267,51 @@ seed directory the host fills and mounts read-only, which the sandbox copies to
 its own disk. `.git/hooks` and `.git/config` are read-only inside the written
 workspace, so a file planted there is never what your machine runs next.
 
+### Proof against a real sbx
+
+The six launchers are otherwise tested against a fake `sbx`: that proves what
+the gateway asks for, not that a real sbx honours it. `scripts/sbx-smoke.sh`
+starts each launcher for real, in a scratch git repository of its own, under a
+pseudo-terminal (`script -q`, since a launcher refuses without one), with a
+client command that writes `sbx-smoke-wrote.txt` into the workspace, tries
+`https://example.com` and exits. It then checks that:
+
+- on every start, the file is there, and the client's own request was refused (a
+  non-zero curl exit, and not the 126 or 127 of a client image that has no curl);
+- the sandbox refuses the script's own request, made through `sbx exec`;
+- `.git/hooks` is read-only inside the written workspace: a `touch` there fails
+  inside the sandbox and leaves nothing on the host;
+- a second start in the same workspace reuses the sandbox: it adds none, and a
+  mark an earlier session left in the sandbox's own home (`~/sbx-smoke-mark`)
+  is still there;
+- `--new` makes the sandbox again, under the same name: the mark is gone.
+
+Run it by hand on a machine whose `sbx` is signed in; no CI job does, since it
+takes a signed-in sbx and the clients' own logins. Every launcher is three
+sessions — a first start, a second, and `--new` — and each runs the same client
+command again after removing those files, so a start that ran nothing fails
+instead of passing on the last one's. A few minutes per launcher:
+
+```sh
+scripts/sbx-smoke.sh                       # all six launchers
+scripts/sbx-smoke.sh --client vibe --keep  # one of them, leaving it all behind
+scripts/sbx-smoke.sh --dry-run             # what it would start, starting nothing
+```
+
+`--client NAME` narrows it, repeatable, and takes the launcher name with or
+without `-sbx`. A launcher that is not installed, or whose login this machine
+does not hold (the file or keychain item the gateway itself reads, or for
+OpenCode the model its config names, checked for presence only), is skipped and
+named in the summary: a launcher that refuses before it makes anything proves
+nothing about sbx. Everything the run makes is scratch — a temporary directory
+of repositories, and the `ak-*` sandboxes those workspaces got. A launcher whose
+checks pass has its sandbox removed as the run goes on; one whose check fails
+keeps its sandbox and its workspace, and the summary names both and the `sbx rm
+--force` that removes it. `--keep` keeps them all. A client that did not do as
+it was told is a failure that names its session log: that log is the one to
+read.
+
+What this proves is sbx's side of the launchers: its flags, its client images
+and its mount rules. It is not a substitute for the launchers' own tests, which
+stay where they are.
+
