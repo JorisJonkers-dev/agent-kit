@@ -587,6 +587,8 @@ lock, a start reserved against a grant's `max_starts` in one locked ledger updat
 checks that exactly the grant's starts pass), and the kept-worktrees file with `git worktree
 remove` and `git branch -D` (`worktrees clean`), and `run` for every client (vibe, agy, claude,
 opencode, hermes, codex): launchers, the retry, climb and swap, cost estimation and cap or grant reservation,
+a workflow's own spend cap (`budget_usd`, summed from the ledger before every run, retry, climb and repair round,
+#1144),
 the read-only proof (critique's `routing.json` is embedded like `defaults.json`), throwaway worktrees, the
 run directory, `result.json` and the ledger line. A writing run is ported too: its worktree under the
 repository's common directory on a branch of its own, entered in the kept list, the other checkouts of the
@@ -622,6 +624,18 @@ Also different in `run`: the tools a client's `extras.env` adds are ordered by n
 ```bash
 cargo test --manifest-path scripts/Cargo.toml -p model-gateway   # SCENARIO=<name> replays one scenario
 ```
+
+The help text is not one golden. `tests/fixtures/cli-usage/usage/` holds it as one file per command
+line (`lines/`) and one per note (`notes/`), each named with its place in the text: the lines in the
+order they are printed, back to back, then a blank line and the notes, each separated by one. The
+names count in tens (`010-models.txt`, `020-catalog.txt`, …), so a command inserted between two
+others takes a free number between theirs and no other file changes. A command added or reworded
+therefore changes only its own file, so two such pull requests never conflict (#1147).
+`the_full_help_text_is_what_the_cli_prints` holds their concatenation to what `--help` prints, and
+the `cli-usage` scenario's help steps say `"usage": true` rather than carrying the text. `BLESS=1`
+writes no part: a command line that changed is edited in its own file, and a part that was not
+edited when it should have been fails that one test, which names the byte where the parts and the
+CLI part company.
 
 The scenarios for `models`, `usage` and the grant commands write fake client programs (shell
 scripts under the sandbox's `bin/`, which is the whole `PATH` of those steps, plus a `git` link
@@ -863,6 +877,23 @@ request and push to `main`, and `Pipeline Complete` needs it. With cargo
 resolving through the packages proxy it builds the workspace, tests it, runs the
 Gold Band port inventory check, validates the reach-level record and runs
 `scripts/coverage.sh`, the 100 percent line-coverage gate.
+
+## The nightly flake hunt
+
+`.github/workflows/flake-hunt.yml` (#1148) runs `cargo test --workspace
+--no-fail-fast` ten times on Linux, two runs at once, and once on macOS: the
+second run compiling and testing beside the first is the load that turns a
+timing or ordering assumption into a failure. It runs nightly and on dispatch,
+never on a pull request, and none of its jobs is a required check.
+
+`scripts/flake-hunt.sh LOG_DIR` reads the run logs, each `*.log` named for its
+run, and files one issue per test that failed in at least one run: labelled
+`type: test`, titled `flaky test: <crate>::<test>`, naming the runs it failed
+in. The next night comments on that issue instead of opening a second, and a
+closed issue whose test failed again is reopened. A hunt where every run passed
+files nothing. A log with no `test result:` line compiled or crashed instead of
+testing, so it proves nothing and fails the collect job rather than passing
+quietly. `--dry-run` prints what it would file and calls nothing.
 
 ## The Gold Band workflow lint
 

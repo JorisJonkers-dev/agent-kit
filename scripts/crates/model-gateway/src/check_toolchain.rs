@@ -11,11 +11,19 @@
 //! `rust-toolchain.toml` (or `rust-toolchain`) nearest the worktree, the rustup home's default. One that is not
 //! installed leaves `PATH` as it was: the check then says `cargo: command not found`, as it would without a
 //! toolchain.
+//!
+//! A cargo subcommand is the same story one step further out: `cargo llvm-cov` is no program of its own but the
+//! program `cargo-llvm-cov`, which cargo looks up on `PATH` — in the caller's cargo bin (`~/.cargo/bin`), or behind
+//! a version manager's shim (`~/.local/share/mise/shims/cargo-llvm-cov`), which is a link to the manager itself.
+//! The check is given the directory the gateway finds it in, and the install it leads to
+//! (`~/.local/share/mise/installs/aqua-taiki-e-cargo-llvm-cov/<version>/cargo-llvm-cov`), looked up by name under
+//! the manager's `installs` without running anything, the install first on `PATH` so cargo runs the tool and never
+//! the manager.
 
 use std::path::{Path, PathBuf};
 
 /// The directory of the toolchain whose `bin` the check's `PATH` should start with, when one of `programs` (the
-/// names a check runs, as `check_confine::programs` finds them) is reached through a shim or a rustup proxy and the
+/// names a check runs, as `check_confine::walk` finds them) is reached through a shim or a rustup proxy and the
 /// toolchain holds a program of that name. `resolved` is where each program's name leads on the gateway's `PATH`.
 pub(crate) fn bin_dir(programs: &[(String, String)], rustup_home: &str, cargo_bin: Option<&str>, toolchain: Option<&str>) -> Option<String> {
     let bin = Path::new(rustup_home).join("toolchains").join(installed(rustup_home, toolchain?)?).join("bin");
@@ -32,6 +40,67 @@ fn is_front(path: &str, cargo_bin: Option<&str>) -> bool {
     let parent = Path::new(path).parent().unwrap_or(Path::new("/"));
     let named = real.file_name().is_some_and(|name| ["mise", "asdf", "rtx", "rustup"].iter().any(|front| name == *front));
     named || parent.file_name().is_some_and(|name| name == "shims") || cargo_bin.is_some_and(|bin| parent == Path::new(bin))
+}
+
+/// The directories a check's `PATH` needs for the cargo subcommands it runs, and that it is granted run: for each
+/// `(name, at)` — a name cargo looks for (`cargo-llvm-cov`) and where the gateway's `PATH` finds it — the install it
+/// is run from (see `install_of`), and then the directory it was found in (cargo's `bin`, a version manager's
+/// `shims`). The install leads the shims, so cargo runs the tool and not the manager; a directory appears once.
+pub(crate) fn subcommand_dirs(found: &[(String, String)]) -> Vec<String> {
+    let mut dirs: Vec<String> = Vec::new();
+    for (name, at) in found {
+        let mut wanted: Vec<String> = install_of(at, name).into_iter().collect();
+        wanted.extend(Path::new(at).parent().map(|dir| dir.to_string_lossy().into_owned()));
+        for dir in wanted {
+            if !dirs.contains(&dir) {
+                dirs.push(dir);
+            }
+        }
+    }
+    dirs
+}
+
+/// The install directory the program at `at`, named `name`, is run from: the directory of the real file it names,
+/// when that file is named after it (cargo's own `bin`), else the version directory a version manager keeps it in
+/// (`~/.local/share/mise/installs/aqua-taiki-e-cargo-llvm-cov/1.2.3/cargo-llvm-cov`). A mise shim is a link to the
+/// manager itself, so the name is looked up under the manager's `installs` without running anything; none when
+/// neither holds it.
+fn install_of(at: &str, name: &str) -> Option<String> {
+    let real = std::fs::canonicalize(at).ok()?;
+    if real.file_name()? == name {
+        return real.parent().map(|dir| dir.to_string_lossy().into_owned());
+    }
+    version_holding(&installs_dir(at)?, name).map(|dir| dir.to_string_lossy().into_owned())
+}
+
+/// The `installs` directory of the version manager whose `shims` hold `at`, and none for a program elsewhere.
+fn installs_dir(at: &str) -> Option<PathBuf> {
+    let shims = Path::new(at).parent()?;
+    if shims.file_name()? != "shims" {
+        return None;
+    }
+    Some(shims.parent()?.join("installs"))
+}
+
+/// The directory under `installs` that holds `name`: the newest of the versions that does (by name), either where
+/// the aqua backend lays it (`<installs>/<tool>/<version>/<name>`) or in a `bin` beside it.
+fn version_holding(installs: &Path, name: &str) -> Option<PathBuf> {
+    let mut tools: Vec<PathBuf> = std::fs::read_dir(installs).ok()?.filter_map(|entry| Some(entry.ok()?.path())).collect();
+    tools.sort();
+    tools.into_iter().find_map(|tool| {
+        let mut versions: Vec<PathBuf> = std::fs::read_dir(&tool).ok()?.filter_map(|entry| Some(entry.ok()?.path())).collect();
+        versions.sort();
+        versions.into_iter().rev().find_map(|version| held_in(&version, name))
+    })
+}
+
+/// `version` when it holds `name` itself, else its `bin` when that does.
+fn held_in(version: &Path, name: &str) -> Option<PathBuf> {
+    if version.join(name).is_file() {
+        return Some(version.to_path_buf());
+    }
+    let bin = version.join("bin");
+    bin.join(name).is_file().then_some(bin)
 }
 
 /// The toolchain a check in `work_dir` is to use, as a name or a channel: what the environment, the nearest

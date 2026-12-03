@@ -9,7 +9,7 @@ too. The data policy is the same as for any run that reads a repository: the
 entry must allow the model's family and `code`.
 
 ```sh
-model-gateway run --json '{"workflow":"spec-293","client":"claude","model":"claude-sonnet-5-5","mode":"write","prompt":"Add the --verbose flag","repo":"/path/to/repo","base":"main","check":"npm test"}'
+model-gateway run --json '{"workflow":"spec-293","client":"claude","model":"claude-sonnet-5-5","mode":"write","prompt":"Add the --verbose flag","repo":"/path/to/repo","base":"main","check":"npm test","rating":{"tier":"routine","reason":"one flag with its tests"}}'
 ```
 
 1. The gateway creates a worktree off `base` at
@@ -46,6 +46,33 @@ model-gateway run --json '{"workflow":"spec-293","client":"claude","model":"clau
    untouched base as it always did. The gateway never commits, merges or
    pushes itself (a Codex worker may commit inside its worktree, above): the
    worktree and the branch are the caller's to take.
+
+**What the change must and must not touch.** A writing run takes `expect` to say
+what its change has to do to the files, so a delegate that skips part of a brief
+cannot pass on its check:
+
+```json
+"expect": {"changed": ["docs/*.md", "src/**/*.rs"], "not_added": ["**/*.py"]}
+```
+
+`changed` is a list of globs a staged file must match, and a glob with no staged
+file behind it fails the run. `not_added` is a list of globs no added file may
+match, and a new file of the change (staged, or committed on the run's branch)
+that one of them catches fails it too. A file the change only modifies is no
+addition, so `**/*.py` catches a new script and leaves the ones the repository
+already holds alone. In a glob `*` and `?` stay inside one path segment (neither
+matches `/`), `**` crosses them, `**/` also matches no directory at all (so
+`**/*.py` catches `tool.py`), and every other character is literal. The
+comparison is made with `staged_files` right after the delegate's work is staged
+and before the check runs: a change that misses the brief is the wrong change
+already, so no check is spent on it. The run is `failed` with
+`reason: "brief-unmet"` and `brief_unmet` naming each glob it missed, each file
+it added that it must not, or both, joined with `; `. `expect` is for writing
+runs only (`invalid-input` on a read-only run), and a delegate that changed
+nothing at all still fails with `no-changes` first. A staging that failed has no
+listing to compare, and the run fails of that failure instead: `stage-failed`,
+or `stage-list-failed` when git cannot list what the worktree staged or what the
+change adds.
 
 **Repository brief.** Cheap models repeat the same repository-specific mistakes:
 the lint rules that fire most, a test harness API they guess wrong, file
@@ -123,7 +150,10 @@ first launch. `on` names what calls for one and defaults to both:
   lines that carry errors, each with the lines that continue it) and the
   staged files, and asks for a fix, and runs the check again. A delegate that
   finished without changing any file is repaired under this switch too, with a
-  nudge instead of errors (see `reason: "no-changes"` under the result, below).
+  nudge instead of errors (see `reason: "no-changes"` under the result, below),
+  and so is a staged change that does not meet the run's `expect`: the round is
+  told the message the run failed with, as a failed check's errors are (see
+  `reason: "brief-unmet"`).
 - `transient`: the provider dropped the run (a 5xx such as 502, 503, 504 or
   529, a reset, closed or refused connection, or an `exit-<n>` whose stderr or
   error says so). It waits `settings.repair.backoff_s` seconds, doubled for each
@@ -154,9 +184,10 @@ that sums every round's cost, and a result whose `tokens` and `cost_usd` do too.
 The result adds `repair`: `{"max_rounds","rounds":[...],"capped","stopped"}`.
 Each round is `{"round","reason","via","session_id","waited_s","check_exit_code",
 "failed_stage","check_output_path","cost_usd","delegate_reason","resume_refused"}`:
-`reason` is `initial`, `check-failed`, `no-changes` or `transient` (what made the round
+`reason` is `initial`, `check-failed`, `no-changes`, `brief-unmet` or `transient` (what made the round
 happen), `via` is `initial`, `resumed` or `new-session`, and `check_exit_code`
-is `null` for a round whose delegate failed so that no check ran. `stopped` is
+is `null` for a round whose delegate failed or whose change did not meet the
+brief, so that no check ran. `stopped` is
 `max-rounds`, `price-limit`, `grant-expired`, `time-budget` or `no-progress`
 when the gates still failed and no round was left, the run's price, grant or
 total time would be overrun, or the check failed the way it failed the round
@@ -181,7 +212,9 @@ and repeats of lines do not matter), the loop stops with `stopped:
 it has an advisor; `max-rounds`, `price-limit`, `grant-expired` and
 `time-budget` are decided first. A dropped (transient) round forgets the
 previous failure. Two rounds in a row that change no file at all end the loop
-the same way, with `stopped: "no-progress"`.
+the same way, with `stopped: "no-progress"`, and so do two rounds whose change
+misses the run's `expect` with the same message (the run's `reason` stays
+`brief-unmet`).
 
 **Advisor.** A writing run may take `advisor`, off unless it is given:
 `{"client": "claude" | "claude-personal", "model": "...", "effort": "low",
@@ -360,7 +393,7 @@ string), that the delegate may run from its worktree as often as it likes, throu
 one allowlisted tool:
 
 ```sh
-model-gateway run --json '{"workflow":"w","client":"claude","model":"claude-sonnet-5-5","mode":"write","prompt":"...","repo":"/path/to/repo","base":"main","check":"cargo test","inner_check":"cargo check --all-targets && cargo clippy --all-targets -- -D warnings"}'
+model-gateway run --json '{"workflow":"w","client":"claude","model":"claude-sonnet-5-5","mode":"write","prompt":"...","repo":"/path/to/repo","base":"main","check":"cargo test","inner_check":"cargo check --all-targets && cargo clippy --all-targets -- -D warnings","rating":{"tier":"routine","reason":"one flag with its tests"}}'
 ```
 
 The command is fixed by the caller: the delegate cannot change it or run any
@@ -384,7 +417,12 @@ on Linux) and can reach only this:
   else the rustup home's default), without running anything, and puts its `bin` first on
   the check's `PATH`. That directory is in the rustup home already granted, so neither the
   manager nor rustup is reachable; a toolchain that is not installed leaves `PATH` as it
-  was. The user's cargo configuration (`config.toml` and `config` in `$CARGO_HOME`) is
+  was. A cargo subcommand the command line runs (`cargo llvm-cov` is the program
+  `cargo-llvm-cov`) is found where the gateway's own `PATH` finds it — a version manager's
+  `shims` directory, or `~/.cargo/bin` — and is run from the install it leads to (the version
+  directory under the manager's `installs`, looked up by name without running the manager),
+  both granted run and leading the check's `PATH`, the install first, so the manager itself
+  stays out of reach. The user's cargo configuration (`config.toml` and `config` in `$CARGO_HOME`) is
   copied into the check's own `CARGO_HOME` without any line that sets a `token`, so a
   source replacement (a local registry) finds its cached index offline; `credentials.toml`
   is never copied;
@@ -525,13 +563,17 @@ The result is the read-only result and `worktree` (the path), `branch`,
 `staged_files` (relative to the worktree), `check`
 `{"command","exit_code","output_path"}` (plus `stages` and `failed_stage` for a staged check), `brief` (`{"file","chars","truncated"}`,
 when a brief was used), `brief_error` (why a brief the worktree keeps was not read,
-when one was not), `lsp` (`{"servers","status"}`, when the repository holds a language with a
+when one was not), `brief_unmet` (what the run's `expect` asked and the staged
+change did not do, when one was asked), `lsp` (`{"servers","status"}`, when the repository holds a language with a
 server) and `inner_check` (when the run had one). `status` is `ok` only when the
 delegate finished and the check exited 0; a failing check is `failed` with
 `reason: "check-failed"`, and its worktree is kept and staged all the same. A
 delegate that finished without changing any file did nothing, so the run is
 `failed` with `reason: "no-changes"` and the check is skipped: it would pass on
-the untouched base and report a pass for nothing. A run with `repair` resumes
+the untouched base and report a pass for nothing. A staged change that does not
+meet the run's `expect` is `failed` with `reason: "brief-unmet"` and never
+reaches the check (see "What the change must and must not touch" above). A run
+with `repair` resumes
 the delegate once with "You ended without changing any file, so nothing was
 done. The task needs changes to the files: do it now, then end.", and
 `"allow_no_changes": true` accepts an empty diff and runs the check as before. A

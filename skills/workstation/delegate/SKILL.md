@@ -23,6 +23,8 @@ repeat them; read that file for anything not shown here.
 
 ## Plan first: `models` and `usage`
 
+Every `run` and `batch` delegation carries the rating [`rating-and-splitting.md`](rating-and-splitting.md) gives the task, as `rating` (`{"tier": "trivial|routine|hard|frontier", "reason": "<what makes it that hard>"}`): the gateway refuses a delegation without one (`rating-required`), and a model above that tier (`over-tier`, unless `over_tier_reason` says why).
+
 A campaign, as [`interview-and-grill.md`](interview-and-grill.md) defines it (one definition, there), starts
 with the owner interview and ends its planning with the plan grill, both in that file; any other plan skips them.
 
@@ -52,7 +54,7 @@ model-gateway usage --json '{}'
 - The delegation roles are profiles: `research`, `implement`, `critique`,
   `red-team`, `refute` and `triage`. Name the role and the harness, and the
   gateway picks the cheapest model the role leaves on that harness:
-  `model-gateway run --profile red-team --harness opencode --json '{"workflow": "...", "mode": "read-only", "prompt": "...", "repo": "<repo root>", "narrow": {"writer_family": "<the writer's family>"}}'`.
+  `model-gateway run --profile red-team --harness opencode --json '{"workflow": "...", "mode": "read-only", "prompt": "...", "repo": "<repo root>", "narrow": {"writer_family": "<the writer's family>"}, "rating": {"tier": "routine", "reason": "one claim, checked"}}'`.
   OpenCode is the default harness; `--harness` takes `claude`, `codex`, `agy`, `vibe`,
   `hermes` or `opencode`.
   A role with `exclude_writer_family` (`critique`, `red-team`, `refute`) needs
@@ -66,7 +68,7 @@ model-gateway usage --json '{}'
 
 A LiteLLM tier is the unit you plan with: you name the tier and LiteLLM walks its chain, so you never pick the
 model. Read the tier names and chains in `registry/litellm-tiers.json`; the gateway runs one with
-`model-gateway run --tier <tier> --json '{...}'` (a tier is not combined with `client`, `model`, `profile` or
+`model-gateway run --tier <tier> --json '{...}'` (its input carries the task's `rating`, as every run's does; a tier is not combined with `client`, `model`, `profile` or
 `harness`; an unknown tier is `unknown-tier`; `batch` takes `client` and `model`, so a tier delegation is a
 `run`).
 

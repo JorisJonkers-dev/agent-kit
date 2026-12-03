@@ -1,0 +1,2 @@
+A batch prints one progress line per delegation state change on stderr, so the JSON on stdout stays
+clean: "batch <batch id> <delegation id>: queued|running|done|failed|skipped <client>:<model> (<detail>)".

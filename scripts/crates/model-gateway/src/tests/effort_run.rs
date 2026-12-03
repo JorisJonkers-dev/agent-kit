@@ -225,7 +225,7 @@ fn cli(machine: &Machine, args: &[&str]) -> crate::cli::CliResult {
 fn a_run_by_profile_and_harness_keeps_the_model_the_gateway_picks_and_refuses_clearly_when_it_does_not_accept_the_effort() {
     let (mut machine, sbx) = setup();
     machine.runtime.defaults = crate::SHIPPED_DEFAULTS.to_string();
-    let body = |effort: &str| format!(r#"{{"workflow":"w","mode":"read-only","prompt":"p","escalate":false,"effort":"{effort}"}}"#);
+    let body = |effort: &str| format!(r#"{{"workflow":"w","mode":"read-only","prompt":"p","escalate":false,"rating":{{"tier":"frontier","reason":"the effort is all this test names"}},"effort":"{effort}"}}"#);
     let accepted = cli(&machine, &["run", "--profile", "implement", "--harness", "claude", "--json", &body("low")]);
     assert_eq!(accepted.exit_code, 0, "{} {}", accepted.stdout, accepted.stderr);
     let result = parse(&accepted.stdout).expect("JSON");

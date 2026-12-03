@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"write\",\"repo\":\"@SANDBOX@/repo\",\"base\":\"main\",\"check\":\"echo 'the build broke'; exit 3\",\"client\":\"claude\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Break the build.\",\"escalate\":false}"
+        "{\"base\":\"main\",\"check\":\"echo 'the build broke'; exit 3\",\"client\":\"claude\",\"escalate\":false,\"mode\":\"write\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Break the build.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"

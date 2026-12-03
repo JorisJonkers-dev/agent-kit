@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"mistral-small-latest\",\"mode\":\"read-only\",\"prompt\":\"Make it work.\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Make it work.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -57,7 +57,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"mistral-small-latest\",\"mode\":\"read-only\",\"prompt\":\"Never works.\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Never works.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -83,7 +83,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"mistral-small-latest\",\"mode\":\"read-only\",\"max_attempts\":2,\"prompt\":\"Two attempts only.\"}"
+        "{\"client\":\"vibe\",\"max_attempts\":2,\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Two attempts only.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -105,7 +105,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"mistral-small-latest\",\"mode\":\"read-only\",\"max_attempts\":1,\"prompt\":\"One attempt.\"}"
+        "{\"client\":\"vibe\",\"max_attempts\":1,\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"One attempt.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -127,7 +127,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"mistral-small-latest\",\"mode\":\"read-only\",\"escalate\":false,\"prompt\":\"No escalation.\"}"
+        "{\"client\":\"vibe\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"No escalation.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"

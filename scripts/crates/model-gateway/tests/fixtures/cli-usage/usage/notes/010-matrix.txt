@@ -1,0 +1,18 @@
+matrix runs every delegation role on every harness once, on a trivial fixture
+(carrying "repo" when it is given), and prints each cell's status (pass, blocked or
+fail), exit, latency, cost and error text with the role by harness table. It
+exits 1 when a cell does not do what docs/model-gateway/harness-matrix.json
+says it should: "live": true judges against the owner's machine, otherwise the
+stub proof's expectations apply, where every harness is a stub program.
+Each command reads one JSON object, from --json or from FILE, and prints one
+JSON object. models lists every client model this machine can use now for the
+repository the caller works in, with its client, model id, family, cost class,
+difficulty tier, capability notes, where the list came from (live, config or
+declared) and what the data policy lets a delegation to it carry. It names
+each client it knows but cannot use, and says in "policy" why the data policy
+listed what it did. Without "repo", or outside any repository, only inline
+content may be sent. A client model whose own answer said it cannot run — the
+quota of the account, which says when it resets, or a model the account
+cannot use — is not offered: the ledger remembers it until then, and models
+names it in "skipped" with the reason. A free model carries "free": true and the
+cost class "free"; --free (or "free": true in the input) lists only those.

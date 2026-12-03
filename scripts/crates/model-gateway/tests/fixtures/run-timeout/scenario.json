@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"claude\",\"model\":\"claude-haiku-5-5\",\"mode\":\"read-only\",\"escalate\":false,\"time_limit_s\":1,\"prompt\":\"Too slow.\"}"
+        "{\"client\":\"claude\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Too slow.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"time_limit_s\":1,\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -50,7 +50,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-6.2-sol\",\"mode\":\"read-only\",\"escalate\":false,\"time_limit_s\":1,\"prompt\":\"Codex too slow.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"client\":\"codex\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"gpt-6.2-sol\",\"prompt\":\"Codex too slow.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"time_limit_s\":1,\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"

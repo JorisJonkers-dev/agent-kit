@@ -8,23 +8,24 @@ none.
 
 ```sh
 model-gateway batch --json '{"workflow":"spec-293","delegations":[
-  {"id":"find","client":"vibe","model":"glm-5-3","mode":"read-only","prompt":"Find the callers of parse()","repo":"/path/to/repo"},
-  {"id":"fix","depends_on":["find"],"client":"claude","model":"claude-sonnet-5-5","mode":"write","prompt":"Fix them","repo":"/path/to/repo","base":"main","check":"npm test"}]}'
+  {"id":"find","client":"vibe","model":"glm-5-3","mode":"read-only","prompt":"Find the callers of parse()","repo":"/path/to/repo","rating":{"tier":"routine","reason":"one grep and its list"}},
+  {"id":"fix","depends_on":["find"],"client":"claude","model":"claude-sonnet-5-5","mode":"write","prompt":"Fix them","repo":"/path/to/repo","base":"main","check":"npm test","rating":{"tier":"routine","reason":"the callers find listed, fixed one by one"}}]}'
 model-gateway batch --input <plan.json>
 ```
 
 The input is `workflow` (the batch is one workflow) and `delegations`, a
 non-empty list. Each delegation has a unique `id` (`[A-Za-z0-9._-]{1,40}`), an
-optional `depends_on` (a list of ids), and the fields of a `run`: `client`,
+optional `depends_on` (a list of ids), `rating` (required, as `run` takes it: a delegation without one is refused
+with `rating-required`, which names it), and the fields of a `run`: `client`,
 `model`, `mode`, `prompt`, and optionally `repo`, `base`, `check` (a string or a list of stages), `carries`,
-`time_limit_s`, `escalate`, `max_attempts`, `effort` and `data_scope`. `escalate` in
+`time_limit_s`, `escalate`, `max_attempts`, `effort`, `data_scope` and `over_tier_reason`. `escalate` in
 a delegation is `true` or `false`; **`escalate` as an object (the escalation
 ladder) is refused with `ladder-in-batch`**, because a batch reserves the price
 and a client slot of the one model each delegation names before anything runs,
 and a ladder moves across clients and models it never reserved or counted. Run a
 ladder with `run`. A delegation may
 instead name a delegation role, as `run` does: `profile` with `harness` (`{"id":"scan",
-"profile":"research","harness":"opencode","mode":"read-only","prompt":"..."}`) in place of `client`
+"profile":"research","harness":"opencode","mode":"read-only","prompt":"...","rating":{"tier":"routine","reason":"a survey of what is there"}}`) in place of `client`
 and `model`, and `narrow` with a profile. The gateway resolves it exactly as `run --profile
 --harness` does (the profile's cheapest model on that harness for the delegation's `repo` and
 `data_scope`, its narrowing and writer family applied) before the plan is checked, so the

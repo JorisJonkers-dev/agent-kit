@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"claude\",\"model\":\"claude-haiku-5-5\",\"mode\":\"read-only\",\"prompt\":\"Bound to the family.\"}"
+        "{\"client\":\"claude\",\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Bound to the family.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -48,7 +48,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"claude\",\"model\":\"claude-haiku-5-5\",\"mode\":\"read-only\",\"family_binding\":false,\"prompt\":\"Any family will do.\"}"
+        "{\"client\":\"claude\",\"family_binding\":false,\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Any family will do.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -80,7 +80,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"claude\",\"model\":\"claude-haiku-5-5\",\"mode\":\"read-only\",\"family_binding\":false,\"escalate\":false,\"prompt\":\"No escalation, so the first attempt stays.\"}"
+        "{\"client\":\"claude\",\"escalate\":false,\"family_binding\":false,\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"No escalation, so the first attempt stays.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"

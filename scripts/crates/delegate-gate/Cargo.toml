@@ -1,0 +1,11 @@
+[package]
+name = "delegate-gate"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The delegate-gate PreToolUse hook: denies a model-gateway run or batch unless the delegate skill was loaded in the session."
+
+# serde_json is pinned to the version the other members share (docs/RUST.md), so
+# the lockfile gains only this member.
+[dependencies]
+serde_json = "=1.0.154"

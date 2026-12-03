@@ -12,9 +12,12 @@
 //!   `--home` while the check itself gets a private one);
 //!   the rustup home, the Xcode command line tools (a linker), and the caller's registry and git caches of cargo,
 //!   read only. A program behind a version manager's shim or a rustup proxy is run as the toolchain's own binary
-//!   (`check_toolchain`: its `bin` leads the check's `PATH`, inside the rustup home), and the caller's cargo
-//!   configuration is copied into the check's `CARGO_HOME` (lines that set a `token` left out, never
-//!   `credentials.toml`) so a source replacement finds its cached index offline. A caller adds more with `AGENT_KIT_CHECK_RUN` (programs' install directories) and
+//!   (`check_toolchain`: its `bin` leads the check's `PATH`, inside the rustup home); a cargo subcommand the command
+//!   line runs (`cargo llvm-cov` is the program `cargo-llvm-cov`) is run from where the gateway's `PATH` finds it (a
+//!   version manager's shims, the caller's cargo `bin`) and from the install that leads to, both granted run and
+//!   leading the check's `PATH`; and the caller's cargo configuration is copied into the check's `CARGO_HOME` (lines
+//!   that set a `token` left out, never `credentials.toml`) so a source replacement finds its cached index offline.
+//!   A caller adds more with `AGENT_KIT_CHECK_RUN` (programs' install directories) and
 //!   `AGENT_KIT_CHECK_READ`, each a `:`-separated list of paths that must exist.
 //! - **Write**: the worktree (a `target` directory of its own included), one private temporary directory, made for
 //!   the check and removed after it, which is also its `HOME`, `TMPDIR` and `CARGO_HOME`, and the reusable
@@ -26,10 +29,12 @@
 //!   check and, if the check changed, replaced or removed it, put back after, and the check's output says so.
 //! - **Network**: none (`--no-network`): no TCP connect or bind, no UDP (DNS included), no connect to a pathname Unix
 //!   socket (the Docker socket, the SSH agent, D-Bus, launchd) and no signal to another process. A check may signal
-//!   the processes of its own process group (`--signal-group`: a shell that stops what it started as a group), and
-//!   the gateway starts it in a group of its own, so that group holds nothing of the gateway's. On Linux the
-//!   launcher holds that only on a kernel whose Landlock ABI limits all four (ABI 10, Linux 6.12) and refuses below
-//!   it; on macOS the Seatbelt profile denies each.
+//!   every process it started, at any depth (`--signal-group`: a shell that stops what it started as a group, and
+//!   the gateway's own tests, which start their client in a process group of its own and signal that group), and
+//!   nothing else: the gateway starts the check in a group of its own, and a Seatbelt rule that matched the group
+//!   alone refused exactly those children. On Linux the launcher holds the network limits only on a kernel whose
+//!   Landlock ABI limits all four (ABI 10, Linux 6.12) and refuses below it; on macOS the Seatbelt profile denies
+//!   each.
 //! - **Environment**: `PATH`, locale and terminal variables, and the few this module sets; no token or key of the
 //!   gateway's environment is passed on.
 //! - **Not reachable**: the rest of `$HOME` (`~/.ssh`, `~/.config`, `~/.cargo/credentials.toml`), the gateway's
@@ -242,17 +247,32 @@ pub(crate) fn plan(run: &CheckRun, private: &str, tools: &[&str], deny_pointer: 
     for tools in tools.iter().copied().filter(|path| is_dir(path)) {
         grant("--run", tools);
     }
-    let named = programs(run.command, run.process);
+    let (named, subcommands) = walk(run.command, run.process);
+    // The directories that lead the check's PATH, in order.
+    let mut lead: Vec<String> = Vec::new();
     // A program reached through a shim or a rustup proxy is run as the toolchain's own binary (see `check_toolchain`):
     // its `bin` leads the check's PATH, inside the rustup home granted above, so neither the manager nor rustup is.
-    let mut path = run.env.get("PATH").cloned().unwrap_or_default();
     if let Some(rustup) = &rustup_home {
         let resolved: Vec<(String, String)> = named.iter().filter_map(|name| Some((name.clone(), if name.starts_with('/') { name.clone() } else { run.process.resolve(name)? }))).collect();
         let cargo_bin = real_cargo.as_deref().map(|cargo| join(&[cargo, "bin"]));
         let wanted = check_toolchain::wanted(run.env.get("RUSTUP_TOOLCHAIN").map(String::as_str), run.work_dir, rustup);
         if let Some(bin) = check_toolchain::bin_dir(&resolved, rustup, cargo_bin.as_deref(), wanted.as_deref()) {
-            path = if path.is_empty() { bin } else { format!("{bin}:{path}") };
+            lead.push(bin);
         }
+    }
+    // A cargo subcommand (`cargo llvm-cov`) is the program `cargo-llvm-cov`, which cargo looks up on PATH and no word
+    // of the command line names: the directory the gateway finds it in (a version manager's shims, cargo's own bin)
+    // leads the check's PATH and is granted run, and so is the install it leads to, which leads the shims (see
+    // `check_toolchain`), so the check runs the tool and never the manager the shim is. The directory is granted and
+    // not the shim itself: a grant is the path it resolves to, and a shim resolves to the manager.
+    let found: Vec<(String, String)> = subcommands.into_iter().filter_map(|name| run.process.resolve(&name).map(|at| (name, at))).collect();
+    for dir in check_toolchain::subcommand_dirs(&found) {
+        lead.push(dir.clone());
+        grant("--run", &dir);
+    }
+    let mut path = run.env.get("PATH").cloned().unwrap_or_default();
+    for dir in lead.into_iter().rev() {
+        path = if path.is_empty() { dir } else { format!("{dir}:{path}") };
     }
     for program in &named {
         grant("--run-from", program);
@@ -279,8 +299,8 @@ pub(crate) fn plan(run: &CheckRun, private: &str, tools: &[&str], deny_pointer: 
         env.insert("CARGO_TARGET_DIR".to_string(), target);
     }
     args.push("--no-network".to_string());
-    // A check may stop what it started as a group (`kill -TERM 0`); the launcher scopes that signal grant to the
-    // check's own process group, which the gateway made for it alone.
+    // A check may stop what it started: as a group (`kill -TERM 0`) and, since the crate's own tests start a client
+    // in a group of its own, as the descendants it started at any depth. Nothing outside the check is a descendant.
     args.push("--signal-group".to_string());
     for name in env.keys().filter(|name| !matches!(name.as_str(), "HOME" | "TMPDIR" | "PATH")) {
         args.extend(["--env".to_string(), name.clone()]);
@@ -337,20 +357,23 @@ fn is_dir(path: &str) -> bool {
     std::fs::metadata(path).is_ok_and(|meta| meta.is_dir())
 }
 
-/// The programs a command line starts, as far as its words say: the first word of each simple command, looking
-/// through assignments (`X=1 cargo`), `env X=1 cargo`, `exec`, `command`, `nohup` and `time`, and into the script of
-/// `sh -c '...'` (also `bash`, `dash`, `zsh`, `ksh`), when it names an executable file the machine has (a shell
-/// builtin, a path in the worktree or an unknown name is left out).
-pub(crate) fn programs(command: &str, process: &dyn Process) -> Vec<String> {
+/// The programs a command line starts and the cargo subcommands it runs, as far as its words say: the first word of
+/// each simple command, looking through assignments (`X=1 cargo`), `env X=1 cargo`, `exec`, `command`, `nohup` and
+/// `time`, and into the script of `sh -c '...'` (also `bash`, `dash`, `zsh`, `ksh`), when it names an executable
+/// file the machine has (a shell builtin, a path in the worktree or an unknown name is left out). A `cargo llvm-cov`
+/// names no program of its own: cargo looks the program `cargo-llvm-cov` up on `PATH`, and that is what the second
+/// list holds (a builtin such as `cargo test` names none; whether there is a `cargo-<word>` is settled by `resolve`).
+pub(crate) fn walk(command: &str, process: &dyn Process) -> (Vec<String>, Vec<String>) {
     let mut found: Vec<String> = Vec::new();
-    collect(command, process, &mut found, 0);
-    found
+    let mut subcommands: Vec<String> = Vec::new();
+    collect(command, process, &mut found, &mut subcommands, 0);
+    (found, subcommands)
 }
 
 /// How deep `sh -c` inside `sh -c` is followed.
 const SHELL_DEPTH: u8 = 3;
 
-fn collect(command: &str, process: &dyn Process, found: &mut Vec<String>, depth: u8) {
+fn collect(command: &str, process: &dyn Process, found: &mut Vec<String>, subcommands: &mut Vec<String>, depth: u8) {
     for words in simple_commands(command) {
         let mut rest: &[String] = &words;
         loop {
@@ -371,13 +394,22 @@ fn collect(command: &str, process: &dyn Process, found: &mut Vec<String>, depth:
                     let flag = rest.iter().position(|word| word.starts_with('-') && !word.starts_with("--") && word.contains('c'));
                     if let (Some(at), true) = (flag, depth < SHELL_DEPTH) {
                         if let Some(script) = rest.get(at + 1) {
-                            collect(script, process, found, depth + 1);
+                            collect(script, process, found, subcommands, depth + 1);
                         }
                     }
                     break;
                 }
                 _ => {
                     add(first, process, found);
+                    // `cargo llvm-cov` runs no program called `llvm-cov`: cargo looks up `cargo-llvm-cov` on PATH.
+                    if first.rsplit('/').next() == Some("cargo") {
+                        if let Some(word) = rest[1..].iter().find(|word| !word.starts_with('-') && !word.starts_with('+')) {
+                            let subcommand = format!("cargo-{word}");
+                            if !subcommands.contains(&subcommand) {
+                                subcommands.push(subcommand);
+                            }
+                        }
+                    }
                     break;
                 }
             }

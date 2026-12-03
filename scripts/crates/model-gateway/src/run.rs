@@ -4,7 +4,8 @@
 //! proof that lets it go in place. Pure functions and types, no IO: the
 //! launchers and the run command call them.
 
-use crate::config::ModelPrices;
+use crate::budget;
+use crate::config::{ModelPrices, Tier};
 use crate::error::GatewayError;
 use crate::json::{self, Object, Value};
 use crate::profiles::{read_narrowing, Narrowing};
@@ -240,6 +241,34 @@ fn read_check(value: &Value, base: &str) -> Result<Check, GatewayError> {
     }
 }
 
+/// The task a delegation is for, as the caller rated it: the delegate skill's rating step gives the tier and
+/// the reason a run reaches for the model it names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rating {
+    pub tier: Tier,
+    pub reason: String,
+}
+
+impl Rating {
+    pub fn to_json(&self) -> Value {
+        json::object(vec![("tier", Value::str(self.tier.as_str())), ("reason", Value::str(&self.reason))])
+    }
+}
+
+/// What a run or batch delegation without a rating is refused with: the caller rates the task first.
+pub const RATING_REQUIRED: &str = "rate the task first (the delegate skill's rating step): rating {tier, reason}";
+
+/// The rating every delegation a caller sends must carry, checked where a caller's input enters: the command line's
+/// `run`, and the MCP server's, which starts that same command. A run the gateway builds itself (an advisor call, a
+/// chain step, an escalation step, a free fallback) carries the rating it inherits, so it never comes here without one.
+pub fn require_rating(input: &Object) -> Result<(), GatewayError> {
+    match input.get("rating") {
+        Some(Value::Obj(_)) => Ok(()),
+        Some(Value::Null) | None => Err(GatewayError::new("rating-required", RATING_REQUIRED)),
+        Some(_) => Err(GatewayError::invalid_input("rating must be an object naming its tier and its reason")),
+    }
+}
+
 /// One delegation: a named workflow's task handed to one client model. The
 /// input is exactly what the caller sends; everything optional has a default
 /// the run applies, never a second way to say the same thing. The numbers stay
@@ -255,6 +284,9 @@ pub struct RunInput {
     pub carries: Option<Carries>,
     pub time_limit_s: f64,
     pub max_price_usd: Option<f64>,
+    /// The spend cap this run puts on its workflow, in USD: the workflow takes it as its own when the run starts it,
+    /// and no run, retry, climb or repair round of it starts once the ledger says the cap is reached.
+    pub budget_usd: Option<f64>,
     /// A writing run's starting point: the ref its worktree is created off.
     pub base: Option<String>,
     /// A writing run's check: a command, or a list of named stages, the gateway runs with `sh -c` in the
@@ -263,6 +295,9 @@ pub struct RunInput {
     /// `true` accepts a delegate that ended without changing a file: the check runs on the untouched base as it always
     /// did. Without it such a run fails with `no-changes`, and the check is not run.
     pub allow_no_changes: Option<bool>,
+    /// A writing run's expectation of the change: the globs a staged file must match, and the globs no added file
+    /// may match. A staged worktree that does not meet it fails the run with `brief-unmet`, before the check runs.
+    pub expect: Option<crate::expect::Expect>,
     /// A writing run's repair loop: resume the session with the check's errors, and after a dropped run; off unless asked.
     pub repair: Option<crate::repair::Repair>,
     /// A writing run's advisor: after a failed gate, one short call to a strong model whose advice leads the next round's prompt; off unless asked.
@@ -299,6 +334,12 @@ pub struct RunInput {
     /// against the levels the client model lists before anything starts, and passed to the client as it was
     /// asked: never rounded, mapped, dropped or changed, by a retry, a climb or a swap.
     pub effort: Option<String>,
+    /// The task the caller rated: the tier the delegation is held to and the reason it gave. The over-tier check
+    /// reads it; it is carried on the ledger line and the result beside the run.
+    pub rating: Option<Rating>,
+    /// The reason the caller gave for a model the task's rating does not cover: without it, a model above the
+    /// rating's tier is refused.
+    pub over_tier_reason: Option<String>,
     /// `"public"` declares that the prompt holds only public material, which a read-only run with no repository may do
     /// to reach the public-only (free) routes. It never overrules a repository: one that is not public refuses it.
     pub data_scope: Option<String>,
@@ -362,8 +403,10 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
         None => None,
         value => Some(required_number_above_0(value, "max_price_usd")?),
     };
+    let budget_usd = budget::read_cap(raw.get("budget_usd"), "budget_usd")?;
     let (base, check) = read_writing(raw, mode, repo.as_deref())?;
     let allow_no_changes = read_flag(raw.get("allow_no_changes"), "allow_no_changes")?;
+    let expect = read_expect(raw, mode)?;
     let repair = if mode == RunMode::Write {
         crate::repair::read_repair(raw)?
     } else if raw.get("repair").is_some() {
@@ -393,6 +436,8 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
     if data_scope.is_some() && mode != RunMode::ReadOnly {
         return Err(GatewayError::invalid_input("data_scope public is for read-only runs: a run that writes names its repository"));
     }
+    let rating = read_rating(raw.get("rating"))?;
+    let over_tier_reason = read_optional_string(raw.get("over_tier_reason"), "over_tier_reason")?;
     Ok(RunInput {
         workflow,
         client,
@@ -403,9 +448,11 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
         carries,
         time_limit_s,
         max_price_usd,
+        budget_usd,
         base,
         check,
         allow_no_changes,
+        expect,
         repair,
         advisor,
         inner_check,
@@ -421,6 +468,8 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
         client_pinned,
         effort,
         data_scope,
+        rating,
+        over_tier_reason,
         tail: Vec::new(),
     })
 }
@@ -442,6 +491,7 @@ pub fn input_json(input: &RunInput) -> Value {
         [
             optional("carries", carries),
             optional("max_price_usd", input.max_price_usd.map(Value::Num)),
+            optional("budget_usd", input.budget_usd.map(Value::Num)),
             optional("provider", input.provider.as_deref().map(Value::str)),
             optional("repo", input.repo.as_deref().map(Value::str)),
             optional("escalate", input.escalate.map(Value::Bool)),
@@ -450,6 +500,7 @@ pub fn input_json(input: &RunInput) -> Value {
             optional("base", input.base.as_deref().map(Value::str)),
             optional("check", input.check.as_ref().map(Check::to_json)),
             optional("allow_no_changes", input.allow_no_changes.map(Value::Bool)),
+            optional("expect", input.expect.as_ref().map(crate::expect::Expect::to_json)),
             optional("repair", input.repair.as_ref().map(crate::repair::Repair::to_json)),
             optional("advisor", input.advisor.as_ref().map(crate::advisor::Advisor::to_json)),
             optional("inner_check", input.inner_check.as_deref().map(Value::str)),
@@ -459,6 +510,8 @@ pub fn input_json(input: &RunInput) -> Value {
             optional("free_only", input.free_only.map(Value::Bool)),
             optional("free_fallback", input.free_fallback.map(Value::Bool)),
             optional("client_pinned", input.client_pinned.map(Value::Bool)),
+            optional("rating", input.rating.as_ref().map(Rating::to_json)),
+            optional("over_tier_reason", input.over_tier_reason.as_deref().map(Value::str)),
             optional("effort", input.effort.as_deref().map(Value::str)),
             optional("data_scope", input.data_scope.as_deref().map(Value::str)),
         ]
@@ -477,6 +530,30 @@ fn read_flag(value: Option<&Value>, name: &str) -> Result<Option<bool>, GatewayE
         Some(Value::Bool(flag)) => Ok(Some(*flag)),
         Some(_) => Err(GatewayError::invalid_input(format!("{name} must be true or false"))),
     }
+}
+
+/// The rating a delegation carries: the task's tier and the reason it was rated so. A malformed rating
+/// (a shape that is not an object, an unknown tier, an empty reason) is refused, not guessed.
+fn read_rating(value: Option<&Value>) -> Result<Option<Rating>, GatewayError> {
+    let Some(value) = value.filter(|value| !matches!(value, Value::Null)) else {
+        return Ok(None);
+    };
+    let Some(members) = value.as_object() else {
+        return Err(GatewayError::invalid_input("rating must be an object naming its tier and its reason"));
+    };
+    let Some(Value::Str(tier)) = members.get("tier") else {
+        return Err(GatewayError::invalid_input("rating must name its tier: trivial, routine, hard or frontier"));
+    };
+    let Some(tier) = Tier::parse(tier) else {
+        return Err(GatewayError::invalid_input("rating.tier must be trivial, routine, hard or frontier"));
+    };
+    let Some(Value::Str(reason)) = members.get("reason") else {
+        return Err(GatewayError::invalid_input("rating must name its reason, a non-empty text"));
+    };
+    if reason.trim().is_empty() {
+        return Err(GatewayError::invalid_input("rating.reason must be a non-empty text"));
+    }
+    Ok(Some(Rating { tier, reason: reason.clone() }))
 }
 
 /// What a run says about its own escalation, as `read_escalation` reads it.
@@ -520,6 +597,18 @@ fn read_writing(raw: &Object, mode: RunMode, repo: Option<&str>) -> Result<(Opti
         return Err(GatewayError::invalid_input("a writing run must name its check, a command that tests the change"));
     };
     Ok((Some(base.clone()), Some(read_check(check, base)?)))
+}
+
+/// A writing run's `expect`: the globs its change must touch and the globs it must not add. A read-only run has no
+/// worktree to compare, and one that names it is refused rather than having it ignored.
+fn read_expect(raw: &Object, mode: RunMode) -> Result<Option<crate::expect::Expect>, GatewayError> {
+    let Some(value) = raw.get("expect") else {
+        return Ok(None);
+    };
+    if mode != RunMode::Write {
+        return Err(GatewayError::invalid_input("expect is for writing runs only"));
+    }
+    Ok(Some(crate::expect::read(value)?))
 }
 
 /// A writing run's inner check: a non-empty command string. A read-only run has no worktree to run it in, and one

@@ -1,0 +1,51 @@
+run hands one read-only task to one client model and prints a short result:
+its status, run id, workflow, client model, family, mode, tokens, cost, the
+path of its full output and a summary of at most "summary_max_chars"
+characters. It takes "workflow", "client" (vibe, agy, claude, opencode or
+hermes), "model", "mode", "prompt", and optionally "repo", "carries" (code and
+history), "data_scope" ("public": a read-only run with no repo says its prompt holds only public
+material and reaches the free route; a repo that is not public refuses it), "time_limit_s" (900 by default), "max_price_usd" (Vibe only),
+"provider" (which a hermes run must name, and which this machine must allow),
+"escalate", "family_binding", "max_attempts" and "effort".
+"effort" sets the reasoning effort in the client's own word, given to the client as it was asked (only
+claude and codex take it, as --effort and -c model_reasoning_effort=<level>). models lists, under "effort" for each model, the "levels" it is known to
+accept, the "default" ("unknown" when nobody states one), where they came from ("source": live, config or
+declared, "basis" naming the primary source, spelled out once in "effort_sources"), "settable_now" (the
+known levels the saved check of the client's sandbox image lists in its own --help), "can_set_now" with
+"why_not" when it cannot, and "image_check" (not checked, passed or failed, which models only reads). A model
+whose levels nothing verified names says "status": "unknown", and a client the gateway sets no effort on
+(hermes, and antigravity, which cannot run through the gateway) says "unsupported", never an empty list;
+catalog lists them per client. An organization's limit on Claude Code can silently run a level lower: the
+gateway cannot see it, and a run's record shows only what was requested and the option passed ("effort_notice").
+An effort that is not a known level, that contradicts the one a model id names, or whose levels are unknown is
+refused with "effort-refused", naming the levels, before anything is checked, reserved, started or spent.
+Only then, and after the data policy, the free-only rule and the grant and price checks, is the client's
+sandbox image checked once per digest: a throwaway sandbox with no mount but an empty directory, no credential
+and no network (created with --deny-network, and shown closed by sbx's own policy for eight targets over TCP
+and UDP before anything runs) runs only the client's --version and --help, which must show the option's own
+entry (and, where it lists words, the effort) and a version the primary source accepts; the result is saved,
+and an effort goes only to that digest. A dry run makes no check: it takes an effort only from a saved pass.
+Nothing is rounded, mapped, dropped or changed, a retry keeps it, and a batch checks every delegation's before
+any starts. An escalation, fall-through or free-fallback candidate whose saved check does not let the effort
+through is skipped and the result's "skipped" says why. The result, the ledger line and status carry
+"effort": {"requested", "option_passed"}, which is what was asked and what the client was given, not what the
+provider used. A run by --profile, --harness or --tier takes "effort" too, keeps the model the gateway picks,
+and is refused the same way when that model does not accept it.
+Instead of "client" and "model", a run may name a delegation role: --profile
+ROLE (or "profile") and --harness H (or "harness"), where the role is a
+delegation profile (research, implement, critique, red-team, refute, triage, or
+any other `models` lists) and the harness is
+claude, codex, agy, vibe, opencode or hermes. The
+gateway picks the cheapest model the role leaves on that harness for the
+repository, and refuses with the reason when it leaves none.
+A run may instead name a tier: --tier T (or "tier") where T is one of the tiers the defaults state
+(tier-free, tier-vibe, tier-go-cheap, tier-strong-open or tier-review). A tier is a chain the gateway
+walks, so it stands where "model" stands (`"model": "tier-review"` is the same run) and is not combined
+with a profile, harness, client or model.
+The workflow's life, the data policy and the client model's read-only proof are
+checked before anything is launched; a model without a passing proof (every one
+but a proven Vibe or Antigravity model) works in a throwaway worktree of the
+repository, removed after the run. An OpenCode model is named provider/model
+and its provider must be in clients.opencode.providers (opencode-go by
+default), never opencode. A client near its plan limit adds "warnings" to the
+result.

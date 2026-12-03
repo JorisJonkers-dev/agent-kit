@@ -25,10 +25,11 @@ Send the whole plan in one call with `model-gateway batch`. The plan's
   "delegations": [
     {"id": "find", "model": "opencode:free/glm-4.7-flash", "mode": "read-only",
      "prompt": "List every caller of parse() with file and line.",
-     "repo": "/path/to/repo"},
+     "repo": "/path/to/repo", "rating": {"tier": "routine", "reason": "one grep and its list"}},
     {"id": "fix", "depends_on": ["find"], "tier": "tier-vibe", "mode": "write",
      "prompt": "Make every caller handle the new error.",
-     "repo": "/path/to/repo", "base": "main", "check": "npm test"}
+     "repo": "/path/to/repo", "base": "main", "check": "npm test",
+     "rating": {"tier": "routine", "reason": "the callers find listed, fixed one by one"}}
   ]
 }
 ```

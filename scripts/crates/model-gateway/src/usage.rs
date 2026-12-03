@@ -5,6 +5,7 @@
 //! sends a prompt to find out. A reading it cannot get is `unknown`, never a
 //! zero that would read as an exhausted plan.
 
+use crate::budget::Spend;
 use crate::caps::{self, run_records};
 use crate::config::{ClientConfig, GatewayConfig, PlanLimit, PlanWindow, Settings};
 use crate::error::GatewayError;
@@ -12,7 +13,7 @@ use crate::json::{self, Object, Value};
 use crate::ledger::{LedgerEntry, LedgerRecord, ReservationRecord, RunTokens};
 use crate::models::SkippedModel;
 use crate::timestamps;
-use crate::workflows;
+use crate::workflows::{self, WorkflowRecord};
 
 /// How many days of usage a report covers when the caller names none.
 pub const DEFAULT_USAGE_DAYS: f64 = 7.0;
@@ -194,13 +195,15 @@ pub struct WorkflowUsage {
 
 /// What every client on this machine can do now and what it has spent: the
 /// usage of the last `days` days, by day and by workflow, and each client's
-/// plan windows against the ledger.
+/// plan windows against the ledger. The workflows under a spend cap are listed
+/// with what they spent of it.
 pub fn usage_report(
     input: &UsageInput,
     config: &GatewayConfig,
     readings: &[ClientReading],
     entries: &[LedgerEntry],
     now_ms: i64,
+    budgets: &[(String, Spend)],
 ) -> Value {
     let records = run_records(entries);
     let held = caps::live_reservations(entries);
@@ -235,6 +238,16 @@ pub fn usage_report(
         clients.push(Value::Obj(entry));
     }
     let mut result = Object::new();
+    if !budgets.is_empty() {
+        let listed = budgets.iter().map(|(workflow, spend)| {
+            json::object(vec![
+                ("budget_usd", Value::Num(spend.cap_usd)),
+                ("spent_usd", Value::Num(spend.spent_usd)),
+                ("workflow", Value::str(workflow)),
+            ])
+        });
+        result.set("budgets", Value::Arr(listed.collect()));
+    }
     result.set("clients", Value::Arr(clients));
     result.set("days", Value::Num(input.days));
     result.set("status", Value::str("ok"));
@@ -546,6 +559,18 @@ pub fn by_day(records: &[&LedgerRecord]) -> Vec<DayUsage> {
     let mut usage: Vec<DayUsage> = days.into_iter().map(|(day, mine)| DayUsage { day, totals: totals_of(&mine) }).collect();
     usage.sort_by(|left, right| left.day.cmp(&right.day));
     usage
+}
+
+/// The workflows under a spend cap, with what the ledger says each has spent: the one `only` names, or every one
+/// this machine holds, in name order. A workflow that runs without a cap is not one of them.
+pub fn budgets_of(records: &[WorkflowRecord], entries: &[LedgerEntry], only: Option<&str>) -> Vec<(String, Spend)> {
+    let mut budgets: Vec<(String, Spend)> = records
+        .iter()
+        .filter(|record| only.is_none_or(|name| record.name == name))
+        .filter_map(|record| record.budget_usd.map(|cap_usd| (record.name.clone(), Spend::of(entries, &record.name, cap_usd))))
+        .collect();
+    budgets.sort_by(|left, right| left.0.cmp(&right.0));
+    budgets
 }
 
 /// The runs grouped by workflow, in workflow name order.

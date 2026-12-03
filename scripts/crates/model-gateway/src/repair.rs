@@ -239,6 +239,18 @@ pub fn resume_after_no_changes() -> String {
     "You ended without changing any file, so nothing was done. The task needs changes to the files: do it now, then end.".to_string()
 }
 
+/// The prompt that resumes a session whose staged work does not meet the brief the caller set: there are no errors
+/// to show, only the globs the change had to touch and the paths it must not add that it did. `files` are what the
+/// worktree holds staged.
+pub fn resume_after_unmet(problem: &str, files: &[String]) -> String {
+    format!("Your change does not meet the brief: {problem}.{}\n\nThe brief names what the change must and must not touch: make it so, then end.", staged_note(files))
+}
+
+/// What a change that does not meet the brief tells the model that takes over from it.
+pub fn unmet_run(problem: &str) -> String {
+    format!("Its work does not meet the brief: {problem}.")
+}
+
 /// How much of the diff so far a new session is shown.
 const DIFF_MAX_CHARS: usize = 30_000;
 
@@ -284,7 +296,7 @@ impl Via {
 #[derive(Clone, Debug, PartialEq)]
 pub struct RoundRecord {
     pub round: usize,
-    /// `initial`, `check-failed`, `no-changes` or `transient`: what made this round happen.
+    /// `initial`, `check-failed`, `no-changes`, `brief-unmet` or `transient`: what made this round happen.
     pub reason: &'static str,
     pub via: Via,
     pub session_id: Option<String>,

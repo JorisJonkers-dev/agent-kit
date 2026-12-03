@@ -95,6 +95,28 @@ pub fn read_batch_input(raw: &Value, max_delegations: f64) -> Result<BatchInput,
     Ok(BatchInput { workflow, delegations })
 }
 
+/// The refusal of a delegation a caller sent without the delegate skill's rating: it names the delegation, so the
+/// caller knows which one to rate. The gateway's own delegations inherit the rating of the run that made them.
+pub fn rating_required(delegation: &str) -> GatewayError {
+    GatewayError::new("rating-required", format!("delegation {delegation}: {}", crate::run::RATING_REQUIRED))
+}
+
+/// The first delegation of a caller's plan that carries no rating, refused by name before anything is checked or
+/// reserved. A plan that lists no delegations is left to its own reading, which says what is missing.
+pub fn require_ratings(plan: &Object) -> Result<(), GatewayError> {
+    let Some(Value::Arr(items)) = plan.get("delegations") else {
+        return Ok(());
+    };
+    for item in items {
+        let delegation = item.as_object();
+        if delegation.is_some_and(|delegation| delegation.get("rating").is_none()) {
+            let id = delegation.and_then(|delegation| delegation.get("id")).and_then(Value::as_str).unwrap_or("(no id)");
+            return Err(rating_required(id));
+        }
+    }
+    Ok(())
+}
+
 /// One delegation of a plan, or what is wrong with it, named by its place in the list.
 fn read_delegation(raw: &Value, index: usize, workflow: &str) -> Result<BatchDelegation, GatewayError> {
     let Some(object) = raw.as_object() else {

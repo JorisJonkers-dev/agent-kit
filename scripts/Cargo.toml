@@ -46,4 +46,5 @@ members = [
     "crates/litellm-budget",
     "crates/agent-kit-merge",
     "crates/claim",
+    "crates/delegate-gate",
 ]

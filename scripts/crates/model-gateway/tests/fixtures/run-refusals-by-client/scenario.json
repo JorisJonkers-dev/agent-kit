@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"claude\",\"model\":\"claude-haiku-5-5\",\"mode\":\"read-only\",\"escalate\":false,\"prompt\":\"Rate limited.\"}"
+        "{\"client\":\"claude\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Rate limited.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -55,7 +55,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"agy\",\"model\":\"gemini-3.8-flash-low\",\"mode\":\"read-only\",\"escalate\":false,\"prompt\":\"Quota.\"}"
+        "{\"client\":\"agy\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"gemini-3.8-flash-low\",\"prompt\":\"Quota.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -87,7 +87,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"mistral-small-latest\",\"mode\":\"read-only\",\"escalate\":false,\"prompt\":\"Not signed in.\"}"
+        "{\"client\":\"vibe\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Not signed in.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -119,7 +119,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"claude\",\"model\":\"claude-sonnet-5-5\",\"mode\":\"read-only\",\"escalate\":false,\"prompt\":\"Not logged in.\"}"
+        "{\"client\":\"claude\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"claude-sonnet-5-5\",\"prompt\":\"Not logged in.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -151,7 +151,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"glm-5-3\",\"mode\":\"read-only\",\"escalate\":false,\"prompt\":\"Hosted outside, named reset.\"}"
+        "{\"client\":\"vibe\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"glm-5-3\",\"prompt\":\"Hosted outside, named reset.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -183,7 +183,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"deepseek-v4-1-flash-1017\",\"mode\":\"read-only\",\"escalate\":false,\"prompt\":\"Hosted outside, no reset.\"}"
+        "{\"client\":\"vibe\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"deepseek-v4-1-flash-1017\",\"prompt\":\"Hosted outside, no reset.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
