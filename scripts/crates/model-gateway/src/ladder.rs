@@ -305,8 +305,7 @@ impl StepReport {
 }
 
 /// The problem the next step is told: the failing stage's errors, or why the attempt was cut short.
-fn problem_of(command: &RunCommand, task: &str, run: &crate::run_command::RunResult) -> String {
-    let Some(write) = &run.write else { return repair::dropped_run(run.reason.as_deref().unwrap_or("the run failed")) };
+fn problem_of(command: &RunCommand, task: &str, run: &crate::run_command::RunResult, write: &crate::write_run::WriteReport) -> String {
     match &write.check {
         Some(check) if check.exit_code != 0 => {
             let errors = command.failing_errors(check);
@@ -419,7 +418,7 @@ impl RunCommand<'_> {
             let report = run.write.as_ref().expect("a step of a ladder is a writing run, which reports its worktree");
             self.stage(&report.worktree, write.base);
             let diff = self.runtime.git.staged_diff(&report.worktree, write.base).unwrap_or_else(|message| format!("(the diff could not be read: {message})"));
-            shared = Some(SharedWork { dir: report.worktree.clone(), branch: report.branch.clone(), seed: Some((problem_of(self, &input.prompt, &run), diff)) });
+            shared = Some(SharedWork { dir: report.worktree.clone(), branch: report.branch.clone(), seed: Some((problem_of(self, &input.prompt, &run, report), diff)) });
             last_run = Some(run);
             if passed {
                 break;

@@ -2076,3 +2076,39 @@ fn a_step_that_cannot_start_is_listed_failed_and_one_refused_when_it_starts_is_l
     assert_eq!(statuses(&result)[..2], ["failed", "refused"]);
     assert!(text(steps_of(&result)[1], "reason").starts_with("workflow-ended:"));
 }
+
+#[test]
+fn a_step_or_a_stop_that_names_no_step_of_the_ladder_is_refused_with_the_steps_there_are() {
+    let write = machine();
+    for (more, flag) in [(r#","start_at":"claude:claude-nobody""#, "start_at"), (r#","stop_at":"claude-nobody""#, "stop_at")] {
+        let refused = write.run(&laddered(CLAUDE_STEPS, more)).expect_err("refused");
+        assert_eq!(refused.code, "invalid-input");
+        assert!(refused.message.contains(&format!("escalate.{flag} names no step of the ladder, which has 3 steps")) && refused.message.contains("claude:claude-opus-5"), "{}", refused.message);
+    }
+    assert!(write.process.commands().is_empty());
+}
+
+#[test]
+fn a_ladder_step_that_asked_for_a_repair_reports_its_gates_and_a_failed_stage_is_told_to_the_next_step() {
+    let write = machine();
+    // One step, one gate round: the repair report is the step's `gates`.
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    let repairing = laddered(r#"["claude:claude-haiku-5"]"#, "").replacen(r#""mode":"write""#, r#""mode":"write","repair":{"max_rounds":1}"#, 1);
+    let result = write.run(&repairing).expect("a result");
+    assert!(member(steps_of(&result)[0], "gates").is_some(), "{result:?}");
+
+    // A staged check whose first stage fails: the next step starts from that stage's errors, and from a diff that could not be read.
+    let staged = machine();
+    staged.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    staged.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    staged.process.queue("sh", exited(101, "error[E0308]: mismatched types\n", ""));
+    staged.process.queue("sh", exited(0, "ok\n", ""));
+    staged.process.queue("sh", exited(0, "ok\n", ""));
+    staged.git.set(|state| state.diff = Some(Err("no diff".to_string())));
+    let input = laddered(CLAUDE_STEPS, "").replace(r#""check":"make test""#, r#""check":[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}]"#);
+    let result = staged.run(&input).expect("a result");
+    assert_eq!(statuses(&result), ["failed", "passed", "skipped"]);
+    let told = staged.process.launches()[1].stdin.clone().expect("a prompt");
+    assert!(told.contains("error[E0308]: mismatched types") && told.contains("cargo check") && told.contains("the diff could not be read: no diff"), "{told}");
+}
