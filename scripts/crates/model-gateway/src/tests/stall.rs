@@ -7,7 +7,7 @@ use crate::adapters::process::SystemProcess;
 use crate::json::{parse, Value};
 use crate::ports::{Process, ProcessCommand};
 use crate::run_events::{RunEvents, RunIdentity, RunStart};
-use crate::stall::{cancel_reason, mark_cancelled, merge, stall_data, StallPolicy, StallSettings, StallStep, CANCEL_FILE, DEFAULT_THRESHOLD_S};
+use crate::stall::{cancel_reason, clear_stalled, mark_cancelled, mark_stalled, merge, stall_data, stall_why, StallPolicy, StallSettings, StallStep, CANCEL_FILE, DEFAULT_THRESHOLD_S, STALLED};
 use std::collections::HashMap;
 
 fn process() -> SystemProcess {
@@ -64,6 +64,40 @@ fn a_cancel_leaves_one_marker_that_says_why() {
     assert_eq!(cancel_reason(&files, &dir).as_deref(), Some(""));
 }
 
+#[test]
+fn the_policys_marker_says_stalled_with_the_silence_below_it_and_is_cleared_before_a_repair_round() {
+    let sandbox = Sandbox::new();
+    let files = SystemFiles { cwd: sandbox.text() };
+    let dir = sandbox.text();
+    // No marker at all: there is no silence to tell.
+    assert_eq!(stall_why(&files, &dir), STALLED);
+    assert!(mark_stalled(&files, &dir, "the client wrote nothing for 540 s (threshold 180 s, cancel at 540 s)"));
+    assert!(!mark_stalled(&files, &dir, "twice"), "one marker, whatever leaves it");
+    assert_eq!(cancel_reason(&files, &dir).as_deref(), Some(STALLED));
+    assert_eq!(stall_why(&files, &dir), "the client wrote nothing for 540 s (threshold 180 s, cancel at 540 s)");
+    // The marker is cleared before the round that resumes the session, so that round is not a cancelled one.
+    clear_stalled(&files, &dir);
+    assert_eq!(cancel_reason(&files, &dir), None);
+    // A marker the owner left is never the policy's, and is never cleared.
+    assert!(mark_cancelled(&files, &dir, "cancelled by the owner"));
+    clear_stalled(&files, &dir);
+    assert_eq!(cancel_reason(&files, &dir).as_deref(), Some("cancelled by the owner"));
+    assert_eq!(stall_why(&files, &dir), STALLED);
+}
+
+#[test]
+fn a_stall_marker_without_its_silence_says_stalled_alone_and_blank_lines_are_not_the_silence() {
+    let sandbox = Sandbox::new();
+    let files = SystemFiles { cwd: sandbox.text() };
+    let dir = sandbox.text();
+    assert!(mark_cancelled(&files, &dir, STALLED));
+    assert_eq!(stall_why(&files, &dir), STALLED);
+    std::fs::write(sandbox.path.join(CANCEL_FILE), "stalled\n\n   \nthe client wrote nothing for 9 s\n").expect("rewritten");
+    assert_eq!(stall_why(&files, &dir), "the client wrote nothing for 9 s");
+    std::fs::write(sandbox.path.join(CANCEL_FILE), "cancelled by the owner\nthe client wrote nothing\n").expect("rewritten");
+    assert_eq!(stall_why(&files, &dir), STALLED);
+}
+
 fn identity() -> RunIdentity {
     RunIdentity { run_id: "r1".into(), workflow: "w".into(), client: "pi".into(), model: "m".into(), family: "f".into() }
 }
@@ -105,8 +139,15 @@ fn a_fake_harness_that_stops_writing_is_stalled_at_the_threshold_and_cancelled_a
     assert_eq!(kinds.iter().filter(|kind| *kind == "cancel").count(), 1);
     let stall = log[at("stall")].as_object().and_then(|event| event.get("data")).and_then(Value::as_object).cloned().expect("data");
     assert_eq!(stall.get("threshold_s"), Some(&Value::Num(0.0)));
-    let why = cancel_reason(&files, &format!("{}/r1", sandbox.text())).expect("the marker");
-    assert!(why.starts_with("cancelled by the stall policy: the client wrote nothing for"), "{why}");
+    let cancel = log[at("cancel")].as_object().and_then(|event| event.get("data")).and_then(Value::as_object).cloned().expect("data");
+    assert_eq!(cancel.get("by"), Some(&Value::str("stall")));
+    let said = cancel.get("reason").and_then(Value::as_str).unwrap_or_default();
+    assert!(said.starts_with("the client wrote nothing for"), "{said}");
+    // The marker says `stalled`, with the silence below it: a caller can tell the policy's cancel from its own.
+    let run_dir = format!("{}/r1", sandbox.text());
+    assert_eq!(cancel_reason(&files, &run_dir).as_deref(), Some(STALLED));
+    let why = stall_why(&files, &run_dir);
+    assert_eq!(why, said);
 }
 
 #[test]

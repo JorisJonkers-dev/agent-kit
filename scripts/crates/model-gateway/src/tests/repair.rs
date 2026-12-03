@@ -62,6 +62,9 @@ fn a_dropped_run_is_transient_and_a_timeout_a_cancel_or_a_refusal_is_not() {
     assert!(!is_transient(Some("cancelled"), "connection reset", None));
     assert!(!is_transient(Some("rate-limited"), "503", None));
     assert!(!is_transient(None, "502 Bad Gateway", None));
+    // A stall is a dropped provider call whatever the client managed to say before it went quiet.
+    assert!(is_transient(Some("stalled"), "", None));
+    assert!(is_transient(Some("stalled"), "the client's own last words", None));
 }
 
 #[test]
