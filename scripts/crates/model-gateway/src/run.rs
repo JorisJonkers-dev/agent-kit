@@ -136,7 +136,8 @@ pub struct Carries {
 pub enum Check {
     /// A command string, exactly as callers have always sent it.
     Command(String),
-    /// Named stages, `[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}]`.
+    /// Named stages, `[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}]`, or stages
+    /// named by a preset, `[{"preset":"coverage"}]`, which [`read_check`] expands into the stages they stand for.
     Stages(Vec<CheckStage>),
 }
 
@@ -157,14 +158,54 @@ impl Check {
 }
 
 /// What a check that is a malformed list of stages is refused with.
-const CHECK_STAGES_SHAPE: &str = "a staged check is a list of 1 to 16 {name, command} stages with distinct names (compared without regard to case) of 1 to 40 letters, digits, '-', '_' or '.'";
+const CHECK_STAGES_SHAPE: &str = "a staged check is a list of 1 to 16 stages, each a {name, command} pair or a preset ({\"preset\": \"coverage\"} or {\"preset\": \"migration-guard\"}), with distinct names (compared without regard to case) of 1 to 40 letters, digits, '-', '_' or '.'";
 
 /// The most stages one check may have, and the longest a stage's name may be (it names a file in the run directory).
 const MAX_CHECK_STAGES: usize = 16;
 const MAX_STAGE_NAME: usize = 40;
 
-/// Reads a check: a non-empty string, or a non-empty list of `{name, command}` stages.
-fn read_check(value: &Value) -> Result<Check, GatewayError> {
+/// The stages a check may name as a preset instead of a command: the gates this repository's CI runs, which a run's
+/// own check would otherwise miss, so a change that passes its check is not failed by CI for one (#1145).
+const CHECK_PRESETS: [&str; 2] = ["coverage", "migration-guard"];
+
+/// What the `coverage` preset runs: the repository's own coverage gate, the last step of its `rust-workspace` CI job.
+/// That script carries the ignore regex, fails below 100 percent of lines, and names every uncovered line and every
+/// function or closure that never ran. `cargo llvm-cov` is not what CI runs here: its report cannot name a closure
+/// that never ran on a line the rest of which did (#1127), and the nixpkgs build of it is broken (docs/RUST.md).
+const COVERAGE_PRESET: &str = "scripts/coverage.sh";
+
+/// What the `migration-guard` preset runs: the repository's `Rust Migration Guard` CI job in its local mode, built
+/// from the workspace it sits in, against the run's base (`{base}`, quoted for the shell) and an empty body, so a new
+/// or changed Python or TypeScript file without a debt line fails here as it fails CI (docs/RUST.md).
+const MIGRATION_GUARD_PRESET: &str =
+    "cargo run --locked --quiet --manifest-path scripts/Cargo.toml -p rust-migration-guard -- --base {base} --body-file /dev/null";
+
+/// `text` as one shell word: single-quoted, a single quote of its own closed, escaped and reopened, so a base the
+/// caller wrote reaches the command as the one argument it was and never as shell syntax.
+fn shell_word(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+/// The stage a preset names, expanded into the command this repository runs for it and named after the preset, so a
+/// stage that already holds that name is a duplicate. A preset that is neither is refused.
+fn preset_stage(preset: &str, base: &str) -> Result<CheckStage, GatewayError> {
+    let command = match preset {
+        "coverage" => COVERAGE_PRESET.to_string(),
+        "migration-guard" => MIGRATION_GUARD_PRESET.replace("{base}", &shell_word(base)),
+        other => {
+            return Err(GatewayError::invalid_input(format!(
+                "{} is not a check preset: the presets are {}",
+                json::compact(&Value::str(other)),
+                CHECK_PRESETS.join(", ")
+            )))
+        }
+    };
+    Ok(CheckStage { name: preset.to_string(), command })
+}
+
+/// Reads a check: a non-empty string, or a non-empty list of stages, each a `{name, command}` pair or a `{preset}`
+/// this repository's CI runs. A preset is expanded here, so what the run keeps is the stage it ran.
+fn read_check(value: &Value, base: &str) -> Result<Check, GatewayError> {
     match value {
         Value::Str(check) if !check.is_empty() => Ok(Check::Command(check.clone())),
         Value::Arr(items) if items.is_empty() || items.len() > MAX_CHECK_STAGES => Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE)),
@@ -172,17 +213,27 @@ fn read_check(value: &Value) -> Result<Check, GatewayError> {
             let mut stages: Vec<CheckStage> = Vec::new();
             for item in items {
                 let stage = item.as_object().ok_or_else(|| GatewayError::invalid_input(CHECK_STAGES_SHAPE))?;
-                if stage.entries().into_iter().any(|(key, _)| key != "name" && key != "command") {
-                    return Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE));
-                }
-                let (Some(Value::Str(name)), Some(Value::Str(command))) = (stage.get("name"), stage.get("command")) else {
-                    return Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE));
+                let entries = stage.entries();
+                let expanded = match stage.get("preset") {
+                    Some(Value::Str(preset)) if entries.len() == 1 && !preset.is_empty() => preset_stage(preset, base)?,
+                    _ => {
+                        if entries.into_iter().any(|(key, _)| key != "name" && key != "command") {
+                            return Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE));
+                        }
+                        let (Some(Value::Str(name)), Some(Value::Str(command))) = (stage.get("name"), stage.get("command")) else {
+                            return Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE));
+                        };
+                        let plain = !name.is_empty() && name.len() <= MAX_STAGE_NAME && name.chars().all(|letter| letter.is_ascii_alphanumeric() || matches!(letter, '-' | '_' | '.')) && !name.starts_with('.');
+                        if !plain || command.is_empty() {
+                            return Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE));
+                        }
+                        CheckStage { name: name.clone(), command: command.clone() }
+                    }
                 };
-                let plain = !name.is_empty() && name.len() <= MAX_STAGE_NAME && name.chars().all(|letter| letter.is_ascii_alphanumeric() || matches!(letter, '-' | '_' | '.')) && !name.starts_with('.');
-                if !plain || command.is_empty() || stages.iter().any(|seen| seen.name.eq_ignore_ascii_case(name)) {
+                if stages.iter().any(|seen| seen.name.eq_ignore_ascii_case(&expanded.name)) {
                     return Err(GatewayError::invalid_input(CHECK_STAGES_SHAPE));
                 }
-                stages.push(CheckStage { name: name.clone(), command: command.clone() });
+                stages.push(expanded);
             }
             Ok(Check::Stages(stages))
         }
@@ -545,7 +596,7 @@ fn read_writing(raw: &Object, mode: RunMode, repo: Option<&str>) -> Result<(Opti
     let Some(check) = raw.get("check") else {
         return Err(GatewayError::invalid_input("a writing run must name its check, a command that tests the change"));
     };
-    Ok((Some(base.clone()), Some(read_check(check)?)))
+    Ok((Some(base.clone()), Some(read_check(check, base)?)))
 }
 
 /// A writing run's `expect`: the globs its change must touch and the globs it must not add. A read-only run has no
