@@ -118,7 +118,7 @@ pub fn probe(process: &dyn Process, scratch: &str) -> Result<(), GatewayError> {
 pub fn probe_check(run: &CheckRun) -> Result<(), GatewayError> {
     let launcher = launcher(run.process)?;
     let private = run.files.temp_dir(run.temp, "model-gateway-check-").map_err(|error| unconfined(format!("cannot make the check's private directory in {}: {}", run.temp, error.message)))?;
-    let outcome = plan(run, &private).and_then(|plan| verify(run.process, &launcher, plan.arguments(true), run.work_dir, plan.env));
+    let outcome = plan(run, &private, &DEVELOPER_TOOLS, cfg!(target_os = "macos")).and_then(|plan| verify(run.process, &launcher, plan.arguments(true), run.work_dir, plan.env));
     let _ = run.files.remove(&private);
     outcome
 }
@@ -139,9 +139,9 @@ fn first_line(text: &str) -> String {
 }
 
 /// What the launcher is given for one check: its grants and the environment it starts with.
-struct Plan {
-    grants: Vec<String>,
-    env: BTreeMap<String, String>,
+pub(crate) struct Plan {
+    pub(crate) grants: Vec<String>,
+    pub(crate) env: BTreeMap<String, String>,
     command: String,
 }
 
@@ -160,7 +160,10 @@ impl Plan {
     }
 }
 
-fn plan(run: &CheckRun, private: &str) -> Result<Plan, GatewayError> {
+/// What a check is given: the launcher's grants and the environment, for the check in `run` with `private` as its
+/// own directory. `tools` are the directories of a linker and the like (read and run when they are there), and
+/// `deny_pointer` is whether the launcher can deny one file of a writable directory (it can on macOS only).
+pub(crate) fn plan(run: &CheckRun, private: &str, tools: &[&str], deny_pointer: bool) -> Result<Plan, GatewayError> {
     let home = join(&[private, "home"]);
     let tmp = join(&[private, "tmp"]);
     let cargo_home = join(&[private, "cargo-home"]);
@@ -175,7 +178,7 @@ fn plan(run: &CheckRun, private: &str) -> Result<Plan, GatewayError> {
     grant("--write", private);
     // The worktree's `.git` pointer is the gateway's, not the check's: where the launcher can deny it, it does.
     let pointer = join(&[run.work_dir, ".git"]);
-    if cfg!(target_os = "macos") && run.files.kind(&pointer).is_ok_and(|kind| kind == FileKind::File) {
+    if deny_pointer && run.files.kind(&pointer).is_ok_and(|kind| kind == FileKind::File) {
         grant("--deny-write", &pointer);
     }
     let user_home = run.env.get("HOME").filter(|home| !home.is_empty());
@@ -197,7 +200,7 @@ fn plan(run: &CheckRun, private: &str) -> Result<Plan, GatewayError> {
             grant("--read", &source);
         }
     }
-    for tools in DEVELOPER_TOOLS.iter().copied().filter(|path| is_dir(path)) {
+    for tools in tools.iter().copied().filter(|path| is_dir(path)) {
         grant("--run", tools);
     }
     for program in programs(run.command, run.process) {
@@ -257,7 +260,7 @@ impl Pointer {
 }
 
 fn confined(run: &CheckRun, launcher: &str, private: &str) -> Result<ProcessResult, GatewayError> {
-    let plan = plan(run, private)?;
+    let plan = plan(run, private, &DEVELOPER_TOOLS, cfg!(target_os = "macos"))?;
     // The launcher's own word on these exact grants, before the check starts: a refusal is then the launcher's and
     // not something the check could have printed. What the launcher says once the check runs is the check's output.
     verify(run.process, launcher, plan.arguments(true), run.work_dir, plan.env.clone())?;
