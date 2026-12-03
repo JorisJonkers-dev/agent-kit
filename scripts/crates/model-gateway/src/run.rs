@@ -831,11 +831,17 @@ pub fn require_allowed_provider(model: &str, allowed: Option<&[String]>) -> Resu
     Ok(())
 }
 
+/// `text` as UTF-16 units the way a JavaScript regular expression reads them: ASCII
+/// lower-cased, every other unit as it is.
+fn units_of(text: &str) -> Vec<u16> {
+    text.encode_utf16().map(|unit| if unit < 128 { u16::from((unit as u8).to_ascii_lowercase()) } else { unit }).collect()
+}
+
 /// What a client's own error channel and exit code, read as UTF-16 the way a
 /// JavaScript regular expression reads them, say about it.
 fn said_by(launch: &LaunchExit, error: Option<&ClientError>) -> Vec<u16> {
     let text = error.map_or("", |error| error.text.as_str());
-    format!("{}\n{}", launch.stderr, text).encode_utf16().map(|unit| if unit < 128 { u16::from((unit as u8).to_ascii_lowercase()) } else { unit }).collect()
+    units_of(&format!("{}\n{}", launch.stderr, text))
 }
 
 /// Whether `needle` (lower case ASCII) stands in `units` at `at`.
@@ -853,15 +859,18 @@ fn is_dot(unit: u16) -> bool {
 }
 
 /// What a client prints when it is out of allowance for now, its account's quota included:
-/// `/rate.?limit|too many requests|quota (exceeded|reached)|resource_exhausted/i`, and a spent Vibe budget or Go allowance.
+/// `/rate.?limit|too many requests|quota (exceeded|reached)|resource_exhausted/i`, a proxy deployment in `cooldown`,
+/// and a spent Vibe budget or Go allowance.
 fn is_rate_limited(said: &[u16]) -> bool {
     let rate_limit = (0..said.len()).any(|at| {
         stands_at(said, at, "rate") && (stands_at(said, at + 4, "limit") || (said.get(at + 4).copied().is_some_and(is_dot) && stands_at(said, at + 5, "limit")))
     });
-    // A spent Vibe plan budget and a spent OpenCode Go allowance are the same refusal for the chain: the account is out for now.
+    // A spent Vibe plan budget, a spent OpenCode Go allowance and a proxy deployment in cooldown are the same
+    // refusal for the chain: the account is out for now.
     rate_limit
         || [
             "too many requests",
+            "cooldown",
             "quota exceeded",
             "quota reached",
             "resource_exhausted",
@@ -876,6 +885,12 @@ fn is_rate_limited(said: &[u16]) -> bool {
         ]
         .iter()
         .any(|needle| contains(said, needle))
+}
+
+/// Whether `text` says what a client prints when it is out of allowance for now, read with the patterns its own
+/// error channel is read with: a harness that names the refusal in its output rather than on stderr is read alike.
+pub(crate) fn says_rate_limited(text: &str) -> bool {
+    is_rate_limited(&units_of(text))
 }
 
 /// What a client prints when the account may not use the model it named at all, however long it waits: `/is hosted outside/i`.

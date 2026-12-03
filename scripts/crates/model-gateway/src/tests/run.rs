@@ -482,7 +482,7 @@ fn names_a_refusal_the_clients_own_error_channel_reported_before_its_exit_code()
 fn reads_the_refusal_patterns_as_the_javascript_expressions_do() {
     let said = |stderr: &str| reason(&exit(1, stderr), None, None).unwrap_or_default();
     // rate.?limit: one optional character that is not a line terminator, ASCII case folded.
-    for text in ["rate limit", "RateLimit", "rate-limited", "rate_limit", "rate\u{e9}limit", "Quota Exceeded", "quota reached", "RESOURCE_EXHAUSTED", "too many requests"] {
+    for text in ["rate limit", "RateLimit", "rate-limited", "rate_limit", "rate\u{e9}limit", "Quota Exceeded", "quota reached", "RESOURCE_EXHAUSTED", "too many requests", "all_deployments_in_cooldown", "All deployments are in cooldown"] {
         assert_eq!(said(text), "rate-limited", "{text}");
     }
     for text in ["rate\nlimit", "rate\u{1F600}limit", "rate  limit", "quota  reached", "rat limit"] {
@@ -505,6 +505,13 @@ fn names_a_quota_the_account_is_out_of_and_a_model_the_account_cannot_use_before
     assert_eq!(reason(&exit(3, ""), None, Some(&quota)).as_deref(), Some("rate-limited"));
     let hosted = exit(1, "This Go model is hosted outside Europe and the United States. Select Global");
     assert_eq!(reason(&hosted, None, None).as_deref(), Some("model-unavailable"));
+}
+
+#[test]
+fn reads_a_providers_own_words_for_being_out_of_allowance_for_now() {
+    assert!(says_rate_limited("litellm: all deployments are in cooldown for provider.rate-limit"));
+    assert!(says_rate_limited("all_deployments_in_cooldown"));
+    assert!(!says_rate_limited("the request timed out"));
 }
 
 const AT: i64 = 1_793_789_535_000; // 2026-11-04T10:52:15Z

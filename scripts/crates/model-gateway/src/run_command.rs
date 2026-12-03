@@ -362,6 +362,9 @@ pub(crate) struct GatedRound {
     pub(crate) routing: Routing,
     pub(crate) delegate_reason: Option<String>,
     pub(crate) cancelled: Option<String>,
+    /// What the client's own output said ended the attempt, when it did: the reason the run finishes with and the
+    /// words of whoever refused it.
+    pub(crate) stopped: Option<crate::event_adapters::Stop>,
 }
 
 /// What an attempt came to: its last launch, the staged check after it, what every round cost, and the rounds.
@@ -1006,7 +1009,7 @@ impl RunCommand<'_> {
             finished.report.inner_check = inner_check;
             finished
         });
-        let GatedRound { launched: (result, ending), output, routing, delegate_reason, cancelled, .. } = last;
+        let GatedRound { launched: (result, ending), output, routing, delegate_reason, cancelled, stopped, .. } = last;
         let reason = match &finished {
             Some(finished) => finished.reason.clone(),
             None => delegate_reason.clone(),
@@ -1034,6 +1037,12 @@ impl RunCommand<'_> {
         let failure = delegate_reason.as_deref().map(|why| failure_of(why, &result, &ending, output.error.as_ref().map(|error| error.text.as_str())));
         let failure = match cancelled {
             Some(why) => failure.map(|failure| Failure { kind: FailureKind::Cancelled, reason: if why.is_empty() { "cancelled".to_string() } else { why }, ..failure }),
+            None => failure,
+        };
+        // A client the adapter stopped says why in its own output, which the signal that stopped it would otherwise
+        // hide: the provider's words are the failure's reason.
+        let failure = match &stopped {
+            Some(stop) => failure.map(|failure| Failure { kind: FailureKind::HarnessError, reason: stop.text.clone(), ..failure }),
             None => failure,
         };
         let failure = match &provider_refusal {
@@ -1091,8 +1100,16 @@ impl RunCommand<'_> {
         let report = ClientReport { failure: output.failure.clone(), error: output.error.clone() };
         // A run the owner or the stall policy cancelled ends as cancelled, whatever the signal that stopped it looked like.
         let cancelled = crate::stall::cancel_reason(files, run.run_dir);
-        let delegate_reason = if cancelled.is_some() { Some("cancelled".to_string()) } else { failure.or_else(|| run_failure_reason(&exit, output.answer.as_deref(), Some(&report))) };
-        Ok(GatedRound { launched, output, warnings, routing, delegate_reason, cancelled })
+        // A client the adapter stopped, because its own output said the provider will not serve the model now, ends
+        // with the reason it gave rather than with the signal that stopped it.
+        let stopped = run.events.stopped().filter(|_| cancelled.is_none());
+        let delegate_reason = stopped
+            .as_ref()
+            .map(|stop| stop.reason.to_string())
+            .or_else(|| cancelled.as_ref().map(|_| "cancelled".to_string()))
+            .or(failure)
+            .or_else(|| run_failure_reason(&exit, output.answer.as_deref(), Some(&report)));
+        Ok(GatedRound { launched, output, warnings, routing, delegate_reason, cancelled, stopped })
     }
 
     /// One attempt on one model, held to its gates: the launch, then the staged check, and for a run that asked
