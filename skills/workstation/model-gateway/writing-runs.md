@@ -277,6 +277,16 @@ on Linux) and can reach only this:
   linker) and cargo's `registry` and `git` caches (read only); it can be given more
   with `AGENT_KIT_CHECK_RUN` and `AGENT_KIT_CHECK_READ` (`:`-separated paths, in the
   gateway's environment);
+- a program that is a version manager's shim (mise, asdf) or a rustup proxy (`cargo` on
+  such a machine) is run as the toolchain's own binary: the gateway looks the toolchain up
+  by name (`RUSTUP_TOOLCHAIN`, else the `channel` of the nearest `rust-toolchain.toml`,
+  else the rustup home's default), without running anything, and puts its `bin` first on
+  the check's `PATH`. That directory is in the rustup home already granted, so neither the
+  manager nor rustup is reachable; a toolchain that is not installed leaves `PATH` as it
+  was. The user's cargo configuration (`config.toml` and `config` in `$CARGO_HOME`) is
+  copied into the check's own `CARGO_HOME` without any line that sets a `token`, so a
+  source replacement (a local registry) finds its cached index offline; `credentials.toml`
+  is never copied;
 - it writes the worktree (its `target` directory is in it) and one private
   temporary directory made for the check, which is its `HOME`, `TMPDIR` and
   `CARGO_HOME` and is removed after it;

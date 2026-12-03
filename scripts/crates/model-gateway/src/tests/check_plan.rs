@@ -266,3 +266,177 @@ fn a_program_named_by_its_path_is_granted_when_it_is_a_file_and_left_out_when_it
     let process = Scripted::passing();
     assert_eq!(programs("/bin/sh -c true; /no/such/program", &process), vec!["/bin/sh".to_string()]);
 }
+
+/// A machine where `cargo` is whatever file the test says (a version manager's shim), and the launcher is fake.
+struct Shimmed(String);
+
+impl Process for Shimmed {
+    fn resolve(&self, binary: &str) -> Option<String> {
+        match binary {
+            "agent-launcher" => Some("/fake/agent-launcher".to_string()),
+            "cargo" => Some(self.0.clone()),
+            _ => None,
+        }
+    }
+    fn exec(&self, _command: &str, _args: &[&str], _timeout_ms: Option<u64>) -> Result<ProcessResult, String> {
+        Err("no exec here".to_string())
+    }
+    fn run(&self, _command: &ProcessCommand) -> Result<ProcessResult, String> {
+        Ok(done(0))
+    }
+}
+
+fn touch(path: &std::path::Path) {
+    std::fs::create_dir_all(path.parent().expect("a parent")).expect("a directory");
+    std::fs::write(path, "#!/bin/sh\n").expect("a file");
+}
+
+/// A home with a rustup holding two toolchains (and `cargo` in one of them), a mise shim for `cargo` and a cargo
+/// home with a configuration; returns `(home, shim)`.
+fn managed_home(root: &std::path::Path) -> (PathBuf, PathBuf) {
+    let home = root.join("home");
+    for toolchain in ["1.100.0-aarch64-apple-darwin", "stable-aarch64-apple-darwin"] {
+        touch(&home.join(".rustup/toolchains").join(toolchain).join("bin/cargo"));
+    }
+    std::fs::write(home.join(".rustup/settings.toml"), "version = \"12\"\ndefault_toolchain = \"stable-aarch64-apple-darwin\"\n").expect("settings");
+    let shim = home.join(".local/share/mise/shims/cargo");
+    touch(&shim);
+    std::fs::create_dir_all(home.join(".cargo/registry")).expect("a registry");
+    (home, shim)
+}
+
+fn plan_of(home: &std::path::Path, work: &std::path::Path, process: &dyn Process, env_extra: &[(&str, &str)], root: &std::path::Path) -> Result<crate::check_confine::Plan, crate::error::GatewayError> {
+    let private = root.join("private");
+    std::fs::create_dir_all(&private).expect("the private directory");
+    let mut env = HashMap::from([("HOME".to_string(), text(home)), ("PATH".to_string(), "/usr/bin:/bin".to_string())]);
+    env.extend(env_extra.iter().map(|(name, value)| (name.to_string(), value.to_string())));
+    let files = SystemFiles { cwd: "/".to_string() };
+    let run = CheckRun { files: &files, process, env: &env, temp: &text(root), command: "cargo test", work_dir: &text(work), timeout_ms: 1_000, confine: true };
+    plan(&run, &text(&private), &[], false)
+}
+
+#[test]
+fn a_cargo_behind_a_version_managers_shim_is_run_as_the_toolchains_own_binary_without_granting_the_manager() {
+    let root = scratch("shim");
+    let work = root.join("work");
+    std::fs::create_dir_all(&work).expect("a worktree");
+    let (home, shim) = managed_home(&root);
+    // The pinned toolchain of the worktree leads, by its channel.
+    std::fs::write(work.join("rust-toolchain.toml"), "[toolchain]\nchannel = \"1.100.0\"\ncomponents = [\"clippy\"]\n").expect("a pin");
+    let pinned = text(&home.join(".rustup/toolchains/1.100.0-aarch64-apple-darwin/bin"));
+    let planned = plan_of(&home, &work, &Shimmed(text(&shim)), &[], &root).expect("a plan");
+    assert_eq!(planned.env.get("PATH"), Some(&format!("{pinned}:/usr/bin:/bin")), "{:?}", planned.env);
+    // The check's own program grant follows the PATH it is given, and nothing of the manager is named.
+    assert!(holds(&planned.grants, "--run", &text(&home.join(".rustup"))), "{:?}", planned.grants);
+    assert!(!planned.grants.iter().any(|grant| grant.contains("mise")), "{:?}", planned.grants);
+    // With no pin the rustup home's default is used, and RUSTUP_TOOLCHAIN beats both.
+    std::fs::remove_file(work.join("rust-toolchain.toml")).expect("no pin");
+    let stable = text(&home.join(".rustup/toolchains/stable-aarch64-apple-darwin/bin"));
+    let planned = plan_of(&home, &work, &Shimmed(text(&shim)), &[], &root).expect("a plan");
+    assert_eq!(planned.env.get("PATH"), Some(&format!("{stable}:/usr/bin:/bin")));
+    let planned = plan_of(&home, &work, &Shimmed(text(&shim)), &[("RUSTUP_TOOLCHAIN", "1.100.0-aarch64-apple-darwin")], &root).expect("a plan");
+    assert_eq!(planned.env.get("PATH"), Some(&format!("{pinned}:/usr/bin:/bin")));
+    // A toolchain that is not installed, or a cargo that is no shim, leaves PATH as the gateway has it.
+    std::fs::write(work.join("rust-toolchain"), "nightly\n").expect("a legacy pin");
+    let planned = plan_of(&home, &work, &Shimmed(text(&shim)), &[], &root).expect("a plan");
+    assert_eq!(planned.env.get("PATH").map(String::as_str), Some("/usr/bin:/bin"));
+    std::fs::remove_file(work.join("rust-toolchain")).expect("no pin");
+    let plain = home.join("tools/cargo");
+    touch(&plain);
+    let planned = plan_of(&home, &work, &Shimmed(text(&plain)), &[], &root).expect("a plan");
+    assert_eq!(planned.env.get("PATH").map(String::as_str), Some("/usr/bin:/bin"));
+    // Without any PATH of its own the check gets the toolchain's alone.
+    let private = root.join("private2");
+    std::fs::create_dir_all(&private).expect("a private directory");
+    let env = HashMap::from([("HOME".to_string(), text(&home))]);
+    let files = SystemFiles { cwd: "/".to_string() };
+    let process = Shimmed(text(&shim));
+    let run = CheckRun { files: &files, process: &process, env: &env, temp: &text(&root), command: "/fake/absent && cargo test", work_dir: &text(&work), timeout_ms: 1_000, confine: true };
+    let planned = plan(&run, &text(&private), &[], false).expect("a plan");
+    assert_eq!(planned.env.get("PATH"), Some(&stable));
+}
+
+#[test]
+fn the_toolchain_is_found_through_a_pin_a_legacy_pin_the_settings_and_a_missing_home() {
+    use crate::check_toolchain::{bin_dir, wanted};
+    let root = scratch("wanted");
+    let work = root.join("a/b");
+    std::fs::create_dir_all(&work).expect("a worktree");
+    let rustup = root.join("rustup");
+    let rustup_text = text(&rustup);
+    // Nothing anywhere, an empty variable, and a settings file with no default.
+    assert_eq!(wanted(Some(""), &text(&work), &rustup_text), None);
+    std::fs::create_dir_all(&rustup).expect("a rustup home");
+    std::fs::write(rustup.join("settings.toml"), "version = \"12\"\ndefault_toolchain = \"\"\n").expect("settings");
+    assert_eq!(wanted(None, &text(&work), &rustup_text), None);
+    std::fs::write(rustup.join("settings.toml"), "default_toolchain = 'beta-x'\n").expect("settings");
+    assert_eq!(wanted(None, &text(&work), &rustup_text), Some("beta-x".to_string()));
+    // A pin in an ancestor of the worktree counts; a legacy one is a bare channel; comments and tables are not one.
+    std::fs::write(root.join("a/rust-toolchain"), "# a comment\n\n1.99.1\n").expect("a legacy pin");
+    assert_eq!(wanted(None, &text(&work), &rustup_text), Some("1.99.1".to_string()));
+    for not_a_channel in ["[toolchain]\n", "two words\n", "# only a comment\n", "\n"] {
+        std::fs::write(root.join("a/rust-toolchain"), not_a_channel).expect("a pin");
+        assert_eq!(wanted(None, &text(&work), &rustup_text), Some("beta-x".to_string()), "{not_a_channel:?}");
+    }
+    std::fs::write(work.join("rust-toolchain.toml"), "[toolchain]\nchannel = \"nightly\"\n").expect("a pin");
+    assert_eq!(wanted(Some("env-one"), &text(&work), &rustup_text), Some("env-one".to_string()));
+    assert_eq!(wanted(None, &text(&work), &rustup_text), Some("nightly".to_string()));
+    // Installed under its full name, or under a channel with a host triple after it; not under another.
+    touch(&rustup.join("toolchains/nightly-aarch64-apple-darwin/bin/cargo"));
+    touch(&rustup.join("toolchains/full-name/bin/rustc"));
+    let cargo = text(&rustup.join("toolchains/nightly-aarch64-apple-darwin/bin"));
+    let mise = root.join("bin/mise");
+    touch(&mise);
+    let programs = [("cargo".to_string(), text(&mise))];
+    assert_eq!(bin_dir(&programs, &rustup_text, None, Some("nightly")), Some(cargo));
+    assert_eq!(bin_dir(&programs, &rustup_text, None, Some("full-name")), None, "no cargo in that toolchain");
+    assert_eq!(bin_dir(&programs, &rustup_text, None, Some("missing")), None);
+    assert_eq!(bin_dir(&programs, &rustup_text, None, None), None);
+}
+
+#[test]
+fn a_rustup_proxy_and_a_program_in_cargos_bin_are_fronts_and_a_tool_of_its_own_is_not() {
+    use crate::check_toolchain::bin_dir;
+    let root = scratch("fronts");
+    let rustup = root.join("rustup");
+    touch(&rustup.join("toolchains/t-x/bin/cargo"));
+    let rustup_text = text(&rustup);
+    let cargo_bin = root.join("cargo/bin");
+    touch(&cargo_bin.join("cargo"));
+    touch(&root.join("elsewhere/cargo"));
+    std::os::unix::fs::symlink(root.join("elsewhere/cargo"), root.join("elsewhere/proxy")).expect("a link");
+    std::fs::rename(root.join("elsewhere/cargo"), root.join("elsewhere/rustup")).expect("a rename");
+    std::os::unix::fs::symlink(root.join("elsewhere/rustup"), root.join("elsewhere/viarustup")).expect("a link");
+    let found = Some(text(&rustup.join("toolchains/t-x/bin")));
+    let through = |path: std::path::PathBuf, bin: Option<&str>| bin_dir(&[("cargo".to_string(), text(&path))], &rustup_text, bin, Some("t")).is_some();
+    assert!(through(cargo_bin.join("cargo"), Some(&text(&cargo_bin))), "a proxy hard-linked in cargo's bin");
+    assert!(!through(cargo_bin.join("cargo"), None), "cargo's bin is unknown, and the file is no proxy by name");
+    assert!(through(root.join("elsewhere/viarustup"), None), "a link to rustup");
+    assert!(!through(root.join("nowhere/cargo"), None), "a path that is not there is no front");
+    assert_eq!(bin_dir(&[("cargo".to_string(), text(&root.join("elsewhere/viarustup")))], &rustup_text, None, Some("t")), found);
+}
+
+#[test]
+fn the_cargo_configuration_is_copied_into_the_checks_cargo_home_without_a_token_or_the_credentials() {
+    let root = scratch("config");
+    let work = root.join("work");
+    std::fs::create_dir_all(&work).expect("a worktree");
+    let (home, _) = managed_home(&root);
+    let cargo = home.join(".cargo");
+    std::fs::write(cargo.join("config.toml"), "[source.crates-io]\nreplace-with = \"gated\"\n[registries.x]\ntoken = \"SECRET-TOKEN\"\nindex = \"sparse+http://127.0.0.1:1/\"\n").expect("a config");
+    std::fs::write(cargo.join("config"), "[net]\noffline = true\n").expect("a legacy config");
+    std::fs::write(cargo.join("credentials.toml"), "[registry]\ntoken = \"CRATES-TOKEN\"\n").expect("credentials");
+    plan_of(&home, &work, &Scripted::passing(), &[], &root).expect("a plan");
+    let copied = root.join("private/cargo-home");
+    let config = std::fs::read_to_string(copied.join("config.toml")).expect("copied");
+    assert!(config.contains("replace-with = \"gated\"") && config.contains("index = \"sparse+http://127.0.0.1:1/\""), "{config}");
+    assert!(!config.contains("SECRET-TOKEN"), "{config}");
+    assert_eq!(std::fs::read_to_string(copied.join("config")).expect("copied"), "[net]\noffline = true\n");
+    assert!(!copied.join("credentials.toml").exists());
+    // A configuration that cannot be copied is a refusal.
+    std::fs::remove_file(copied.join("config.toml")).expect("removed");
+    std::fs::create_dir(copied.join("config.toml")).expect("a directory in the way");
+    let refused = plan_of(&home, &work, &Scripted::passing(), &[], &root).expect_err("refused");
+    assert_eq!(refused.code, UNCONFINED);
+    assert!(refused.message.contains("config.toml"), "{}", refused.message);
+}
