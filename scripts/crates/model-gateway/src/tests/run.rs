@@ -58,6 +58,7 @@ fn reads_the_input_a_caller_sends_with_the_default_time_limit() {
             base: None,
             check: None,
             repair: None,
+            inner_check: None,
             provider: None,
             escalate: None,
             family_binding: None,
@@ -779,4 +780,20 @@ fn a_provider_that_wants_billing_set_up_has_refused_the_model_and_not_the_login(
     assert_eq!(reason(&exit(1, ""), None, Some(&error("Payment required: usage limit reached. Resets in 3h", Some(402.0)))).as_deref(), Some("rate-limited"));
     // A plain refused login is still one.
     assert_eq!(reason(&exit(1, "invalid api key"), None, None).as_deref(), Some("auth"));
+}
+
+#[test]
+fn reads_an_inner_check_of_a_writing_run_and_refuses_it_anywhere_else_or_empty() {
+    let write = |extra: &str| {
+        let members = format!(r#"{{"mode":"write","repo":"/r","base":"main","check":"make"{extra}}}"#);
+        read_run_input(&input(&members))
+    };
+    assert_eq!(write(r#","inner_check":"cargo check""#).expect("input").inner_check.as_deref(), Some("cargo check"));
+    assert_eq!(write("").expect("input").inner_check, None);
+    for bad in [r#","inner_check":"  ""#, r#","inner_check":3"#] {
+        assert_eq!(refused(write(bad)).code, "invalid-input", "{bad}");
+    }
+    assert_eq!(code(r#"{"inner_check":"cargo check"}"#), "invalid-input");
+    let read = write(r#","inner_check":"cargo check""#).expect("input");
+    assert!(crate::json::compact(&input_json(&read)).contains(r#""inner_check":"cargo check""#));
 }

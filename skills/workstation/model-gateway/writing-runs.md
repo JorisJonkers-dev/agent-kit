@@ -173,6 +173,41 @@ ignored.
   rounds (see the run home above) and a later step starts a new session. A delegate can never reach
   the gateway: the ladder adds nothing a sandbox could call.
 
+**Inner check.** A writing run has no shell, so a delegate never sees a compiler or
+lint error until the caller's `check` fails after it has finished (in one repair
+campaign, 16 of 28 retries were such errors). `inner_check` is an optional command
+string, for writing runs only (`invalid-input` on a read-only run or an empty
+string), that the delegate may run from its worktree as often as it likes, through
+one allowlisted tool:
+
+```sh
+model-gateway run --json '{"workflow":"w","client":"claude","model":"claude-sonnet-5-5","mode":"write","prompt":"...","repo":"/path/to/repo","base":"main","check":"cargo test","inner_check":"cargo check --all-targets && cargo clippy --all-targets -- -D warnings"}'
+```
+
+The command is fixed by the caller: the delegate cannot change it or run any
+other, so the tool is no shell. The prompt names the tool and tells the delegate to
+run it before it finishes. A Docker Sandbox holds neither the repository's
+toolchain nor its dependencies, so the command does not run in the sandbox: it runs
+on the host, by the gateway, with the worktree as its cwd, under `time_limit_s` and
+with the delegation mark in its environment. The delegate reaches the gateway
+through its run directory, which the sandbox mounts written: the tool is
+`sh <run dir>/inner-check/inner-check.sh`, which leaves a request file and waits for
+the answer. The tool's output is the command's output cut to its last 16000
+characters, and its exit code is the command's (124 for a command that ran out of
+time, 127 for one that could not start). The gateway offers no MCP server or any
+other tool of its own to a delegate; this one command is the only thing it adds.
+
+| Client | How the one command is allowed |
+|---|---|
+| Claude Code | one exact `Bash(sh <shim>)` entry in `--allowedTools` (no wildcard) |
+| Vibe | the run home's own agent `delegate-write-check`: `delegate-write` plus a `bash` tool whose allowlist is the one command |
+| OpenCode | its run-local config allows the `bash` tool for that one command and denies every other |
+| Codex, Hermes, Antigravity | refused with `inner-check-unsupported` before anything is taken: they cannot be held to one command (Codex runs with its own sandbox off, Hermes has no shell tool, Antigravity is refused in every sandbox) |
+
+The result gains `"inner_check": {"command", "runs", "last_exit_code"}`: how many
+times the delegate ran it, and the exit code of the last run (`null` when it never
+did). It does not change the run's status: the caller's `check` still decides.
+
 **Codex worktree workers.** A Codex writing run in a worktree can commit. The
 worktree's own git directory lies outside the Codex sandbox, so the gateway
 adds it with `--add-dir`, together with the repository's `objects`, `refs` and

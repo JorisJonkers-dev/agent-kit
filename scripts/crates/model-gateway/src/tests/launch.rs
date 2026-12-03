@@ -25,6 +25,10 @@ struct Memory {
     files: HashMap<String, String>,
     exists_fails: Vec<String>,
     read_fails: Vec<String>,
+    write_fails: Vec<String>,
+    /// Paths whose first private write is garbled, and paths whose rewrite fails.
+    garbled: Vec<String>,
+    rewrite_fails: Vec<String>,
     /// What a launch wrote privately (its run home), and what it removed.
     written: Mutex<BTreeMap<String, String>>,
     removed: Mutex<Vec<String>>,
@@ -43,6 +47,21 @@ impl Memory {
 
     fn unreadable(mut self, path: &str) -> Memory {
         self.read_fails.push(path.to_string());
+        self
+    }
+
+    fn unwritable(mut self, path: &str) -> Memory {
+        self.write_fails.push(path.to_string());
+        self
+    }
+
+    fn garbled(mut self, path: &str) -> Memory {
+        self.garbled.push(path.to_string());
+        self
+    }
+
+    fn unrewritable(mut self, path: &str) -> Memory {
+        self.rewrite_fails.push(path.to_string());
         self
     }
 }
@@ -68,6 +87,9 @@ impl Files for Memory {
     fn read_text(&self, path: &str) -> Result<String, FsError> {
         if self.read_fails.iter().any(|failing| failing == path) {
             return Err(denied(path));
+        }
+        if let Some(written) = self.written.lock().expect("written").get(path) {
+            return Ok(written.clone());
         }
         self.files.get(path).cloned().ok_or(FsError { code: "ENOENT".to_string(), message: format!("ENOENT: no such file or directory, open '{path}'") })
     }
@@ -108,7 +130,15 @@ impl Files for Memory {
     }
 
     fn write_private(&self, path: &str, content: &str) -> Result<(), FsError> {
-        self.written.lock().expect("written").insert(path.to_string(), content.to_string());
+        if self.write_fails.iter().any(|failing| failing == path) {
+            return Err(denied(path));
+        }
+        let mut written = self.written.lock().expect("written");
+        if self.rewrite_fails.iter().any(|failing| failing == path) && written.contains_key(path) {
+            return Err(denied(path));
+        }
+        let content = if self.garbled.iter().any(|garbled| garbled == path) && !written.contains_key(path) { "{not json" } else { content };
+        written.insert(path.to_string(), content.to_string());
         Ok(())
     }
 
@@ -558,6 +588,7 @@ fn checks_every_extra_name_against_the_client() {
         tools: Some(Vec::new()),
         resume: None,
         keep_home: None,
+        inner_check: None,
     };
     // Each client's first refusal is the first extra it cannot apply, in the order the names are listed.
     for (client, first) in [
@@ -1049,4 +1080,85 @@ fn a_resumed_codex_round_in_a_worktree_with_a_git_directory_outside_it_may_write
     let read = LaunchRequest { mode: Some(crate::run::RunMode::ReadOnly), ..launch_request("m") };
     let codex = (crate::launchers::launcher(RunClient::Codex).command)("bin", &read, &paths, "p", Some(&extras)).args;
     assert!(codex.contains(&"sandbox_mode=\"read-only\"".to_string()) && !codex.iter().any(|arg| arg.contains("writable_roots")), "{codex:?}");
+}
+
+const CHECK: &str = "sh /run/inner-check/inner-check.sh";
+
+fn with_inner_check(mut request: ClientRunRequest) -> ClientRunRequest {
+    request.launch.mode = Some(RunMode::Write);
+    request.extras.inner_check = Some(CHECK.to_string());
+    request
+}
+
+#[test]
+fn a_claude_writing_run_may_run_the_inner_check_through_one_exact_bash_pattern() {
+    let process = Fake::answering("");
+    launch(&Memory::default(), &process, &with_inner_check(request(RunClient::Claude, "claude", "sonnet", RunExtras::default()))).expect("the launch");
+    assert_eq!(flag(&process.first(), "--allowedTools").as_deref(), Some("Read,Grep,Glob,Edit,Write,Bash(sh /run/inner-check/inner-check.sh)"));
+    // A read-only run never gets it, whatever the extras say.
+    let read = Fake::answering("");
+    let mut reading = request(RunClient::Claude, "claude", "sonnet", RunExtras::default());
+    reading.extras.inner_check = Some(CHECK.to_string());
+    launch(&Memory::default(), &read, &reading).expect("the launch");
+    assert_eq!(flag(&read.first(), "--allowedTools").as_deref(), Some("Read,Grep,Glob"));
+}
+
+#[test]
+fn a_vibe_writing_run_with_an_inner_check_runs_through_an_agent_of_its_own_home_with_one_allowed_command() {
+    let process = Fake::answering("");
+    let files = Memory::default();
+    launch(&files, &process, &with_inner_check(vibe(RunExtras::default()))).expect("the launch");
+    assert_eq!(flag(&process.first(), "--agent").as_deref(), Some("delegate-write-check"));
+    let written = files.written.lock().expect("written");
+    let agent = written.get("/run/export.client-home/vibe/agents/delegate-write-check.toml").expect("the agent file");
+    assert!(agent.contains(&format!("allowlist = [\"{CHECK}\"]")), "{agent}");
+    // No MCP server is attached beside it.
+    assert!(!process.first().env.contains_key("VIBE_MCP_SERVERS"));
+    assert_eq!(process.first().env.get("VIBE_ENABLE_MCP").map(String::as_str), Some("false"));
+}
+
+#[test]
+fn a_vibe_agent_that_cannot_be_written_fails_the_launch_before_anything_runs() {
+    let process = Fake::answering("");
+    let files = Memory::default().unwritable("/run/export.client-home/vibe/agents/delegate-write-check.toml");
+    let error = gateway(launch(&files, &process, &with_inner_check(vibe(RunExtras::default()))).expect_err("refused"));
+    assert_eq!(error.code, "unconfined");
+    assert!(error.message.contains("cannot write the inner check's agent"), "{}", error.message);
+    assert_eq!(process.count(), 0);
+}
+
+#[test]
+fn an_opencode_writing_run_with_an_inner_check_gets_one_allowed_command_in_its_config_and_no_server() {
+    let process = Fake::answering("");
+    let files = opencode_home();
+    launch(&files, &process, &with_inner_check(request(RunClient::Opencode, "opencode", "litellm-opencode-go/glm-5.3", RunExtras::default()))).expect("the launch");
+    let written = files.written.lock().expect("written");
+    let config = written.get("/run/export.client-home/opencode.json").expect("the config");
+    assert!(config.contains(CHECK) && config.contains("\"bash\": true"), "{config}");
+    assert!(!config.contains("\"mcp\""), "{config}");
+}
+
+#[test]
+fn an_opencode_config_that_does_not_parse_or_cannot_be_rewritten_fails_the_launch_before_anything_runs() {
+    let process = Fake::answering("");
+    let asked = with_inner_check(request(RunClient::Opencode, "opencode", "litellm-opencode-go/glm-5.3", RunExtras::default()));
+    let garbled = opencode_home().garbled("/run/export.client-home/opencode.json");
+    let error = gateway(launch(&garbled, &process, &asked).expect_err("refused"));
+    assert_eq!(error.code, "unconfined");
+    assert!(error.message.contains("does not parse"), "{}", error.message);
+    let locked = opencode_home().unrewritable("/run/export.client-home/opencode.json");
+    let error = gateway(launch(&locked, &process, &asked).expect_err("refused"));
+    assert!(error.message.contains("cannot write /run/export.client-home/opencode.json"), "{}", error.message);
+    assert_eq!(process.count(), 0);
+}
+
+#[test]
+fn an_opencode_config_that_cannot_be_read_back_or_parsed_fails_the_launch_before_anything_runs() {
+    let process = Fake::answering("");
+    let unreadable = with_inner_check(request(RunClient::Opencode, "opencode", "litellm-opencode-go/glm-5.3", RunExtras::default()));
+    let files = opencode_home().unreadable("/run/export.client-home/opencode.json");
+    let error = gateway(launch(&files, &process, &unreadable).expect_err("refused"));
+    assert_eq!(error.code, "unconfined");
+    assert!(error.message.contains("cannot read"), "{}", error.message);
+    assert_eq!(process.count(), 0);
 }

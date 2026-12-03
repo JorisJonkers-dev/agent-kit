@@ -10,6 +10,7 @@ use crate::json::{parse, Value};
 use crate::ports::{Clock, FileStamp, Files, FsError, Git, GitRemote, Process, ProcessCommand, ProcessResult};
 use crate::run::{RunMode, RunTokens};
 use crate::run_command::{RunCommand, RunResult};
+use crate::inner_check::InnerCheckReport;
 use crate::write_run::{BriefReport, CheckReport, WriteReport};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -215,6 +216,8 @@ struct FakeProcess {
     delegate: Arc<Mutex<Option<DelegateAct>>>,
     /// Where the clock stands once a check command has run, by the command's text.
     after_check: Arc<Mutex<HashMap<String, i64>>>,
+    /// How many times the client, once launched, runs the inner check's shim named in its prompt.
+    shim_runs: Arc<Mutex<u32>>,
 }
 
 impl FakeProcess {
@@ -272,6 +275,25 @@ impl FakeProcess {
     }
 }
 
+impl FakeProcess {
+    /// Plays a delegate that runs the inner check's shim, named in its prompt, as often as the test says.
+    fn run_the_shim(&self, command: &ProcessCommand) {
+        let runs = *self.shim_runs.lock().expect("the shim runs");
+        let prompt = command.stdin.clone().unwrap_or_default();
+        let Some(path) = prompt.split("`sh ").nth(1).and_then(|rest| rest.split('`').next()) else { return };
+        let dir = path.trim_end_matches("/inner-check.sh");
+        for n in 0..runs {
+            std::fs::write(format!("{dir}/req-{n}"), "").expect("a request");
+            for _ in 0..400 {
+                if std::path::Path::new(&format!("{dir}/res-{n}.code")).exists() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+        }
+    }
+}
+
 impl Process for FakeProcess {
     fn resolve(&self, binary: &str) -> Option<String> {
         Some(format!("/bin/{binary}"))
@@ -292,6 +314,7 @@ impl Process for FakeProcess {
             if let (Some(delegate), Some(cwd)) = (delegate, command.cwd.as_deref()) {
                 delegate(cwd);
             }
+            self.run_the_shim(command);
             let jump = *self.jump.lock().expect("the jump");
             if let Some(at) = jump {
                 self.clock.store(at, Ordering::SeqCst);
@@ -1206,6 +1229,7 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
             staged_files: None,
             worktree_error: Some("bad".into()),
             brief: Some(BriefReport { file: "delegate-brief.md".into(), chars: 3, truncated: false }),
+            inner_check: Some(InnerCheckReport { command: "sh x".into(), runs: 2, last_exit_code: None }),
         }),
         attempt: Some(2),
         attempt_of: Some("r0".into()),
@@ -1230,7 +1254,7 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
     };
     assert_eq!(
         keys.join(","),
-        "client,cost_usd,family,mode,model,output_path,run_id,status,summary,tokens,workflow,reason,unavailable_until,exit_code,signal,stderr_tail,failure,branch,worktree,foreign_worktree,check,staged_files,worktree_error,brief,attempt,attempt_of,cleanup_warning,warnings"
+        "client,cost_usd,family,mode,model,output_path,run_id,status,summary,tokens,workflow,reason,unavailable_until,exit_code,signal,stderr_tail,failure,branch,worktree,foreign_worktree,check,staged_files,worktree_error,brief,inner_check,attempt,attempt_of,cleanup_warning,warnings"
     );
     // A report with no foreign change, no check and no error prints only what it has.
     result.write = Some(WriteReport {
@@ -1241,6 +1265,7 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
         staged_files: Some(vec!["a.txt".into()]),
         worktree_error: None,
         brief: None,
+        inner_check: None,
     });
     assert_eq!(result.check_output_path(), None);
     let keys: Vec<String> = match result.to_json() {
@@ -2111,4 +2136,59 @@ fn a_ladder_step_that_asked_for_a_repair_reports_its_gates_and_a_failed_stage_is
     assert_eq!(statuses(&result), ["failed", "passed", "skipped"]);
     let told = staged.process.launches()[1].stdin.clone().expect("a prompt");
     assert!(told.contains("error[E0308]: mismatched types") && told.contains("cargo check") && told.contains("the diff could not be read: no diff"), "{told}");
+}
+
+fn inner_write(client: &str, model: &str) -> String {
+    format!(
+        r#"{{"workflow":"w","client":"{client}","mode":"write","model":"{model}","prompt":"p","repo":"/repo","base":"main","check":"make test","inner_check":"cargo check","escalate":false}}"#
+    )
+}
+
+#[test]
+fn a_writing_run_with_an_inner_check_serves_the_delegates_runs_and_the_result_counts_them() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(1, "error[E0308]\n", ""));
+    *write.process.shim_runs.lock().expect("the shim runs") = 2;
+
+    let result = write.run(&inner_write("claude", "claude-sonnet-5-5")).expect("a result");
+
+    // The check the delegate ran twice, then the caller's own after it.
+    let inner = member(&result, "inner_check").expect("the inner check is reported");
+    assert_eq!(text(inner, "command"), "cargo check");
+    assert_eq!(member(inner, "runs"), Some(&Value::Num(2.0)));
+    assert_eq!(member(inner, "last_exit_code"), Some(&Value::Num(1.0)));
+    let ran: Vec<ProcessCommand> = write.process.commands().into_iter().filter(|command| command.command == "sh").collect();
+    assert_eq!(ran.iter().filter(|command| command.args == ["-c", "cargo check"]).count(), 2);
+    assert_eq!(ran.iter().filter(|command| command.args == ["-c", "make test"]).count(), 1);
+    // The prompt names the one command and the client may run it alone.
+    let launch = write.process.launch();
+    assert!(write.prompt(&result).contains("only command you can run"));
+    let allowed = launch.args.iter().position(|arg| arg == "--allowedTools").map(|at| launch.args[at + 1].clone()).unwrap_or_default();
+    assert!(allowed.contains("Bash(sh ") && allowed.ends_with("inner-check.sh)"), "{allowed}");
+    // No gateway tool is attached: Claude loads no MCP server at all.
+    assert!(launch.args.contains(&"--strict-mcp-config".to_string()) && !launch.args.contains(&"--mcp-config".to_string()));
+    // The caller's check is what decides the run.
+    assert_eq!(text(&result, "reason"), "check-failed");
+}
+
+#[test]
+fn a_run_without_an_inner_check_says_nothing_of_one() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    let result = write.run(&claude_write("")).expect("a result");
+    assert!(member(&result, "inner_check").is_none());
+    assert!(!write.prompt(&result).contains("only command you can run"));
+}
+
+#[test]
+fn a_client_that_cannot_hold_one_command_is_refused_before_anything_is_taken() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    let error = write.run(&inner_write("codex", "gpt-5.5")).expect_err("refused");
+    assert_eq!(error.code, "inner-check-unsupported");
+    assert!(write.git.calls().iter().all(|call| !call.starts_with("create")), "{:?}", write.git.calls());
 }

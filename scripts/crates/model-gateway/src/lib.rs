@@ -42,6 +42,7 @@ pub mod health;
 pub mod grant_guard;
 pub mod grants_file;
 pub mod home_mcp;
+pub mod inner_check;
 pub mod json;
 pub mod kept_file;
 pub mod ladder;

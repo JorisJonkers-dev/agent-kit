@@ -470,3 +470,31 @@ pub fn yaml_children(text: &str, parent: &str) -> Vec<String> {
         .filter_map(|line| line.trim().strip_suffix(':').map(str::to_string))
         .collect()
 }
+
+/// An OpenCode config that lets the run use its shell tool for one command and nothing else: every other command
+/// stays denied, so the tool is no shell.
+pub fn opencode_with_inner_check(config: &Value, command: &str) -> Value {
+    let Value::Obj(object) = config else { return config.clone() };
+    let mut changed = json::Object::new();
+    for (name, member) in object.entries() {
+        let member = match (name, member) {
+            ("permissions", Value::Arr(rules)) => {
+                let allow = json::object(vec![("action", Value::str("bash")), ("resource", Value::str(command)), ("effect", Value::str("allow"))]);
+                Value::Arr(rules.iter().cloned().chain([allow]).collect())
+            }
+            ("permission", Value::Obj(permission)) => {
+                let mut permission = permission.clone();
+                permission.set("bash", json::object(vec![("*", Value::str("deny")), (command, Value::str("allow"))]));
+                Value::Obj(permission)
+            }
+            ("tools", Value::Obj(tools)) => {
+                let mut tools = tools.clone();
+                tools.set("bash", Value::Bool(true));
+                Value::Obj(tools)
+            }
+            _ => member.clone(),
+        };
+        changed.set(name, member);
+    }
+    Value::Obj(changed)
+}
