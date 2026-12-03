@@ -194,14 +194,7 @@ impl Files for SystemFiles {
     }
 
     fn remove(&self, path: &str) -> Result<(), FsError> {
-        let target = resolve(&self.cwd, path);
-        let removed = match std::fs::symlink_metadata(&target) {
-            Ok(kind) if kind.is_dir() => std::fs::remove_dir_all(&target),
-            Ok(_) => std::fs::remove_file(&target),
-            Err(error) if error.raw_os_error() == Some(2) => Ok(()),
-            Err(error) => Err(error),
-        };
-        removed.map_err(|error| fail(&error, "rm", Some(path)))
+        remove_tree(std::path::Path::new(&resolve(&self.cwd, path))).map_err(|error| fail(&error, "rm", Some(path)))
     }
 
     fn copy_tree(&self, from: &str, to: &str) -> Result<(), FsError> {
@@ -256,6 +249,46 @@ impl Files for SystemFiles {
         let cut = bytes.len() as u64 > max_bytes;
         bytes.truncate(max_bytes as usize);
         Ok((String::from_utf8_lossy(&bytes).into_owned(), cut))
+    }
+}
+
+/// `rm -rf`: a path that is not there is already gone. A folder that cannot be removed for want of permission (a client
+/// leaves read-only folders in its home) is made writable, inside `path` only and without following a link, and removed
+/// again.
+pub(crate) fn remove_tree(path: &std::path::Path) -> std::io::Result<()> {
+    let kind = match std::fs::symlink_metadata(path) {
+        Ok(kind) => kind,
+        Err(error) if error.raw_os_error() == Some(libc::ENOENT) => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    if !kind.is_dir() {
+        return std::fs::remove_file(path);
+    }
+    match std::fs::remove_dir_all(path) {
+        Err(error) if matches!(error.raw_os_error(), Some(libc::EACCES | libc::EPERM)) => {
+            make_owner_writable(path);
+            std::fs::remove_dir_all(path)
+        }
+        other => other,
+    }
+}
+
+/// Adds the owner's write permission to every file and the owner's read, write and search permission to every folder
+/// under `path` (and to `path`). A link is skipped, never followed, so nothing outside `path` changes. Best effort: what
+/// cannot be changed is left for the removal to report.
+fn make_owner_writable(path: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let Ok(meta) = std::fs::symlink_metadata(path) else { return };
+    if meta.file_type().is_symlink() {
+        return;
+    }
+    let mode = meta.permissions().mode() | if meta.is_dir() { 0o700 } else { 0o200 };
+    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode));
+    if !meta.is_dir() {
+        return;
+    }
+    for entry in std::fs::read_dir(path).into_iter().flatten().flatten() {
+        make_owner_writable(&entry.path());
     }
 }
 
