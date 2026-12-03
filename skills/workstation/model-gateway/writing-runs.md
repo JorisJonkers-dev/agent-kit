@@ -9,7 +9,7 @@ too. The data policy is the same as for any run that reads a repository: the
 entry must allow the model's family and `code`.
 
 ```sh
-model-gateway run --json '{"workflow":"spec-293","client":"claude","model":"claude-sonnet-5-5","mode":"write","prompt":"Add the --verbose flag","repo":"/path/to/repo","base":"main","check":"npm test"}'
+model-gateway run --json '{"workflow":"spec-293","client":"claude","model":"claude-sonnet-5-5","mode":"write","prompt":"Add the --verbose flag","repo":"/path/to/repo","base":"main","check":"npm test","rating":{"tier":"routine","reason":"one flag with its tests"}}'
 ```
 
 1. The gateway creates a worktree off `base` at
@@ -360,7 +360,7 @@ string), that the delegate may run from its worktree as often as it likes, throu
 one allowlisted tool:
 
 ```sh
-model-gateway run --json '{"workflow":"w","client":"claude","model":"claude-sonnet-5-5","mode":"write","prompt":"...","repo":"/path/to/repo","base":"main","check":"cargo test","inner_check":"cargo check --all-targets && cargo clippy --all-targets -- -D warnings"}'
+model-gateway run --json '{"workflow":"w","client":"claude","model":"claude-sonnet-5-5","mode":"write","prompt":"...","repo":"/path/to/repo","base":"main","check":"cargo test","inner_check":"cargo check --all-targets && cargo clippy --all-targets -- -D warnings","rating":{"tier":"routine","reason":"one flag with its tests"}}'
 ```
 
 The command is fixed by the caller: the delegate cannot change it or run any
