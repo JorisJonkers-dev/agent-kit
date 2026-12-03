@@ -62,6 +62,8 @@ pub struct RunExtras {
     /// The one command a writing delegate may run besides its edit tools (a writing run's inner check, as the
     /// shell command that reaches the gateway's bridge); set by the run itself, never a caller's extra.
     pub inner_check: Option<String>,
+    /// The language servers the run turns on, as the run itself settles them (#1094); never a caller's extra.
+    pub lsp: Option<crate::lsp::LspPlan>,
     /// The launch may use no tool at all; set by the run itself (the advisor's call), never a caller's extra. Only Claude Code applies it.
     pub no_tools: bool,
 }

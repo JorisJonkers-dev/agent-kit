@@ -30,6 +30,8 @@ struct Memory {
     garbled: Vec<String>,
     /// Paths whose first private write is an empty JSON object.
     emptied: Vec<String>,
+    /// Paths whose first private write is a JSON array, which is no config.
+    arrayed: Vec<String>,
     rewrite_fails: Vec<String>,
     /// What a launch wrote privately (its run home), and what it removed.
     written: Mutex<BTreeMap<String, String>>,
@@ -64,6 +66,11 @@ impl Memory {
 
     fn emptied(mut self, path: &str) -> Memory {
         self.emptied.push(path.to_string());
+        self
+    }
+
+    fn arrayed(mut self, path: &str) -> Memory {
+        self.arrayed.push(path.to_string());
         self
     }
 
@@ -146,6 +153,7 @@ impl Files for Memory {
         }
         let content = if self.garbled.iter().any(|garbled| garbled == path) && !written.contains_key(path) { "{not json" } else { content };
         let content = if self.emptied.iter().any(|emptied| emptied == path) && !written.contains_key(path) { "{}" } else { content };
+        let content = if self.arrayed.iter().any(|arrayed| arrayed == path) && !written.contains_key(path) { "[]" } else { content };
         written.insert(path.to_string(), content.to_string());
         Ok(())
     }
@@ -598,6 +606,7 @@ fn checks_every_extra_name_against_the_client() {
         keep_home: None,
         launch: 0,
         inner_check: None,
+        lsp: None,
         no_tools: false,
     };
     // Each client's first refusal is the first extra it cannot apply, in the order the names are listed.
@@ -1193,5 +1202,112 @@ fn an_opencode_config_that_cannot_be_read_back_or_parsed_fails_the_launch_before
     let error = gateway(launch(&files, &process, &unreadable).expect_err("refused"));
     assert_eq!(error.code, "unconfined");
     assert!(error.message.contains("cannot read"), "{}", error.message);
+    assert_eq!(process.count(), 0);
+}
+
+/// The language servers of a run (#1094): a Rust and a Go server, as a run in a repository of both turns them on.
+fn servers_on() -> crate::lsp::LspPlan {
+    use crate::lsp::{Language, LspPlan, LspServer};
+    LspPlan {
+        languages: vec![Language::Rust, Language::Go],
+        servers: vec![LspServer { language: Language::Rust, path: "/opt/bin/rust-analyzer".to_string() }, LspServer { language: Language::Go, path: "/opt/bin/gopls".to_string() }],
+        reads: vec!["/home/test/.rustup".to_string()],
+        unavailable: None,
+    }
+}
+
+fn with_servers(mut request: ClientRunRequest, plan: crate::lsp::LspPlan) -> ClientRunRequest {
+    request.extras.lsp = Some(plan);
+    request
+}
+
+const OPENCODE_CONFIG: &str = "/run/export.client-home/opencode.json";
+
+fn opencode_asked() -> ClientRunRequest {
+    request(RunClient::Opencode, "opencode", "litellm-opencode-go/glm-5.3", RunExtras::default())
+}
+
+#[test]
+fn an_opencode_run_declares_its_language_servers_in_its_own_config_and_grants_them_to_the_sandbox() {
+    for mode in [RunMode::ReadOnly, RunMode::Write] {
+        let process = Fake::answering("");
+        let files = opencode_home();
+        let mut asked = with_servers(opencode_asked(), servers_on());
+        asked.launch.mode = Some(mode);
+        launch(&files, &process, &asked).expect("the launch");
+
+        let written = files.written.lock().expect("written");
+        let config = json::parse(written.get(OPENCODE_CONFIG).expect("the config")).expect("JSON");
+        let lsp = config.as_object().and_then(|config| config.get("lsp")).and_then(Value::as_object).expect("an lsp member");
+        assert_eq!(lsp.entries().into_iter().map(|(id, _)| id).collect::<Vec<_>>(), ["rust", "gopls"]);
+        assert_eq!(json::compact(lsp.get("gopls").expect("gopls")), r#"{"command":["/opt/bin/gopls"],"extensions":[".go"]}"#);
+        // The servers are programs the sandbox runs from their grants; the toolchain is read-only.
+        let command = process.first();
+        for variable in ["OPENCODE_EXPERIMENTAL_LSP_TOOL=true", "OPENCODE_DISABLE_LSP_DOWNLOAD=true"] {
+            assert!(command.args.contains(&variable.to_string()), "{variable}: {:?}", command.args);
+        }
+        let grants = process.grants.lock().expect("the grants")[0].clone();
+        assert_eq!(grant_values(&grants, "--run-from"), ["opencode", "/opt/bin/rust-analyzer", "/opt/bin/gopls"]);
+        assert!(grant_values(&grants, "--read").contains(&"/home/test/.rustup".to_string()));
+    }
+}
+
+#[test]
+fn a_run_whose_servers_are_unavailable_changes_nothing_of_its_client() {
+    let unavailable = crate::lsp::LspPlan { servers: Vec::new(), reads: Vec::new(), unavailable: Some("none installed".to_string()), ..servers_on() };
+    for (client, model) in [(RunClient::Opencode, "litellm-opencode-go/glm-5.3"), (RunClient::Claude, "sonnet")] {
+        let process = Fake::answering("");
+        let files = opencode_home();
+        launch(&files, &process, &with_servers(request(client, client.as_str(), model, RunExtras::default()), unavailable.clone())).expect("the launch");
+        let written = files.written.lock().expect("written");
+        assert!(!written.values().any(|text| text.contains("\"lsp\"") || text.contains("lsp-plugin")), "{written:?}");
+        let command = process.first();
+        assert!(!command.args.contains(&"--plugin-dir".to_string()) && !command.args.contains(&"OPENCODE_EXPERIMENTAL_LSP_TOOL=true".to_string()));
+        let grants = process.grants.lock().expect("the grants")[0].clone();
+        assert_eq!(grant_values(&grants, "--run-from"), [client.as_str()]);
+    }
+}
+
+#[test]
+fn a_claude_run_loads_its_language_servers_from_a_plugin_of_its_own() {
+    let process = Fake::answering(r#"{"type":"result","result":"fine"}"#);
+    let files = Memory::default();
+    let mut asked = with_servers(request(RunClient::Claude, "claude", "sonnet", RunExtras::default()), servers_on());
+    asked.launch.mode = Some(RunMode::ReadOnly);
+    launch(&files, &process, &asked).expect("the launch");
+
+    let command = process.first();
+    assert_eq!(flag(&command, "--plugin-dir").as_deref(), Some("/run/export.client-home/lsp-plugin"));
+    let written = files.written.lock().expect("written");
+    let servers = json::parse(written.get("/run/export.client-home/lsp-plugin/.lsp.json").expect("the servers")).expect("JSON");
+    assert_eq!(servers.as_object().expect("an object").entries().into_iter().map(|(name, _)| name).collect::<Vec<_>>(), ["rust-analyzer", "gopls"]);
+    assert!(written.contains_key("/run/export.client-home/lsp-plugin/.claude-plugin/plugin.json"));
+    let grants = process.grants.lock().expect("the grants")[0].clone();
+    assert_eq!(grant_values(&grants, "--run-from"), ["claude", "/opt/bin/rust-analyzer", "/opt/bin/gopls"]);
+}
+
+#[test]
+fn a_launch_that_cannot_write_its_language_server_config_is_refused_before_anything_runs() {
+    let process = Fake::answering("");
+    let unreadable = opencode_home().unreadable(OPENCODE_CONFIG);
+    let error = gateway(launch(&unreadable, &process, &with_servers(opencode_asked(), servers_on())).expect_err("refused"));
+    assert_eq!(error.code, "unconfined");
+    assert!(error.message.starts_with(&format!("opencode: cannot read {OPENCODE_CONFIG}")), "{}", error.message);
+
+    let garbled = opencode_home().garbled(OPENCODE_CONFIG);
+    let error = gateway(launch(&garbled, &process, &with_servers(opencode_asked(), servers_on())).expect_err("refused"));
+    assert!(error.message.starts_with(&format!("opencode: {OPENCODE_CONFIG} does not parse")), "{}", error.message);
+
+    let arrayed = opencode_home().arrayed(OPENCODE_CONFIG);
+    let error = gateway(launch(&arrayed, &process, &with_servers(opencode_asked(), servers_on())).expect_err("refused"));
+    assert!(error.message.ends_with("the OpenCode config is not an object"), "{}", error.message);
+
+    let unrewritable = opencode_home().unrewritable(OPENCODE_CONFIG);
+    let error = gateway(launch(&unrewritable, &process, &with_servers(opencode_asked(), servers_on())).expect_err("refused"));
+    assert!(error.message.starts_with(&format!("opencode: cannot write {OPENCODE_CONFIG}")), "{}", error.message);
+
+    let blocked = Memory::default().unwritable("/run/export.client-home/lsp-plugin/.lsp.json");
+    let error = gateway(launch(&blocked, &process, &with_servers(request(RunClient::Claude, "claude", "sonnet", RunExtras::default()), servers_on())).expect_err("refused"));
+    assert!(error.message.starts_with("claude: cannot write the language server plugin /run/export.client-home/lsp-plugin/.lsp.json"), "{}", error.message);
     assert_eq!(process.count(), 0);
 }

@@ -57,6 +57,7 @@ pub mod litellm_catalogue;
 pub mod ledger;
 pub mod ledger_file;
 pub mod lock;
+pub mod lsp;
 pub mod locations;
 pub mod model_facts;
 pub mod matrix;

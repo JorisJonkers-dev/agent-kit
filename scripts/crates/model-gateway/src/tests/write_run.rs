@@ -57,6 +57,8 @@ struct GitState {
     delegate_unreadable: bool,
     /// Whether `delegate-brief.md` is a named pipe, which is no regular file.
     delegate_fifo: bool,
+    /// Files the worktree is made with, as `(name, text)`: the markers of a repository's languages.
+    worktree_files: Vec<(String, String)>,
     /// The staged diff the fake git prints.
     diff: Option<Result<String, String>>,
     stage: Option<Result<(), String>>,
@@ -153,6 +155,9 @@ impl Git for FakeGit {
                 use std::os::unix::fs::PermissionsExt;
                 std::fs::set_permissions(format!("{path}/delegate-brief.md"), std::fs::Permissions::from_mode(0o000)).expect("an unreadable brief");
             }
+        }
+        for (name, text) in &state.worktree_files {
+            std::fs::write(format!("{path}/{name}"), text).expect("a file of the worktree");
         }
         if state.delegate_fifo {
             let name = std::ffi::CString::new(format!("{path}/delegate-brief.md")).expect("a name");
@@ -1487,6 +1492,7 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
         effort: None,
         chain: None,
         repair: None,
+        lsp: None,
     };
     assert_eq!(result.check_output_path(), Some("/run/check-output.txt"));
     let keys: Vec<String> = match result.to_json() {
@@ -3161,6 +3167,73 @@ fn a_check_that_writes_the_worktrees_git_pointer_in_a_repair_round_or_a_ladder_s
             assert_eq!(std::fs::read_to_string(&pointer).expect("a pointer"), "gitdir: /real/repo/.git/worktrees/w\n");
         }
     }
+}
+
+fn lsp_report(result: &Value) -> String {
+    crate::json::compact(member(result, "lsp").expect("the language servers are reported"))
+}
+
+fn a_rust_repository(write: &WriteMachine) {
+    write.git.set(|state| state.worktree_files = vec![("Cargo.toml".to_string(), "[package]".to_string())]);
+}
+
+#[test]
+fn a_writing_run_in_a_rust_repository_gets_its_language_server_and_the_rust_guide() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    a_rust_repository(&write);
+
+    let result = write.run(&claude_write("")).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    assert_eq!(lsp_report(&result), r#"{"servers":["rust-analyzer"],"status":"on"}"#);
+    assert!(write.process.launch().args.windows(2).any(|pair| pair[0] == "--plugin-dir" && pair[1].ends_with("/client-home/lsp-plugin")), "{:?}", write.process.launch().args);
+    // No brief of the repository's own: the guide is the brief, and the result says where it came from.
+    assert!(write.prompt(&result).contains("\n## Rust guide\n") && write.prompt(&result).contains("clippy"), "{}", write.prompt(&result));
+    assert_eq!(text(brief_report(&result).expect("reported"), "file"), "language-guides");
+}
+
+#[test]
+fn the_guide_comes_after_the_repositorys_brief_and_a_guide_of_its_own_overrides_it() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    a_rust_repository(&write);
+    write.git.set(|state| state.delegate_brief = Some("Run clippy pedantic.".to_string()));
+    let result = write.run(&claude_write("")).expect("a result");
+    let prompt = write.prompt(&result);
+    let at = |needle: &str| prompt.find(needle).unwrap_or_else(|| panic!("{needle} in {prompt}"));
+    assert!(at("Run clippy pedantic.") < at("## Rust guide") && at("## Rust guide") < at(BRIEF_CLOSE), "{prompt}");
+    assert_eq!(text(brief_report(&result).expect("reported"), "file"), "delegate-brief.md");
+
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    a_rust_repository(&write);
+    write.git.set(|state| state.delegate_brief = Some("## Rust guide\nUse nextest.".to_string()));
+    let result = write.run(&claude_write("")).expect("a result");
+    assert_eq!(write.prompt(&result).matches("## Rust guide").count(), 1, "{}", write.prompt(&result));
+    assert!(write.prompt(&result).contains("Use nextest."));
+}
+
+#[test]
+fn a_client_without_language_server_support_runs_on_and_the_result_says_why_there_is_none() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("codex", answer(CODEX_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    a_rust_repository(&write);
+
+    let result = write.run(&codex_write("")).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    assert_eq!(lsp_report(&result), r#"{"servers":[],"status":"unavailable: codex has no language server support"}"#);
+    // The language's guide is the model's, whatever its client can do.
+    assert!(write.prompt(&result).contains("## Rust guide"));
 }
 
 // The advisor: after a failed gate, one short call to a strong model whose advice leads the next round's prompt.

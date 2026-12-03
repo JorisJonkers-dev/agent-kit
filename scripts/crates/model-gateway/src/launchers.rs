@@ -192,6 +192,8 @@ pub struct LaunchExtras {
     pub confinement: Option<Confinement>,
     /// The session this launch continues (a repair round); a client that cannot resume ignores it.
     pub resume: Option<String>,
+    /// The plugin directory in the run's home that declares its language servers: Claude Code's `--plugin-dir`.
+    pub lsp_plugin: Option<String>,
     /// The launch may use no tool at all (a Claude Code call that only reads its prompt and answers: the advisor's).
     pub no_tools: bool,
 }
@@ -471,6 +473,10 @@ fn claude_command(binary: &str, input: &LaunchRequest, paths: &LaunchPaths, prom
     }
     args.extend(strings(&["--strict-mcp-config", "--disable-slash-commands"]));
     args.extend(effort_args(input));
+    // The language servers of the run, declared by a plugin of its own that holds nothing else.
+    if let Some(plugin) = extras.and_then(|extras| extras.lsp_plugin.as_deref()) {
+        args.extend(strings(&["--plugin-dir", plugin]));
+    }
     // A repair round continues the session of the launch before it.
     if let Some(session) = extras.and_then(|extras| extras.resume.as_deref()) {
         args.extend(strings(&["--resume", session]));

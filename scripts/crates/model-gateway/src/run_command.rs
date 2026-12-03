@@ -102,6 +102,8 @@ pub struct RunResult {
     pub chain: Option<Value>,
     /// The rounds of a run that asked for a repair loop, and why the loop stopped when it did.
     pub repair: Option<crate::repair::RepairReport>,
+    /// The language servers the run had, and whether they were on.
+    pub lsp: Option<crate::lsp::LspReport>,
 }
 
 impl RunResult {
@@ -142,6 +144,7 @@ impl RunResult {
         if let Some(write) = &self.write {
             members.extend(write.members());
         }
+        members.extend(self.lsp.iter().map(|lsp| ("lsp", lsp.to_json())));
         members.extend(self.repair.iter().map(|repair| ("repair", repair.to_json())));
         let optional = [
             ("attempt", self.attempt.map(|attempt| Value::Num(attempt as f64))),
@@ -370,6 +373,8 @@ pub(crate) struct Gated {
     /// The last answer any round gave.
     pub(crate) answer: Option<String>,
     pub(crate) repair: Option<crate::repair::RepairReport>,
+    /// What the attempt's language servers came to; `None` when the repository holds no language the gateway knows.
+    pub(crate) lsp: Option<crate::lsp::LspReport>,
     /// What every launch of the attempt warned of, each once, in the order it was said.
     pub(crate) warnings: Vec<String>,
 }
@@ -996,7 +1001,7 @@ impl RunCommand<'_> {
         if let Some(warning) = kept_warning {
             remember_warnings(&mut gated.warnings, &[warning]);
         }
-        let Gated { last, finished, tokens, cost_usd, answer, repair, warnings: launch_warnings } = gated;
+        let Gated { last, finished, tokens, cost_usd, answer, repair, lsp, warnings: launch_warnings } = gated;
         let finished = finished.map(|mut finished| {
             finished.report.inner_check = inner_check;
             finished
@@ -1067,12 +1072,13 @@ impl RunCommand<'_> {
             effort: input.effort.as_deref().map(|effort| Requested::of(&input.client, effort)),
             chain: None,
             repair,
+            lsp,
         })
     }
 
     /// One launch of the client with `prompt`: the prompt on disk, the launch and what came of it. It resumes
     /// `resume`, the session of an earlier launch, when one is given.
-    fn launch_round(&self, run: &Delegated, input: &RunInput, task: &GatedTask, prompt_path: &str, prompt: &str, (resume, keep_home, launch_no): (Option<&str>, Option<&str>, u32)) -> Result<GatedRound, GatewayError> {
+    fn launch_round(&self, run: &Delegated, input: &RunInput, task: &GatedTask, prompt_path: &str, prompt: &str, (resume, keep_home, launch_no, lsp): (Option<&str>, Option<&str>, u32, Option<&crate::lsp::LspPlan>)) -> Result<GatedRound, GatewayError> {
         let files = self.runtime.files.as_ref();
         let mut paths = task.paths.clone();
         paths.prompt_path = prompt_path.to_string();
@@ -1080,7 +1086,7 @@ impl RunCommand<'_> {
         run.events.begin_launch();
         // A client the gateway drives over ACP is told what to ask it.
         run.events.drive(prompt, &paths.work_dir);
-        let (launched, output, failure, warnings, routing) = run.events.beating(|| self.launch(run.binary, input, &paths, prompt, task.network.clone(), run.events, (resume, keep_home, launch_no)));
+        let (launched, output, failure, warnings, routing) = run.events.beating(|| self.launch(run.binary, input, &paths, prompt, task.network.clone(), run.events, (resume, keep_home, launch_no, lsp)));
         let exit = LaunchExit { exit_code: launched.0.exit_code, timed_out: launched.0.timed_out, stderr: crate::event_adapters::error_channel(&input.client, &launched.0.stderr) };
         let report = ClientReport { failure: output.failure.clone(), error: output.error.clone() };
         // A run the owner or the stall policy cancelled ends as cancelled, whatever the signal that stopped it looked like.
@@ -1107,6 +1113,9 @@ impl RunCommand<'_> {
         let client = RunClient::parse(&input.client);
         // The repository's brief starts every prompt of a new session; a resumed one already carries it.
         let (brief, brief_problems) = self.write_brief(run);
+        // The language servers the client is given, and the guides of the repository's languages after its brief.
+        let lsp = crate::lsp::plan(self.runtime.files.as_ref(), self.runtime.process.as_ref(), &self.runtime.env, run.work_dir, (&input.client, run.binary));
+        let brief = crate::lsp::with_guides(brief, lsp.as_ref().map_or(&[], |plan| plan.languages.as_slice()));
         let brief_text = brief.as_ref().map(|brief| brief.text.as_str());
         let wrap = |text: &str, brief: Option<&str>| wrapped_prompt(text, settings.summary_max_chars, input.mode, task.worker, brief);
         let mut prompt = match &task.seed {
@@ -1154,7 +1163,7 @@ impl RunCommand<'_> {
             if round > 0 {
                 launches += 1;
             }
-            let mut played = self.launch_round(run, round_input, task, &prompt_path, &prompt, (resume.as_deref(), kept.as_deref(), launches))?;
+            let mut played = self.launch_round(run, round_input, task, &prompt_path, &prompt, (resume.as_deref(), kept.as_deref(), launches, lsp.as_ref()))?;
             if via == crate::repair::Via::Resumed && played.output.answer.is_none() && played.delegate_reason.is_some() && crate::repair::session_missing(&played.launched.0.stderr) {
                 // The client does not have the session: the round goes on as a new session on the same worktree.
                 refused = Some(crate::run_failure::tail(played.launched.0.stderr.trim(), 300));
@@ -1178,7 +1187,7 @@ impl RunCommand<'_> {
                     prompt_path = join(&[run.run_dir, &format!("prompt-repair-{round}-new-session.md")]);
                     let held = hold(round, cost_usd);
                     launches += 1;
-                    played = self.launch_round(run, &held, task, &prompt_path, &prompt, (None, kept.as_deref(), launches))?;
+                    played = self.launch_round(run, &held, task, &prompt_path, &prompt, (None, kept.as_deref(), launches, lsp.as_ref()))?;
                 }
             }
             remember_warnings(&mut warnings, &played.warnings);
@@ -1234,6 +1243,7 @@ impl RunCommand<'_> {
                 answer: answer.clone(),
                 warnings: warnings.to_vec(),
                 repair: repair.map(|_| crate::repair::RepairReport { max_rounds: limit, capped, rounds: records.clone(), stopped, advice: advice.to_vec() }),
+                lsp: lsp.as_ref().map(crate::lsp::LspPlan::report),
             };
             if let Some(stop) = stop_after_refusal {
                 return Ok(done(played, finished, Some(stop), (cost_usd, tokens), &warnings, &advice));
@@ -1405,7 +1415,7 @@ impl RunCommand<'_> {
     /// gateway.
     /// It reports to `watch` as the client runs, and says how the client's process ended beside its result.
     #[allow(clippy::type_complexity, clippy::too_many_arguments)]
-    pub(crate) fn launch(&self, binary: &str, input: &RunInput, paths: &LaunchPaths, prompt: &str, network: NetworkScope, watch: &dyn LaunchWatch, (resume, keep_home, launch_no): (Option<&str>, Option<&str>, u32)) -> ((ProcessResult, Ending), ClientOutput, Option<String>, Vec<String>, Routing) {
+    pub(crate) fn launch(&self, binary: &str, input: &RunInput, paths: &LaunchPaths, prompt: &str, network: NetworkScope, watch: &dyn LaunchWatch, (resume, keep_home, launch_no, lsp): (Option<&str>, Option<&str>, u32, Option<&crate::lsp::LspPlan>)) -> ((ProcessResult, Ending), ClientOutput, Option<String>, Vec<String>, Routing) {
         let client = RunClient::parse(&input.client);
         let go = |env: &std::collections::HashMap<String, String>| {
             client.ok_or_else(|| ClientRunError::Spawn(format!("{} is not a client a run can launch", input.client))).and_then(|client| {
@@ -1431,6 +1441,7 @@ impl RunCommand<'_> {
                         keep_home: keep_home.map(str::to_string),
                         launch: launch_no,
                         inner_check: input.inner_check.as_ref().zip(paths.run_dir.as_deref()).map(|(_, run_dir)| crate::inner_check::command_of(run_dir)),
+                        lsp: lsp.cloned(),
                         ..RunExtras::default()
                     },
                 }, watch)

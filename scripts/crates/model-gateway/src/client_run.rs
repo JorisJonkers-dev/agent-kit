@@ -182,6 +182,9 @@ impl ClientRun<'_> {
         let confinement = self.confinement_of_client(request, home.as_ref(), credential.is_some());
         let mut extras = LaunchExtras { home: home.clone(), confinement, ..self.extras_of(request)? };
         extras.env.extend(credential);
+        if request.client.is_claude() && request.extras.lsp.as_ref().is_some_and(|plan| plan.is_on()) {
+            extras.lsp_plugin = home.as_ref().map(|home| join(&[&home.dir, crate::lsp::CLAUDE_PLUGIN]));
+        }
         let command = (launcher.command)(&request.binary, &request.launch, &request.paths, &request.prompt, Some(&extras));
         // The launch's own directories may hold a key or a link to a login: they go before any refusal.
         let discard = || {
@@ -460,6 +463,12 @@ impl ClientRun<'_> {
         if client == RunClient::Vibe {
             reads.extend(vibe_project_configs(self.files, &request.paths.work_dir));
         }
+        // The language servers a run turns on: each is a program of this machine the sandbox runs from its grant, and
+        // the toolchain and caches it reads are read-only.
+        if let Some(plan) = request.extras.lsp.as_ref().filter(|plan| plan.is_on()) {
+            run_from.extend(plan.run_from());
+            reads.extend(plan.reads.clone());
+        }
         let mut writes = home.writes.clone();
         // A home beside the export directory (no run directory) is writable too; one under it already is.
         if !std::path::Path::new(&home.dir).starts_with(crate::launchers::report_dir(&request.paths)) {
@@ -509,6 +518,10 @@ impl ClientRun<'_> {
             (RunClient::Opencode, Some(command)) if request.launch.mode == Some(crate::run::RunMode::Write) => self.allow_inner_check_in_opencode(&dir, command).map(|()| home),
             _ => Ok(home),
         });
+        let made = made.and_then(|home| match request.extras.lsp.as_ref().filter(|plan| plan.is_on()) {
+            Some(plan) => self.declare_language_servers(request.client, &dir, plan, home),
+            None => Ok(home),
+        });
         let made = made.map_err(|message| GatewayError::new("unconfined", message))?;
         // The gateway's own MCP server is never in a delegate's config: stripped from the copy, and the run refused if it is still named.
         if let Err(error) = crate::gateway_mcp::prepare_home(self.files, &dir) {
@@ -523,6 +536,23 @@ impl ClientRun<'_> {
             }
         }
         Ok(Some(made))
+    }
+
+    /// Turns the run's language servers on in what the client reads: OpenCode's config declares them under `lsp`
+    /// (and its language server tool is switched on), and a Claude Code run gets a plugin of its own in its home.
+    /// Only those two clients have a plan that is on.
+    fn declare_language_servers(&self, client: RunClient, dir: &str, plan: &crate::lsp::LspPlan, mut home: RunHome) -> Result<RunHome, String> {
+        if client == RunClient::Opencode {
+            let path = join(&[dir, "opencode.json"]);
+            let text = self.files.read_text(&path).map_err(|error| format!("opencode: cannot read {path}: {}", error.message))?;
+            let config = json::parse(&text).map_err(|error| format!("opencode: {path} does not parse: {error}"))?;
+            let changed = crate::lsp::opencode_with_lsp(&config, plan).map_err(|error| format!("opencode: {path}: {error}"))?;
+            self.files.write_private(&path, &format!("{}\n", json::pretty(&changed))).map_err(|error| format!("opencode: cannot write {path}: {}", error.message))?;
+            home.env.extend(crate::lsp::OPENCODE_LSP_ENV.iter().map(|(name, value)| (name.to_string(), value.to_string())));
+        } else {
+            crate::lsp::write_claude_plugin(self.files, dir, plan)?;
+        }
+        Ok(home)
     }
 
     /// Lets an OpenCode run's config run the one inner check command.
@@ -556,6 +586,7 @@ impl ClientRun<'_> {
             home: None,
             confinement: None,
             resume: extras.resume.clone(),
+            lsp_plugin: None,
             no_tools: extras.no_tools,
         })
     }

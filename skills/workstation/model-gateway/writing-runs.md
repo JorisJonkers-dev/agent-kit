@@ -64,6 +64,43 @@ A read-only run never carries a brief. The result says that the brief was used:
 a brief the result has no `brief` member. Keep the brief short: it is paid for
 on every run.
 
+**Language guides.** A writing run in a repository whose root holds `Cargo.toml`,
+`tsconfig.json` or `package.json`, `pyproject.toml` or `go.mod` also carries a short guide
+for that language (`guide-rust.md`, `guide-typescript.md`, `guide-python.md`,
+`guide-go.md` in this folder, at most 40 lines each): how to build, test and lint, the
+idioms that commonly break, and what not to touch. The guides follow the repository's own
+brief inside the same 20000-character limit: the repository's brief always comes first and
+whole, and a guide is added only when all of it still fits. A brief that has its own
+heading naming the language's guide (`## Rust guide`, any level, any case) keeps its own
+and gets no shipped one for that language. With no brief of its own the guides are the
+brief, and the result's `brief.file` says `language-guides`.
+
+**Language servers.** A run (writing or read-only) in such a repository turns on the
+language servers that are installed (`rust-analyzer`, `typescript-language-server`,
+`pyright-langserver`, `gopls`), so the worker sees diagnostics, definitions and references
+while it works. The result says what came of it, and a run that cannot have them goes on
+without:
+`"lsp": {"servers": ["rust-analyzer"], "status": "on"}` or
+`"lsp": {"servers": [], "status": "unavailable: <why>"}`. What each client has:
+
+- OpenCode 1: the run's own config declares the servers under `lsp` (command, extensions and,
+  for rust-analyzer, build scripts and proc macros run offline from the cargo cache), and its
+  language server tool is switched on with downloads off. OpenCode 2 (the version on this
+  machine is 2.4.4) accepts the `lsp` config but runs no server, offers no language server tool
+  and gives no diagnostics, so its runs say `unavailable: opencode 2.4.4 runs no language servers`;
+  the version is read with `opencode --version`, and one that cannot be read is not assumed to
+  run servers.
+- Claude Code (both accounts): the run writes a plugin of its own (`.lsp.json`) into its home
+  and loads it with `--plugin-dir`; the owner's plugins stay out.
+- Codex, Vibe, Hermes and Antigravity have no language server support:
+  `unavailable: <client> has no language server support`.
+
+A server is a program of this machine that the sandbox runs from its grant, with its toolchain
+and caches (`~/.rustup`, the cargo registry, the Go module cache) read-only and no network. The
+sandbox runs Linux, so a server of a macOS machine cannot run in it
+(`unavailable: the sandbox runs Linux and this machine is Darwin ...`), and one that is not
+installed is `unavailable: no language server is installed (...)`.
+
 **Repair loop.** A writing run takes `repair`, off unless it is given:
 
 ```json
@@ -449,7 +486,8 @@ The result is the read-only result and `worktree` (the path), `branch`,
 `staged_files` (relative to the worktree), `check`
 `{"command","exit_code","output_path"}` (plus `stages` and `failed_stage` for a staged check), `brief` (`{"file","chars","truncated"}`,
 when a brief was used), `brief_error` (why a brief the worktree keeps was not read,
-when one was not) and `inner_check` (when the run had one). `status` is `ok` only when the
+when one was not), `lsp` (`{"servers","status"}`, when the repository holds a language with a
+server) and `inner_check` (when the run had one). `status` is `ok` only when the
 delegate finished and the check exited 0; a failing check is `failed` with
 `reason: "check-failed"`, and its worktree is kept and staged all the same. A
 run whose delegate did not finish (`timeout`, `exit-<n>`, `parse-error`, ...)

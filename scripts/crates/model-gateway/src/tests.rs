@@ -21,6 +21,7 @@ mod effort_image;
 mod effort_run;
 mod outputs;
 mod launch;
+mod lsp;
 mod machine;
 mod escalation;
 mod cap_guard;
