@@ -6,6 +6,7 @@
 
 use crate::allowlist::{load_allowlist, AllowlistEntry};
 use crate::config::{CostClass, GatewayConfig};
+use crate::employer::EmployerAccess;
 use crate::error::GatewayError;
 use crate::git_remote::{identify_repository, RepositoryIdentity};
 use crate::json::{object, Value};
@@ -59,7 +60,8 @@ pub struct PolicyDecision {
 /// caller declares. A repository with no remote, one owned by `nedap`, and one
 /// GitHub says is public are decided by their own rule rather than by an
 /// allowlist entry; any other repository, including one whose visibility could
-/// not be read, is decided by its entry.
+/// not be read, is decided by its entry. A `nedap` repository reaches only the
+/// employer's own clients, and only when this machine opts in (`employer`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DataScope {
     Outside,
@@ -99,7 +101,7 @@ pub fn decide_policy(config: &GatewayConfig, scope: &DataScope, subjects: &[Poli
         .filter(|subject| !config.disabled.contains(&model_key(&subject.client, &subject.model)))
         .map(|subject| permission(config, subject, scope))
         .collect();
-    PolicyDecision { reason: reason_for(scope), permissions }
+    PolicyDecision { reason: reason_for(scope, config.settings.employer_repositories.as_ref()), permissions }
 }
 
 fn permission(config: &GatewayConfig, subject: &PolicySubject, scope: &DataScope) -> ModelPermission {
@@ -116,8 +118,15 @@ fn permission(config: &GatewayConfig, subject: &PolicySubject, scope: &DataScope
             base(true, NOTHING, permitted)
         }
         DataScope::NoRemote => base(false, NOTHING, false),
-        // A nedap repository sends nothing to any client, whatever its visibility or an entry says.
-        DataScope::Nedap => base(false, NOTHING, false),
+        // A nedap repository sends nothing to any client, whatever its visibility or an entry says, unless this
+        // machine opts in; then only to the employer's own clients it lists, by name, never by cost class or binary.
+        // A client on a public-only route stays refused, as it is for any repository that is not public.
+        DataScope::Nedap => match &config.settings.employer_repositories {
+            Some(access) if access.reaches(&subject.client) && config.clients.get(&subject.client).is_some_and(|client| !client.public_only) => {
+                base(false, SendPermission { code: access.code, history: access.history }, true)
+            }
+            _ => base(false, NOTHING, false),
+        },
         // A public repository is not held to the allowlist: every client, a public-only route among them, with code and history.
         DataScope::Public { .. } => base(false, EVERYTHING, true),
         // Public material the caller declared: no repository, so inline like any other repository-less run, and to the
@@ -142,12 +151,15 @@ fn permission(config: &GatewayConfig, subject: &PolicySubject, scope: &DataScope
     }
 }
 
-/// One line saying why the policy decided what it did.
-fn reason_for(scope: &DataScope) -> String {
+/// One line saying why the policy decided what it did; `employer` is this machine's opt-in for a nedap repository.
+fn reason_for(scope: &DataScope, employer: Option<&EmployerAccess>) -> String {
     match scope {
         DataScope::Outside => "no repository: only inline content, to subsidised and metered-personal clients".to_string(),
         DataScope::NoRemote => "the repository has no remote, so nothing is sent".to_string(),
-        DataScope::Nedap => "a nedap repository: nothing is sent to any model".to_string(),
+        DataScope::Nedap => match employer {
+            None => "a nedap repository: nothing is sent to any model".to_string(),
+            Some(access) => format!("a nedap repository: only the employer's clients ({})", access.clients.join(", ")),
+        },
         DataScope::Public { key } => format!("{key} is public on GitHub, so the allowlist does not apply: every client, with code and history"),
         DataScope::Declared => "data_scope public: the caller declares the prompt holds only public material, so a public-only route may be sent it inline, to subsidised and metered-personal clients".to_string(),
         DataScope::Repository { key, entry } => match entry {
@@ -233,9 +245,14 @@ pub fn resolve_declared_scope(runtime: &Runtime, repo: Option<&str>, declared: O
             "data_scope public is refused: the path is in no repository, so nothing shows what it holds, and a declaration covers a prompt, never a directory".to_string(),
         )),
         DataScope::Public { key } => Ok(DataScope::Public { key }),
+        // Said without the machine's opt-in, which this refusal does not read: a nedap repository is never public material.
+        DataScope::Nedap => Err(GatewayError::new(
+            "policy-refused",
+            "data_scope public is refused: the repository is not public (a nedap repository), and a declaration never overrules a repository".to_string(),
+        )),
         other => Err(GatewayError::new(
             "policy-refused",
-            format!("data_scope public is refused: the repository is not public ({}), and a declaration never overrules a repository", reason_for(&other)),
+            format!("data_scope public is refused: the repository is not public ({}), and a declaration never overrules a repository", reason_for(&other, None)),
         )),
     }
 }
@@ -249,7 +266,6 @@ fn git_or_fail<T>(repo: &str, result: Result<T, String>) -> Result<T, GatewayErr
 pub fn permitted_model_json(model: &PermittedModel) -> Value {
     let free = if model.listed.free { vec![("free", Value::Bool(true))] } else { Vec::new() };
     object([
-
         ("client", Value::str(&model.listed.client)),
         ("cost_class", Value::str(model.listed.cost_class.as_str())),
         ("family", Value::str(&model.listed.family)),

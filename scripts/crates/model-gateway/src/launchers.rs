@@ -378,8 +378,8 @@ fn effort_of(model: &str) -> &'static str {
     ["low", "medium", "high"].into_iter().find(|effort| model.ends_with(&format!("-{effort}"))).unwrap_or("medium")
 }
 
-/// The arguments that give Claude Code the effort the run asked for; none when it asked for none. No other client's
-/// levels are known, so no other launcher passes one.
+/// The arguments that give Claude Code the effort the run asked for; none when it asked for none. Codex's launch sets
+/// its own `model_reasoning_effort` (`codex_command`); no other client's levels are known, so no other launcher passes one.
 fn effort_args(input: &LaunchRequest) -> Vec<String> {
     input.effort.as_deref().map(|effort| crate::effort::option_args("claude", effort)).unwrap_or_default()
 }
@@ -646,7 +646,7 @@ static HERMES: ClientLauncher = ClientLauncher {
 };
 
 /// Codex, `exec --json`: non-interactive, the wrapped prompt on stdin, the
-/// client model by `-m`, the reasoning effort its id names, and Codex's own
+/// client model by `-m`, the reasoning effort the run asks for (else the one its id names), and Codex's own
 /// sandbox: read-only for a read-only run, workspace-write for a writing one.
 /// A writing run also gets `--add-dir` for each git directory the caller names,
 /// so its sandbox can write the worktree's git directory and the repository's
@@ -667,7 +667,8 @@ fn codex_command(binary: &str, input: &LaunchRequest, paths: &LaunchPaths, promp
         (false, true) => "workspace-write",
         (false, false) => "read-only",
     };
-    let effort = format!("model_reasoning_effort=\"{}\"", effort_of(&input.model));
+    // The effort the run asked for (refused earlier when it contradicts the id), else the one the model id names.
+    let effort = format!("model_reasoning_effort=\"{}\"", input.effort.as_deref().unwrap_or(effort_of(&input.model)));
     let resume = extras.and_then(|extras| extras.resume.as_deref());
     let mut args = match resume {
         // `codex exec resume` takes neither `-s`, `-C` nor `--add-dir`: the sandbox goes in as configuration, the

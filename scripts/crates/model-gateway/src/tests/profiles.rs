@@ -113,6 +113,22 @@ fn every_seed_profile_has_a_model_with_no_repository_or_a_public_one_and_none_fo
 }
 
 #[test]
+fn with_the_employer_opt_in_a_profile_in_a_nedap_repository_keeps_only_its_employer_models() {
+    let opt_in = parse(r#"{"settings": {"employer_repositories": {"nedap": {"clients": ["codex", "claude"], "code": true}}}}"#).expect("JSON");
+    let config = crate::config_parse::apply_override(&shipped(), &opt_in).expect("the override");
+    for name in ["implement", "research", "critique", "refute", "triage", "red-team"] {
+        let writer = Narrowing { writer_family: Some("mistral".to_string()), ..Narrowing::default() };
+        let listed = models_of(&config, name, &DataScope::Nedap, Some(&writer));
+        let clients: std::collections::BTreeSet<&str> = listed.models.iter().map(|model| model.client.as_str()).collect();
+        assert!(!clients.is_empty(), "{name}: {:?}", listed.error);
+        assert!(clients.iter().all(|client| crate::employer::EMPLOYER_CLIENTS.contains(client)), "{name}: {clients:?}");
+    }
+    // A profile with no employer model has nothing in a nedap repository, opted in or not.
+    let cheap = models_of(&config, "implement-cheap", &DataScope::Nedap, None);
+    assert!(cheap.models.is_empty() && cheap.error.expect("an error").contains("a nedap repository: only the employer's clients (codex, claude)"));
+}
+
+#[test]
 fn a_seed_profile_lists_its_models_cheapest_first_inside_its_own_models() {
     let config = shipped();
     let listed = models_of(&config, "implement-cheap", &repository(&EVERY_FAMILY), None);

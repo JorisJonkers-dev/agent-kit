@@ -107,13 +107,13 @@ material and reaches the free route; a repo that is not public refuses it), "tim
 "provider" (which a hermes run must name, and which this machine must allow),
 "escalate", "family_binding", "max_attempts" and "effort".
 "effort" sets the reasoning effort in the client's own word, given to the client as it was asked (only
-claude takes it, as --effort). models lists, under "effort" for each model, the "levels" it is known to
+claude and codex take it, as --effort and -c model_reasoning_effort=<level>). models lists, under "effort" for each model, the "levels" it is known to
 accept, the "default" ("unknown" when nobody states one), where they came from ("source": live, config or
 declared, "basis" naming the primary source, spelled out once in "effort_sources"), "settable_now" (the
 known levels the saved check of the client's sandbox image lists in its own --help), "can_set_now" with
 "why_not" when it cannot, and "image_check" (not checked, passed or failed, which models only reads). A model
 whose levels nothing verified names says "status": "unknown", and a client the gateway sets no effort on
-(codex, hermes, antigravity, which cannot run through the gateway) says "unsupported", never an empty list;
+(hermes, and antigravity, which cannot run through the gateway) says "unsupported", never an empty list;
 catalog lists them per client. An organization's limit on Claude Code can silently run a level lower: the
 gateway cannot see it, and a run's record shows only what was requested and the option passed ("effort_notice").
 An effort that is not a known level, that contradicts the one a model id names, or whose levels are unknown is

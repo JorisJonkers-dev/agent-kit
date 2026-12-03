@@ -527,6 +527,17 @@ fn takes_the_effort_from_the_last_word_of_the_model_id_and_defaults_to_medium() 
 }
 
 #[test]
+fn a_codex_run_that_asks_for_an_effort_passes_it_as_its_reasoning_effort() {
+    for (model, asked) in [("gpt-6.2-sol", "high"), ("gpt-6-luna", "low"), ("gpt-6.1-sol-medium", "medium")] {
+        let process = Fake::answering("");
+        let mut run = request(RunClient::Codex, "codex", model, RunExtras::default());
+        run.launch.effort = Some(asked.to_string());
+        launch(&signed_in_codex(), &process, &run).expect("the launch");
+        assert_eq!(flag(&process.first(), "-c"), Some(format!("model_reasoning_effort=\"{asked}\"")), "{model}");
+    }
+}
+
+#[test]
 fn refuses_an_extra_the_client_cannot_apply_naming_the_extra_and_the_client() {
     let process = Fake::answering("{}");
     let sandbox = RunExtras { sandbox: Some(SandboxProfile::ReadOnly), ..RunExtras::default() };

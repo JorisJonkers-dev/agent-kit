@@ -5,7 +5,8 @@
 use super::config::{home_env, runtime, StubFiles, StubGit};
 use crate::allowlist::AllowlistEntry;
 use crate::config::{CostClass, GatewayConfig, ModelSource, Tier};
-use crate::config_parse::parse_defaults;
+use crate::config_parse::{apply_override, load_config, parse_defaults};
+use crate::employer::{EmployerAccess, EMPLOYER_CLIENTS};
 use crate::error::GatewayError;
 use crate::json::{parse, pretty, Value};
 use crate::models::{ListedModel, MissingClient, ModelListing, SkippedModel};
@@ -578,4 +579,142 @@ fn a_declaration_never_overrules_a_repository_that_is_not_public() {
     let nedap = StubGit::new(Some(REPO), &[("origin", "git@github.com:nedap/agent-kit.git")]);
     let runtime = super::config::runtime(StubFiles::new(), nedap, home_env("/home/me"));
     assert_eq!(resolve_declared_scope(&runtime, Some(REPO), Some("public")).expect_err("nedap").code, "policy-refused");
+}
+
+// ---------------------------------------------------------------- employer repositories
+
+/// The machine override that opts nedap repositories in for `clients`, carrying code and whatever `extra` adds.
+fn opt_in_override(clients: &str, extra: &str) -> String {
+    let access = format!(r#""clients": [{clients}], "code": true{extra}"#);
+    format!(r#"{{"settings": {{"employer_repositories": {{"nedap": {{{access}}}}}}}}}"#)
+}
+
+/// The shipped defaults with this machine's opt-in for nedap repositories, merged the way the override file is.
+fn shipped_opted_in(clients: &str, extra: &str) -> GatewayConfig {
+    let shipped = parse_defaults(&parse(crate::SHIPPED_DEFAULTS).expect("the shipped defaults")).expect("the shipped configuration");
+    apply_override(&shipped, &parse(&opt_in_override(clients, extra)).expect("JSON")).expect("the override")
+}
+
+/// One model of every client the shipped defaults name, the paid and free OpenCode routes and OpenCode's own free model among them.
+const EVERY_CLIENT: [(&str, &str, &str); 9] = [
+    ("codex", "gpt-5.5", "openai"),
+    ("claude", "claude-sonnet-5-5", "anthropic"),
+    ("claude-personal", "claude-sonnet-5-5", "anthropic"),
+    ("opencode", "litellm-paid/paid/glm-5.3", "zhipu"),
+    ("opencode", "litellm-free/free/glm-5.3-flash", "zhipu"),
+    ("opencode", "opencode/deepseek-v4.1-flash-free", "deepseek"),
+    ("vibe", "glm-5-3", "zhipu"),
+    ("hermes", "litellm-paid/glm-5.3", "zhipu"),
+    ("agy", "gemini-3.8-flash-high", "google"),
+];
+
+fn every_client() -> Vec<PolicySubject> {
+    EVERY_CLIENT.iter().map(|(client, model, family)| PolicySubject { client: client.to_string(), model: model.to_string(), family: family.to_string() }).collect()
+}
+
+/// The `<client>:<model>` keys a decision permits.
+fn reached(decision: &PolicyDecision) -> Vec<String> {
+    decision.permissions.iter().filter(|permission| permission.permitted).map(|permission| format!("{}:{}", permission.client, permission.model)).collect()
+}
+
+#[test]
+fn the_employer_clients_are_named_in_code_and_claude_personal_is_not_one_although_it_shares_the_binary_and_cost_class() {
+    assert_eq!(EMPLOYER_CLIENTS, ["codex", "claude"]);
+    let shipped = parse_defaults(&parse(crate::SHIPPED_DEFAULTS).expect("JSON")).expect("the shipped defaults");
+    let (work, personal) = (&shipped.clients["claude"], &shipped.clients["claude-personal"]);
+    assert_eq!((work.binary.as_str(), work.cost_class), (personal.binary.as_str(), personal.cost_class), "the name is all that tells them apart");
+    // The shipped defaults never opt in: a fresh machine keeps the hard deny.
+    assert_eq!(shipped.settings.employer_repositories, None);
+}
+
+#[test]
+fn a_nedap_repository_with_the_opt_in_off_reaches_no_client_of_the_shipped_defaults() {
+    let shipped = parse_defaults(&parse(crate::SHIPPED_DEFAULTS).expect("JSON")).expect("the shipped defaults");
+    let decision = decide_policy(&shipped, &DataScope::Nedap, &every_client());
+    assert!(reached(&decision).is_empty(), "{:?}", reached(&decision));
+    assert!(decision.permissions.iter().all(|permission| !permission.may_send.code && !permission.may_send.history));
+    assert_eq!(decision.reason, "a nedap repository: nothing is sent to any model");
+}
+
+#[test]
+fn a_nedap_repository_with_the_opt_in_on_reaches_codex_and_claude_with_code_and_no_history_and_nothing_else() {
+    let config = shipped_opted_in(r#""codex", "claude""#, "");
+    assert_eq!(config.settings.employer_repositories, Some(EmployerAccess { clients: vec!["codex".to_string(), "claude".to_string()], code: true, history: false }));
+    let decision = decide_policy(&config, &DataScope::Nedap, &every_client());
+    assert_eq!(reached(&decision), vec!["codex:gpt-5.5", "claude:claude-sonnet-5-5"]);
+    for permission in &decision.permissions {
+        let employer = permission.client == "codex" || permission.client == "claude";
+        assert_eq!((permission.permitted, permission.inline_only), (employer, false), "{}:{}", permission.client, permission.model);
+        assert_eq!((permission.may_send.code, permission.may_send.history), (employer, false), "{}:{}", permission.client, permission.model);
+    }
+    // Refused by name: the personal Claude account, OpenCode paid and free, Vibe, Hermes and Antigravity.
+    for refused in ["claude-personal", "opencode", "vibe", "hermes", "agy"] {
+        assert!(decision.permissions.iter().any(|permission| permission.client == refused), "{refused} is asked about");
+        assert!(decision.permissions.iter().filter(|permission| permission.client == refused).all(|permission| !permission.permitted), "{refused}");
+    }
+    assert_eq!(decision.reason, "a nedap repository: only the employer's clients (codex, claude)");
+}
+
+#[test]
+fn the_opt_in_decides_history_and_which_of_the_employer_clients_are_reached() {
+    let with_history = decide_policy(&shipped_opted_in(r#""claude""#, r#", "history": true"#), &DataScope::Nedap, &every_client());
+    assert_eq!(reached(&with_history), vec!["claude:claude-sonnet-5-5"], "Codex is not listed, so it is not reached");
+    let claude = with_history.permissions.iter().find(|permission| permission.client == "claude").expect("claude");
+    assert_eq!((claude.may_send.code, claude.may_send.history), (true, true));
+    assert_eq!(with_history.reason, "a nedap repository: only the employer's clients (claude)");
+    // Code the opt-in withholds is withheld, though the client is reached.
+    let mut no_code = config();
+    no_code.settings.employer_repositories = Some(EmployerAccess { clients: vec!["claude".to_string()], code: false, history: false });
+    let permission = claude_permission(&no_code, &DataScope::Nedap);
+    assert_eq!((permission.permitted, permission.may_send.code, permission.may_send.history), (true, false, false));
+}
+
+#[test]
+fn the_opt_in_never_reaches_a_client_outside_the_employer_set_or_on_a_public_only_route() {
+    // A setting made in code rather than read from the override still reaches no other client.
+    let mut wide = config();
+    wide.settings.employer_repositories = Some(EmployerAccess { clients: vec!["vibe".to_string(), "hermes".to_string(), "claude".to_string()], code: true, history: true });
+    assert_eq!(reached(&decide_policy(&wide, &DataScope::Nedap, &subjects(&wide))), vec!["claude:claude-sonnet-5-5"]);
+    // Claude on a public-only route stays refused, as for any repository that is not public.
+    let mut public_only = public_only_config();
+    public_only.settings.employer_repositories = wide.settings.employer_repositories.clone();
+    assert!(!claude_permission(&public_only, &DataScope::Nedap).permitted);
+    // A client the configuration does not name is not reached either.
+    let mut without_codex = config();
+    without_codex.settings.employer_repositories = Some(EmployerAccess { clients: vec!["codex".to_string()], code: true, history: false });
+    without_codex.clients.remove("codex");
+    let codex = PolicySubject { client: "codex".to_string(), model: "gpt-5.5".to_string(), family: "openai".to_string() };
+    assert!(!decide_policy(&without_codex, &DataScope::Nedap, &[codex]).permissions[0].permitted);
+}
+
+#[test]
+fn with_the_opt_in_on_no_repository_still_reaches_no_codex_model_and_other_repositories_are_unchanged() {
+    let config = shipped_opted_in(r#""codex", "claude""#, "");
+    for scope in [DataScope::Outside, DataScope::Declared] {
+        let decision = decide_policy(&config, &scope, &every_client());
+        assert!(!reached(&decision).iter().any(|key| key.starts_with("codex:")), "{scope:?}");
+        assert!(reached(&decision).contains(&"claude-personal:claude-sonnet-5-5".to_string()), "{scope:?}: inline content reaches the personal account as before");
+    }
+    let private = DataScope::Repository { key: "github.com/acme/widgets".to_string(), entry: None };
+    assert!(reached(&decide_policy(&config, &private, &every_client())).is_empty());
+    assert_eq!(decide_policy(&config, &DataScope::NoRemote, &every_client()).reason, "the repository has no remote, so nothing is sent");
+}
+
+#[test]
+fn a_nedap_checkout_reads_the_opt_in_from_the_machine_override() {
+    let override_path = "/home/me/.config/agent-kit/model-gateway.json";
+    let nedap = || StubGit::new(Some(REPO), &[("origin", "git@github.com:nedap/agent-kit.git")]);
+    let opted_in = runtime(StubFiles::new().with(override_path, &opt_in_override(r#""codex", "claude""#, "")), nedap(), home_env("/home/me"));
+    let scope = resolve_scope(&opted_in, Some(REPO)).expect("the scope");
+    let decision = decide_policy(&load_config(&opted_in).expect("the configuration"), &scope, &every_client());
+    assert_eq!(reached(&decision), vec!["codex:gpt-5.5", "claude:claude-sonnet-5-5"]);
+    // An opt-in that names the personal account is refused whole, naming the file: nothing is quietly dropped.
+    let personal = runtime(StubFiles::new().with(override_path, &opt_in_override(r#""claude", "claude-personal""#, "")), nedap(), home_env("/home/me"));
+    let refused = load_config(&personal).expect_err("claude-personal is not an employer client");
+    assert_eq!(refused.code, "invalid-config");
+    assert!(refused.message.starts_with(override_path) && refused.message.contains("names claude-personal, which is not one of the employer's clients (codex, claude)"), "{}", refused.message);
+    // A declaration of public material never overrules a nedap repository, opted in or not.
+    let declared = resolve_declared_scope(&opted_in, Some(REPO), Some("public")).expect_err("nedap");
+    assert_eq!(declared.code, "policy-refused");
+    assert!(declared.message.contains("the repository is not public (a nedap repository)"), "{}", declared.message);
 }

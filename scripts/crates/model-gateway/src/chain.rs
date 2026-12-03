@@ -23,7 +23,9 @@ pub enum Data {
     Public,
     /// A private repository whose allowlist entry lets a delegation send.
     Private,
-    /// A repository nothing may be sent from (nedap, no remote, no allowlist entry).
+    /// A repository nothing may be sent from (nedap, no remote, no allowlist entry). A nedap repository is refused
+    /// whatever the machine's employer opt-in says: a chain's steps run on Vibe, OpenCode, Antigravity and the local
+    /// route, never on one of the employer's clients, so a chain has no step it may send nedap code to.
     Refused,
 }
 

@@ -81,7 +81,9 @@ make in all.
   one cannot start with nothing to swap to, the last real result comes back
   instead, with `escalation: "stopped"` and `stopped_reason` naming what the
   next attempt could not start with. In a `nedap` repository nothing is
-  permitted, so nothing is started there at all.
+  permitted unless this machine opts in, so nothing is started there at all;
+  with the opt-in, only `codex` (under a live grant) and `claude` models are,
+  and a delegation never moves to any other client.
 
 - **The family is binding by default.** The model a delegation names fixes its
   family, and the retry, the climb and the fall-through stay inside that family.

@@ -53,6 +53,7 @@ fn settings() -> Settings {
         repair: crate::repair::RepairSettings::default(),
         ladder: crate::ladder::LadderSettings::default(),
         output_allowance_tokens: [500.0, 2000.0, 6000.0, 16000.0],
+        employer_repositories: None,
     }
 }
 

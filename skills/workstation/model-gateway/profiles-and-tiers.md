@@ -81,8 +81,9 @@ The data policy always wins: it is intersected with the profile. A profile left
 with no allowed model for the repository is `profile-refused`, never a silent
 fallback to another model. `public-gemini` runs on `litellm-free`, which is
 sent only a repository GitHub says is public; a nedap repository reaches no
-model, a public one every model, and a private one only the families its entry
-names. A delegation that fails stays inside its profile:
+model unless this machine opts in, and then only the profile's `codex` and
+`claude` models (policy.md, docs/adr/0022), a public one every model, and a
+private one only the families its entry names. A delegation that fails stays inside its profile:
 the retry, the climb and the fall-through use only its models.
 
 A read-only run with no `repo` that carries only public material states
@@ -126,7 +127,7 @@ profile research has no usable model on harness claude here (...). Refused:
 opencode:litellm-free/free/glm-5.3 (unavailable: rate-limited at 2026-12-02T10:00:00.000Z: unavailable until ...);
 opencode:litellm-free/free/gemini-3.1-pro (provider-refused: the provider refused free use: To use free AI Gateway credit, add a credit card in the Vercel dashboard);
 agy:gemini-3.8-flash-low (not-on-harness: it runs on agy, not on the claude harness);
-codex:gpt-5.5 (policy: not permitted for this run: ...). Would be allowed: claude:claude-haiku-5-5
+codex:gpt-6-luna (policy: not permitted for this run: ...). Would be allowed: claude:claude-haiku-5-5
 ```
 
 The kinds are the ones `model_status` uses, and also `not-on-harness` (it runs on

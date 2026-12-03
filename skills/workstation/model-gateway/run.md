@@ -56,7 +56,9 @@ A `<harness>:` address pins the run (`client_pinned: true`): the gateway never
 swaps its harness, the free fallback included. Naming `client` and `model`
 alone does not pin; set `client_pinned: true` to pin that way. The data policy,
 the free-only rules and the repository's scope (public, `nedap`, private)
-apply to a pinned run as to any other. No profile, tier or critique route may
+apply to a pinned run as to any other; a `nedap` repository is reached only by
+`codex:<model>` and `claude:<model>`, and only once the machine opts in
+(policy.md). No profile, tier or critique route may
 name a provider's own model id on a provider's route; the ones that still do are
 listed in `tests/address_audit.rs`, and the list can only shrink.
 
@@ -89,7 +91,8 @@ Where `effort` is refused, always with code `effort-refused`:
 
 1. Before anything is checked, reserved, started or spent, on what no program can change: a level the model does not
    accept (the error names the levels it accepts), a model whose levels are `unknown`, a client that takes none
-   (Codex, Hermes, Antigravity), a model id that names another effort (`...-high` with `"effort": "low"`). This comes
+   (Hermes, Antigravity), a model id that names another effort (`...-high` with `"effort": "low"`). Codex takes
+   `low`, `medium` and `high`, passed as `-c model_reasoning_effort=<level>`. This comes
    after the data policy, the profile, the provider and the free-only checks, so an effort never relaxes any of them.
 2. Then, after the grant and price checks that start nothing, and before any reservation, grant use, worktree, run
    sandbox or spend, the client's sandbox image is checked once per client and digest. A sandbox runs the image's

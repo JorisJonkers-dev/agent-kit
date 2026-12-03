@@ -209,6 +209,9 @@ pub struct Settings {
     pub repair: crate::repair::RepairSettings,
     /// The steps of the escalation ladder a run's `escalate` object climbs, cheapest first.
     pub ladder: crate::ladder::LadderSettings,
+    /// The machine's opt-in that lets an employer repository reach the employer's own clients; `None`, the default,
+    /// sends nothing from one to any client.
+    pub employer_repositories: Option<crate::employer::EmployerAccess>,
 }
 
 impl Settings {

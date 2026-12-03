@@ -605,6 +605,27 @@
             }
           }
         },
+        "employer_repositories": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The machine override's opt-in that lets a repository of the employer's GitHub organisation reach the employer's own clients (docs/adr/0022). Only the machine override may state it: the gateway refuses it in the shipped defaults. Off when absent; an object that names no organisation is off too.",
+          "properties": {
+            "nedap": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["clients", "code"],
+              "properties": {
+                "clients": {
+                  "type": "array",
+                  "description": "The employer clients a nedap repository may reach. Only codex and claude are employer clients; claude-personal, which runs the same binary on the owner's personal account, never is, and naming any other client is an invalid-config error.",
+                  "items": { "type": "string", "enum": ["codex", "claude"] }
+                },
+                "code": { "type": "boolean", "description": "Whether a delegation to those clients may carry the repository's code." },
+                "history": { "type": "boolean", "description": "Whether it may carry the repository's history; false when left out." }
+              }
+            }
+          }
+        },
         "metered_personal_caps": {
           "type": "object",
           "required": ["per_workflow_usd", "per_day_usd"],

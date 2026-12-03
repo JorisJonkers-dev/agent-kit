@@ -95,6 +95,16 @@ fn the_policy_lets_a_public_free_model_carry_public_content_only() {
 }
 
 #[test]
+fn a_nedap_repository_never_falls_back_to_a_free_model_whatever_the_machine_opts_in() {
+    let machine = Machine::new(DEFAULTS);
+    machine.write_override(r#"{"settings": {"employer_repositories": {"nedap": {"clients": ["codex", "claude"], "code": true, "history": true}}}}"#);
+    let config = load_config(&machine.runtime).expect("config");
+    assert!(config.settings.employer_repositories.is_some());
+    let run = input("opencode", "litellm-free/free/x", r#","repo":"/r""#);
+    assert!(!allows(&config, &DataScope::Nedap, &run, "opencode/x-free", "moonshot"));
+}
+
+#[test]
 fn a_free_model_falls_back_to_the_free_copy_opencode_offers_of_the_same_model() {
     let machine = offering(&["opencode/deepseek-v4.1-flash-free", "opencode/hy4-flash-free"]);
     let asked = input("opencode", "litellm-free/free/deepseek-v4.1-flash", r#","provider":"x""#);
