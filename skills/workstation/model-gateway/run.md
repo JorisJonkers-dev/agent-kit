@@ -14,7 +14,8 @@ The input is `workflow`, `client`, `model` (an alias `models` listed), `mode`,
 `prompt`, and optionally `repo`, `carries` (`{"code":bool,"history":bool}`,
 only for an inline run), `data_scope` (`"public"`: a read-only run with no `repo` states that its
 prompt holds only public material, which lets it reach the free route; a `repo` that is not public
-refuses it, see `policy`), `time_limit_s` (default 900), `max_price_usd` and
+refuses it, see `policy`), `time_limit_s` (default 900), `max_price_usd`, `budget_usd` (a
+cap on the whole workflow, see "A workflow's spend budget" below) and
 `provider` (which a Hermes run must name, and which this machine must allow),
 `escalate` (default `true`; `false` turns off the retry, the climb and the
 fall-through below), `family_binding` (default `true`; see below), `free_fallback` (default `true`:
@@ -172,6 +173,26 @@ The run's record carries `"effort": {"requested": "low", "option_passed": "--eff
 the ledger line and in the run's `effort` event, and `status` shows it. That is what was asked and what the client
 was given. It is not what the provider used. A run without an effort has no such member anywhere.
 
+### A workflow's spend budget
+
+`budget_usd` caps what a whole workflow may cost, and the figure is read from the ledger rather than from the
+caller's own tally: the sum of `cost_usd` over the workflow's run lines, so repair rounds, cancelled attempts and a
+pricier model all count. `workflow start` takes it
+(`model-gateway workflow start --json '{"name": "spec-293", "budget_usd": 5}'`, batch.md), and a run that starts a
+workflow may name it instead. A workflow keeps the cap it took: a later caller that names another one is refused
+(`invalid-input`, naming both) instead of moving the cap under the runs already counted against it.
+
+Before any run, retry, climb or repair round of the workflow launches, the gateway sums those lines, and once the
+sum has reached the cap it refuses with `budget-exceeded` and the figures:
+`workflow spec-293 has spent $5.12 of its $5.00 budget: no run, retry, climb or repair round of it starts once the
+cap is reached`. A run already in flight is not stopped: a repair round that finds the cap reached is not started,
+and the run ends with `repair.stopped: "budget-exceeded"` and that line among its `warnings`.
+
+`workflow list` shows every workflow under a cap with `budget_usd` and what the ledger says it spent (`spent_usd`),
+and `usage` lists them under `budgets` (`{workflow, budget_usd, spent_usd}`), so the figures are read rather than
+added up. Unlike `max_price_usd`, which holds one run, its rounds and its check, to what they may cost,
+`budget_usd` holds every run of the workflow.
+
 ### Running by address
 
 A run that names no `client` and whose `model` is an address (`paid/deepseek-flash`, `free/glm-flash`, `auto/deepseek-flash`,
@@ -281,6 +302,10 @@ Everything that can refuse the run happens before anything is launched:
 - `cap-exceeded` — the run's estimate does not fit what its cap has left: the
   metered-personal caps for a metered-personal run, the grant for a Codex run
   (below).
+- `budget-exceeded` — the ledger says the run's workflow has spent its
+  `budget_usd` ("A workflow's spend budget" above), so no run, retry, climb or
+  repair round of it starts. The message names what the workflow spent and its
+  cap.
 - `worktree-failed` — git could not add the throwaway worktree, or create a
   writing run's worktree off its base (below). A
   worktree git cannot remove after the run is not an error: the result is

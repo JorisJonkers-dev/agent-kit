@@ -55,6 +55,10 @@ impl Git for FakeGit {
         unreachable!("the test stages nothing")
     }
 
+    fn added_files(&self, _path: &str, _base: &str) -> Result<Vec<String>, String> {
+        unreachable!("the test adds no file")
+    }
+
     fn staged_files(&self, _path: &str, _base: Option<&str>) -> Result<Vec<String>, String> {
         unreachable!("the test lists nothing")
     }
@@ -799,6 +803,57 @@ fn a_tier_stands_where_the_model_stands_and_names_nothing_else() {
     let named = run_command_line(&machine, &format!(r#"{{{base},"tier":"tier-nowhere"}}"#));
     assert_ne!(named.exit_code, 0);
     assert!(!format!("{}{}", named.stdout, named.stderr).contains("name tier alone"), "{}{}", named.stdout, named.stderr);
+}
+
+/// The workflows file this machine keeps, with one workflow under the spend cap `budget_usd`.
+fn with_budget(machine: &Machine, budget_usd: f64) {
+    let path = crate::state_file::workflows_path(&machine.runtime.env).expect("the workflows path");
+    let text = format!(r#"{{"version":1,"workflows":[{{"budget_usd":{budget_usd},"name":"w","started_at":"2026-11-04T09:00:00.000Z"}}]}}"#);
+    machine.write_at(&path, &text);
+}
+
+#[test]
+fn a_run_of_a_workflow_that_spent_its_budget_is_refused_before_anything_launches() {
+    let mut machine = with_tmp(machine());
+    machine.runtime.git = git(Ok(format!("{}/common", machine.sandbox.text())), Ok(()), Ok(()));
+    with_budget(&machine, 2.0);
+    // The ledger says the workflow's runs cost $2.35, more than the cap: rounds and a pricier model counted, as a
+    // caller's own tally missed them.
+    machine.write_ledger(&[r#"{"at":"2026-11-04T09:30:00.000Z","client":"claude","cost_class":"metered-personal","cost_usd":1.5,"model":"claude-sonnet-5-5","outcome":"ok","run_id":"first","workflow":"w"}"#.to_string(), r#"{"at":"2026-11-04T09:45:00.000Z","client":"claude","cost_class":"metered-personal","cost_usd":0.85,"model":"claude-opus-5","outcome":"ok","run_id":"second","workflow":"w"}"#.to_string()]);
+
+    let error = run(&machine, &repo_run("")).expect_err("refused");
+    assert_eq!(
+        (error.code.as_str(), error.message.as_str()),
+        ("budget-exceeded", "workflow w has spent $2.35 of its $2.00 budget: no run, retry, climb or repair round of it starts once the cap is reached")
+    );
+    // Nothing was launched, and the ledger holds only what was there already.
+    assert!(machine.ledger_text().contains("\"run_id\":\"second\""), "{}", machine.ledger_text());
+    assert_eq!(machine.ledger().len(), 2, "{}", machine.ledger_text());
+}
+
+#[test]
+fn a_run_that_names_no_budget_is_held_to_none() {
+    let mut machine = with_tmp(machine());
+    machine.runtime.git = git(Ok(format!("{}/common", machine.sandbox.text())), Ok(()), Ok(()));
+    machine.write_ledger(&[r#"{"at":"2026-11-04T09:30:00.000Z","client":"claude","cost_usd":9,"model":"claude-sonnet-5-5","outcome":"ok","run_id":"first","workflow":"w"}"#.to_string()]);
+    let result = run(&machine, &repo_run("")).expect("the run finishes");
+    assert_eq!(text(&result, "status"), "ok", "{result:?}");
+}
+
+#[test]
+fn a_run_that_names_a_budget_puts_it_on_the_workflow_it_starts() {
+    let mut machine = with_tmp(machine());
+    machine.runtime.git = git(Ok(format!("{}/common", machine.sandbox.text())), Ok(()), Ok(()));
+    let result = run(&machine, &repo_run(r#","budget_usd":5"#)).expect("the run finishes");
+    assert_eq!(text(&result, "status"), "ok", "{result:?}");
+    let written = std::fs::read_to_string(crate::state_file::workflows_path(&machine.runtime.env).expect("the workflows path")).expect("the workflows file");
+    assert!(written.contains("\"budget_usd\": 5"), "{written}");
+    // A later run of the workflow is held to the cap it took, not to one of its own.
+    let error = run(&machine, &repo_run(r#","budget_usd":9"#)).expect_err("refused");
+    assert_eq!(
+        (error.code.as_str(), error.message.as_str()),
+        ("invalid-input", "workflow w runs under a budget of $5.00, so $9.00 may not be named: name the same budget or none")
+    );
 }
 
 /// A read-only Claude input with `extra` members added: the model is `claude-sonnet-5-5`, which the catalogue rates hard.

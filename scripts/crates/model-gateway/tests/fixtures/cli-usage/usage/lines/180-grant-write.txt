@@ -1,0 +1,3 @@
+       model-gateway grant write --json '{"workflow": "spec-293", "client": "codex",
+                                 "cap_usd": 5, "question": "may I spend $5 of nedap money?",
+                                 "answer": "yes, up to five"}' [--max-starts N]

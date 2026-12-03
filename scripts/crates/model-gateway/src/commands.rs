@@ -3,6 +3,7 @@
 //! commands, `run`, read-only and writing, and `batch`.
 
 use crate::availability;
+use crate::budget;
 use crate::caps;
 use crate::config::GatewayConfig;
 use crate::config_parse::load_config;
@@ -21,7 +22,7 @@ use crate::ports::Runtime;
 use crate::sources;
 use crate::state_file::Workflows;
 use crate::usage::{self, ClientReading};
-use crate::workflows;
+use crate::workflows::{self, WorkflowRecord};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The subcommands the gateway has, as the command line names them.
@@ -103,12 +104,14 @@ pub(crate) fn tier_as_model(input: &Object) -> Result<Object, GatewayError> {
     Ok(object)
 }
 
-/// Starts a workflow, or reports the one that is already running.
+/// Starts a workflow, or reports the one that is already running, under the spend cap `budget_usd` names.
 fn workflow_start(input: &Object, runtime: &Runtime) -> Result<Value, GatewayError> {
     let name = read_workflow_input(input)?;
+    let budget_usd = budget::read_cap(input.get("budget_usd"), "budget_usd")?;
     let now = runtime.clock.now_ms();
-    let workflow = Workflows { runtime }.update(|current| workflows::start(current, &name, now))?;
-    Ok(ok_object("workflow", workflows::view(&workflow, now)))
+    let workflow = Workflows { runtime }.update(|current| workflows::start(current, &name, now, budget_usd))?;
+    let entries = budget_entries(runtime, std::slice::from_ref(&workflow))?;
+    Ok(ok_object("workflow", workflow_view(&workflow, &entries, now)))
 }
 
 /// Ends a workflow at this moment; one that already ended keeps the moment it ended.
@@ -118,7 +121,8 @@ fn workflow_end(input: &Object, runtime: &Runtime) -> Result<Value, GatewayError
     let workflow = Workflows { runtime }.update(|current| workflows::end(current, &name, now))?;
     // What a gateway that died left of the workflow's repair runs' sessions is not needed any more.
     let (_, warnings) = crate::worktrees::discard_kept_homes(runtime, &crate::worktrees::Selection::Workflow(name));
-    let mut result = ok_object("workflow", workflows::view(&workflow, now));
+    let entries = budget_entries(runtime, std::slice::from_ref(&workflow))?;
+    let mut result = ok_object("workflow", workflow_view(&workflow, &entries, now));
     if let (false, Value::Obj(members)) = (warnings.is_empty(), &mut result) {
         members.set("warnings", Value::Arr(warnings.iter().map(|warning| Value::str(warning)).collect()));
     }
@@ -129,7 +133,23 @@ fn workflow_end(input: &Object, runtime: &Runtime) -> Result<Value, GatewayError
 fn workflow_list(runtime: &Runtime) -> Result<Value, GatewayError> {
     let records = Workflows { runtime }.read()?;
     let now = runtime.clock.now_ms();
-    Ok(ok_object("workflows", Value::Arr(records.iter().map(|record| workflows::view(record, now)).collect())))
+    let entries = budget_entries(runtime, &records)?;
+    Ok(ok_object("workflows", Value::Arr(records.iter().map(|record| workflow_view(record, &entries, now)).collect())))
+}
+
+/// The ledger's entries, read only when one of `records` runs under a spend cap: a workflow that has none is not
+/// asked for figures, and nothing is read for it.
+fn budget_entries(runtime: &Runtime, records: &[WorkflowRecord]) -> Result<Vec<LedgerEntry>, GatewayError> {
+    if records.iter().any(|record| record.budget_usd.is_some()) {
+        return (LedgerStore { runtime }).read();
+    }
+    Ok(Vec::new())
+}
+
+/// One workflow as a caller reads it: with what its ledger lines say it has spent when it runs under a spend cap.
+fn workflow_view(record: &WorkflowRecord, entries: &[LedgerEntry], now: i64) -> Value {
+    let spend = record.budget_usd.map(|cap_usd| budget::Spend::of(entries, &record.name, cap_usd));
+    workflows::view(record, now, spend.as_ref())
 }
 
 /// `workflow start` and `workflow end` take the name of the workflow they act on.
@@ -328,7 +348,8 @@ fn usage_command(input: &Object, runtime: &Runtime) -> Result<Value, GatewayErro
     settle_stale(runtime, now)?;
     let readings = read_clients(runtime, &config);
     let entries = (LedgerStore { runtime }).read()?;
-    Ok(usage::usage_report(&input, &config, &readings, &entries, now))
+    let budgets = usage::budgets_of(&(Workflows { runtime }).read()?, &entries, input.workflow.as_deref());
+    Ok(usage::usage_report(&input, &config, &readings, &entries, now, &budgets))
 }
 
 /// What the gateway finds out about each client without sending a prompt: PATH, and the client's own status command.

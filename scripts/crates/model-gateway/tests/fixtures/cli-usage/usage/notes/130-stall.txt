@@ -1,0 +1,2 @@
+A run whose client writes nothing for "settings.stall.threshold_s" seconds (180 by default; a machine file may
+set it) gets a stall event, and one still silent at three times that is cancelled, exactly as by cancel.

@@ -1,0 +1,1 @@
+       model-gateway matrix [--json '{"live": true, "roles": ["red-team"], "harnesses": ["opencode"], "repo": "/path"}']

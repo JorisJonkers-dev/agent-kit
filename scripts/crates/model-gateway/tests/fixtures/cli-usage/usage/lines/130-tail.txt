@@ -1,0 +1,2 @@
+       model-gateway tail [-f] [--types TYPE,TYPE] [--run RUN] [--workflow NAME] [-n LINES] [--since SECONDS]
+                          [--exit-when-done] [--json]
