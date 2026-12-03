@@ -234,6 +234,46 @@ fn quoted_mentions_and_heredoc_prose_are_allowed() {
 }
 
 #[test]
+fn a_heredoc_without_a_delimiter_records_no_body() {
+    let path = session("heredoc-delimiter", &NOTHING);
+    let ctx = quiet();
+    // No word after the `<<`, or an empty quoted one: the delimiter is recorded
+    // only when it is not empty, so there is no body a shell would run and
+    // nothing delegates. A heredoc that does name a delimiter is covered by the
+    // forms above.
+    for form in ["sh <<", "sh <<\n", "sh << ''\n"] {
+        assert!(
+            run(&shell_call("Bash", form, &path), &ctx).is_none(),
+            "{form:?}"
+        );
+    }
+}
+
+#[test]
+fn an_assignment_name_is_read_past_its_first_letter() {
+    let path = session("assignment", &NOTHING);
+    let ctx = quiet();
+    let commands = [
+        // A name longer than one letter is still an assignment, so the program
+        // after it is the command.
+        "GATEWAY_PROFILE=fast model-gateway run",
+        // An underscore is part of the name even where the character before it
+        // is a letter.
+        "GATE_WAY_PROFILE=fast model-gateway batch",
+        // A character a name cannot hold ends the assignment there, and the
+        // command after the word is read anyway.
+        "GATE-WAY=fast model-gateway batch",
+    ];
+    for command in commands {
+        let out = reason(&shell_call("Bash", command, &path), &ctx).unwrap();
+        assert!(
+            out.starts_with("model-gateway run/batch needs the delegate skill"),
+            "{command}: {out}"
+        );
+    }
+}
+
+#[test]
 fn a_successful_skill_call_allows() {
     let path = session("skill-call", &SKILL_LOADED);
     let ctx = quiet();
@@ -421,6 +461,29 @@ fn a_subagent_skill_call_counts() {
 }
 
 #[test]
+fn an_unreadable_subagent_transcript_proves_nothing() {
+    let dir = scratch("subagent-unreadable");
+    let main = dir.join("session.jsonl");
+    std::fs::write(&main, NOTHING.join("\n")).unwrap();
+    let subagents = dir.join("session").join("subagents");
+    std::fs::create_dir_all(&subagents).unwrap();
+    // Found, but not UTF-8, so it cannot be read as a transcript.
+    std::fs::write(subagents.join("agent-a1.jsonl"), [0xff, 0xfe]).unwrap();
+    let payload = json!({
+        "tool_name": "mcp__model-gateway__run",
+        "transcript_path": main.to_string_lossy(),
+        "agent_id": "a1",
+        "tool_input": {},
+    })
+    .to_string();
+    let out = reason(&payload, &quiet()).unwrap();
+    assert!(
+        out.starts_with("model-gateway run/batch needs the delegate skill"),
+        "{out}"
+    );
+}
+
+#[test]
 fn an_unsafe_agent_id_is_ignored() {
     let dir = scratch("unsafe-id");
     let main = dir.join("session.jsonl");
@@ -492,6 +555,19 @@ fn codex_skill_mention_allows() {
         ],
     );
     assert!(run(&mcp("mcp__model-gateway__run", &text), &quiet()).is_none());
+}
+
+#[test]
+fn a_codex_content_part_without_text_is_skipped() {
+    let path = session(
+        "codex-parts",
+        // An image part carries no `text`, so it contributes no prose; the text
+        // part after it does, and names the skill.
+        &[
+            r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_image","image_url":"file:///shot.png"},{"type":"input_text","text":"<skill>\n<name>delegate</name>\n</skill>"}]}}"#,
+        ],
+    );
+    assert!(run(&mcp("mcp__model_gateway__run", &path), &quiet()).is_none());
 }
 
 #[test]
