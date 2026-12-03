@@ -484,11 +484,15 @@ fn append_creates_the_file_and_adds_to_it() {
 #[cfg(target_os = "linux")]
 #[test]
 fn append_names_a_write_that_cannot_land() {
+    use crate::ports::Appender;
+    // An append handle is only ever made on a regular file, so the device is held by the handle itself.
+    let device = std::fs::OpenOptions::new().write(true).open("/dev/full").expect("the device");
+    let error = crate::adapters::fs::AppendFile(device).append("x").expect_err("the device has no room");
+    assert_eq!((error.code.as_str(), error.message.as_str()), ("ENOSPC", "ENOSPC: no space left on device, write"));
+    // And a path that is not a regular file is refused before anything is written.
     let sandbox = Sandbox::new();
     let files = SystemFiles { cwd: sandbox.text() };
-
-    let error = files.append("/dev/full", "x").expect_err("the device has no room");
-    assert_eq!((error.code.as_str(), error.message.as_str()), ("ENOSPC", "ENOSPC: no space left on device, write"));
+    assert_eq!(files.append("/dev/full", "x").expect_err("not a regular file").code, "EPERM");
 }
 
 #[test]

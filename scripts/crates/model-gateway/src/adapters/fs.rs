@@ -288,7 +288,7 @@ fn write_new_then_rename(temporary: &str, target: &str, content: &str, mode: u32
 
 /// A file opened to append to, once: created if it is not there, never through a link at its name, and only a
 /// regular file.
-struct AppendFile(std::fs::File);
+pub(crate) struct AppendFile(pub(crate) std::fs::File);
 
 fn open_append_file(path: &str, shown: &str) -> Result<AppendFile, FsError> {
     use std::os::unix::fs::OpenOptionsExt;
