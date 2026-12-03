@@ -812,8 +812,9 @@ It builds the workspace tests with rustc's own `-C instrument-coverage`, merges
 the profiles with `llvm-profdata`, prints a per-file `llvm-cov` report and
 exits `1` below 100 percent line coverage (`COVERAGE_MIN_LINES` overrides the
 floor for experiments). A failure names every uncovered line, and every function
-or closure that never ran with its line and column, so the log says where the
-gap is. `src/main.rs` files are excluded: they are the one exit-wrapper line
+or closure that never ran with its line and column, so a closure that never ran
+on a line the rest of which did is named too, and the log says where the gap
+is. `src/main.rs` files are excluded: they are the one exit-wrapper line
 each crate documents. Test code is excluded too, since the standard is coverage
 of production source: unit tests live in `src/tests.rs`
 (`#[cfg(test)] mod tests;`, or `src/<module>/tests.rs`) and integration tests

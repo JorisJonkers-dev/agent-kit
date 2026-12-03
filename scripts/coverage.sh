@@ -79,20 +79,22 @@ if [ -n "$uncovered" ]; then
     # with its start line and column (its text format carries no column), limited
     # to the files the summary flagged above, which carry the same ignore filter,
     # once per place, so an instantiation another copy of the code covers is left
-    # out. The program is a quoted heredoc because its `$` names are jq's.
+    # out. A region is [lineStart, colStart, lineEnd, colEnd, count, fileID,
+    # expandedFileID, kind], so its start is elements 0 and 1 and its file is
+    # element 5, the index into that function's own filenames. The program is a
+    # quoted heredoc because its `$` names are jq's.
     listing=$(cat <<'JQ'
+        def same_file($wanted; $path):
+            any($wanted[]; . as $w
+                | $w == $path or ($path | endswith($w)) or ($w | endswith($path)));
         ($files | split("\n") | map(select(length > 0))) as $wanted
         | [ (.data[0].functions // [])[]
             | . as $fn
-            | [ $fn.regions[]
-                | . as $region
-                | $fn.filenames[$region[1]] as $path
-                | select($wanted | index($path) != null)
-                | $region ] as $here
-            | if ($here | length) == 0 then empty
-              else { file: $fn.filenames[$here[0][1]], line: $here[0][2],
-                     column: $here[0][3], name: $fn.name, count: $fn.count }
-              end ]
+            | ($fn.regions[0] // empty) as $region
+            | ($fn.filenames[$region[5]] // "") as $path
+            | select($path != "" and same_file($wanted; $path))
+            | { file: $path, line: $region[0], column: $region[1],
+                name: $fn.name, count: $region[4] } ]
         | group_by([.file, .line, .column])
         | map(select((map(.count) | max) == 0))
         | .[]
