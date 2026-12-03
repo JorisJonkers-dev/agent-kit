@@ -356,13 +356,11 @@ fn a_launcher_without_a_terminal_or_not_ready_is_refused_before_sbx_is_asked_any
     let said = String::from_utf8(err).expect("text");
     assert!(said.contains(NO_TERMINAL), "{said}");
     assert!(fake.calls().is_empty(), "{:?}", fake.calls());
-    // The clients a later slice adds are refused by name, and nothing is asked of sbx for them.
-    for client in ["opencode", "vibe", "vibe-study", "hermes"] {
-        let (code, said) = shell(&[client], &machine);
-        assert_eq!(code, 1);
-        assert!(said.contains(&format!("{client}: its interactive launcher is not there yet; use `model-gateway run`")), "{said}");
-        assert!(fake.calls().is_empty(), "{:?}", fake.calls());
-    }
+    // The one client a later slice adds is refused by name, and nothing is asked of sbx for it.
+    let (code, said) = shell(&["hermes"], &machine);
+    assert_eq!(code, 1);
+    assert!(said.contains("hermes: its interactive launcher is not there yet; use `model-gateway run`"), "{said}");
+    assert!(fake.calls().is_empty(), "{:?}", fake.calls());
     // No client at all is the usage, not a launch.
     let (code, said) = shell(&[], &machine);
     assert_eq!(code, 1);
@@ -381,6 +379,14 @@ fn the_personal_launchers_never_reach_the_employers_repositories_and_the_work_on
     assert!(said.contains("claude-personal: this workspace is the employer's (its remote origin is nedap)"), "{said}");
     assert!(said.contains("use `model-gateway shell claude` or `model-gateway shell codex`"), "{said}");
     assert!(fake.calls().is_empty(), "nothing is read or made: {:?}", fake.calls());
+    // Every personal launcher refuses it, not only Claude Code's: OpenCode's and the Vibe pair's too.
+    for client in ["opencode", "vibe", "vibe-study"] {
+        let fake = Fake::new(all_well);
+        let (code, said) = shell(&[client], &runtime_with(env(), &fake, &disk, FakeGit::at(WS, &[("origin", "git@github.com:nedap/isep.git")])));
+        assert_eq!(code, 1, "{client}");
+        assert!(said.contains(&format!("{client}: this workspace is the employer's (its remote origin is nedap)")), "{said}");
+        assert!(fake.calls().is_empty(), "{client}: {:?}", fake.calls());
+    }
 
     // NedapISEP is the employer's too, whatever the remote is called, and so is a checkout in its own directory.
     let checkout = format!("{HOME}/Projects/nedap/app");
@@ -828,7 +834,7 @@ fn a_session_of_a_launcher_that_carries_no_login_of_its_own_reads_the_keychain_o
     assert_eq!(shell(&["codex"], &runtime(env(), &fake, &disk)).0, 0);
     assert!(!fake.calls().iter().any(|call| call.starts_with("/usr/bin/security")), "{:?}", fake.calls());
     // The seed of the work account holds nothing of the owner's: its state is the sandbox's.
-    assert_eq!(Seed::default(), Seed { env: Vec::new(), login: None, args: Vec::new() });
+    assert_eq!(Seed::default(), Seed { env: Vec::new(), login: None, args: Vec::new(), model: None });
     assert_eq!(Seed::default().login, None);
 }
 
@@ -843,4 +849,228 @@ fn the_command_line_takes_a_shell_session_before_the_json_commands() {
     assert_eq!(code, 1);
     assert!(String::from_utf8(err).expect("text").starts_with(&format!("model-gateway shell: {USAGE}")));
     assert!(out.is_empty(), "a session prints nothing of its own on stdout");
+}
+
+/// The owner's OpenCode config: its default model on the LiteLLM Go route, and that provider.
+const OPENCODE_OWNER: &str = r#"{"model":"litellm-opencode-go/glm-5.3","provider":{"litellm-opencode-go":{"npm":"@ai-sdk/openai-compatible","options":{"apiKey":"{env:LITELLM_OPENCODE_KEY}","baseURL":"https://litellm.example/v1"},"models":{"glm-5.3":{"name":"glm"},"other":{}}}}}"#;
+
+/// The owner's Vibe config: one model on Mistral's own provider, which needs no base URL.
+const VIBE_OWNER: &str = "active_model = \"mistral-medium\"\n\n[[models]]\nname = \"mistral-medium\"\nprovider = \"mistral\"\nalias = \"mistral-medium\"\n";
+
+/// The owner's Vibe config with a LiteLLM route on this machine's loopback proxy.
+const VIBE_ROUTE: &str = "[[providers]]\nname = \"litellm-opencode-go\"\napi_base = \"http://localhost:4000/v1\"\napi_key_env_var = \"LITELLM_OPENCODE_KEY\"\nbackend = \"generic\"\n\n[[models]]\nname = \"glm-5.3\"\nprovider = \"litellm-opencode-go\"\nalias = \"litellm-opencode-go/glm-5.3\"\n";
+
+/// A disk with the owner's OpenCode config.
+fn with_opencode(config: &str) -> super::sandbox::Disk {
+    let disk = at_work();
+    disk.files.lock().expect("files").insert(format!("{HOME}/.config/opencode/opencode.json"), config.to_string());
+    disk
+}
+
+/// A disk with the owner's Vibe home.
+fn with_vibe(config: &str) -> super::sandbox::Disk {
+    let disk = at_work();
+    disk.files.lock().expect("files").insert(format!("{HOME}/.vibe/config.toml"), config.to_string());
+    disk
+}
+
+/// A machine whose keychain holds Vibe's key.
+fn with_vibe_login(command: &str, args: &[&str]) -> Result<ProcessResult, String> {
+    if command == "/usr/bin/security" && args.first() == Some(&"find-generic-password") {
+        return answer("vibe-secret", "", 0);
+    }
+    healthy(args)
+}
+
+#[test]
+fn an_opencode_session_runs_a_go_model_on_the_litellm_route_with_its_own_key_and_config() {
+    let disk = with_opencode(OPENCODE_OWNER);
+    let fake = Fake::new(|command: &str, args: &[&str]| {
+        if command == "agent-kit-secret" && args.first() == Some(&"get") && args.get(1) == Some(&"LITELLM_OPENCODE_KEY") {
+            return answer("route-key\n", "", 0);
+        }
+        healthy(args)
+    });
+    let name = sandbox_name(ShellClient::Opencode, WS);
+    let seed = seed_dir(STATE, &name);
+    // The owner's own `opencode-go/<id>` is run on the LiteLLM route, exactly as a gateway run rewrites it.
+    let (code, said) = shell(&["opencode", "--model", "opencode-go/glm-5.3", "--verbose"], &runtime_with(env(), &fake, &disk, FakeGit::at(WS, &[])));
+    assert_eq!(code, 0, "{said}");
+    assert_eq!(
+        fake.call_with("sbx create "),
+        format!("sbx create --name {name} --no-input --pull missing -t {} shell {WS} {seed}:ro {WS}/.git/hooks:ro {WS}/.git/config:ro", image("opencode-image"))
+    );
+    // Its config is the sandbox's own, allowing every action, with the one provider its model names and nothing that
+    // would let the owner's own servers in.
+    let config = disk.files.lock().expect("files").get(&format!("{seed}/opencode.json")).cloned().expect("the session's config");
+    assert!(config.contains(r#""action": "*""#), "{config}");
+    assert!(config.contains(r#""*": "allow""#), "{config}");
+    assert!(config.contains(r#""litellm-opencode-go""#), "{config}");
+    assert!(config.contains(r#""baseURL": "https://litellm.example/v1""#), "{config}");
+    assert!(!config.contains(r#""mcp""#), "{config}");
+    // The key is the route's, in the env file alone, and the sandbox reaches the proxy the route names.
+    let written = disk.files.lock().expect("files").get(&env_file(&name)).cloned().expect("the env file");
+    assert!(written.lines().any(|line| line == "LITELLM_OPENCODE_KEY=route-key"), "{written}");
+    assert!(written.lines().any(|line| line == "OPENCODE_CONFIG=/home/agent/.ak/opencode.json"), "{written}");
+    assert!(written.lines().any(|line| line == "OPENCODE_DISABLE_PROJECT_CONFIG=1"), "{written}");
+    assert!(written.lines().any(|line| line == "XDG_DATA_HOME=/home/agent/.ak/.local/share"), "{written}");
+    assert!(!written.contains("OPENCODE_DB"), "{written}");
+    assert!(fake.calls().iter().any(|call| call == "agent-kit-secret get LITELLM_OPENCODE_KEY"), "{:?}", fake.calls());
+    assert!(fake.calls().iter().all(|call| !call.contains("route-key")), "{:?}", fake.calls());
+    assert!(fake.call_with("sbx policy allow network").contains("litellm.example:443"), "{:?}", fake.calls());
+    // It starts with no approval flag at all: the config it copied in is the boundary.
+    assert_eq!(
+        fake.attached(),
+        [format!("sbx exec -i -t -w {WS} --env-file {} {name} opencode --model litellm-opencode-go/glm-5.3 --verbose", env_file(&name))]
+    );
+}
+
+#[test]
+fn an_opencode_session_takes_the_owners_default_model_and_refuses_every_other_provider() {
+    // With no `--model` the owner's config decides, wherever XDG_CONFIG_HOME points, and its `-m` spelling is the
+    // same model.
+    let disk = with_opencode(OPENCODE_OWNER);
+    let fake = Fake::new(all_well);
+    let mut xdg = env();
+    xdg.insert("XDG_CONFIG_HOME".to_string(), format!("{HOME}/.config"));
+    assert_eq!(shell(&["opencode"], &runtime_with(xdg, &fake, &disk, FakeGit::at(WS, &[]))).0, 0);
+    let name = sandbox_name(ShellClient::Opencode, WS);
+    assert!(fake.attached().last().expect("the session").ends_with(&format!("{name} opencode --model litellm-opencode-go/glm-5.3")), "{:?}", fake.attached());
+    let fake = Fake::new(all_well);
+    assert_eq!(shell(&["opencode", "-m", "litellm-opencode-go/glm-5.3"], &runtime(env(), &fake, &disk)).0, 0);
+    assert!(fake.attached().last().expect("the session").ends_with(&format!("{name} opencode --model litellm-opencode-go/glm-5.3")), "{:?}", fake.attached());
+
+    // OpenCode's own pay-per-token models, a model with no provider and an unreadable config are refused with
+    // nothing asked of sbx.
+    let unreadable = format!("opencode: {HOME}/.config/opencode/opencode.json cannot be read");
+    for (disk, model, expected) in [
+        (with_opencode(OPENCODE_OWNER), Some("opencode/big-pickle"), "opencode/big-pickle is not a model a session runs".to_string()),
+        (with_opencode(OPENCODE_OWNER), Some("glm-5.3"), "glm-5.3 is not a model a session runs".to_string()),
+        (at_work(), None, unreadable.clone()),
+        (with_opencode(r#"{"provider":{}}"#), None, "names no default model; name one with --model".to_string()),
+    ] {
+        let fake = Fake::new(all_well);
+        let mut words = vec!["opencode"];
+        if let Some(model) = model {
+            words.extend(["--model", model]);
+        }
+        let (code, said) = shell(&words, &runtime_with(env(), &fake, &disk, FakeGit::at(WS, &[])));
+        assert_eq!(code, 1, "{words:?}");
+        assert!(said.contains(expected.as_str()), "{words:?}: {said}");
+        assert!(fake.calls().is_empty(), "{words:?}: {:?}", fake.calls());
+    }
+
+    // A LiteLLM route the owner's config does not declare, a key the secret store does not hold and a config the
+    // seed could not keep are refused too.
+    let undeclared = Fake::new(all_well);
+    let (code, said) = shell(&["opencode", "--model", "litellm-paid/x"], &runtime_with(env(), &undeclared, &disk, FakeGit::at(WS, &[])));
+    assert_eq!(code, 1);
+    assert!(said.contains(&format!("opencode: {HOME}/.config/opencode/opencode.json has no litellm-paid provider")), "{said}");
+    assert!(undeclared.attached().is_empty());
+    let keyless = Fake::new(|command: &str, args: &[&str]| if command == "agent-kit-secret" { answer("", "no key", 1) } else { healthy(args) });
+    let (code, said) = shell(&["opencode", "--model", "litellm-opencode-go/glm-5.3"], &runtime_with(env(), &keyless, &disk, FakeGit::at(WS, &[])));
+    assert_eq!(code, 1);
+    assert!(said.contains("opencode: the key LITELLM_OPENCODE_KEY could not be read from the secret store"), "{said}");
+    let name = sandbox_name(ShellClient::Opencode, WS);
+    let refused = super::sandbox::Disk { refuses: vec![format!("{}/opencode.json", seed_dir(STATE, &name))], ..with_opencode(OPENCODE_OWNER) };
+    let (code, said) = shell(&["opencode"], &runtime(env(), &Fake::new(all_well), &refused));
+    assert_eq!(code, 1);
+    assert!(said.contains("opencode: cannot write the session's config"), "{said}");
+}
+
+#[test]
+fn an_opencode_free_model_needs_no_key_and_reaches_only_zen() {
+    let disk = with_opencode(OPENCODE_OWNER);
+    let fake = Fake::new(all_well);
+    let name = sandbox_name(ShellClient::Opencode, WS);
+    let seed = seed_dir(STATE, &name);
+    assert_eq!(shell(&["opencode", "--model", "opencode/big-pickle-free"], &runtime_with(env(), &fake, &disk, FakeGit::at(WS, &[]))).0, 0);
+    // Nothing is read from the secret store, and the owner's database is never named.
+    assert!(!fake.calls().iter().any(|call| call.starts_with("agent-kit-secret")), "{:?}", fake.calls());
+    let written = disk.files.lock().expect("files").get(&env_file(&name)).cloned().expect("the env file");
+    assert!(!written.contains("LITELLM_"), "{written}");
+    assert!(!written.contains("OPENCODE_DB"), "{written}");
+    // The config declares no provider, and the sandbox reaches OpenCode's own service alone.
+    let config = disk.files.lock().expect("files").get(&format!("{seed}/opencode.json")).cloned().expect("the session's config");
+    assert!(!config.contains(r#""provider""#), "{config}");
+    assert!(fake.call_with("sbx policy allow network").contains("opencode.ai:443"), "{:?}", fake.calls());
+}
+
+#[test]
+fn the_vibe_pair_shares_its_home_and_each_launcher_hands_in_its_own_key() {
+    let disk = with_vibe(VIBE_OWNER);
+    let fake = Fake::new(with_vibe_login);
+    let name = sandbox_name(ShellClient::Vibe, WS);
+    assert_eq!(shell(&["vibe"], &runtime_with(env(), &fake, &disk, FakeGit::at(WS, &[]))).0, 0);
+    let written = disk.files.lock().expect("files").get(&env_file(&name)).cloned().expect("the env file");
+    assert!(written.lines().any(|line| line == "MISTRAL_API_KEY=vibe-secret"), "{written}");
+    assert!(written.lines().any(|line| line == "VIBE_HOME=/home/agent/.ak/vibe"), "{written}");
+    assert!(written.lines().any(|line| line == "VIBE_ENABLE_MCP=false"), "{written}");
+    // The owner's own config is the session's, at the sandbox's copy of it, and Mistral's host is the reach.
+    let seed = seed_dir(STATE, &name);
+    assert_eq!(disk.files.lock().expect("files").get(&format!("{seed}/vibe/config.toml")).cloned().as_deref(), Some(VIBE_OWNER));
+    assert!(fake.call_with("sbx policy allow network").contains("api.mistral.ai:443"), "{:?}", fake.calls());
+    // Vibe 3.1 decides by its approval policy, which a session sets to auto-approve.
+    assert_eq!(fake.attached(), [format!("sbx exec -i -t -w {WS} --env-file {} {name} vibe --approval-policy auto-approve", env_file(&name))]);
+
+    // The Study account's launcher runs the same sandbox and home, with its own key as MISTRAL_API_KEY and never the
+    // personal one.
+    let study = Fake::new(|command: &str, args: &[&str]| {
+        if command == "agent-kit-secret" && args.first() == Some(&"get") && args.get(1) == Some(&"MISTRAL_STUDY_API_KEY") {
+            return answer("study-key\n", "", 0);
+        }
+        if command == "/usr/bin/security" {
+            return answer("", "not found", 44);
+        }
+        healthy(args)
+    });
+    assert_eq!(sandbox_name(ShellClient::VibeStudy, WS), name);
+    assert_eq!(shell(&["vibe-study"], &runtime_with(env(), &study, &disk, FakeGit::at(WS, &[]))).0, 0);
+    let written = disk.files.lock().expect("files").get(&env_file(&name)).cloned().expect("the env file");
+    assert!(written.lines().any(|line| line == "MISTRAL_API_KEY=study-key"), "{written}");
+    assert!(!written.contains("vibe-secret") && !written.contains("MISTRAL_STUDY_API_KEY"), "{written}");
+    assert!(!study.calls().iter().any(|call| call.starts_with("/usr/bin/security")), "{:?}", study.calls());
+    assert_eq!(study.attached(), [format!("sbx exec -i -t -w {WS} --env-file {} {name} vibe --approval-policy auto-approve", env_file(&name))]);
+}
+
+#[test]
+fn a_vibe_session_takes_its_hosts_from_its_config_and_rewrites_a_loopback_route() {
+    let disk = with_vibe(VIBE_ROUTE);
+    let fake = Fake::new(with_vibe_login);
+    let name = sandbox_name(ShellClient::Vibe, WS);
+    let seed = seed_dir(STATE, &name);
+    assert_eq!(shell(&["vibe", "--model", "litellm-opencode-go/glm-5.3"], &runtime_with(env(), &fake, &disk, FakeGit::at(WS, &[]))).0, 0);
+    let allow = fake.call_with("sbx policy allow network");
+    assert!(allow.contains("host.docker.internal:4000,localhost:4000"), "{allow}");
+    assert!(fake.attached().last().expect("the session").ends_with(&format!("{name} vibe --approval-policy auto-approve --model litellm-opencode-go/glm-5.3")), "{:?}", fake.attached());
+    // The seed's copy names the host the sandbox reaches, so the proxy the owner runs is found.
+    let config = disk.files.lock().expect("files").get(&format!("{seed}/vibe/config.toml")).cloned().expect("the session's config");
+    assert!(config.contains("api_base = \"http://host.docker.internal:4000/v1\""), "{config}");
+    // A config that cannot be rewritten refuses the session rather than pointing the client at its own loopback.
+    let refusing = super::sandbox::Disk { refuse_rewrite: true, ..with_vibe(VIBE_ROUTE) };
+    let (code, said) = shell(&["vibe"], &runtime(env(), &Fake::new(with_vibe_login), &refusing));
+    assert_eq!(code, 1);
+    assert!(said.contains(&format!("vibe: the session's config {seed}/vibe/config.toml could not be rewritten for the sandbox")), "{said}");
+}
+
+#[test]
+fn a_vibe_session_without_a_config_or_a_keychain_login_is_refused() {
+    // No config in the owner's home: the session's Vibe home has none to copy, so nothing names a provider.
+    let fake = Fake::new(with_vibe_login);
+    let (code, said) = shell(&["vibe"], &runtime_with(env(), &fake, &at_work(), FakeGit::at(WS, &[])));
+    assert_eq!(code, 1);
+    assert!(said.contains(&format!("vibe: the session's config {}/vibe/config.toml cannot be read", seed_dir(STATE, &sandbox_name(ShellClient::Vibe, WS)))), "{said}");
+    assert!(fake.attached().is_empty());
+    // A keychain with no Vibe item hands in nothing, and the session is refused rather than started to ask for itself.
+    let keyless = Fake::new(|command: &str, args: &[&str]| if command == "/usr/bin/security" { answer("", "not found", 44) } else { healthy(args) });
+    let (code, said) = shell(&["vibe"], &runtime(env(), &keyless, &with_vibe(VIBE_OWNER)));
+    assert_eq!(code, 1);
+    assert!(said.contains("vibe: no login was found: a session takes Vibe's key from the keychain, which holds none; sign in with `vibe` first"), "{said}");
+    assert!(keyless.attached().is_empty());
+    // A Study key that cannot be read names the sign-in that mints it.
+    let readless = Fake::new(|command: &str, args: &[&str]| if command == "agent-kit-secret" { answer("", "no key", 1) } else { healthy(args) });
+    let (code, said) = shell(&["vibe-study"], &runtime(env(), &readless, &with_vibe(VIBE_OWNER)));
+    assert_eq!(code, 1);
+    assert!(said.contains("vibe-study: the key MISTRAL_STUDY_API_KEY could not be read from the secret store; sign in with `vibe-study --login`"), "{said}");
+    assert!(readless.attached().is_empty());
 }
