@@ -1035,7 +1035,12 @@ impl RunCommand<'_> {
         files.write_text(&output_path, &result.stdout).map_err(GatewayError::from_fs)?;
         files.write_text(&join(&[run.run_dir, "stderr.txt"]), &result.stderr).map_err(GatewayError::from_fs)?;
         let failure = delegate_reason.as_deref().map(|why| failure_of(why, &result, &ending, output.error.as_ref().map(|error| error.text.as_str())));
+        // The owner's cancel says so in its own words; the stall policy's says the client was silent, and its
+        // failure is a stall's, not a cancel's.
         let failure = match cancelled {
+            Some(why) if why == crate::stall::STALLED => {
+                failure.map(|failure| Failure { kind: FailureKind::Stalled, reason: crate::stall::stall_why(files, run.run_dir), ..failure })
+            }
             Some(why) => failure.map(|failure| Failure { kind: FailureKind::Cancelled, reason: if why.is_empty() { "cancelled".to_string() } else { why }, ..failure }),
             None => failure,
         };
@@ -1098,15 +1103,16 @@ impl RunCommand<'_> {
         let (launched, output, failure, warnings, routing) = run.events.beating(|| self.launch(run.binary, input, &paths, prompt, task.network.clone(), run.events, (resume, keep_home, launch_no, lsp)));
         let exit = LaunchExit { exit_code: launched.0.exit_code, timed_out: launched.0.timed_out, stderr: crate::event_adapters::error_channel(&input.client, &launched.0.stderr) };
         let report = ClientReport { failure: output.failure.clone(), error: output.error.clone() };
-        // A run the owner or the stall policy cancelled ends as cancelled, whatever the signal that stopped it looked like.
+        // A run the owner cancelled ends as cancelled, and one the stall policy cancelled as stalled, whatever the
+        // signal that stopped it looked like.
         let cancelled = crate::stall::cancel_reason(files, run.run_dir);
         // A client the adapter stopped, because its own output said the provider will not serve the model now, ends
-        // with the reason it gave rather than with the signal that stopped it.
+        // with the reason it gave rather than with the signal that stopped it. A stall cancel keeps its own reason.
         let stopped = run.events.stopped().filter(|_| cancelled.is_none());
         let delegate_reason = stopped
             .as_ref()
             .map(|stop| stop.reason.to_string())
-            .or_else(|| cancelled.as_ref().map(|_| "cancelled".to_string()))
+            .or_else(|| cancelled.as_ref().map(|why| if why == crate::stall::STALLED { crate::stall::STALLED } else { "cancelled" }.to_string()))
             .or(failure)
             .or_else(|| run_failure_reason(&exit, output.answer.as_deref(), Some(&report)));
         Ok(GatedRound { launched, output, warnings, routing, delegate_reason, cancelled, stopped })
@@ -1242,13 +1248,15 @@ impl RunCommand<'_> {
                 self.archive_round(run, round, &played, false)?;
             }
             // What calls for another round: a failed check after a finished delegate, a delegate that changed no
-            // file, or a dropped run.
+            // file, or a dropped run. A stall is a dropped provider call, which the repair resumes after the backoff as
+            // it does a 5xx; a cancel the owner or the caller made is final.
             let stderr = &played.launched.0.stderr;
             let error = played.output.error.as_ref().map(|error| (error.text.as_str(), error.status));
             let check_failed = repair.is_some_and(|repair| repair.on_check_failed) && played.delegate_reason.is_none() && gate_reason.as_deref() == Some("check-failed");
             let untouched = repair.is_some_and(|repair| repair.on_check_failed) && played.delegate_reason.is_none() && gate_reason.as_deref() == Some(NO_CHANGES);
+            let owner_cancelled = played.cancelled.as_deref().is_some_and(|why| why != crate::stall::STALLED);
             let dropped = repair.is_some_and(|repair| repair.on_transient)
-                && played.cancelled.is_none()
+                && !owner_cancelled
                 && gate_reason.is_some()
                 && gate_reason == played.delegate_reason
                 && crate::repair::is_transient(played.delegate_reason.as_deref(), stderr, error);
@@ -1298,7 +1306,12 @@ impl RunCommand<'_> {
             last_untouched = untouched;
             // The next round: what the model is told, resumed or in a new session.
             let write = write.as_ref().expect("a repair loop runs only for a writing run");
-            let why = drop_note(&played, stderr);
+            // A stall cancel has nothing on stderr: the silence the policy's marker holds is what the model is told.
+            let why = if played.cancelled.as_deref() == Some(crate::stall::STALLED) {
+                crate::stall::stall_why(self.runtime.files.as_ref(), run.run_dir)
+            } else {
+                drop_note(&played, stderr)
+            };
             let mut said = None::<String>;
             let (resume_text, problem) = if check_failed {
                 let check = check.expect("a failed check has its report");
@@ -1378,6 +1391,9 @@ impl RunCommand<'_> {
                     ("of_run_id", Value::str(run.id)),
                 ]),
             );
+            // The marker a stall cancel left goes before the next launch: the round that resumes the session is
+            // not a cancelled one, and an owner's cancel during it is still marked. An owner's marker stays.
+            crate::stall::clear_stalled(self.runtime.files.as_ref(), run.run_dir);
             self.reset_output(run)?;
         }
     }

@@ -141,9 +141,14 @@ pub fn session_missing(stderr: &str) -> bool {
 /// Whether a run that failed with `reason` was dropped by the transport rather than ended by the model or the
 /// caller: a 5xx (any status from 500 to 599, the Cloudflare edge's 520 to 524 among them, as a number the client
 /// reported or as a status its error text names) or a reset, a closed or a refused connection, said in the client's
-/// error or on its stderr. A timeout, a cancel, a refusal (rate limit, credentials) and a run that exited 0 are not.
+/// error or on its stderr; and a stall, where the client wrote nothing at all and the provider call behind it never
+/// came back. A timeout, the caller's own cancel, a refusal (rate limit, credentials) and a run that exited 0 are not.
 pub fn is_transient(reason: Option<&str>, stderr: &str, error: Option<(&str, Option<f64>)>) -> bool {
     let Some(reason) = reason else { return false };
+    // A stall is a dropped provider call, whatever the client's stderr has to say about it.
+    if reason == crate::stall::STALLED {
+        return true;
+    }
     if !(reason.starts_with("exit-") || reason == "client-error" || reason == "parse-error") {
         return false;
     }

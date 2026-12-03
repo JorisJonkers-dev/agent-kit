@@ -84,7 +84,7 @@ fn a_swap_lists_nothing_for_a_model_that_has_no_tier() {
 
 #[test]
 fn refusals_and_launches_that_never_started_are_read_from_a_results_reason() {
-    for reason in ["policy-refused", "cap-exceeded", "no-estimate", "workflow-ended", "provider-not-allowed", "unknown-client", "grant-expiring"] {
+    for reason in ["policy-refused", "cap-exceeded", "no-estimate", "workflow-ended", "provider-not-allowed", "unknown-client", "grant-expiring", "cancelled", "stalled"] {
         assert!(is_refusal(Some(reason)), "{reason}");
     }
     for reason in [None, Some("timeout"), Some("exit-1"), Some("check-failed"), Some("parse-error")] {
