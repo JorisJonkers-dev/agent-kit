@@ -370,6 +370,7 @@ fn result(ok: bool) -> RunResult {
         effort: None,
         chain: None,
         repair: None,
+        lsp: None,
     }
 }
 
