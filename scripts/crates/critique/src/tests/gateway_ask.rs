@@ -202,7 +202,7 @@ fn the_step_is_launched_on_opencode_in_the_questions_directory() {
     let launch = commands.last().expect("a launch");
     assert_eq!(launch.cwd.as_deref(), Some("/packet"));
     let words = std::iter::once(launch.command.as_str()).chain(launch.args.iter().map(String::as_str)).collect::<Vec<_>>().join(" ");
-    assert!(words.contains("opencode run --standalone --model litellm-opencode-go/qwen3.8-flash --format json is this risky?"), "{words}");
+    assert!(words.contains("opencode run --standalone --model litellm-opencode-go/qwen3.8-flash --format json -- is this risky?"), "{words}");
 }
 
 #[test]

@@ -530,6 +530,10 @@ static CLAUDE: ClientLauncher = ClientLauncher {
 /// lands in whatever checkout that service was started in. It has no time
 /// limit of its own, so the outer timer is the limit.
 ///
+/// Its options end at `--` before the message: a brief whose own text starts
+/// with `-` (a repair round's `---- Your chunk: 1 ----`, say) is then a message
+/// and not an option OpenCode refuses.
+///
 /// A model on one of setup's `litellm-<route>` providers reads its key from `{env:LITELLM_<ROUTE>_KEY}`, which the
 /// gateway does not export: the wrapper reads it from the secret store into OpenCode's own environment, as for
 /// Hermes, so it is in no argument and no file.
@@ -539,7 +543,7 @@ fn opencode_command(binary: &str, input: &LaunchRequest, paths: &LaunchPaths, pr
     if let Some(session) = extras.and_then(|extras| extras.resume.as_deref()) {
         args.extend(strings(&["--session", session]));
     }
-    args.push(prompt.to_string());
+    args.extend(strings(&["--", prompt]));
     let (command, args, env) = keyed(crate::models::open_code_provider(&input.model).as_deref().and_then(hermes_key), OPENCODE_KEYED, "opencode-keyed", (input, paths, binary), args, extras);
     ProcessCommand { command, args, cwd: Some(paths.work_dir.clone()), env, timeout_ms: limit_ms(input), stdin: None }
 }
