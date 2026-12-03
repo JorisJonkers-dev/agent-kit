@@ -9,7 +9,7 @@ use crate::launchers::{GitView, LaunchPaths, LaunchRequest, VIBE_ENV};
 use crate::ports::{Files, FsError, Process, ProcessCommand, ProcessResult};
 use crate::run::{RunClient, RunMode};
 use crate::tests::confined::{unwrapped};
-use crate::run_home::{opencode_config, opencode_config_attached, opencode_config_scoped, opencode_route_problem, prepare_hermes, prepare_opencode, prepare_opencode_attached, prepare_opencode_scoped, prepare_opencode_with, run_home_dir};
+use crate::run_home::{opencode_config, opencode_config_attached, opencode_config_open, opencode_config_scoped, opencode_route_problem, prepare_hermes, prepare_opencode, prepare_opencode_attached, prepare_opencode_scoped, prepare_opencode_with, run_home_dir};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
@@ -198,6 +198,23 @@ fn a_writing_opencode_run_keeps_its_edit_tools_but_never_a_shell_or_a_path_outsi
     assert_eq!(object(object(&config, "permission"), "edit"), &Value::str("allow"));
     // A run that names no mode is read-only.
     assert_eq!(effect(&super::run_home::rules(&opencode_config(None, None)), "edit"), "deny");
+}
+
+#[test]
+fn an_interactive_opencode_config_allows_everything_because_the_sandbox_is_the_boundary() {
+    let config = opencode_config_open(None);
+    // One rule, and it allows every action: no shell, edit or path outside the working directory is denied.
+    assert_eq!(rules(&config), vec![("*".to_string(), "allow".to_string())]);
+    assert_eq!(object(object(&config, "permission"), "*"), &Value::str("allow"));
+    // Nothing updates itself and nothing is shared.
+    assert_eq!((object(&config, "autoupdate"), object(&config, "share")), (&Value::Bool(false), &Value::str("disabled")));
+    // A config whose model needs no provider of the owner's declares none.
+    assert!(config.as_object().unwrap().get("provider").is_none());
+
+    // The provider the session names is declared as the constrained config declares it.
+    let entry = json::object(vec![("options", json::object(vec![("baseURL", Value::str("https://litellm.example/v1"))]))]);
+    let config = opencode_config_open(Some(("litellm-opencode-go", entry.clone())));
+    assert_eq!(object(object(&config, "provider"), "litellm-opencode-go"), &entry);
 }
 
 #[test]

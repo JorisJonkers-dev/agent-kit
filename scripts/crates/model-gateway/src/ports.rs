@@ -281,6 +281,14 @@ pub trait Process: Send + Sync {
     fn spawn_detached(&self, _command: &ProcessCommand, _stdout: &str, _stderr: &str) -> Result<u32, String> {
         Err("this runner cannot start a detached program".to_string())
     }
+    /// Runs `command` on the caller's own terminal: its stdin, stdout and stderr are the caller's, so what it asks
+    /// and prints reaches the person at the keyboard, and its `stdin` and `timeout_ms` are not used. It leads a
+    /// group of its own, and the caller catches the stop signals while it runs, so nothing ends it before the
+    /// caller's own clean-up. Its exit code, or `128 + n` where signal `n` ended it. A runner that cannot attach a
+    /// program to the terminal says so.
+    fn attach(&self, _command: &ProcessCommand) -> Result<i32, String> {
+        Err("this runner cannot attach a program to the terminal".to_string())
+    }
     /// The path of the first executable file named `binary` in a folder of PATH; `None` when there is none.
     fn resolve(&self, binary: &str) -> Option<String>;
     /// Runs `command args` to its end, or kills it after `timeout_ms`; an `Err` is a command that could not start.

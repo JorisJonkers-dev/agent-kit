@@ -263,6 +263,45 @@ fn run_names_a_program_it_cannot_start_and_a_directory_that_is_not_there() {
 }
 
 #[test]
+fn attach_runs_in_the_directory_and_environment_it_is_given_and_returns_the_exit_code() {
+    let sandbox = Sandbox::new();
+    let _guard = serialised();
+    // The output is inherited by the test process, so what the script has to say it says in a file of its own.
+    let out = sandbox.path.join("out");
+    let body = format!("#!/bin/sh\npwd > '{out}'\nprintf '%s|%s\\n' \"$1\" \"$GREETING\" >> '{out}'\nexit 7\n", out = text(&out));
+    let path = script(&sandbox.path, "attached", &body);
+    let process = SystemProcess { env: HashMap::from([("PATH".to_string(), sandbox.text()), ("GREETING".to_string(), "hello".to_string())]) };
+    let mut command = ProcessCommand::new(&text(&path), &["arg-one"]);
+    command.cwd = Some(text(&sandbox.path));
+
+    assert_eq!(process.attach(&command), Ok(7));
+
+    let written = std::fs::read_to_string(&out).expect("what the script printed");
+    assert_eq!(written, format!("{}\narg-one|hello\n", text(&sandbox.path)));
+}
+
+#[test]
+fn attach_reports_the_code_a_signal_leaves_a_program_with() {
+    let sandbox = Sandbox::new();
+    let _guard = serialised();
+    let path = script(&sandbox.path, "killed", "#!/bin/sh\nkill -9 $$\n");
+    let process = SystemProcess { env: env_with_path(&sandbox.text()) };
+
+    // `128 + 9`: a program no directory and no added variable is given runs all the same.
+    assert_eq!(process.attach(&ProcessCommand::new(&text(&path), &[])), Ok(137));
+}
+
+#[test]
+fn attach_names_a_program_it_cannot_start() {
+    let sandbox = Sandbox::new();
+    let _guard = serialised();
+    let process = SystemProcess { env: env_with_path(&real_path()) };
+
+    let missing = sandbox.path.join("nowhere");
+    assert_eq!(process.attach(&ProcessCommand::new(&text(&missing), &[])), Err(format!("spawn {} ENOENT", text(&missing))));
+}
+
+#[test]
 fn git_names_the_root_of_a_repository_and_of_a_subdirectory() {
     let sandbox = Sandbox::new();
     let _guard = serialised();

@@ -453,13 +453,13 @@ cp -RP "$src"/. "$1"/ && find "$1" ! -type f ! -type d -delete"#,
 }
 
 /// The `NAME=value` lines `sbx exec --env-file` reads, written 0600 into the launch's own directory.
-fn write_env_file(files: &dyn Files, sbx: &SbxLaunch) -> Result<(), String> {
+pub(crate) fn write_env_file(files: &dyn Files, sbx: &SbxLaunch) -> Result<(), String> {
     let text: String = sbx.env.iter().map(|pair| format!("{pair}\n")).collect();
     files.write_private(&sbx.env_file, &text).map_err(|error| format!("the sandbox's env file was not written: {}", error.message))
 }
 
 /// Stores the package proxy's key as the sandbox's custom secret, the key on stdin so no argument list holds it.
-fn store_key(process: &dyn Process, sbx: &SbxLaunch, args: &[String]) -> Result<(), String> {
+pub(crate) fn store_key(process: &dyn Process, sbx: &SbxLaunch, args: &[String]) -> Result<(), String> {
     let Some(credential) = &sbx.credential else { return Ok(()) };
     let command = ProcessCommand { command: SBX.to_string(), args: args.to_vec(), cwd: None, env: BTreeMap::new(), timeout_ms: Some(SBX_TIMEOUT_MS), stdin: Some(credential.key.clone()) };
     match process.run(&command) {
@@ -470,7 +470,7 @@ fn store_key(process: &dyn Process, sbx: &SbxLaunch, args: &[String]) -> Result<
 }
 
 /// One `sbx` call that must succeed; its output or its status is the reason when it does not.
-fn sbx_call(process: &dyn Process, args: &[String]) -> Result<(), String> {
+pub(crate) fn sbx_call(process: &dyn Process, args: &[String]) -> Result<(), String> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match process.exec(SBX, &words, Some(SBX_TIMEOUT_MS)) {
         Ok(ProcessResult { exit_code: 0, timed_out: false, .. }) => Ok(()),
