@@ -1,5 +1,20 @@
 # Changelog
 
+## [7.3.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.2.0...v7.3.0) (2026-12-03)
+
+
+### Features
+
+* **model-gateway:** advisor after a failed gate, and a no-progress loop guard ([#1101](https://github.com/JorisJonkers-dev/agent-kit/issues/1101)) ([b058fc2](https://github.com/JorisJonkers-dev/agent-kit/commit/b058fc27b4b8f643c2c3a37bb9aa0bdbc7d9c7c3))
+* **model-gateway:** language servers for runs and language guides in the brief ([#1098](https://github.com/JorisJonkers-dev/agent-kit/issues/1098)) ([6b32ebb](https://github.com/JorisJonkers-dev/agent-kit/commit/6b32ebbe1f9ba5b251db40c9a0379c9c4dac5cd4))
+
+
+### Bug Fixes
+
+* **model-gateway:** give every launch of a run a home of its own so a repair round can launch ([#1096](https://github.com/JorisJonkers-dev/agent-kit/issues/1096)) ([ca30cd2](https://github.com/JorisJonkers-dev/agent-kit/commit/ca30cd2ea50f9a8cd2a3c910c32cee3770bc9489))
+* **model-gateway:** remove run homes that hold read-only folders ([#1100](https://github.com/JorisJonkers-dev/agent-kit/issues/1100)) ([ef23aeb](https://github.com/JorisJonkers-dev/agent-kit/commit/ef23aeb85413c25e815ce162cf60098492c56258))
+* **model-gateway:** run a Rust check confined behind a mise or rustup shim and a source-replaced registry ([#1095](https://github.com/JorisJonkers-dev/agent-kit/issues/1095)) ([a88d661](https://github.com/JorisJonkers-dev/agent-kit/commit/a88d6615d567b23871943466c446e431884ee812))
+
 ## [7.2.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.1.1...v7.2.0) (2026-12-03)
 
 
