@@ -214,6 +214,13 @@
         'if': '${{ !cancelled() }}'
         'run': 'scripts/test-prebuilt-safety.sh'
 
+      # The nightly flake hunt's collector (#1148), against stub logs and a stub
+      # `gh`: the parse, one issue per crate and test, the comment and reopen
+      # paths, and a log with no test result. No network.
+      - 'name': 'Test the flake hunt collector'
+        'if': '${{ !cancelled() }}'
+        'run': 'scripts/test-flake-hunt.sh'
+
       - 'name': 'Lint the generated container setup script'
         'if': '${{ !cancelled() }}'
         'run': 'shellcheck installer/setup-container.sh'

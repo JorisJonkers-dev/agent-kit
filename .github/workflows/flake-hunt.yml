@@ -1,0 +1,152 @@
+# SPDX-License-Identifier: GPL-3.0-only
+'name': 'Flake Hunt'
+
+# The nightly flake hunt (#1148). The five flakes that surfaced on 2026-12-03
+# (#1116, #1125, #1130, #1136, #1140) each announced itself by failing an
+# unrelated pull request, so a flake is expensive to find and cheap to prove.
+# This runs the Rust suites ten times on Linux with two runs at once, because a
+# second run compiling and testing beside the first is the load that turns a
+# timing or ordering assumption into a failure, and once on macOS, where the
+# launcher is confined by sandbox-exec instead of Landlock. scripts/flake-hunt.sh
+# reads the logs and files one issue per test that failed in at least one run,
+# naming the runs. The pull-request CI runs the same suite and never writes an
+# issue; this workflow never runs on a pull request, and no job of it is a
+# required check.
+'on':
+  'schedule':
+    - 'cron': '41 3 * * *'
+  'workflow_dispatch':
+
+'concurrency':
+  'group': 'flake-hunt'
+  'cancel-in-progress': false
+
+'permissions':
+  'contents': 'read'
+
+'jobs':
+  # Ten runs, two at a time: `max-parallel` is the load. A run records its log
+  # and never fails its job, because a failing test is the data the collect job
+  # reads; a run that could not build leaves a log with no test result in it,
+  # which the collect step reports as an error instead of a silent pass.
+  'linux':
+    'name': 'Hunt Linux (${{ matrix.run }}/10)'
+    'strategy':
+      'fail-fast': false
+      'max-parallel': 2
+      'matrix':
+        'run': ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10']
+    'runs-on': 'ubuntu-latest'
+    # A run builds the workspace and tests it in a few minutes; a hung test
+    # fails this run instead of holding the hunt for the six-hour default.
+    'timeout-minutes': 45
+    'env':
+      'CARGO_REGISTRIES_JORISJONKERS_PACKAGES_INDEX': 'sparse+https://packages.jorisjonkers.dev/cargo/'
+      'CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS': 'cargo:token'
+    'steps':
+      - 'uses': 'actions/checkout@v6'
+      - 'uses': 'JorisJonkers-dev/github-workflows/actions/setup-package-proxy@48fcba8b143567e12716f4b77b9a3ab211719ffd' # v0.50.1
+        'with':
+          'token': '${{ secrets.PACKAGES_PROXY_TOKEN }}'
+          'require-package-proxy': 'true'
+      - 'name': 'Current stable Rust'
+        'run': |
+          rustup update stable --no-self-update
+          rustup default stable
+      - 'name': 'Test the workspace'
+        'env':
+          'LOG_DIR': '${{ runner.temp }}/flake-logs'
+          'LOG': '${{ runner.temp }}/flake-logs/linux-${{ matrix.run }}.log'
+        'run': |
+          set -uo pipefail
+          mkdir -p "$LOG_DIR"
+          # A failing test is the hunt's data, not this job's failure: the
+          # collect job reads every log and files what failed.
+          cargo test --workspace --locked --manifest-path scripts/Cargo.toml --no-fail-fast >"$LOG" 2>&1 || true
+          grep -E '^(test .* \.\.\. FAILED|test result:)' "$LOG" || echo "no test result in the log: this run did not test"
+      - 'uses': 'actions/upload-artifact@v4'
+        'with':
+          'name': 'flake-log-linux-${{ matrix.run }}'
+          'path': '${{ runner.temp }}/flake-logs/*.log'
+          'if-no-files-found': 'error'
+
+  # One run of the whole suite on macOS. The pull-request job of that name is
+  # narrowed to the launcher and the code-nav read-reach proof, the two suites
+  # whose behaviour differs on macOS; the nightly can afford the whole suite,
+  # and a macOS-only flake anywhere in it is what this finds.
+  'macos':
+    'name': 'Hunt macOS'
+    'runs-on': 'macos-latest'
+    'timeout-minutes': 90
+    'env':
+      'CARGO_REGISTRIES_JORISJONKERS_PACKAGES_INDEX': 'sparse+https://packages.jorisjonkers.dev/cargo/'
+      'CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS': 'cargo:token'
+    'steps':
+      - 'uses': 'actions/checkout@v6'
+      - 'uses': 'JorisJonkers-dev/github-workflows/actions/setup-package-proxy@48fcba8b143567e12716f4b77b9a3ab211719ffd' # v0.50.1
+        'with':
+          'token': '${{ secrets.PACKAGES_PROXY_TOKEN }}'
+          'require-package-proxy': 'true'
+      - 'name': 'Current stable Rust'
+        'run': |
+          rustup update stable --no-self-update
+          rustup default stable
+      - 'name': 'Test the workspace'
+        'env':
+          'LOG_DIR': '${{ runner.temp }}/flake-logs'
+          'LOG': '${{ runner.temp }}/flake-logs/macos.log'
+        'run': |
+          set -uo pipefail
+          mkdir -p "$LOG_DIR"
+          cargo test --workspace --locked --manifest-path scripts/Cargo.toml --no-fail-fast >"$LOG" 2>&1 || true
+          grep -E '^(test .* \.\.\. FAILED|test result:)' "$LOG" || echo "no test result in the log: this run did not test"
+      - 'uses': 'actions/upload-artifact@v4'
+        'with':
+          'name': 'flake-log-macos'
+          'path': '${{ runner.temp }}/flake-logs/*.log'
+          'if-no-files-found': 'error'
+
+  # Files what the runs found. The App token rather than GITHUB_TOKEN: an issue
+  # opened by the App is the bot's, so `Add to Project` sees it like any other.
+  'collect':
+    'name': 'File the flaky tests'
+    'needs': ['linux', 'macos']
+    # A run that failed still left the other runs' logs, and the hunt is worth
+    # finishing for them; only a cancelled workflow has nobody to report to.
+    'if': '${{ !cancelled() }}'
+    'runs-on': 'ubuntu-latest'
+    'permissions':
+      'contents': 'read'
+      'issues': 'write'
+    'steps':
+      - 'uses': 'actions/create-github-app-token@v3'
+        'id': 'app-token'
+        'with':
+          'app-id': '${{ secrets.RELEASE_APP_ID }}'
+          'private-key': '${{ secrets.RELEASE_APP_PRIVATE_KEY }}'
+      - 'uses': 'actions/checkout@v6'
+      - 'name': 'Collect the logs of every run'
+        'uses': 'actions/download-artifact@v4'
+        'with':
+          'pattern': 'flake-log-*'
+          'path': '${{ runner.temp }}/flake-logs'
+          'merge-multiple': 'true'
+      # One issue per test that failed in at least one run, labelled `type:
+      # test`: opened the first night it fails, a comment naming that night's
+      # runs after that, and reopened when a closed one comes back. A hunt where
+      # every run passed files nothing.
+      - 'name': 'File one issue per flaky test'
+        'env':
+          'GH_TOKEN': '${{ steps.app-token.outputs.token }}'
+        'run': 'scripts/flake-hunt.sh "$RUNNER_TEMP/flake-logs"'
+      # Last, so an incomplete hunt still files what it found and then says so:
+      # the tests of a run whose log never arrived are not covered by any issue.
+      - 'name': 'The hunt left one log per run'
+        'run': |
+          set -euo pipefail
+          shopt -s nullglob
+          logs=("$RUNNER_TEMP"/flake-logs/*.log)
+          if [ "${#logs[@]}" -ne 11 ]; then
+            echo "::error::${#logs[@]} of 11 logs arrived; the tests of the missing runs are not covered"
+            exit 1
+          fi

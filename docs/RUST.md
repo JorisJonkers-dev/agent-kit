@@ -878,6 +878,23 @@ resolving through the packages proxy it builds the workspace, tests it, runs the
 Gold Band port inventory check, validates the reach-level record and runs
 `scripts/coverage.sh`, the 100 percent line-coverage gate.
 
+## The nightly flake hunt
+
+`.github/workflows/flake-hunt.yml` (#1148) runs `cargo test --workspace
+--no-fail-fast` ten times on Linux, two runs at once, and once on macOS: the
+second run compiling and testing beside the first is the load that turns a
+timing or ordering assumption into a failure. It runs nightly and on dispatch,
+never on a pull request, and none of its jobs is a required check.
+
+`scripts/flake-hunt.sh LOG_DIR` reads the run logs, each `*.log` named for its
+run, and files one issue per test that failed in at least one run: labelled
+`type: test`, titled `flaky test: <crate>::<test>`, naming the runs it failed
+in. The next night comments on that issue instead of opening a second, and a
+closed issue whose test failed again is reopened. A hunt where every run passed
+files nothing. A log with no `test result:` line compiled or crashed instead of
+testing, so it proves nothing and fails the collect job rather than passing
+quietly. `--dry-run` prints what it would file and calls nothing.
+
 ## The Gold Band workflow lint
 
 `crates/workflow-lint` is a library plus a CLI (`workflow-lint [--shape] --instance gold-band|gold-band-personal <FILE>...`;
