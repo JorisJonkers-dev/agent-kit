@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"claude\",\"model\":\"claude-opus-5-5\",\"mode\":\"read-only\",\"prompt\":\"The strongest model fails twice.\"}"
+        "{\"client\":\"claude\",\"mode\":\"read-only\",\"model\":\"claude-opus-5-5\",\"prompt\":\"The strongest model fails twice.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"

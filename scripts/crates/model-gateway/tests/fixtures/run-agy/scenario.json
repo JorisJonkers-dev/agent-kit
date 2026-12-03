@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"agy\",\"mode\":\"read-only\",\"model\":\"gemini-3.8-flash-high\",\"prompt\":\"Read the long document.\"}"
+        "{\"client\":\"agy\",\"mode\":\"read-only\",\"model\":\"gemini-3.8-flash-high\",\"prompt\":\"Read the long document.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -50,7 +50,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"agy\",\"mode\":\"read-only\",\"model\":\"gemini-3.8-flash-low\",\"prompt\":\"Short one.\"}"
+        "{\"client\":\"agy\",\"mode\":\"read-only\",\"model\":\"gemini-3.8-flash-low\",\"prompt\":\"Short one.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -81,7 +81,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"agy\",\"mode\":\"read-only\",\"model\":\"gemini-3.8-flash-medium\",\"prompt\":\"Stream.\",\"time_limit_s\":30}"
+        "{\"client\":\"agy\",\"mode\":\"read-only\",\"model\":\"gemini-3.8-flash-medium\",\"prompt\":\"Stream.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"time_limit_s\":30,\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"

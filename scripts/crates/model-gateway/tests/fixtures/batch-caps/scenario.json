@@ -4,7 +4,7 @@
       "argv": [
         "batch",
         "--json",
-        "{\"delegations\":[{\"client\":\"hermes\",\"escalate\":false,\"id\":\"first\",\"mode\":\"read-only\",\"model\":\"claude-sonnet-4.6\",\"prompt\":\"Estimate me.\",\"provider\":\"anthropic\"},{\"client\":\"hermes\",\"depends_on\":[\"first\"],\"id\":\"after\",\"mode\":\"read-only\",\"model\":\"claude-sonnet-4.6\",\"prompt\":\"Then me.\",\"provider\":\"anthropic\"}],\"workflow\":\"w\"}"
+        "{\"delegations\":[{\"client\":\"hermes\",\"escalate\":false,\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"id\":\"first\",\"mode\":\"read-only\",\"model\":\"claude-sonnet-4.6\",\"prompt\":\"Estimate me.\",\"provider\":\"anthropic\"},{\"client\":\"hermes\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"depends_on\":[\"first\"],\"id\":\"after\",\"mode\":\"read-only\",\"model\":\"claude-sonnet-4.6\",\"prompt\":\"Then me.\",\"provider\":\"anthropic\"}],\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -43,7 +43,7 @@
       "argv": [
         "batch",
         "--json",
-        "{\"delegations\":[{\"client\":\"hermes\",\"id\":\"one\",\"mode\":\"read-only\",\"model\":\"claude-sonnet-4.6\",\"prompt\":\"One.\",\"provider\":\"anthropic\"},{\"client\":\"hermes\",\"depends_on\":[\"one\"],\"id\":\"two\",\"mode\":\"read-only\",\"model\":\"claude-sonnet-4.6\",\"prompt\":\"Two.\",\"provider\":\"anthropic\"}],\"workflow\":\"w\"}"
+        "{\"delegations\":[{\"client\":\"hermes\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"id\":\"one\",\"mode\":\"read-only\",\"model\":\"claude-sonnet-4.6\",\"prompt\":\"One.\",\"provider\":\"anthropic\"},{\"client\":\"hermes\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"depends_on\":[\"one\"],\"id\":\"two\",\"mode\":\"read-only\",\"model\":\"claude-sonnet-4.6\",\"prompt\":\"Two.\",\"provider\":\"anthropic\"}],\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"

@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"mistral-small-latest\",\"mode\":\"read-only\",\"prompt\":\"Unproven in a repository.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Unproven in a repository.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -84,7 +84,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"mistral-medium-3.5\",\"mode\":\"read-only\",\"prompt\":\"Proven in a repository.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-medium-3.5\",\"prompt\":\"Proven in a repository.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -107,7 +107,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"mistral-medium-3.5\",\"mode\":\"read-only\",\"prompt\":\"Proven, no repository.\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-medium-3.5\",\"prompt\":\"Proven, no repository.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -126,7 +126,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"mistral-medium-3.5\",\"mode\":\"read-only\",\"prompt\":\"Setup says fail.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-medium-3.5\",\"prompt\":\"Setup says fail.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -149,7 +149,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"glm-5-3\",\"mode\":\"read-only\",\"prompt\":\"Proven by a name of the catalogue.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"glm-5-3\",\"prompt\":\"Proven by a name of the catalogue.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -173,7 +173,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"agy\",\"model\":\"gemini-3.8-flash-low\",\"mode\":\"read-only\",\"prompt\":\"agy proven.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"client\":\"agy\",\"mode\":\"read-only\",\"model\":\"gemini-3.8-flash-low\",\"prompt\":\"agy proven.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -223,7 +223,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"claude\",\"model\":\"claude-haiku-5-5\",\"mode\":\"read-only\",\"prompt\":\"Claude is never proven.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"client\":\"claude\",\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Claude is never proven.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -273,7 +273,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"mistral-small-latest\",\"mode\":\"read-only\",\"prompt\":\"Proven by the shipped routing.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Proven by the shipped routing.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -297,7 +297,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"mistral-small-latest\",\"mode\":\"read-only\",\"prompt\":\"Not a repository, an existing directory.\",\"repo\":\"@SANDBOX@/work\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Not a repository, an existing directory.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/work\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -316,7 +316,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"mistral-small-latest\",\"mode\":\"read-only\",\"prompt\":\"A path that is not there.\",\"repo\":\"@SANDBOX@/nowhere\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"A path that is not there.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/nowhere\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"

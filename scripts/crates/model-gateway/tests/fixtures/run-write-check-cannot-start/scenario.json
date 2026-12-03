@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"write\",\"repo\":\"@SANDBOX@/repo\",\"base\":\"main\",\"check\":\"test -f new.txt\",\"client\":\"claude\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"No shell to check with.\",\"escalate\":false}"
+        "{\"base\":\"main\",\"check\":\"test -f new.txt\",\"client\":\"claude\",\"escalate\":false,\"mode\":\"write\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"No shell to check with.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
