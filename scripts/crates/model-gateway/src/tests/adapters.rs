@@ -1138,4 +1138,9 @@ fn the_personal_profiles_directory_is_recognised_however_it_is_written() {
     // A directory that is not there cannot be resolved: suspicious, never read.
     assert_eq!(names_personal_dir(&files, &env, &format!("{root}/home/.claude-gone")), None);
     assert_eq!(names_personal_dir(&files, &env, "nowhere"), None);
+    // The personal directory may not be made yet: what names it is then compared as it is written.
+    std::fs::create_dir_all(format!("{root}/bare/.claude")).expect("a home with only the work profile");
+    let bare = SystemFiles { cwd: format!("{root}/bare") };
+    let bare_env: HashMap<String, String> = [("HOME".to_string(), format!("{root}/bare"))].into_iter().collect();
+    assert_eq!(names_personal_dir(&bare, &bare_env, &format!("{root}/bare/.claude")), Some(false));
 }
