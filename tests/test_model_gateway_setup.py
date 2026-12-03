@@ -36,8 +36,10 @@ DELEGATE_AGENT = "delegate-readonly"
 WRITE_DELEGATE_AGENT = "delegate-write"
 # Every key a rendered delegate agent file may hold: Vibe's own settings, the
 # same set the critic agent files are held to (#168 loaded them under
-# VIBE_STRICT_CONFIG=1, which refuses any setting Vibe does not use).
-DELEGATE_PROFILE_KEYS = {"display_name", "description", "safety"}
+# VIBE_STRICT_CONFIG=1, which refuses any setting Vibe does not use). `safety`,
+# `session_logging` and a per-tool `permission` are absent: Vibe 3.1 refuses
+# each of those in an agent file and names it on every launch (#1117).
+DELEGATE_PROFILE_KEYS = {"display_name", "description"}
 DELEGATE_SETTING_KEYS = {
     "active_model",
     "enabled_tools",
@@ -46,7 +48,6 @@ DELEGATE_SETTING_KEYS = {
     "enable_mcp",
     "enable_subagents",
     "include_project_context",
-    "session_logging",
     "tools",
     "models",
 }
@@ -541,16 +542,15 @@ def test_the_delegate_agent_can_only_read_and_search_inside_its_working_director
     """
     doc = _delegate_file()
     assert doc["enabled_tools"] == ["read_file", "grep"]
-    # A headless run has nobody to answer `ask`, so both tools are always allowed.
-    assert doc["tools"] == {"read_file": {"permission": "always"}, "grep": {"permission": "always"}}
+    # A headless run's approval comes from `--approval-policy auto-approve`, not
+    # from the agent file: Vibe 3.1 refuses a tool permission an agent sets.
+    assert "tools" not in doc
     assert doc["outside_workdir"] == "deny"
     assert "enable_mcp" not in doc
     assert "mcp_servers" not in doc
     assert doc["enable_subagents"] is False
     assert doc["include_project_context"] is False
     assert doc["enabled_skills"] == ["re:^$"]
-    assert doc["session_logging"] == {"enabled": False}
-    assert doc["safety"] == "safe"
 
 
 def _write_delegate_file() -> dict:
@@ -562,21 +562,20 @@ def test_the_write_delegate_reads_searches_writes_edits_and_runs_a_shell_inside_
 
     It may change files and run a shell, so it can build and test as it works;
     the sandbox is what holds the shell in. Still no subagents, no skills, no
-    MCP, nothing outside the working directory and no project context. Every
-    tool is always allowed, because a headless run has nobody to ask.
+    MCP, nothing outside the working directory and no project context. No tool
+    permission either, since Vibe 3.1 refuses one an agent sets and the
+    gateway's approval policy is what approves a headless call.
     """
     doc = _write_delegate_file()
     assert doc["enabled_tools"] == ["read_file", "grep", "write_file", "edit", "bash"]
     assert "task" not in doc["enabled_tools"]
-    assert doc["tools"] == {tool: {"permission": "always"} for tool in doc["enabled_tools"]}
+    assert "tools" not in doc
     assert doc["outside_workdir"] == "deny"
     assert "enable_mcp" not in doc
     assert "mcp_servers" not in doc
     assert doc["enable_subagents"] is False
     assert doc["include_project_context"] is False
     assert doc["enabled_skills"] == ["re:^$"]
-    assert doc["session_logging"] == {"enabled": False}
-    assert doc["safety"] == "safe"
     assert "active_model" not in doc
     assert "models" not in doc
     assert "default_agent" not in doc
@@ -594,6 +593,19 @@ def test_the_delegate_agent_pins_no_model_and_is_nobody_s_default() -> None:
     assert "models" not in doc
     assert "default_agent" not in doc
     assert "default_agent" not in render_registry.render_setup_script(_registry())
+
+
+def test_a_delegate_agent_file_sets_nothing_vibe_31_refuses_the_agent() -> None:
+    """Vibe 3.1 keeps neither `safety`, `session_logging` nor a tool permission in an agent file.
+
+    It refuses each of them, names the agent and the key on every launch, and
+    runs the approval policy instead, which #1108 passes as `auto-approve`.
+    """
+    for name in (DELEGATE_AGENT, WRITE_DELEGATE_AGENT):
+        text = (KIT_ROOT / DELEGATE_AGENTS_DIR / f"{name}.toml").read_text()
+        doc = tomllib.loads(text)
+        assert not {"safety", "session_logging"} & set(doc), name
+        assert all("permission" not in settings for settings in doc.get("tools", {}).values()), name
 
 
 def test_every_key_in_the_delegate_agent_file_is_a_vibe_setting() -> None:

@@ -4,25 +4,12 @@
 
 display_name = "Critic Glm Flash"
 description = "Read-only critic pinned to zai-glm-5-3-flash"
-safety = "safe"
 active_model = "critic-glm-flash"
 enabled_tools = ["read_file", "packet_grep", "packet_list", "packet_symbol"]
 enabled_skills = ["re:^$"]
 outside_workdir = "deny"
 enable_subagents = false
 include_project_context = false
-
-[tools.packet_grep]
-permission = "always"
-
-[tools.packet_list]
-permission = "always"
-
-[tools.packet_symbol]
-permission = "always"
-
-[session_logging]
-enabled = false
 
 [[models]]
 name = "zai-glm-5-3-flash"

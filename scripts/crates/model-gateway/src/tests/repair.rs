@@ -119,3 +119,16 @@ fn an_error_status_below_500_is_not_a_transient_failure_unless_the_text_says_so(
     assert!(is_transient(Some("exit-1"), "", Some(("bad request", Some(503.0)))));
     assert!(is_transient(Some("exit-1"), "", Some(("the upstream is overloaded", Some(400.0)))));
 }
+
+#[test]
+fn a_status_from_the_providers_edge_is_transient_through_the_cloudflare_five_twenty_fours() {
+    // The edge answered, not the model: 500 to 599 are transient, Cloudflare's 520 to 524 among them, whether the
+    // client reported the status as a number or only said it in its error.
+    for status in [500i32, 502, 503, 504, 520, 521, 522, 523, 524, 529] {
+        assert!(is_transient(Some("exit-2"), &format!("Error: Status {status}\n"), None), "{status}");
+        assert!(is_transient(Some("exit-1"), "", Some(("Error: Status", Some(f64::from(status))))), "{status}");
+    }
+    assert!(is_transient(Some("client-error"), "the model proxy answered status code: 520", None));
+    // A longer number that begins with the same digits names no status.
+    assert!(!is_transient(Some("exit-2"), "HTTP 5240 ok\n", None));
+}

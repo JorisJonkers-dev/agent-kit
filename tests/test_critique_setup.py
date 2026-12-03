@@ -38,7 +38,9 @@ CRITIC_AGENT_NAMES = ["critic-mistral-small", "critic-glm-flash", "critic-deepse
 # vibe_schema.py) or the agent profile's own keys, and #168 loaded agent files
 # holding them under VIBE_STRICT_CONFIG=1, which refuses any setting Vibe does
 # not use. A key outside these sets is a typo the strict loader would refuse.
-PROFILE_KEYS = {"display_name", "description", "safety"}
+# `safety`, `session_logging` and a per-tool `permission` are absent: Vibe 3.1
+# refuses each of those in an agent file and names it on every launch (#1117).
+PROFILE_KEYS = {"display_name", "description"}
 SETTING_KEYS = {
     "active_model",
     "enabled_tools",
@@ -47,7 +49,6 @@ SETTING_KEYS = {
     "enable_mcp",
     "enable_subagents",
     "include_project_context",
-    "session_logging",
     "tools",
     "models",
 }
@@ -937,19 +938,18 @@ def test_each_agent_file_can_only_read_and_search_inside_its_working_directory(n
 
     MCP is the runner's to switch per launch, so the file leaves ``enable_mcp``
     unset: off for a critic that reads alone, on with the runner's server as the
-    one live server for a critic that searches. Headless Vibe refuses a tool
-    call that asks for approval, so the search tools are approved outright.
+    one live server for a critic that searches. It sets no tool permission:
+    Vibe 3.1 refuses one an agent sets, and the launch's approval policy is what
+    lets a search call run.
     """
     doc = _agent_file(name)
     assert doc["enabled_tools"] == ["read_file", "packet_grep", "packet_list", "packet_symbol"]
-    assert doc["tools"] == {tool: {"permission": "always"} for tool in ("packet_grep", "packet_list", "packet_symbol")}
+    assert "tools" not in doc
     assert doc["outside_workdir"] == "deny"
     assert "enable_mcp" not in doc
     assert "mcp_servers" not in doc
     assert doc["enable_subagents"] is False
     assert doc["include_project_context"] is False
-    assert doc["session_logging"] == {"enabled": False}
-    assert doc["safety"] == "safe"
 
 
 @pytest.mark.parametrize("name", CRITIC_AGENT_NAMES)
@@ -985,7 +985,20 @@ def test_every_key_in_an_agent_file_is_a_vibe_setting(name: str) -> None:
     assert set(doc) <= PROFILE_KEYS | SETTING_KEYS, set(doc) - PROFILE_KEYS - SETTING_KEYS
     for model in doc["models"]:
         assert set(model) <= MODEL_KEYS, set(model) - MODEL_KEYS
-    assert set(doc["session_logging"]) == {"enabled"}
+
+
+@pytest.mark.parametrize("name", CRITIC_AGENT_NAMES)
+def test_an_agent_file_sets_nothing_vibe_31_refuses_the_agent(name: str) -> None:
+    """Vibe 3.1 keeps neither `safety`, `session_logging` nor a tool permission in an agent file.
+
+    It refuses each of them, names the agent and the key on every launch, and
+    runs the approval policy instead, which the gateway passes as
+    `auto-approve`.
+    """
+    text = (KIT_ROOT / AGENTS_DIR / f"{name}.toml").read_text()
+    doc = tomllib.loads(text)
+    assert not {"safety", "session_logging"} & set(doc)
+    assert all("permission" not in settings for settings in doc.get("tools", {}).values())
 
 
 def test_no_agent_file_makes_itself_vibes_default_agent() -> None:

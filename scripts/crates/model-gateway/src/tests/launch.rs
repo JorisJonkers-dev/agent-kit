@@ -730,12 +730,20 @@ fn runs_opencode_standalone_with_the_prompt_as_its_message() {
     launch(&Memory::default(), &process, &request(RunClient::Opencode, "opencode", "opencode-go/kimi", extras)).expect("the launch");
 
     let command = process.first();
-    assert_eq!(command.args, strings(&["run", "--standalone", "--model", "opencode-go/kimi", "--format", "json", "read this"]));
+    assert_eq!(command.args, strings(&["run", "--standalone", "--model", "opencode-go/kimi", "--format", "json", "--", "read this"]));
     // The caller's variable stays, and the run home's variables are set beside it.
     assert_eq!(command.env.get("X").map(String::as_str), Some("1"));
     assert_eq!(command.env.get("HOME").map(String::as_str), Some("/run/export.client-home"));
     assert_eq!(command.timeout_ms, Some(900_000));
     assert_eq!(command.stdin, None);
+
+    // A brief whose own text starts with `-` is the message and no option: the options end before it.
+    let dashed = Fake::answering("");
+    let mut brief = request(RunClient::Opencode, "opencode", "opencode-go/kimi", RunExtras::default());
+    brief.prompt = "---- Your chunk: 1 ----".to_string();
+    launch(&Memory::default(), &dashed, &brief).expect("the launch");
+    let args = dashed.first().args;
+    assert_eq!(args[args.len() - 2..], strings(&["--", "---- Your chunk: 1 ----"])[..]);
 }
 
 #[test]
@@ -1037,6 +1045,7 @@ fn runs_opencode_on_a_litellm_provider_with_the_routes_key_read_into_its_environ
             "litellm-opencode-go/glm-5.3",
             "--format",
             "json",
+            "--",
             "read this",
         ])[..]
     );
@@ -1141,7 +1150,7 @@ fn a_vibe_writing_run_with_an_inner_check_runs_through_an_agent_of_its_own_home_
     assert_eq!(flag(&process.first(), "--agent").as_deref(), Some("delegate-write-check"));
     let written = files.written.lock().expect("written");
     let agent = written.get("/run/export.client-home/vibe/agents/delegate-write-check.toml").expect("the agent file");
-    assert!(agent.contains(&format!("allowlist = [\"{CHECK}\"]")) && agent.contains("[tools.bash]\npermission = \"always\""), "{agent}");
+    assert!(agent.contains(&format!("allowlist = [\"{CHECK}\"]")) && !agent.contains("permission"), "{agent}");
     // No MCP server is attached beside it.
     assert!(!process.first().env.contains_key("VIBE_MCP_SERVERS"));
     assert_eq!(process.first().env.get("VIBE_ENABLE_MCP").map(String::as_str), Some("false"));

@@ -130,6 +130,16 @@ fn snapshot(sandbox: &Sandbox, roots: &[&str]) -> BTreeMap<String, Option<String
     files
 }
 
+/// A `.git/config` as the goldens hold it: `git init` writes `core.ignorecase` and `core.precomposeunicode` where the
+/// file system folds case or stores names precomposed (APFS does both), and a golden made on Linux holds neither.
+fn without_platform_keys(path: &str, content: &str) -> String {
+    if !path.ends_with("/.git/config") {
+        return content.to_string();
+    }
+    let platform = |line: &str| line.starts_with("ignorecase =") || line.starts_with("precomposeunicode =");
+    content.split_inclusive('\n').filter(|line| !platform(line.trim())).collect()
+}
+
 /// The identity the repositories a step makes are given, so no setting of the host's is read.
 const GIT_IDENTITY: [&str; 8] = ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"];
 
@@ -307,7 +317,11 @@ impl Replay {
         let roots: Vec<&str> = ["state", "home", "work"].into_iter().chain(extra).collect();
         let files = snapshot(&self.sandbox, &roots)
             .into_iter()
-            .map(|(path, content)| (normalise(&path), content.map(|content| normalise(&content))))
+            .map(|(path, content)| {
+                let path = normalise(&path);
+                let content = content.map(|content| normalise(&without_platform_keys(&path, &content)));
+                (path, content)
+            })
             .collect();
         Outcome { exit: i64::from(result.exit_code), files, stderr: normalise(&result.stderr), stdout: normalise(&result.stdout) }
     }

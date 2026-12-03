@@ -138,8 +138,9 @@ pub fn session_missing(stderr: &str) -> bool {
 }
 
 /// Whether a run that failed with `reason` was dropped by the transport rather than ended by the model or the
-/// caller: a 5xx (502, 503, 504, 529) or a reset, a closed or a refused connection, said in the client's error
-/// or on its stderr. A timeout, a cancel, a refusal (rate limit, credentials) and a run that exited 0 are not.
+/// caller: a 5xx (any status from 500 to 599, the Cloudflare edge's 520 to 524 among them, as a number the client
+/// reported or as a status its error text names) or a reset, a closed or a refused connection, said in the client's
+/// error or on its stderr. A timeout, a cancel, a refusal (rate limit, credentials) and a run that exited 0 are not.
 pub fn is_transient(reason: Option<&str>, stderr: &str, error: Option<(&str, Option<f64>)>) -> bool {
     let Some(reason) = reason else { return false };
     if !(reason.starts_with("exit-") || reason == "client-error" || reason == "parse-error") {
@@ -151,9 +152,18 @@ pub fn is_transient(reason: Option<&str>, stderr: &str, error: Option<(&str, Opt
         }
     }
     let said = format!("{}\n{}", stderr, error.map_or("", |(text, _)| text)).to_ascii_lowercase();
+    if says_5xx(&said) {
+        return true;
+    }
     ["502 bad gateway", "503 service unavailable", "504 gateway timeout", "bad gateway", "service unavailable", "gateway timeout", "overloaded", "connection reset", "econnreset", "connection closed", "connection refused", "socket hang up", "broken pipe", "unexpected eof", "error sending request", "http 500", "http 502", "http 503", "http 504", "status 502", "status 503", "status 504", "status code: 5"]
         .iter()
         .any(|needle| said.contains(needle))
+}
+
+/// Whether a text names an HTTP 5xx as a whole number: `http 502`, `status 520`, `Error: 524`, `status code: 503`.
+/// A longer number that begins with the same digits (`HTTP 5240 ok`) is not one.
+fn says_5xx(said: &str) -> bool {
+    said.split(|character: char| !character.is_ascii_digit()).filter_map(|token| token.parse::<u16>().ok()).any(|code| (500..600).contains(&code))
 }
 
 /// How much of a check's output a model is shown.
