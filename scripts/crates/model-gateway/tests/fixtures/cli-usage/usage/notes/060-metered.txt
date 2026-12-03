@@ -1,0 +1,16 @@
+A metered-personal run (Hermes today, and any client the machine file gives
+that cost class) is held to the caps in "metered_personal_caps": its estimate,
+its prompt's characters over 3.5 rounded up at the model's input price plus its
+tier's "output_allowance_tokens" at the model's output price, is reserved
+against the per-workflow and per-day caps before it starts, and a run that does
+not fit either is refused with "cap-exceeded". A client model the catalogue
+prices nowhere or gives no tier cannot be estimated, and a metered run on it is
+refused with "no-estimate". The estimate is the run's hard spend limit where
+the client takes one (Vibe's --max-price). When the run ends, its actual spend
+replaces the reservation; a reservation whose run left a result is settled from
+that result at once, and one whose run left nothing lapses at the run's time
+limit plus 60 seconds and counts its full estimate as spent. A run that wrote
+its own ledger line is counted from that line, so its reservation holds nothing
+more.
+Each attempt of a delegation reserves and settles its own estimate, and only a
+metered-personal attempt reserves at all.
