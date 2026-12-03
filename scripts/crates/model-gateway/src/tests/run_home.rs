@@ -337,6 +337,7 @@ fn run(disk: &Disk, programs: &Programs, request: &ClientRunRequest) -> Result<(
 #[test]
 fn every_launch_of_a_client_with_a_run_home_points_home_and_xdg_at_it_and_the_others_keep_theirs() {
     assert_eq!(run_home_dir(&request(RunClient::Opencode, "m", None, RunMode::ReadOnly).paths), "/run/client-home");
+    assert_eq!(crate::run_home::run_home_dir_of(&request(RunClient::Opencode, "m", None, RunMode::ReadOnly).paths, 2), "/run/client-home-2");
     let cases = [
         (RunClient::Opencode, "opencode-go/kimi", None, true),
         (RunClient::Opencode, "litellm-opencode-go/glm-5.3", None, true),
