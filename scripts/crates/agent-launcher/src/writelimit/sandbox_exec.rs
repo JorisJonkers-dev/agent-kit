@@ -176,6 +176,11 @@ const PREFERENCES_RULES: &str = "(allow mach-lookup (global-name \"com.apple.cfp
 /// What `--net-loopback` adds: a server on any loopback port, and a connection to it.
 const LOOPBACK_RULES: &str = "(allow network-bind (local tcp \"localhost:*\"))\n(allow network-inbound (local tcp \"localhost:*\"))\n(allow network-outbound (remote tcp \"localhost:*\"))\n";
 
+/// What `--signal-group` adds: a signal to a process of the confined command's own process group. The caller starts
+/// it in a group of its own, so the group holds nothing but the command and what it started. The runtime set grants
+/// a signal to itself only (`(allow signal (target self))`).
+const SIGNAL_GROUP_RULE: &str = "(allow signal (target pgrp))\n";
+
 /// The directory sockets name resolution talks to: the only way off the
 /// machine that is not a TCP connect, and only granted with a port.
 const DNS_SOCKET: &str = "/private/var/run/mDNSResponder";
@@ -249,6 +254,9 @@ fn confinement(
     }
     if policy.preferences {
         text += PREFERENCES_RULES;
+    }
+    if policy.signal_group {
+        text += SIGNAL_GROUP_RULE;
     }
     // `/System` is granted whole, and the user's volume is mounted beneath it
     // (`/System/Volumes/Data`, which firmlinks `/Users`, `/Library` and

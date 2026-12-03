@@ -158,6 +158,18 @@ fn a_confinement_also_handles_reads_and_execution_and_what_the_kernel_adds() {
 }
 
 #[test]
+fn signalling_its_own_process_group_needs_no_rule_because_the_signal_scope_already_holds_it() {
+    let mut asked = confined(None);
+    asked.signal_group = true;
+    // The ruleset is the same one: `SCOPE_SIGNAL` denies a signal outside the confinement's own domain, and the
+    // group of a confined command holds nothing else.
+    for abi in [3, 4, 6, 9, 10, 11] {
+        assert_eq!(handled_for(&asked, abi), handled_for(&confined(None), abi), "ABI {abi}");
+    }
+    assert!(Landlock.prepare(&asked).is_ok());
+}
+
+#[test]
 fn a_network_limit_handles_tcp_connect_and_bind_and_needs_abi_4() {
     let message = handled_for(&confined(Some(vec![443])), 3).unwrap_err();
     assert!(message.contains("ABI 3 cannot limit the network") && message.contains("ABI 4"), "{message}");
