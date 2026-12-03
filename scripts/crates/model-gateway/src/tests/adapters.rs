@@ -1414,6 +1414,7 @@ fn remove_never_follows_a_link_out_of_the_folder_it_removes() {
     std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o555)).expect("lock outside");
     let home = sandbox.path.join("home");
     std::fs::create_dir_all(home.join("locked")).expect("home");
+    std::fs::write(home.join("locked/file"), "x").expect("file");
     std::fs::set_permissions(home.join("locked"), std::fs::Permissions::from_mode(0o555)).expect("lock");
     std::os::unix::fs::symlink(&outside, home.join("link")).expect("link");
 
