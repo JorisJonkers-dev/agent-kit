@@ -9,6 +9,12 @@ Give every task one tier and a one-line reason: what makes it that hard.
 | hard | Crosses modules, is subtle, or touches security | A change across modules; a subtle bug; a security-relevant change |
 | frontier | Open-ended | A design with unclear requirements; a hard debugging session with no repro |
 
+Rate the task as the worker will get it. When your brief names the files, the functions and the tests and
+says what each change does, the judgement is already made: rate it `routine` even if the change is
+security-relevant, and give the review of the result to a different, stronger model. Example: "let one
+client reach repositories of one owner" with a brief that lists the match arms, the config key and the
+tests is `routine`; deciding which clients may reach them was the `hard` part, and you did it.
+
 Write the rating as `<task>: <tier> - <reason>`; a task with no reason is not
 rated yet: read more or ask the owner.
 
