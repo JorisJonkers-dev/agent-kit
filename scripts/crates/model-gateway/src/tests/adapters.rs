@@ -1386,3 +1386,53 @@ fn spawn_detached_names_a_file_it_cannot_open_and_a_program_it_cannot_start() {
     let program = text(&sandbox.path.join("no-such-program"));
     assert_eq!(process.spawn_detached(&ProcessCommand::new(&program, &[]), &out, &err), Err(format!("spawn {program} ENOENT")));
 }
+
+#[test]
+fn remove_deletes_a_tree_holding_read_only_folders() {
+    let sandbox = Sandbox::new();
+    let files = SystemFiles { cwd: sandbox.text() };
+    let plugins = sandbox.path.join("home/plugins/cache/tree");
+    std::fs::create_dir_all(plugins.join("nested")).expect("tree");
+    std::fs::write(plugins.join("nested/file"), "x").expect("file");
+    std::fs::write(plugins.join("locked-file"), "x").expect("file");
+    std::fs::set_permissions(plugins.join("locked-file"), std::fs::Permissions::from_mode(0o444)).expect("lock file");
+    std::fs::set_permissions(plugins.join("nested"), std::fs::Permissions::from_mode(0o555)).expect("lock nested");
+    std::fs::set_permissions(&plugins, std::fs::Permissions::from_mode(0o555)).expect("lock tree");
+
+    assert_eq!(files.remove("home"), Ok(()));
+    assert!(!sandbox.path.join("home").exists());
+}
+
+#[test]
+fn remove_never_follows_a_link_out_of_the_folder_it_removes() {
+    let sandbox = Sandbox::new();
+    let files = SystemFiles { cwd: sandbox.text() };
+    let outside = sandbox.path.join("outside");
+    std::fs::create_dir_all(&outside).expect("outside");
+    std::fs::write(outside.join("kept"), "x").expect("file");
+    std::fs::set_permissions(outside.join("kept"), std::fs::Permissions::from_mode(0o444)).expect("lock file");
+    std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o555)).expect("lock outside");
+    let home = sandbox.path.join("home");
+    std::fs::create_dir_all(home.join("locked")).expect("home");
+    std::fs::set_permissions(home.join("locked"), std::fs::Permissions::from_mode(0o555)).expect("lock");
+    std::os::unix::fs::symlink(&outside, home.join("link")).expect("link");
+
+    assert_eq!(files.remove("home"), Ok(()));
+
+    assert!(!home.exists());
+    assert_eq!(std::fs::metadata(&outside).expect("outside").permissions().mode() & 0o777, 0o555);
+    assert_eq!(std::fs::metadata(outside.join("kept")).expect("kept").permissions().mode() & 0o777, 0o444);
+    std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o755)).expect("unlock outside");
+}
+
+#[test]
+fn remove_still_reports_a_failure_that_is_not_about_permission() {
+    let sandbox = Sandbox::new();
+    let files = SystemFiles { cwd: sandbox.text() };
+    std::fs::write(sandbox.path.join("a-file"), "x").expect("file");
+
+    let error = files.remove("a-file/child").expect_err("the parent is a file");
+    assert_eq!(error.code, "ENOTDIR");
+    assert_eq!(files.remove("nowhere"), Ok(()));
+    assert_eq!(files.remove("a-file"), Ok(()));
+}

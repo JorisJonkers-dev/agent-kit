@@ -695,13 +695,7 @@ fn stale_locked(listing: &str) -> Vec<String> {
 
 /// `rm -rf`: a path that is not there is already gone.
 fn remove_tree(path: &str) -> Result<(), String> {
-    let removed = match std::fs::symlink_metadata(path) {
-        Ok(kind) if kind.is_dir() => std::fs::remove_dir_all(path),
-        Ok(_) => std::fs::remove_file(path),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error),
-    };
-    removed.map_err(|error| format!("{path}: cannot remove: {error}"))
+    super::fs::remove_tree(std::path::Path::new(path)).map_err(|error| format!("{path}: cannot remove: {error}"))
 }
 
 /// `remote.<name>.url <url>`.
