@@ -85,7 +85,7 @@ fn program(runtime: &Runtime) -> String {
         .get(PROGRAM_VARIABLE)
         .filter(|path| !path.is_empty())
         .cloned()
-        .or_else(|| std::env::current_exe().ok().map(|path| path.to_string_lossy().into_owned())).unwrap_or_else(|| "model-gateway".to_string())
+        .or_else(|| std::env::current_exe().ok().map(|path| path.to_string_lossy().into_owned())).unwrap_or_default()
 }
 
 /// What a started program came to, as far as the server knows.

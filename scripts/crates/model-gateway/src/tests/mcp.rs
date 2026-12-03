@@ -811,3 +811,18 @@ fn an_id_the_server_cannot_keep_a_file_under_is_refused_before_anything_starts()
     assert_eq!(error.code, "invalid-input");
     assert!(spawner.started.lock().expect("starts").is_empty());
 }
+
+#[test]
+fn a_batch_that_cannot_start_and_a_run_index_that_cannot_be_read_are_tool_errors() {
+    let (machine, spawner) = spawning(true);
+    *spawner.fails.lock().expect("fails") = true;
+    let (error, text) = call(&machine, "batch", r#"{"workflow":"w","delegations":[{"id":"a","prompt":"x"}]}"#);
+    assert!(error && text.contains("could not be started"), "{text}");
+    let mut machine = Machine::new(DEFAULTS);
+    machine.runtime.env.remove("HOME");
+    machine.runtime.env.remove("XDG_STATE_HOME");
+    for arguments in [r#"{"workflow":"w"}"#, r#"{"batch":"batch-x"}"#] {
+        let (error, text) = call(&machine, if arguments.contains("batch-x") { "result" } else { "status" }, arguments);
+        assert!(error && !text.is_empty(), "{arguments}: {text}");
+    }
+}
