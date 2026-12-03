@@ -13,22 +13,24 @@ use crate::error::GatewayError;
 use crate::json::{self, Object, Value};
 use crate::run::RunClient;
 
-/// What `settings.repair` says: the most rounds any run may ask for, and the backoff before a repair after a
-/// transient failure (doubled each time, up to the longest).
+/// What `settings.repair` says: the most rounds any run may ask for, the backoff before a repair after a
+/// transient failure (doubled each time, up to the longest), and the total time the rounds of one attempt may
+/// take together (every launch, backoff and check included).
 #[derive(Clone, Debug, PartialEq)]
 pub struct RepairSettings {
     pub max_rounds_cap: u32,
     pub backoff_s: f64,
     pub backoff_max_s: f64,
+    pub total_budget_s: f64,
 }
 
 impl Default for RepairSettings {
     fn default() -> Self {
-        RepairSettings { max_rounds_cap: 5, backoff_s: 5.0, backoff_max_s: 60.0 }
+        RepairSettings { max_rounds_cap: 5, backoff_s: 5.0, backoff_max_s: 60.0, total_budget_s: 3600.0 }
     }
 }
 
-const FIELDS: [&str; 3] = ["max_rounds_cap", "backoff_s", "backoff_max_s"];
+const FIELDS: [&str; 4] = ["max_rounds_cap", "backoff_s", "backoff_max_s", "total_budget_s"];
 
 fn invalid(message: String) -> GatewayError {
     GatewayError::new("invalid-config", message)
@@ -50,7 +52,11 @@ pub fn merge(base: &RepairSettings, raw: Option<&Value>) -> Result<RepairSetting
     if cap.fract() != 0.0 {
         return Err(invalid("settings.repair.max_rounds_cap must be a whole number".to_string()));
     }
-    Ok(RepairSettings { max_rounds_cap: cap as u32, backoff_s: number("backoff_s", base.backoff_s)?, backoff_max_s: number("backoff_max_s", base.backoff_max_s)? })
+    let total = number("total_budget_s", base.total_budget_s)?;
+    if total < 1.0 {
+        return Err(invalid("settings.repair.total_budget_s must be a number from 1 to 86400".to_string()));
+    }
+    Ok(RepairSettings { max_rounds_cap: cap as u32, backoff_s: number("backoff_s", base.backoff_s)?, backoff_max_s: number("backoff_max_s", base.backoff_max_s)?, total_budget_s: total })
 }
 
 impl RepairSettings {
@@ -122,7 +128,7 @@ impl Repair {
 /// Whether a client can continue the session of an earlier launch (`claude --resume`, `codex exec resume`,
 /// `opencode run --session`). Vibe, Antigravity and Hermes cannot: a repair on them is a new session.
 pub fn can_resume(client: RunClient) -> bool {
-    matches!(client, RunClient::Claude | RunClient::Codex | RunClient::Opencode)
+    matches!(client, RunClient::Claude | RunClient::ClaudePersonal | RunClient::Codex | RunClient::Opencode)
 }
 
 /// What a client prints when it is asked to continue a session it does not have.
@@ -297,7 +303,7 @@ pub struct RepairReport {
     pub max_rounds: u32,
     pub capped: bool,
     pub rounds: Vec<RoundRecord>,
-    /// `max-rounds`, `price-limit` or `grant-expired` when the gates still failed and the loop stopped; `None` when it passed or nothing called for a repair.
+    /// `max-rounds`, `price-limit`, `grant-expired` or `time-budget` when the gates still failed and the loop stopped; `None` when it passed or nothing called for a repair.
     pub stopped: Option<&'static str>,
 }
 

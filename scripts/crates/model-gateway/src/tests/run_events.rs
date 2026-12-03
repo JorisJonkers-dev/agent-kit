@@ -563,4 +563,6 @@ fn a_new_launch_counts_its_silence_from_its_start() {
     let lines = lines(&sandbox, "r1");
     let beat = lines.iter().find(|line| member(line, "type").as_str() == Some("heartbeat")).expect("a heartbeat");
     assert_eq!(data(beat, "last_output_age_s"), &Value::Num(0.0));
+    // The last launch's process is not this one's.
+    assert_eq!(data(beat, "pid"), &Value::Null);
 }

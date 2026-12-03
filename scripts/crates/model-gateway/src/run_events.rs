@@ -267,6 +267,7 @@ impl<'a> RunEvents<'a> {
         state.stall_warned = false;
         state.cancelled_at = None;
         state.killed = false;
+        state.stderr_lines = 0;
     }
 
     /// A `diagnostic` line: `source` is `stderr` or `gateway`.

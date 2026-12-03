@@ -376,7 +376,7 @@ impl RunCommand<'_> {
     /// and the name of the worktree goes out beside the result. A change of another checkout is checked before
     /// the delegate's own failure: whatever went wrong inside the run, a checkout of the repository beside it
     /// changed, and that is what the result says first.
-    pub(crate) fn finish_write(&self, run: &Delegated, write: &Writing, delegate_reason: Option<&str>, round: Option<usize>) -> FinishedWrite {
+    pub(crate) fn finish_write(&self, run: &Delegated, write: &Writing, delegate_reason: Option<&str>, round: Option<usize>, budget_end_ms: Option<i64>) -> FinishedWrite {
         let branch = run.branch.unwrap_or_default().to_string();
         let worktree = run.work_dir.to_string();
         // A provider's refusal (a 429, a 5xx) is what the run failed of, whatever else changed beside it.
@@ -411,7 +411,7 @@ impl RunCommand<'_> {
                 report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: staged.files, worktree_error: staged.error, brief: None, inner_check: None },
             };
         }
-        let Some(check) = self.run_check(run, write, round) else {
+        let Some(check) = self.run_check(run, write, round, budget_end_ms) else {
             return FinishedWrite {
                 reason: Some("grant-expired".to_string()),
                 report: WriteReport {
@@ -427,12 +427,18 @@ impl RunCommand<'_> {
             };
         };
         let failure = staged.error.clone().or_else(|| check.output_error.clone());
-        let reason = staged.reason.clone().or_else(|| match (&check.output_error, check.report.exit_code) {
-            (Some(_), _) => Some("check-output-failed".to_string()),
-            (None, 0) if check.expired => Some("grant-expired".to_string()),
-            (None, 0) => None,
-            (None, _) => Some("check-failed".to_string()),
-        });
+        // One precedence for every way a check can end for want of grant: a check that the grant cut short (before
+        // it started, or between two stages) is `grant-expired`, whatever else went wrong beside it; what else went
+        // wrong (git cannot stage, an output cannot be kept) is still in `worktree_error`.
+        let reason = if check.expired {
+            Some("grant-expired".to_string())
+        } else {
+            staged.reason.clone().or_else(|| match (&check.output_error, check.report.exit_code) {
+                (Some(_), _) => Some("check-output-failed".to_string()),
+                (None, 0) => None,
+                (None, _) => Some("check-failed".to_string()),
+            })
+        };
         FinishedWrite {
             reason,
             report: WriteReport {
@@ -483,22 +489,26 @@ impl RunCommand<'_> {
         watched.iter().find(|one| self.runtime.git.status(&one.path).map_or(true, |now| now != one.before))
     }
 
-    /// The caller's check, `sh -c <command>` in the worktree, held to the run's time limit and, for a run under
-    /// a grant, to the time still left on its grant and workflow when the check starts (at least a second): the
-    /// delegate has spent part of it. With none left the check is not started and this gives `None`. The check
-    /// carries the delegation mark, like the delegate, so test code the delegate wrote cannot write a grant or
-    /// delegate on. Its output is kept in the run directory, and a check whose output cannot be kept still
-    /// reports its exit code; a check that cannot start has exit code 127 and the reason as its output.
+    /// The caller's check, `sh -c <command>` in the worktree. The check has one budget in all: `time_limit_s` from
+    /// the moment it starts (a repairing run's total budget can cut it shorter, `budget_end_ms`), and for a run
+    /// under a grant what is left of its grant and workflow. Each stage gets the time left of that one budget,
+    /// at least a second while the grant has any, so a staged check can never take more than `time_limit_s`
+    /// together. A stage that has no budget left when its turn comes does not start: it is reported as failed
+    /// with exit code 124 and the reason as its output, so a check never passes for want of time. With no grant
+    /// left before the first command the check is not started and this gives `None`. The check carries the
+    /// delegation mark, like the delegate, so test code the delegate wrote cannot write a grant or delegate on.
+    /// Its output is kept in the run directory, and a check whose output cannot be kept still reports its exit
+    /// code; a check that cannot start has exit code 127 and the reason as its output.
     ///
     /// A staged check runs its stages in order and stops at the first that fails; each stage is held to the
-    /// time left of the one deadline the whole check shares (`time_limit_s` from when the check starts), and keeps its own output in `check-output-<name>.txt`. `check-output.txt` is
+    /// time left of the one deadline the whole check shares (`time_limit_s` from when the check starts; a repairing run's total budget, `budget_end_ms`, can cut it shorter), and keeps its own output in `check-output-<name>.txt`. `check-output.txt` is
     /// the output of the stage that failed (the last stage's when all passed). A grant that lapses between
     /// two stages ends the check there, as `expired`.
     ///
     /// A repairing run tags each round (`round`): the stage files and a copy of the check's output are kept per
     /// round (`check-output-r<n>-<stage>.txt`, `check-output-r<n>.txt`), while `check-output.txt` is always the
     /// latest round's.
-    fn run_check(&self, run: &Delegated, write: &Writing, round: Option<usize>) -> Option<CheckOutcome> {
+    fn run_check(&self, run: &Delegated, write: &Writing, round: Option<usize>, budget_end_ms: Option<i64>) -> Option<CheckOutcome> {
         let single;
         let (stages, staged): (&[CheckStage], bool) = match write.check {
             Check::Command(command) => {
@@ -514,7 +524,7 @@ impl RunCommand<'_> {
         let main_path = join(&[run.run_dir, "check-output.txt"]);
         let started_ms = self.runtime.clock.now_ms();
         for (index, stage) in stages.iter().enumerate() {
-            let result = match self.check_time_left(run, write, started_ms) {
+            let result = match self.check_time_left(run, write, started_ms, budget_end_ms) {
                 CheckTime::Left(timeout_ms) => self.run_stage(run, &stage.command, timeout_ms),
                 CheckTime::GrantSpent if index == 0 => return None,
                 CheckTime::GrantSpent => {
@@ -541,9 +551,10 @@ impl RunCommand<'_> {
                 break;
             }
         }
+        // `check-output.txt` is the file a retry reads: a failure to keep it is the failure the result names.
         if staged {
             if let Err(error) = self.runtime.files.write_text(&main_path, &last.1) {
-                output_error.get_or_insert(error.message);
+                output_error = Some(error.message);
             }
         }
         if let Some(round) = round {
@@ -553,7 +564,8 @@ impl RunCommand<'_> {
         }
         let failed = ran.iter().find(|stage| stage.exit_code != 0);
         let report = CheckReport {
-            command: stages.iter().map(|stage| stage.command.as_str()).collect::<Vec<_>>().join(" && "),
+            // The commands that ran, and a stage refused for want of time (exit 124), which is reported as the one that failed.
+            command: ran.iter().map(|stage| stage.command.as_str()).collect::<Vec<_>>().join(" && "),
             exit_code: failed.map_or(0, |stage| stage.exit_code),
             output_path: main_path,
             failed_stage: failed.filter(|_| staged).map(|stage| stage.name.clone()),
@@ -564,9 +576,12 @@ impl RunCommand<'_> {
 
     /// The time the next check command may take: what is left of the run's limit for the whole check since it
     /// started at `started_ms`, held to the time left on its grant and workflow, at least a second.
-    fn check_time_left(&self, run: &Delegated, write: &Writing, started_ms: i64) -> CheckTime {
+    fn check_time_left(&self, run: &Delegated, write: &Writing, started_ms: i64, budget_end_ms: Option<i64>) -> CheckTime {
         let now_ms = self.runtime.clock.now_ms();
         let mut timeout_ms = write.input.time_limit_s * 1000.0 - (now_ms - started_ms) as f64;
+        if let Some(end) = budget_end_ms {
+            timeout_ms = timeout_ms.min((end - now_ms) as f64);
+        }
         if let Some(ends_at) = run.ends_at_ms {
             let left_ms = (ends_at - now_ms) as f64;
             if left_ms <= 0.0 {
