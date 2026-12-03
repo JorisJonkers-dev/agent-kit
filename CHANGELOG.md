@@ -1,5 +1,29 @@
 # Changelog
 
+## [7.6.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.5.0...v7.6.0) (2026-12-03)
+
+
+### Features
+
+* **installer:** install the six *-sbx launchers ([#1142](https://github.com/JorisJonkers-dev/agent-kit/issues/1142)) ([49fad9e](https://github.com/JorisJonkers-dev/agent-kit/commit/49fad9e1f43701e6cf0e36b1a12ada6908b0d7b5))
+* **model-gateway:** add model-gateway shell for interactive sandboxed Claude and Codex sessions ([#1122](https://github.com/JorisJonkers-dev/agent-kit/issues/1122)) ([5f16d6b](https://github.com/JorisJonkers-dev/agent-kit/commit/5f16d6b4a3bd92ddebc74a1b389ecce780066a66))
+* **model-gateway:** add the pieces an interactive sandbox session needs ([#1111](https://github.com/JorisJonkers-dev/agent-kit/issues/1111)) ([96794f2](https://github.com/JorisJonkers-dev/agent-kit/commit/96794f24798363f33ecc7d8c02878a87cdd672f0))
+* **model-gateway:** fail a writing run whose delegate changed no file ([#1118](https://github.com/JorisJonkers-dev/agent-kit/issues/1118)) ([185ae17](https://github.com/JorisJonkers-dev/agent-kit/commit/185ae17d3f6f4a2aa215d0b125c0d5fd165625b1))
+* **model-gateway:** price the Codex models from OpenAI's published rates ([#1109](https://github.com/JorisJonkers-dev/agent-kit/issues/1109)) ([9f74895](https://github.com/JorisJonkers-dev/agent-kit/commit/9f74895389e4c9fb25b5fb38803cb052abab1a73))
+* **model-gateway:** shell for opencode and vibe ([#1134](https://github.com/JorisJonkers-dev/agent-kit/issues/1134)) ([b8bfe31](https://github.com/JorisJonkers-dev/agent-kit/commit/b8bfe31de100e26747902fee7ecd874317be1834))
+
+
+### Bug Fixes
+
+* **ci-helpers:** give each marketplace review its own work root ([#1132](https://github.com/JorisJonkers-dev/agent-kit/issues/1132)) ([9725b0b](https://github.com/JorisJonkers-dev/agent-kit/commit/9725b0b1d596627919ffdcc264d999ce33a4c3aa)), closes [#1130](https://github.com/JorisJonkers-dev/agent-kit/issues/1130)
+* **ci-helpers:** resolve a missing marketplace source through its existing ancestor ([#1135](https://github.com/JorisJonkers-dev/agent-kit/issues/1135)) ([72c2617](https://github.com/JorisJonkers-dev/agent-kit/commit/72c2617dccbaafec73fb6bce6d41a0844591d21a)), closes [#1131](https://github.com/JorisJonkers-dev/agent-kit/issues/1131)
+* **ci:** name never-run closures when the coverage gate fails ([#1137](https://github.com/JorisJonkers-dev/agent-kit/issues/1137)) ([d384f25](https://github.com/JorisJonkers-dev/agent-kit/commit/d384f2539146d2ad7728575e84d8174a4ebb3d62)), closes [#1127](https://github.com/JorisJonkers-dev/agent-kit/issues/1127)
+* **model-gateway:** end an OpenCode attempt that waits out a provider cooldown ([#1126](https://github.com/JorisJonkers-dev/agent-kit/issues/1126)) ([0cc3b67](https://github.com/JorisJonkers-dev/agent-kit/commit/0cc3b67c25f151d825a1196859d8d4a605ecd01e)), closes [#1113](https://github.com/JorisJonkers-dev/agent-kit/issues/1113)
+* **model-gateway:** end OpenCode's options before the brief, retry a provider 52x, cover answer_all's early stop ([#1119](https://github.com/JorisJonkers-dev/agent-kit/issues/1119)) ([a9ea629](https://github.com/JorisJonkers-dev/agent-kit/commit/a9ea62987f50254071575aa635160c7966a12141))
+* **model-gateway:** let a confined check run what it builds and stop its own processes ([#1133](https://github.com/JorisJonkers-dev/agent-kit/issues/1133)) ([ad9c7e7](https://github.com/JorisJonkers-dev/agent-kit/commit/ad9c7e71720553aa5165fc578c390fcc2cd0e77f)), closes [#1115](https://github.com/JorisJonkers-dev/agent-kit/issues/1115)
+* **model-gateway:** resume a run the stall policy cancelled ([#1139](https://github.com/JorisJonkers-dev/agent-kit/issues/1139)) ([9312d64](https://github.com/JorisJonkers-dev/agent-kit/commit/9312d64369f6875e26797fd6d8468bb824acaa14)), closes [#1124](https://github.com/JorisJonkers-dev/agent-kit/issues/1124)
+* stop writing Vibe agent keys that Vibe 3.1 ignores ([#1120](https://github.com/JorisJonkers-dev/agent-kit/issues/1120)) ([bd2a686](https://github.com/JorisJonkers-dev/agent-kit/commit/bd2a686e882d9919e87203212233e82cf40e7e17)), closes [#1117](https://github.com/JorisJonkers-dev/agent-kit/issues/1117)
+
 ## [7.5.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.4.0...v7.5.0) (2026-12-03)
 
 
