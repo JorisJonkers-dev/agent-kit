@@ -60,6 +60,8 @@ struct GitState {
     /// The staged diff the fake git prints.
     diff: Option<Result<String, String>>,
     stage: Option<Result<(), String>>,
+    /// The answers of the first stagings, before the steady one.
+    stage_first: VecDeque<Result<(), String>>,
     staged: Option<Result<Vec<String>, String>>,
     remove: Option<Result<(), String>>,
     branch: Option<Result<(), String>>,
@@ -169,6 +171,9 @@ impl Git for FakeGit {
     fn stage_all(&self, path: &str) -> Result<(), String> {
         let mut state = self.state.lock().expect("the git state");
         state.calls.push(format!("stage {path}"));
+        if let Some(first) = state.stage_first.pop_front() {
+            return first;
+        }
         state.stage.clone().unwrap_or(Ok(()))
     }
 
@@ -235,6 +240,8 @@ struct FakeProcess {
     checks: Arc<Mutex<HashMap<String, Result<ProcessResult, String>>>>,
     /// The answers each program gives in turn, before its steady answer.
     queues: Arc<Mutex<HashMap<String, VecDeque<Answer>>>>,
+    /// Called with each launch of a client before it answers, as the client's own work in its home would be.
+    on_launch: Arc<Mutex<Option<LaunchHook>>>,
     /// What the delegate does to its working directory when it runs, as a client that writes files would.
     delegate: Arc<Mutex<Option<DelegateAct>>>,
     /// Where the clock stands once a check command has run, by the command's text.
@@ -244,6 +251,8 @@ struct FakeProcess {
     /// The words the launcher was given for each check it confined, before its `--`.
     confined: Arc<Mutex<Vec<Vec<String>>>>,
 }
+
+type LaunchHook = Arc<dyn Fn(&ProcessCommand) + Send + Sync>;
 
 impl FakeProcess {
     /// Makes the program `command` answer `result` once, after the answers queued before it.
@@ -347,6 +356,10 @@ impl Process for FakeProcess {
             self.grants.lock().expect("the grants").push(grants.clone());
         }
         if command.command != "sh" {
+            let hook = self.on_launch.lock().expect("the hook").clone();
+            if let Some(hook) = hook {
+                hook(command);
+            }
             let delegate = self.delegate.lock().expect("the delegate").clone();
             if let (Some(delegate), Some(cwd)) = (delegate, command.cwd.as_deref()) {
                 delegate(cwd);
@@ -381,6 +394,8 @@ pub(super) struct RefusingFiles {
     pub(super) elsewhere: Option<String>,
     /// A call that is refused outright: `kind`, `canonical-file` (the brief's own) or `canonical-dir` (the worktree's).
     pub(super) blind: &'static str,
+    /// A path whose removal is refused after it was removed.
+    pub(super) refuse_remove: String,
 }
 
 impl Files for RefusingFiles {
@@ -430,7 +445,17 @@ impl Files for RefusingFiles {
         self.inner.temp_dir(parent, prefix)
     }
     fn remove(&self, path: &str) -> Result<(), FsError> {
-        self.inner.remove(path)
+        self.inner.remove(path)?;
+        if !self.refuse_remove.is_empty() && path.ends_with(&self.refuse_remove) {
+            return Err(FsError { code: "EBUSY".to_string(), message: format!("EBUSY: {path}") });
+        }
+        Ok(())
+    }
+    fn copy_tree_confined(&self, from: &str, from_root: &str, to: &str, to_root: &str) -> Result<(), FsError> {
+        self.inner.copy_tree_confined(from, from_root, to, to_root)
+    }
+    fn list_dir(&self, path: &str) -> Result<Vec<String>, FsError> {
+        self.inner.list_dir(path)
     }
     fn kind(&self, path: &str) -> Result<crate::ports::FileKind, FsError> {
         if self.blind == "kind" {
@@ -438,14 +463,14 @@ impl Files for RefusingFiles {
         }
         self.inner.kind(path)
     }
-    fn canonical(&self, path: &str) -> Result<String, FsError> {
+    fn real_path(&self, path: &str) -> Result<String, FsError> {
         let brief = path.ends_with("delegate-brief.md");
         if (self.blind == "canonical-file" && brief) || (self.blind == "canonical-dir" && !brief) {
             return Err(FsError { code: "EIO".to_string(), message: "EIO: i/o error, realpath".to_string() });
         }
         match (&self.elsewhere, brief) {
             (Some(real), true) => Ok(real.clone()),
-            _ => self.inner.canonical(path),
+            _ => self.inner.real_path(path),
         }
     }
     fn read_prefix(&self, path: &str, max_bytes: u64) -> Result<(String, bool), FsError> {
@@ -1080,6 +1105,150 @@ fn a_staged_check_that_fails_in_a_later_stage_names_that_stage() {
     assert_eq!(member(check(&result), "exit_code"), Some(&Value::Num(1.0)));
 }
 
+fn staged_codex() -> String {
+    codex_write(r#","check":[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}]"#).replace(r#""check":"make test","#, "")
+}
+
+fn stage_count(result: &Value) -> usize {
+    match member(check(result), "stages") {
+        Some(Value::Arr(stages)) => stages.len(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_staged_check_lists_and_joins_only_the_stages_that_ran() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer_check("cargo check", exited(101, "", "error: broken\n"));
+
+    let result = write.run(&staged_write()).expect("a result");
+
+    assert_eq!(text(check(&result), "command"), "cargo check");
+    assert_eq!(stage_count(&result), 1);
+}
+
+#[test]
+fn a_grant_that_lapses_between_two_stages_ends_the_check_as_grant_expired_with_the_stages_that_ran() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("codex", answer(CODEX_ANSWER));
+    write.process.answer_check("cargo check", exited(0, "compiled\n", ""));
+    write.process.answer_check("cargo test", exited(0, "tests pass\n", ""));
+    // The first stage takes the rest of the grant.
+    write.process.clock_after_check("cargo check", now_ms() + 600_000);
+
+    let result = write.run(&staged_codex()).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "grant-expired"));
+    assert_eq!(write.process.checks_run(), vec!["cargo check".to_string()]);
+    assert_eq!(stage_count(&result), 1);
+    assert_eq!(member(check(&result), "exit_code"), Some(&Value::Num(0.0)));
+    assert_eq!(member(check(&result), "failed_stage"), None);
+    assert_eq!(text(check(&result), "command"), "cargo check");
+}
+
+#[test]
+fn a_lapsed_grant_is_grant_expired_even_when_the_checks_output_could_not_be_kept() {
+    let mut write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("codex", answer(CODEX_ANSWER));
+    write.process.answer_check("cargo check", exited(0, "compiled\n", ""));
+    write.process.clock_after_check("cargo check", now_ms() + 600_000);
+    let root = write.machine.sandbox.text();
+    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output.txt".to_string(), elsewhere: None, blind: "", refuse_remove: String::new() });
+
+    let result = write.run(&staged_codex()).expect("a result");
+
+    // One precedence for every way the grant ends a check; the file system's message is still there.
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "grant-expired"));
+    assert!(text(&result, "worktree_error").contains("check-output.txt"), "{result:?}");
+}
+
+#[test]
+fn a_stage_that_cannot_start_reports_127_and_names_the_stage() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer_check("cargo check", exited(0, "compiled\n", ""));
+    write.process.answer_check("cargo test", Err("spawn sh ENOENT".to_string()));
+
+    let result = write.run(&staged_write()).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    assert_eq!(text(check(&result), "failed_stage"), "test");
+    assert_eq!(member(check(&result), "exit_code"), Some(&Value::Num(127.0)));
+    assert_eq!(stage_member(&result, 1, "exit_code"), Some(&Value::Num(127.0)));
+    let runs = format!("{}/model-gateway/runs/{}", write.common(), text(&result, "run_id"));
+    assert_eq!(std::fs::read_to_string(format!("{runs}/check-output-test.txt")).expect("the stage's output"), "spawn sh ENOENT");
+}
+
+#[test]
+fn every_stage_gets_what_is_left_of_the_checks_one_budget() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer_check("cargo check", exited(0, "", ""));
+    write.process.answer_check("cargo test", exited(0, "", ""));
+    // The first stage takes 40 of the 100 seconds the check has in all.
+    write.process.clock_after_check("cargo check", now_ms() + 40_000);
+
+    let result = write.run(&staged_write().replace(r#""escalate":false"#, r#""escalate":false,"time_limit_s":100"#)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let timeouts: Vec<Option<u64>> = write.process.commands().iter().filter(|command| command.command == "sh").map(|command| command.timeout_ms).collect();
+    assert_eq!(timeouts, vec![Some(100_000), Some(60_000)]);
+}
+
+#[test]
+fn a_stage_that_finds_the_checks_budget_used_up_does_not_start_and_the_check_fails() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_ANSWER));
+    write.process.answer_check("cargo check", exited(0, "", ""));
+    write.process.answer_check("cargo test", exited(0, "", ""));
+    write.process.clock_after_check("cargo check", now_ms() + 100_000);
+
+    let result = write.run(&staged_write().replace(r#""escalate":false"#, r#""escalate":false,"time_limit_s":100"#)).expect("a result");
+
+    // A check never passes for want of time: the stage that could not start is the failed one.
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    assert_eq!(write.process.checks_run(), vec!["cargo check".to_string()]);
+    assert_eq!(text(check(&result), "failed_stage"), "test");
+    assert_eq!(member(check(&result), "exit_code"), Some(&Value::Num(124.0)));
+    let runs = format!("{}/model-gateway/runs/{}", write.common(), text(&result, "run_id"));
+    assert!(std::fs::read_to_string(format!("{runs}/check-output-test.txt")).expect("the stage's output").contains("time limit was spent"));
+}
+
+#[test]
+fn a_staged_check_under_repair_keeps_each_rounds_stage_files_and_tells_the_model_the_failing_stage() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(0, "compiled\n", ""));
+    write.process.queue("sh", exited(1, "error: test x failed\n", ""));
+    write.process.queue("sh", exited(0, "compiled again\n", ""));
+    write.process.queue("sh", exited(0, "tests pass\n", ""));
+    let input = claude_write(r#","check":[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}],"repair":{"max_rounds":2}"#).replace(r#""check":"make test","#, "");
+
+    let result = write.run(&input).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let launches = write.process.launches();
+    assert_eq!(launches.len(), 2);
+    let told = launches[1].stdin.clone().expect("a prompt");
+    assert!(told.contains("stage `test`") && told.contains("error: test x failed") && !told.contains("compiled"), "{told}");
+    let list = rounds(&result);
+    assert_eq!(text(list[0], "failed_stage"), "test");
+    assert_eq!(member(list[1], "failed_stage"), None);
+    let runs = format!("{}/model-gateway/runs/{}", write.common(), text(&result, "run_id"));
+    let read = |name: &str| std::fs::read_to_string(format!("{runs}/{name}")).unwrap_or_else(|_| panic!("{name}"));
+    assert_eq!(read("check-output-r0-compile.txt"), "compiled\n");
+    assert_eq!(read("check-output-r0-test.txt"), "error: test x failed\n");
+    assert_eq!(read("check-output-r1-compile.txt"), "compiled again\n");
+    assert_eq!(read("check-output-r1-test.txt"), "tests pass\n");
+    assert_eq!(read("check-output-r0.txt"), "error: test x failed\n");
+    assert_eq!(read("check-output.txt"), "tests pass\n");
+}
+
 #[test]
 fn a_grant_that_lapses_between_stages_ends_the_check_there_with_the_stages_that_ran() {
     let write = machine();
@@ -1173,7 +1342,7 @@ fn a_check_whose_output_cannot_be_kept_still_reports_its_exit_code() {
     write.process.answer("claude", answer(CLAUDE_ANSWER));
     write.process.answer("sh", exited(0, "fine\n", ""));
     let root = write.machine.sandbox.text();
-    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output.txt".to_string(), elsewhere: None, blind: "" });
+    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output.txt".to_string(), elsewhere: None, blind: "", refuse_remove: String::new() });
 
     let result = write.run(&claude_write("")).expect("a result");
 
@@ -1190,7 +1359,7 @@ fn a_staged_check_whose_run_output_cannot_be_kept_still_reports_its_stages() {
     write.process.answer_check("cargo check", exited(0, "compiled\n", ""));
     write.process.answer_check("cargo test", exited(0, "tests pass\n", ""));
     let root = write.machine.sandbox.text();
-    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output.txt".to_string(), elsewhere: None, blind: "" });
+    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output.txt".to_string(), elsewhere: None, blind: "", refuse_remove: String::new() });
 
     let result = write.run(&staged_write()).expect("a result");
 
@@ -1450,6 +1619,13 @@ fn a_claude_run_never_reads_the_codex_brief() {
 }
 
 // The repair loop: one attempt on one model, held to its gates.
+
+/// What a Codex run that reached its end prints: its first event names the thread.
+const CODEX_SESSION_ANSWER: &str = concat!(
+    r#"{"type":"thread.started","thread_id":"T1"}"#,
+    "\n",
+    "{\"item\":{\"id\":\"item_0\",\"text\":\"done\\nSUMMARY: fine\",\"type\":\"agent_message\"},\"type\":\"item.completed\"}\n{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}"
+);
 
 /// What a Claude Code run that reached its end prints: its first event names the session.
 const CLAUDE_SESSION_ANSWER: &str = concat!(
@@ -1845,7 +2021,7 @@ fn a_staged_check_of_a_repairing_run_keeps_each_rounds_stage_files_and_says_when
     write.process.answer_check("cargo check", exited(0, "compiled\n", ""));
     write.process.answer_check("cargo test", exited(0, "tests pass\n", ""));
     let root = write.machine.sandbox.text();
-    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output-r0.txt".to_string(), elsewhere: None, blind: "" });
+    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "check-output-r0.txt".to_string(), elsewhere: None, blind: "", refuse_remove: String::new() });
 
     let input = claude_write(r#","check":[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}],"repair":{"max_rounds":1}"#).replace(r#""check":"make test","#, "");
     let result = write.run(&input).expect("a result");
@@ -2128,10 +2304,55 @@ fn a_step_that_may_not_run_is_passed_over_and_a_price_that_is_spent_ends_the_lad
 }
 
 #[test]
+fn the_steps_of_a_ladder_never_share_the_sessions_kept_between_rounds() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    // Every launch records whether its fresh home already holds a session, then writes one; each step's launches
+    // after its first resume what that step kept, and nothing a step before it kept.
+    let seen: Arc<Mutex<Vec<bool>>> = Arc::default();
+    let record = Arc::clone(&seen);
+    *write.process.on_launch.lock().expect("hook") = Some(Arc::new(move |command: &ProcessCommand| {
+        // Vibe keeps its sessions under `logs/session` of its own home, Codex under `sessions` of its.
+        let (dir, file) = match (command.env.get("VIBE_HOME"), command.env.get("CODEX_HOME")) {
+            (Some(home), _) => (format!("{home}/logs/session"), "s.jsonl"),
+            (None, Some(home)) => (format!("{home}/sessions/2026"), "rollout-T1.jsonl"),
+            (None, None) => panic!("a launch with no home of its own"),
+        };
+        let session = format!("{dir}/{file}");
+        record.lock().expect("the record").push(std::path::Path::new(&session).is_file());
+        std::fs::create_dir_all(&dir).expect("sessions");
+        std::fs::write(&session, "a session").expect("a session");
+    }));
+    let vibe = r#"[{"type":"message","role":"assistant","content":[{"text":"done\nSUMMARY: ok"}]}]"#;
+    write.process.queue("vibe", answer(vibe));
+    write.process.queue("vibe", answer(vibe));
+    write.process.queue("codex", answer(CODEX_SESSION_ANSWER));
+    write.process.queue("codex", answer(CODEX_SESSION_ANSWER));
+    for exit in [1, 1, 1, 0] {
+        write.process.queue("sh", exited(exit, "error: broken\n", ""));
+    }
+    let input = r#"{"workflow":"w","mode":"write","prompt":"p","repo":"/repo","base":"main","check":"make test","repair":{"max_rounds":1},"escalate":{"ladder":["vibe:zai-glm-5-3","codex:gpt-5.5"],"start_at":1}}"#;
+
+    let result = write.run(input).expect("a result");
+
+    assert_eq!((text(&result, "status"), member(&result, "reason")), ("ok", None), "{}", crate::json::compact(&result));
+    assert_eq!(statuses(&result), ["failed", "passed"]);
+    // Step one: new, then its own session; step two: new again (not step one's), then its own.
+    assert_eq!(*seen.lock().expect("the record"), [false, true, false, true]);
+    // Each step is a run of its own, with its own directory; none keeps anything once the ladder is over.
+    let ids: Vec<&str> = steps_of(&result).iter().map(|step| text(step, "run_id")).collect();
+    assert_eq!(ids.len(), 2);
+    assert_ne!(ids[0], ids[1]);
+    for id in ids {
+        assert!(!std::path::Path::new(&format!("{}/model-gateway/runs/{id}/kept-home", write.common())).exists(), "{id}");
+    }
+}
+
+#[test]
 fn a_step_the_gateway_cannot_run_is_listed_failed_with_its_message_and_a_ladder_that_ran_none_says_so() {
     let mut write = machine();
     let root = write.machine.sandbox.text();
-    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "input.json".to_string(), elsewhere: None, blind: "" });
+    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "input.json".to_string(), elsewhere: None, blind: "", refuse_remove: String::new() });
     let result = write.run(&laddered(CLAUDE_STEPS, "")).expect("a result");
     assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "no-step-ran"));
     assert_eq!(statuses(&result), ["failed", "failed", "failed"]);
@@ -2339,7 +2560,7 @@ fn a_brief_whose_file_system_cannot_say_what_it_is_or_where_it_resolves_is_not_r
         write.process.answer("sh", exited(0, "", ""));
         write.git.set(|state| state.delegate_brief = Some("SECRET".to_string()));
         let root = write.machine.sandbox.text();
-        write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "never".to_string(), elsewhere: None, blind });
+        write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "never".to_string(), elsewhere: None, blind, refuse_remove: String::new() });
         let result = write.run(&inner_write_plain("claude", "claude-sonnet-5-5")).expect("a result");
         assert!(!write.prompt(&result).contains("SECRET"), "{blind}");
         let error = text(&result, "brief_error");
@@ -2355,7 +2576,7 @@ fn a_brief_that_turns_out_to_resolve_outside_the_worktree_is_not_read() {
     write.process.answer("sh", exited(0, "", ""));
     write.git.set(|state| state.delegate_brief = Some("SECRET".to_string()));
     let root = write.machine.sandbox.text();
-    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "never".to_string(), elsewhere: Some("/outside/delegate-brief.md".to_string()), blind: "" });
+    write.machine.runtime.files = Box::new(RefusingFiles { inner: SystemFiles { cwd: root }, refuse: "never".to_string(), elsewhere: Some("/outside/delegate-brief.md".to_string()), blind: "", refuse_remove: String::new() });
     let result = write.run(&inner_write_plain("claude", "claude-sonnet-5-5")).expect("a result");
     assert!(!write.prompt(&result).contains("SECRET"));
     let error = text(&result, "brief_error");
@@ -2426,4 +2647,296 @@ fn a_brief_that_cannot_be_read_is_reported_not_silently_dropped() {
     assert!(!write.prompt(&result).contains("secret notes"));
     let error = text(&result, "brief_error");
     assert!(error.contains("delegate-brief.md") && error.contains("EACCES"), "{error}");
+}
+
+// The loop's limits and the wording of a refused session.
+
+#[test]
+fn the_rounds_of_an_attempt_stop_when_their_total_time_is_used_up() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(1, "error: still broken\n", ""));
+    // The first round takes all but half a second of the one hour the rounds have in all.
+    write.process.jump_to(now_ms() + 3_599_500);
+
+    let result = write.run(&repairing(3)).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    assert_eq!(write.process.launches().len(), 1);
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "time-budget");
+}
+
+#[test]
+fn every_round_and_the_check_are_held_to_the_total_budget() {
+    let write = machine();
+    write.machine.write_override(r#"{"settings":{"repair":{"total_budget_s":100}}}"#);
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+
+    let result = write.run(&repairing(1)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    // The run's own limit is 900 seconds; the launch (with the grace the outer timer adds) and the check get 100.
+    let launch = write.process.launch().timeout_ms.expect("a timer");
+    assert!(launch <= 100_000 + 60_000, "{launch}");
+    assert_eq!(write.process.check().timeout_ms, Some(100_000));
+}
+
+#[test]
+fn a_run_whose_rounds_have_spent_its_price_stops_with_price_limit() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(1, "error: broken\n", ""));
+
+    let result = write.run(&repairing(3).replace(r#""escalate":false"#, r#""escalate":false,"max_price_usd":0.2"#)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "failed");
+    assert_eq!(write.process.launches().len(), 1);
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "price-limit");
+}
+
+#[test]
+fn a_grant_with_a_second_left_stops_the_repair_with_grant_expired() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.answer("codex", answer(CODEX_SESSION_ANSWER));
+    write.process.answer("sh", exited(1, "error: broken\n", ""));
+    write.process.jump_to(now_ms() + 599_500);
+
+    let result = write.run(&codex_write(r#","repair":{"max_rounds":3}"#)).expect("a result");
+
+    assert_eq!(write.process.launches().len(), 1);
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "grant-expired");
+}
+
+#[test]
+fn a_fallback_prompt_says_when_the_worktree_could_not_be_staged_for_it() {
+    let write = machine();
+    let vibe = r#"[{"type":"message","role":"assistant","content":[{"text":"done\nSUMMARY: ok"}]}]"#;
+    write.process.queue("vibe", answer(vibe));
+    write.process.queue("vibe", answer(vibe));
+    write.process.queue("sh", exited(1, "error: the test failed\n", ""));
+    write.process.queue("sh", exited(0, "", ""));
+    // The first staging (after the delegate) works; the one for the new session's diff does not.
+    write.git.set(|state| state.stage_first = VecDeque::from([Ok(()), Err("index.lock exists".to_string())]));
+    let input = r#"{"workflow":"w","client":"vibe","mode":"write","model":"zai-glm-5-3","prompt":"the task","repo":"/repo","base":"main","check":"make test","escalate":false,"repair":{"max_rounds":1}}"#;
+
+    let result = write.run(input).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let warnings = format!("{:?}", member(&result, "warnings"));
+    assert!(warnings.contains("index.lock exists"), "{warnings}");
+}
+
+#[test]
+fn a_resume_that_the_client_refuses_is_recognised_in_each_clients_own_words() {
+    use crate::repair::session_missing;
+    // Claude Code, Codex and OpenCode, as each prints it.
+    assert!(session_missing("No conversation found with session ID: 7bbf\n"));
+    assert!(session_missing("Error: thread/resume failed: no rollout found for thread id T1\n"));
+    assert!(session_missing("Error: Session not found: ses_1\n"));
+    assert!(!session_missing("API Error: 502 Bad Gateway\n"));
+    assert!(!session_missing("error[E0308]: mismatched types\n"));
+}
+
+#[test]
+fn a_session_the_client_refused_is_not_offered_again_and_a_new_session_round_names_no_session() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", exited(1, "", "No conversation found with session ID: S1\n"));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(1, "error: broken\n", ""));
+    write.process.queue("sh", exited(1, "error: still broken\n", ""));
+    write.process.queue("sh", exited(0, "", ""));
+
+    let result = write.run(&repairing(2)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let launches = write.process.launches();
+    assert_eq!(launches.len(), 4);
+    let resumed: Vec<bool> = launches.iter().map(|launch| launch.args.contains(&"--resume".to_string())).collect();
+    // Only the first repair tried the session; the next round goes straight to a new session.
+    assert_eq!(resumed, vec![false, true, false, false]);
+    let log = events_of(&write, &result);
+    assert!(log.contains(r#""via":"new-session""#) && !log.contains(r#""via":"new-session","session_id":"S1""#) && !log.contains(r#""session_id":"S1","via":"new-session""#), "{log}");
+}
+
+/// What a Claude Code launch that is refused the session prints, and what the refused launch cost.
+fn refused_session_with_cost(cost: f64) -> Result<ProcessResult, String> {
+    exited(1, &format!(r#"{{"type":"result","subtype":"error_during_execution","is_error":true,"total_cost_usd":{cost},"session_id":"S1","usage":{{"input_tokens":3,"output_tokens":1}}}}"#), "No conversation found with session ID: S1\n")
+}
+
+#[test]
+fn a_refused_resume_counts_its_cost_in_its_round_and_the_rounds_sum_to_the_run() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", refused_session_with_cost(0.1));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(1, "error: broken\n", ""));
+    write.process.queue("sh", exited(0, "", ""));
+
+    let result = write.run(&repairing(1)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    assert_eq!(write.process.launches().len(), 3);
+    let costs: Vec<f64> = rounds(&result).iter().map(|round| member(round, "cost_usd").and_then(|value| if let Value::Num(number) = value { Some(*number) } else { None }).expect("a cost")).collect();
+    // Round 1 is the refused launch (0.1) and the new session that replaced it (0.25).
+    assert!((costs[0] - 0.25).abs() < 1e-9 && (costs[1] - 0.35).abs() < 1e-9, "{costs:?}");
+    let total = member(&result, "cost_usd").and_then(|value| if let Value::Num(number) = value { Some(*number) } else { None }).expect("the run's cost");
+    assert!((total - costs.iter().sum::<f64>()).abs() < 1e-9 && (total - 0.6).abs() < 1e-9, "{total} {costs:?}");
+}
+
+#[test]
+fn a_new_session_after_a_refused_resume_is_held_to_what_the_price_has_left() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", refused_session_with_cost(0.1));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(1, "error: broken\n", ""));
+
+    // 0.25 spent when the round starts (under the 0.3 cap); the refused launch makes it 0.35.
+    let result = write.run(&repairing(3).replace(r#""escalate":false"#, r#""escalate":false,"max_price_usd":0.3"#)).expect("a result");
+
+    assert_eq!(write.process.launches().len(), 2, "the new session is not launched past the price");
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "price-limit");
+    assert_eq!(rounds(&result).len(), 2);
+    assert!(text(rounds(&result)[1], "resume_refused").contains("No conversation found"));
+}
+
+#[test]
+fn a_new_session_after_a_refused_resume_is_held_to_what_the_total_budget_has_left() {
+    let write = machine();
+    write.machine.write_override(r#"{"settings":{"repair":{"total_budget_s":100}}}"#);
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", refused_session_with_cost(0.0));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(1, "error: broken\n", ""));
+    // The refused launch takes all but half a second of the budget.
+    let (clock, launched) = (Arc::clone(&write.process.clock), Arc::new(Mutex::new(0)));
+    let start = clock.load(Ordering::SeqCst);
+    *write.process.on_launch.lock().expect("hook") = Some(Arc::new(move |_command: &ProcessCommand| {
+        let mut count = launched.lock().expect("count");
+        *count += 1;
+        if *count == 2 {
+            clock.store(start + 99_500, Ordering::SeqCst);
+        }
+    }));
+
+    let result = write.run(&repairing(3)).expect("a result");
+
+    assert_eq!(write.process.launches().len(), 2);
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "time-budget");
+}
+
+#[test]
+fn a_new_session_after_a_refused_resume_is_not_launched_past_the_grants_end() {
+    let write = machine();
+    write.machine.write_grants(&[grant(5.0, 600.0)]);
+    write.process.queue("codex", answer(CODEX_SESSION_ANSWER));
+    write.process.queue("codex", exited(1, "", "Error: thread/resume failed: no rollout found for thread id T1\n"));
+    write.process.queue("codex", answer(CODEX_SESSION_ANSWER));
+    write.process.answer("sh", exited(1, "error: broken\n", ""));
+    let (clock, launched) = (Arc::clone(&write.process.clock), Arc::new(Mutex::new(0)));
+    let start = clock.load(Ordering::SeqCst);
+    *write.process.on_launch.lock().expect("hook") = Some(Arc::new(move |_command: &ProcessCommand| {
+        let mut count = launched.lock().expect("count");
+        *count += 1;
+        if *count == 2 {
+            clock.store(start + 599_500, Ordering::SeqCst);
+        }
+    }));
+
+    let result = write.run(&codex_write(r#","repair":{"max_rounds":3}"#)).expect("a result");
+
+    assert_eq!(write.process.launches().len(), 2);
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "grant-expired");
+}
+
+#[test]
+fn a_backoff_that_would_outlast_the_total_budget_ends_the_run_instead_of_sleeping_past_it() {
+    let write = machine();
+    // The first backoff is five seconds: a budget of five leaves nothing for the round after it.
+    write.machine.write_override(r#"{"settings":{"repair":{"total_budget_s":5}}}"#);
+    write.process.queue("claude", exited(2, "{\"type\":\"system\",\"session_id\":\"S1\"}\n", "API Error: 502 Bad Gateway\n"));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+
+    let result = write.run(&repairing(2)).expect("a result");
+
+    assert!(write.slept.lock().expect("the sleeps").is_empty(), "{:?}", write.slept.lock().expect("the sleeps"));
+    assert_eq!(write.process.launches().len(), 1);
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "time-budget");
+    // With room for it, the same drop waits the full backoff (and resumes).
+    let roomy = machine();
+    roomy.machine.write_override(r#"{"settings":{"repair":{"total_budget_s":100}}}"#);
+    roomy.process.queue("claude", exited(2, "{\"type\":\"system\",\"session_id\":\"S1\"}\n", "API Error: 502 Bad Gateway\n"));
+    roomy.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    roomy.process.answer("sh", exited(0, "", ""));
+    assert_eq!(text(&roomy.run(&repairing(2)).expect("a result"), "status"), "ok");
+    assert_eq!(*roomy.slept.lock().expect("the sleeps"), vec![5_000]);
+}
+
+#[test]
+fn the_checks_time_left_is_in_milliseconds() {
+    // A check limited to 100 seconds gets 100,000 ms of a process timer, never 100: pinned beside the budget test.
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+    let input = claude_write(r#","time_limit_s":100"#);
+    let result = write.run(&input).expect("a result");
+    assert_eq!(text(&result, "status"), "ok");
+    assert_eq!(write.process.check().timeout_ms, Some(100_000));
+}
+
+/// The shipped `claude-personal` client and its models, which this machine's test defaults do not state.
+fn personal_client(write: &WriteMachine) {
+    write.machine.write_override(r#"{"clients":{"claude-personal":{"binary":"claude","cost_class":"subsidised","model_source":"declared"}},"models":[{"client":"claude-personal","family":"anthropic","model":"claude-sonnet-5-5","notes":"n","tier":"hard"}]}"#);
+}
+
+const PERSONAL_STEPS: &str = r#"["claude:claude-haiku-5-5","claude-personal:claude-sonnet-5-5"]"#;
+
+#[test]
+fn a_claude_personal_step_runs_with_the_personal_login_and_the_work_step_before_it_does_not_get_it() {
+    let write = machine();
+    personal_client(&write);
+    let home = format!("{}/home/.claude-personal", write.machine.sandbox.text());
+    std::fs::create_dir_all(&home).expect("the personal profile");
+    std::fs::write(format!("{home}/.credentials.json"), r#"{"claudeAiOauth":{"accessToken":"personal-token-for-the-test"}}"#).expect("its login");
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(1, "error: broken\n", ""));
+    write.process.queue("sh", exited(0, "ok\n", ""));
+
+    let result = write.run(&laddered(PERSONAL_STEPS, "")).expect("a result");
+
+    assert_eq!((text(&result, "status"), member(&result, "reason")), ("ok", None), "{}", crate::json::compact(&result));
+    let steps = steps_of(&result);
+    assert_eq!((text(steps[0], "client"), text(steps[0], "account")), ("claude", "claude"));
+    assert_eq!((text(steps[1], "client"), text(steps[1], "account"), text(steps[1], "status")), ("claude-personal", "claude-personal", "passed"));
+    let launches = write.process.launches();
+    assert_eq!(launches.len(), 2);
+    assert_eq!(launches[1].env.get("CLAUDE_CODE_OAUTH_TOKEN").map(String::as_str), Some("personal-token-for-the-test"));
+    assert_eq!(launches[0].env.get("CLAUDE_CODE_OAUTH_TOKEN"), None);
+    // The result's tokens use the same names as every other result.
+    let tokens = member(&result, "tokens").expect("tokens");
+    assert!(member(tokens, "cached_input").is_some() && member(tokens, "cached").is_none());
+}
+
+#[test]
+fn a_claude_personal_step_with_no_login_of_its_own_fails_with_its_reason_and_is_never_run_as_the_work_account() {
+    let write = machine();
+    personal_client(&write);
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(1, "error: broken\n", ""));
+
+    let result = write.run(&laddered(PERSONAL_STEPS, "")).expect("a result");
+
+    assert_eq!(text(&result, "status"), "failed");
+    let steps = steps_of(&result);
+    assert_eq!(text(steps[1], "client"), "claude-personal");
+    assert_ne!(text(steps[1], "status"), "skipped");
+    assert!(format!("{:?}", member(steps[1], "reason")).contains("claude-personal"), "{:?}", steps[1]);
+    // Only the work step launched a client.
+    assert_eq!(write.process.launches().len(), 1);
 }

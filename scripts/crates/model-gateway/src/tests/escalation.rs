@@ -382,3 +382,27 @@ fn the_requested_model_is_a_candidate_with_the_tier_the_catalogue_gives_it() {
     let named = requested_candidate(&config, &run_input(r#","client":"hermes","model":"hermes-hard","provider":"anthropic""#), None, "");
     assert_eq!((named.cost_class, named.provider.as_deref()), (CostClass::MeteredPersonal, Some("anthropic")));
 }
+
+#[test]
+fn the_two_claude_accounts_never_stand_in_for_each_other_in_the_pool() {
+    let mut config = parse_defaults(&parse(crate::SHIPPED_DEFAULTS).expect("JSON")).expect("the shipped defaults");
+    config.models.retain(|entry| entry.client == "claude" || entry.client == "claude-personal");
+    let permissions = permissions(&config, &repository_scope());
+    let from = |client: &str, model: &str| run_input(r#","repo":"/work""#).tap_client(client, model);
+    let work = candidate_pool(&config, &from("claude", "claude-sonnet-5-5"), &permissions, &grant_for(&[]));
+    assert!(!work.is_empty() && work.iter().all(|entry| entry.client == "claude"), "{:?}", names(&work));
+    let personal = candidate_pool(&config, &from("claude-personal", "claude-sonnet-5-5"), &permissions, &grant_for(&[]));
+    assert!(!personal.is_empty() && personal.iter().all(|entry| entry.client == "claude-personal"), "{:?}", names(&personal));
+}
+
+trait TapClient {
+    fn tap_client(self, client: &str, model: &str) -> RunInput;
+}
+
+impl TapClient for RunInput {
+    fn tap_client(mut self, client: &str, model: &str) -> RunInput {
+        self.client = client.to_string();
+        self.model = model.to_string();
+        self
+    }
+}

@@ -101,9 +101,9 @@ fn refuses_a_call_that_names_no_workflow() {
 #[test]
 fn refuses_a_client_or_a_mode_a_later_ticket_builds() {
     assert_eq!(code(r#"{"client":"gemini"}"#), "not-supported-yet");
-    assert_eq!(message(r#"{"client":"gemini"}"#), "only vibe, agy, claude, opencode, hermes, codex can run a delegation, not \"gemini\"");
-    assert_eq!(message(r#"{"client":null}"#), "only vibe, agy, claude, opencode, hermes, codex can run a delegation, not missing");
-    assert_eq!(message(r#"{"client":{"a":[1]}}"#), "only vibe, agy, claude, opencode, hermes, codex can run a delegation, not {\"a\":[1]}");
+    assert_eq!(message(r#"{"client":"gemini"}"#), "only vibe, agy, claude, opencode, hermes, codex, claude-personal can run a delegation, not \"gemini\"");
+    assert_eq!(message(r#"{"client":null}"#), "only vibe, agy, claude, opencode, hermes, codex, claude-personal can run a delegation, not missing");
+    assert_eq!(message(r#"{"client":{"a":[1]}}"#), "only vibe, agy, claude, opencode, hermes, codex, claude-personal can run a delegation, not {\"a\":[1]}");
     assert_eq!(code(r#"{"mode":"writing"}"#), "not-supported-yet");
     assert_eq!(message(r#"{"mode":null}"#), "only read-only and write runs are supported, not missing");
     assert_eq!(message(r#"{"mode":7}"#), "only read-only and write runs are supported, not 7");
@@ -205,6 +205,10 @@ fn reads_a_staged_check_and_refuses_a_malformed_one() {
         r#"[{"name":"a","command":""}]"#,
         r#"[{"name":"a","command":"x","extra":1}]"#,
         r#"[{"name":"a","command":"x"},{"name":"a","command":"y"}]"#,
+        // The files of two names that differ only by case are one file on a case-insensitive file system.
+        r#"[{"name":"Build","command":"x"},{"name":"build","command":"y"}]"#,
+        // A name longer than 40 characters would fail every write of its output file.
+        &format!(r#"[{{"name":"{}","command":"x"}}]"#, "n".repeat(41)),
     ] {
         assert_eq!(code(&writing(bad)), "invalid-input", "{bad}");
         assert!(message(&writing(bad)).starts_with("a staged check is a list of 1 to 16"), "{bad}");

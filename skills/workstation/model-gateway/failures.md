@@ -26,6 +26,7 @@ make in all.
   `claude-personal`, and the run set no `account`) and `no-ladder-step` (policy,
   the caps or the client refuse every step in the window; the message lists each
   reason). A step that is refused on its own is listed as `refused` and skipped.
+  Inside a `batch` the ladder is refused with `ladder-in-batch` (batch.md says why).
 - **`worktree-git-tampered`** is a writing run whose delegate rewrote its
   worktree's `.git` pointer, a file of the worktree's git directory that names
   another directory, the object store's `objects/info/alternates`, or its own

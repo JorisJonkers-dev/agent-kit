@@ -1204,7 +1204,7 @@ fn a_file_system_that_cannot_tell_does_not_say_a_link_is_a_regular_file_or_read_
         fn temp_dir(&self, _: &str, _: &str) -> Result<String, crate::ports::FsError> { Ok(String::new()) }
         fn remove(&self, _: &str) -> Result<(), crate::ports::FsError> { Ok(()) }
     }
-    for refused in [Bare.kind("/p").map(drop), Bare.canonical("/p").map(drop), Bare.read_prefix("/p", 10).map(drop), Bare.mkdir_private("/p"), Bare.open_append("/p").map(drop), Bare.open_dir("/p").map(drop)] {
+    for refused in [Bare.kind("/p").map(drop), Bare.real_path("/p").map(drop), Bare.read_prefix("/p", 10).map(drop), Bare.mkdir_private("/p"), Bare.open_append("/p").map(drop), Bare.open_dir("/p").map(drop)] {
         assert_eq!(refused.expect_err("refused").code, "ENOSYS");
     }
 }
@@ -1298,7 +1298,7 @@ fn a_write_that_fails_names_the_file_it_was_for() {
 fn a_path_that_cannot_be_resolved_or_read_says_so_and_a_name_with_a_nul_is_invalid() {
     let dir = scratch_dir("odd-paths");
     let files = SystemFiles { cwd: "/".to_string() };
-    assert_eq!(files.canonical(&dir.join("missing").to_string_lossy()).expect_err("no such path").code, "ENOENT");
+    assert_eq!(files.real_path(&dir.join("missing").to_string_lossy()).expect_err("no such path").code, "ENOENT");
     // A directory opens but cannot be read as a file.
     assert_eq!(files.read_prefix(&dir.to_string_lossy(), 10).expect_err("a directory").code, "EISDIR");
     assert!(matches!(files.open_dir("a\0b"), Err(error) if error.code == "EINVAL"));
@@ -1308,4 +1308,43 @@ fn a_path_that_cannot_be_resolved_or_read_says_so_and_a_name_with_a_nul_is_inval
     std::fs::create_dir_all(dir.join("full/inside")).expect("a directory");
     assert!(held.remove_file("full").is_err());
     std::fs::remove_dir_all(&dir).expect("clean up");
+}
+
+#[test]
+fn the_personal_profiles_directory_is_recognised_however_it_is_written() {
+    use crate::claude_accounts::names_personal_dir;
+    let sandbox = Sandbox::new();
+    let root = sandbox.text();
+    let files = SystemFiles { cwd: format!("{root}/home") };
+    std::fs::create_dir_all(format!("{root}/home/.claude-personal")).expect("personal");
+    std::fs::create_dir_all(format!("{root}/home/.claude")).expect("work");
+    std::os::unix::fs::symlink(format!("{root}/home/.claude-personal"), format!("{root}/link-to-personal")).expect("link");
+    std::os::unix::fs::symlink(format!("{root}/home"), format!("{root}/link-to-home")).expect("link to home");
+    let env: HashMap<String, String> = [("HOME".to_string(), format!("{root}/home"))].into_iter().collect();
+    for spelled in [
+        format!("{root}/home/.claude-personal"),
+        format!("{root}/home/.claude-personal/"),
+        format!("{root}/home//.claude-personal//"),
+        format!("{root}/home/./.claude-personal"),
+        format!("{root}/home/.claude/../.claude-personal"),
+        format!("{root}/home/../home/.claude-personal"),
+        format!("{root}/link-to-personal"),
+        format!("{root}/link-to-home/.claude-personal"),
+        ".claude-personal".to_string(),
+        "./.claude-personal/".to_string(),
+        ".claude/../.claude-personal".to_string(),
+    ] {
+        assert_eq!(names_personal_dir(&files, &env, &spelled), Some(true), "{spelled}");
+    }
+    for other in [format!("{root}/home/.claude"), format!("{root}/home/.claude/"), ".claude".to_string(), format!("{root}/link-to-home/.claude")] {
+        assert_eq!(names_personal_dir(&files, &env, &other), Some(false), "{other}");
+    }
+    // A directory that is not there cannot be resolved: suspicious, never read.
+    assert_eq!(names_personal_dir(&files, &env, &format!("{root}/home/.claude-gone")), None);
+    assert_eq!(names_personal_dir(&files, &env, "nowhere"), None);
+    // The personal directory may not be made yet: what names it is then compared as it is written.
+    std::fs::create_dir_all(format!("{root}/bare/.claude")).expect("a home with only the work profile");
+    let bare = SystemFiles { cwd: format!("{root}/bare") };
+    let bare_env: HashMap<String, String> = [("HOME".to_string(), format!("{root}/bare"))].into_iter().collect();
+    assert_eq!(names_personal_dir(&bare, &bare_env, &format!("{root}/bare/.claude")), Some(false));
 }

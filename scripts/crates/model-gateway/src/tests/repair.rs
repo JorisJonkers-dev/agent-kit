@@ -29,7 +29,9 @@ fn the_rounds_a_run_asks_for_are_held_to_the_cap() {
 #[test]
 fn settings_merge_over_the_defaults_and_refuse_what_they_do_not_know() {
     let merged = merge(&RepairSettings::default(), parse(r#"{"max_rounds_cap":2,"backoff_s":1}"#).ok().as_ref()).expect("merged");
-    assert_eq!(merged, RepairSettings { max_rounds_cap: 2, backoff_s: 1.0, backoff_max_s: 60.0 });
+    assert_eq!(merged, RepairSettings { max_rounds_cap: 2, backoff_s: 1.0, backoff_max_s: 60.0, total_budget_s: 3600.0 });
+    assert_eq!(merge(&RepairSettings::default(), parse(r#"{"total_budget_s":120}"#).ok().as_ref()).expect("merged").total_budget_s, 120.0);
+    assert!(merge(&RepairSettings::default(), parse(r#"{"total_budget_s":0}"#).ok().as_ref()).is_err());
     assert!(merge(&RepairSettings::default(), parse(r#"{"rounds":1}"#).ok().as_ref()).is_err());
     assert!(merge(&RepairSettings::default(), parse(r#"{"max_rounds_cap":1.5}"#).ok().as_ref()).is_err());
     assert!(merge(&RepairSettings::default(), parse(r#"{"backoff_s":-1}"#).ok().as_ref()).is_err());
@@ -37,16 +39,16 @@ fn settings_merge_over_the_defaults_and_refuse_what_they_do_not_know() {
 
 #[test]
 fn the_backoff_doubles_up_to_its_longest() {
-    let settings = RepairSettings { max_rounds_cap: 5, backoff_s: 5.0, backoff_max_s: 12.0 };
+    let settings = RepairSettings { max_rounds_cap: 5, backoff_s: 5.0, backoff_max_s: 12.0, total_budget_s: 3600.0 };
     assert_eq!((settings.backoff_ms(1), settings.backoff_ms(2), settings.backoff_ms(3)), (5_000, 10_000, 12_000));
 }
 
 #[test]
 fn only_the_clients_that_can_continue_a_session_resume() {
     let resumable: Vec<&str> = RunClient::ALL.into_iter().filter(|client| can_resume(*client)).map(RunClient::as_str).collect();
-    assert_eq!(resumable, vec!["claude", "opencode", "codex"].into_iter().filter(|name| resumable.contains(name)).collect::<Vec<_>>());
+    assert_eq!(resumable, vec!["claude", "opencode", "codex", "claude-personal"]);
     assert!(!can_resume(RunClient::Vibe) && !can_resume(RunClient::Agy) && !can_resume(RunClient::Hermes));
-    assert_eq!(resumable.len(), 3);
+    assert_eq!(resumable.len(), 4);
 }
 
 #[test]

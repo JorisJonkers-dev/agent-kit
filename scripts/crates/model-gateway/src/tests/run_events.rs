@@ -580,13 +580,15 @@ fn a_new_launch_counts_its_silence_from_its_start() {
     let lines = lines(&sandbox, "r1");
     let beat = lines.iter().find(|line| member(line, "type").as_str() == Some("heartbeat")).expect("a heartbeat");
     assert_eq!(data(beat, "last_output_age_s"), &Value::Num(0.0));
+    // The last launch's process is not this one's.
+    assert_eq!(data(beat, "pid"), &Value::Null);
 }
 
 #[test]
 fn a_file_system_that_holds_no_append_handle_gets_the_log_and_both_outputs_by_path() {
     let sandbox = Sandbox::new();
     std::fs::create_dir(sandbox.path.join("r1")).expect("run dir");
-    let files = super::write_run::RefusingFiles { inner: SystemFiles { cwd: sandbox.text() }, refuse: "never".to_string(), elsewhere: None, blind: "" };
+    let files = super::write_run::RefusingFiles { inner: SystemFiles { cwd: sandbox.text() }, refuse: "never".to_string(), elsewhere: None, blind: "", refuse_remove: String::new() };
     let clock = FixedClock(0);
     let events = RunEvents::start(&files, &clock, &format!("{}/r1", sandbox.text()), identity(), &start());
     events.output(Stream::Stdout, b"{\"type\":\"text\"}\n");

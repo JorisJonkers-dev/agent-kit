@@ -344,6 +344,12 @@ pub fn candidate_pool(config: &GatewayConfig, input: &RunInput, permissions: &[M
         if bound.is_some_and(|bound| entry.client != bound) {
             continue;
         }
+        // The two Claude accounts never stand in for each other: the personal account is reached only by a run that
+        // names it, and a run on it is never moved to the work account. Nothing here picks an account to bill.
+        let personal = crate::run::CLAUDE_PERSONAL;
+        if (entry.client == personal && input.client != personal) || (entry.client == "claude" && input.client == personal) {
+            continue;
+        }
         if !RUN_CLIENTS.contains(&entry.client.as_str()) || !permitted.contains(&model_key(&entry.client, &entry.model)) {
             continue;
         }

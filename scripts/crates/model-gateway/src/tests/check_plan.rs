@@ -198,7 +198,7 @@ fn a_worktree_pointer_a_check_changed_removed_or_replaced_is_put_back_and_the_ou
 fn a_pointer_that_cannot_be_put_back_is_said_so() {
     let work = scratch("stuck");
     std::fs::write(work.join(".git"), POINTER).expect("a pointer");
-    let files = RefusingFiles { inner: SystemFiles { cwd: "/".to_string() }, refuse: ".git".to_string(), elsewhere: None, blind: "" };
+    let files = RefusingFiles { inner: SystemFiles { cwd: "/".to_string() }, refuse: ".git".to_string(), elsewhere: None, blind: "", refuse_remove: String::new() };
     let result = confined(&launcher_that(|work| std::fs::write(format!("{work}/.git"), "gitdir: /evil\n").expect("rewrite")), &files, &work).expect("a result");
     assert!(result.stderr.contains("could NOT be put back") && result.stderr.contains("EACCES"), "{}", result.stderr);
 }
@@ -239,7 +239,7 @@ fn the_programs_of_a_command_line_through_escapes_trailing_words_and_a_shell_wit
 }
 
 fn refusing(refuse: &str) -> RefusingFiles {
-    RefusingFiles { inner: SystemFiles { cwd: "/".to_string() }, refuse: refuse.to_string(), elsewhere: None, blind: "" }
+    RefusingFiles { inner: SystemFiles { cwd: "/".to_string() }, refuse: refuse.to_string(), elsewhere: None, blind: "", refuse_remove: String::new() }
 }
 
 #[test]

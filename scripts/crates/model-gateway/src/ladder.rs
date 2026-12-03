@@ -411,7 +411,11 @@ impl RunCommand<'_> {
             spent += run.cost_usd;
             tokens = RunTokens { cached: tokens.cached + run.tokens.cached, input: tokens.input + run.tokens.input, output: tokens.output + run.tokens.output };
             reports[at].status = if run.ok { Status::Passed } else { Status::Failed };
-            reports[at].reason = run.reason.clone();
+            // A step whose client never started says why (a missing login, say), not only that the launch failed.
+            reports[at].reason = match (run.reason.as_deref(), run.stderr_tail.as_deref().map(str::trim).filter(|tail| !tail.is_empty())) {
+                (Some("launch-failed"), Some(tail)) => Some(format!("launch-failed: {tail}")),
+                _ => run.reason.clone(),
+            };
             reports[at].run = Some(run.to_json());
             let (passed, stop) = (run.ok, ends_ladder(run.reason.as_deref()));
             // The next step works in this worktree, told what is wrong with it.
