@@ -544,7 +544,7 @@ fn keyed_opencode(with_env: bool) -> ProcessCommand {
     if with_env {
         words.extend(["env", "XDG_CONFIG_HOME=/run/export.client-home/.config"]);
     }
-    words.extend(["sbx-plan", "grants", "--read", "/run/work", "--write", "/run/export.client-home", "--net-connect", "443", "--net-loopback", "--env", "LITELLM_KEY", "--env", "XDG_CONFIG_HOME", "--", "opencode", "run", "--standalone", "--model", "litellm-x/m", "--format", "json", "say ok"]);
+    words.extend(["sbx-plan", "grants", "--read", "/run/work", "--write", "/run/export.client-home", "--net-connect", "443", "--net-loopback", "--env", "LITELLM_KEY", "--env", "XDG_CONFIG_HOME", "--", "opencode", "run", "--standalone", "--model", "litellm-x/m", "--format", "json", "--", "say ok"]);
     ProcessCommand { cwd: Some("/run/work".to_string()), ..ProcessCommand::new("/bin/sh", &words) }
 }
 
@@ -558,7 +558,7 @@ fn an_opencode_keyed_launch_runs_its_client_in_the_opencode_template_with_the_ke
     };
     let sbx = sbx_launch::translate(RunClient::Opencode, "mg-test", &keyed_opencode(true), ROUTE_REMOTE, &read).expect("a translation");
     assert_eq!(sbx.program, "opencode");
-    assert_eq!(sbx.args, ["run", "--standalone", "--model", "litellm-x/m", "--format", "json", "say ok"]);
+    assert_eq!(sbx.args, ["run", "--standalone", "--model", "litellm-x/m", "--format", "json", "--", "say ok"]);
     // The plan's order: the variables in the order the launcher was given them.
     assert_eq!(sbx.env, ["LITELLM_KEY=secret-value", "XDG_CONFIG_HOME=/run/export.client-home/.config"]);
     assert_eq!(sbx.allow, ["litellm.example.com:443"]);

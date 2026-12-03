@@ -1067,13 +1067,14 @@ def render_vibe_delegate_agent(agent: dict[str, Any]) -> str:
     Every setting is fixed here, so no entry can widen a delegate. Its tool
     list is what keeps shells, skills and subagents from it, and writes too
     unless it is ``delegate-write``, which adds ``write_file``, ``edit`` and
-    ``bash``. Every tool is set to ``always``: a headless run has nobody to
-    ask, so ``ask`` is a refusal, and the sandbox is what contains the run;
-    ``outside_workdir = "deny"`` keeps it inside the directory the gateway
-    points it at, and ``include_project_context = false`` keeps the home's
-    ``AGENTS.md`` out of its prompt. It pins no model and sets no
-    ``default_agent``: the gateway passes ``--model <alias>``, and a plain
-    ``vibe`` never starts with it.
+    ``bash``. It sets no tool permission: Vibe 3.1 refuses one in an agent
+    file and reports it as a key an agent may not set, and a headless run's
+    approval comes from the gateway's ``--approval-policy auto-approve``,
+    with the sandbox containing the run; ``outside_workdir = "deny"`` keeps
+    it inside the directory the gateway points it at, and
+    ``include_project_context = false`` keeps the home's ``AGENTS.md`` out of
+    its prompt. It pins no model and sets no ``default_agent``: the gateway
+    passes ``--model <alias>``, and a plain ``vibe`` never starts with it.
     """
     name = str(agent["name"])
     writes = name == WRITE_DELEGATE_AGENT
@@ -1090,17 +1091,12 @@ def render_vibe_delegate_agent(agent: dict[str, Any]) -> str:
         "",
         f"display_name = {_toml_str(name.replace('-', ' ').title())}",
         f'description = "{description}"',
-        'safety = "safe"',
         "enabled_tools = [" + ", ".join(_toml_str(tool) for tool in tools) + "]",
         'enabled_skills = ["re:^$"]',
         'outside_workdir = "deny"',
         "enable_subagents = false",
         "include_project_context = false",
-        "",
     ]
-    for tool in tools:
-        lines += [f"[tools.{tool}]", 'permission = "always"', ""]
-    lines += ["[session_logging]", "enabled = false"]
     return "\n".join(lines) + "\n"
 
 
@@ -1122,10 +1118,11 @@ def render_vibe_critic_agent(agent: dict[str, Any]) -> str:
     it; ``include_project_context = false`` keeps the home's ``AGENTS.md`` out
     of its prompt. It leaves MCP to the runner's launch, which switches it off
     for a critic that reads alone and on, with the runner's search server as
-    its one live server, for a critic that searches. The search tools are
-    approved without asking, since headless Vibe refuses every call that asks.
-    It sets no ``default_agent``, so it never becomes the agent a plain
-    ``vibe`` starts with.
+    its one live server, for a critic that searches. It sets no tool
+    permission: Vibe 3.1 refuses one in an agent file and reports it as a key
+    an agent may not set, so the search tools are approved by the launch's
+    ``--approval-policy auto-approve`` instead. It sets no ``default_agent``,
+    so it never becomes the agent a plain ``vibe`` starts with.
     """
     name = str(agent["name"])
     model = str(agent["model"])
@@ -1136,17 +1133,12 @@ def render_vibe_critic_agent(agent: dict[str, Any]) -> str:
         "",
         f"display_name = {_toml_str(name.replace('-', ' ').title())}",
         f"description = {_toml_str(f'Read-only critic pinned to {model}')}",
-        'safety = "safe"',
         f"active_model = {_toml_str(name)}",
         "enabled_tools = [" + ", ".join(_toml_str(tool) for tool in CRITIC_TOOLS) + "]",
         'enabled_skills = ["re:^$"]',
         'outside_workdir = "deny"',
         "enable_subagents = false",
         "include_project_context = false",
-        "",
-        *[line for tool in CRITIC_SEARCH_TOOLS for line in (f"[tools.{tool}]", 'permission = "always"', "")],
-        "[session_logging]",
-        "enabled = false",
         "",
         "[[models]]",
         f"name = {_toml_str(model)}",

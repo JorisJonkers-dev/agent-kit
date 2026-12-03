@@ -117,12 +117,6 @@ pub fn searching(handler: Handler) -> (Run, Runs, Kills) {
 }
 
 pub const AGENT: &str = r#"enabled_tools = ["read_file", "packet_grep", "packet_list", "packet_symbol"]
-[tools.packet_grep]
-permission = "always"
-[tools.packet_list]
-permission = "always"
-[tools.packet_symbol]
-permission = "always"
 "#;
 
 fn vibe_critic() -> RosterCritic {
@@ -416,8 +410,13 @@ fn an_agent_file_must_let_a_critic_search() {
         problem("[[mcp_servers]]\nname = \"a\"\n[[x.y]]\nmcp_servers = [{ name = \"b\" }, { }, 5]\n[z]\nmcp_servers = 1\n"),
         format!("agent-file-declares-servers: {file} declares MCP servers (a, b, ?, ?, ?) that would run beside the search server; {fix}")
     );
-    let lacking = format!("agent-file-lacks-search-tools: {file} does not enable and approve packet_grep, packet_list, packet_symbol; {fix}");
-    assert_eq!(problem("enabled_tools = [\"read_file\", \"packet_grep\"]\n[tools.packet_grep]\npermission = \"ask\"\n"), lacking);
+    // A tool permission is not the agent's to give: Vibe 3.1 refuses one an agent file sets, so approval comes from
+    // the launch alone and the file only has to enable the tools.
+    let lacking = format!("agent-file-lacks-search-tools: {file} does not enable packet_grep, packet_list, packet_symbol; {fix}");
+    assert_eq!(
+        problem("enabled_tools = [\"read_file\", \"packet_grep\"]\n"),
+        format!("agent-file-lacks-search-tools: {file} does not enable packet_list, packet_symbol; {fix}")
+    );
     assert_eq!(problem("enabled_tools = 3\ntools = 4\n"), lacking);
     assert_eq!(home_config_problem("a = 1"), None);
     assert!(home_config_problem("a =")

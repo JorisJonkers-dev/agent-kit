@@ -128,3 +128,16 @@ fn a_repair_prompt_names_the_staged_files_and_says_nothing_when_there_are_none()
     assert_eq!(staged_note(&[]), "");
     assert_eq!(staged_note(&["a.rs".to_string(), "b.rs".to_string()]), "\n\nYour change so far is in the working directory and staged (a.rs, b.rs).");
 }
+
+#[test]
+fn a_status_from_the_providers_edge_is_transient_through_the_cloudflare_five_twenty_fours() {
+    // The edge answered, not the model: 500 to 599 are transient, Cloudflare's 520 to 524 among them, whether the
+    // client reported the status as a number or only said it in its error.
+    for status in [500i32, 502, 503, 504, 520, 521, 522, 523, 524, 529] {
+        assert!(is_transient(Some("exit-2"), &format!("Error: Status {status}\n"), None), "{status}");
+        assert!(is_transient(Some("exit-1"), "", Some(("Error: Status", Some(f64::from(status))))), "{status}");
+    }
+    assert!(is_transient(Some("client-error"), "the model proxy answered status code: 520", None));
+    // A longer number that begins with the same digits names no status.
+    assert!(!is_transient(Some("exit-2"), "HTTP 5240 ok\n", None));
+}

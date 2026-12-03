@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"opencode-go/glm-5.3-flash\",\"prompt\":\"Look it up.\"}"
+        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"opencode-go/glm-5.3-flash\",\"prompt\":\"---- Your chunk: 1 ----\"}"
       ],
       "path": [
         "bin"

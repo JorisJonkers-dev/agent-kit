@@ -203,11 +203,19 @@ fn a_status_git_cannot_give_is_an_error_and_an_unreadable_file_counts_as_one() {
 fn a_tree_lists_its_files_at_any_depth_and_leaves_out_what_is_not_text() {
     use crate::dirs::{Dirs, SystemDirs};
     use std::os::unix::ffi::OsStrExt;
+    /// `EILSEQ`: 84 on Linux, 92 on Darwin.
+    const EILSEQ: [i32; 2] = [84, 92];
     let sandbox = Sandbox::new();
     let root = sandbox.text();
     write(&format!("{root}/t/b.txt"), "b");
     write(&format!("{root}/t/a/é.txt"), "é");
-    std::fs::write(std::path::Path::new(&root).join("t").join(std::ffi::OsStr::from_bytes(b"bad\xff")), "x").expect("a name that is not text");
+    // A name that is not text is left out of the listing. APFS refuses to create one at all, which leaves the same
+    // listing; the refusal is stated rather than failed on, and only a refusal it names counts.
+    let not_text = std::path::Path::new(&root).join("t").join(std::ffi::OsStr::from_bytes(b"bad\xff"));
+    if let Err(refusal) = std::fs::write(&not_text, "x") {
+        assert!(refusal.raw_os_error().is_some_and(|code| EILSEQ.contains(&code)), "a name that is not text: {refusal}");
+        eprintln!("tripwire: this file system refuses a name that is not UTF-8 ({refusal}); the listing has nothing to leave out");
+    }
     assert_eq!(SystemDirs.list_tree(&format!("{root}/t")), ["a/é.txt", "b.txt"]);
     assert!(SystemDirs.list_tree(&format!("{root}/missing")).is_empty());
     assert_eq!(SystemDirs.read_bytes(&format!("{root}/t/b.txt")), Some(b"b".to_vec()));

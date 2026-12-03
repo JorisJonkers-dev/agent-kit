@@ -35,7 +35,7 @@ pub fn vibe_extras(agent: &str, search: Option<(&[SearchToolName], &SearchServer
 
 /// Why a critic of this agent cannot search, read from the installed agent file before any launch. The agent file sits
 /// above the launch's environment, so one that sets `enable_mcp = false` switches the search server off whatever the
-/// launch asks, and one that leaves the search tools unapproved makes headless Vibe refuse every call.
+/// launch asks, and one that leaves the search tools out of `enabled_tools` never offers them to the critic.
 pub fn search_blocked(runtime: &Runtime, agent: &str) -> Result<Option<String>, CritiqueError> {
     let home = vibe_home(runtime)?;
     let path = join(&[&home, "agents", &format!("{agent}.toml")]);
@@ -55,8 +55,9 @@ pub fn search_blocked(runtime: &Runtime, agent: &str) -> Result<Option<String>, 
 
 /// Why an agent file keeps its critics from searching, read as TOML: it cannot be read, it switches MCP off, it declares
 /// MCP servers of its own (they would run beside the search server, since Vibe joins every layer's servers), or it
-/// leaves a search tool out of `enabled_tools` or without `permission = "always"` (headless Vibe refuses every call that
-/// asks). None when it lets them search.
+/// leaves a search tool out of `enabled_tools`. A tool's approval is not the file's to give: Vibe 3.1 refuses a tool
+/// permission an agent file sets, and the launch's approval policy (`auto-approve`) is what lets a headless call run.
+/// None when it lets them search.
 pub fn agent_file_search_problem(toml: &str, agent: &str) -> Option<String> {
     let file = format!("~/.vibe/agents/{agent}.toml");
     let fix = "re-run agent-kit setup to install the current critic agents";
@@ -80,19 +81,15 @@ pub fn agent_file_search_problem(toml: &str, agent: &str) -> Option<String> {
         Some(Value::Arr(items)) => items,
         _ => &[],
     };
-    let settings = document.get("tools").and_then(Value::as_object);
-    let unapproved: Vec<String> = ["grep", "list", "symbol"]
+    let lacking: Vec<String> = ["grep", "list", "symbol"]
         .iter()
         .map(|tool| format!("{VIBE_SEARCH_SERVER}_{tool}"))
-        .filter(|tool| {
-            let permission = settings.and_then(|settings| settings.get(tool)).and_then(Value::as_object).and_then(|setting| setting.get("permission"));
-            !enabled.iter().any(|name| name.as_str() == Some(tool)) || permission.and_then(Value::as_str) != Some("always")
-        })
+        .filter(|tool| !enabled.iter().any(|name| name.as_str() == Some(tool)))
         .collect();
-    if unapproved.is_empty() {
+    if lacking.is_empty() {
         return None;
     }
-    Some(format!("agent-file-lacks-search-tools: {file} does not enable and approve {}; {fix}", unapproved.join(", ")))
+    Some(format!("agent-file-lacks-search-tools: {file} does not enable {}; {fix}", lacking.join(", ")))
 }
 
 /// The names of every `mcp_servers` the value declares, at any depth, in the order met.

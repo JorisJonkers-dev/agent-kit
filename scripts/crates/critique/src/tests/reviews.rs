@@ -142,6 +142,27 @@ fn text<'a>(object: &'a json::Object, key: &str) -> Option<&'a str> {
     object.get(key).and_then(Value::as_str)
 }
 
+/// Whether the file system under `dir` keeps two names that differ only in case apart. APFS does not: `a9` and `A9`
+/// there are one directory, and the second run written into it would take the first's manifest.
+fn folds_case(dir: &Path) -> bool {
+    let probe = dir.join("Probe-Case");
+    std::fs::create_dir_all(&probe).expect("probe dir");
+    let folded = dir.join("probe-case").exists();
+    std::fs::remove_dir(&probe).expect("remove the probe");
+    folded
+}
+
+/// The name a case's run is written under: its own where the file system keeps it apart from the names already
+/// written, and one the file system does keep apart where it does not. A run's id comes from its manifest and its
+/// directory's name reaches no answer, so `A9~` sorts where `A9` did and the case answers as it does elsewhere.
+fn kept_apart(taken: &[String], folds: bool, name: &str) -> String {
+    let mut name = name.to_string();
+    while folds && taken.iter().any(|used| used.to_lowercase() == name.to_lowercase()) {
+        name.push('~');
+    }
+    name
+}
+
 /// What the case's machine holds, under a real directory whose path is `/h` in the node runner's messages.
 fn machine(case: &json::Object) -> (PathBuf, Runtime) {
     let home = temp_dir();
@@ -155,9 +176,13 @@ fn machine(case: &json::Object) -> (PathBuf, Runtime) {
     let critique = common.join("critique");
     std::fs::create_dir_all(&critique).expect("critique dir");
     let Some(Value::Arr(dirs)) = case.get("dirs") else { panic!("case has no dirs") };
+    let folds = folds_case(&critique);
+    let mut taken: Vec<String> = Vec::new();
     for dir in dirs {
         let dir = dir.as_object().expect("dir object");
-        let path = critique.join(text(dir, "name").expect("name"));
+        let name = kept_apart(&taken, folds, text(dir, "name").expect("name"));
+        taken.push(name.clone());
+        let path = critique.join(&name);
         if text(dir, "kind") == Some("file") {
             put(&path, "a file\n");
             continue;

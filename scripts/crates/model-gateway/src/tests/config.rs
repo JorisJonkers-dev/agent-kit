@@ -579,7 +579,7 @@ fn the_shipped_defaults_parse() {
     assert_eq!(config.models[10].names, Some(vec!["zai-glm-5-3".to_string()]));
     assert_eq!(config.models[6].model, "gpt-6.2-sol");
     assert_eq!(config.models[6].tier, Tier::Hard);
-    assert_eq!(config.models[6].prices, None, "the Codex models' prices are unknown");
+    assert_eq!(config.models[6].prices, Some(crate::config::ModelPrices { input: 2.0, cached_input: 0.1, output: 10.0 }));
     assert_eq!(config.settings.plan_warning_ratio, 0.8);
     assert_eq!(config.settings.summary_max_chars, 1500.0);
     assert_eq!(config.settings.max_parallel_per_client, 3.0);

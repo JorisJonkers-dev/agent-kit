@@ -8,7 +8,7 @@ use crate::json::{self, Value};
 use crate::ports::{FileStamp, Files, FsError, Process, ProcessCommand, ProcessResult};
 use crate::run_home::opencode_with_inner_check;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 /// A process that answers every run with one result and remembers what it was asked.
@@ -168,7 +168,8 @@ fn the_delegate_is_given_one_fixed_command_that_names_no_check_and_no_gateway_to
     let shim = std::fs::read_to_string(shim_path(&run_dir)).expect("the shim");
     assert!(!shim.contains("cargo") && !shim.contains("model-gateway") && !shim.contains("mcp"), "{shim}");
     let agent = vibe_agent("sh /x");
-    assert!(agent.contains("[tools.bash]\npermission = \"always\"\nallowlist = [\"sh /x\"]") && agent.contains("\"bash\"]") && !agent.contains("\"ask\""), "{agent}");
+    // Vibe 3.1 refuses a tool permission an agent sets, so the command is the only tool setting the file carries.
+    assert!(agent.contains("[tools.bash]\nallowlist = [\"sh /x\"]") && agent.contains("\"bash\"]") && !agent.contains("permission"), "{agent}");
     assert!(!agent.to_lowercase().contains("mcp ") && !agent.contains("model-gateway") && agent.contains("enable_subagents = false"));
 }
 
@@ -179,7 +180,8 @@ fn the_vibe_agent_is_the_write_agent_setup_installs() {
         text.lines().filter(|line| !line.starts_with('#') && !line.starts_with("display_name") && !line.starts_with("description") && !line.is_empty()).map(str::to_string).collect()
     };
     let mut got = body(&vibe_agent("sh /x"));
-    got.retain(|line| !line.starts_with("allowlist"));
+    // The one setting of its own: the `bash` table holding the check's command.
+    got.retain(|line| !line.starts_with("allowlist") && line.as_str() != "[tools.bash]");
     assert_eq!(got, body(&installed));
 }
 
@@ -462,6 +464,27 @@ fn the_answer_loop_ends_with_the_client_and_answers_nothing_after_it() {
     assert_eq!(left, ["inner-check.sh"], "no request or answer outlives the run");
     let asked = process.asked.lock().expect("the asks").len();
     assert_eq!(asked as u32, report.runs, "every check that ran was counted, and none ran after the client");
+}
+
+#[test]
+fn a_stop_before_the_walk_leaves_every_listed_request_unanswered() {
+    let files = SystemFiles { cwd: "/".to_string() };
+    let run_dir = temp();
+    let process = Answers::new(done("ran", "", 0, false));
+    let bridge = bridge(&files, &process, &run_dir);
+    bridge.prepare().expect("the shim");
+    let dir = format!("{run_dir}/inner-check");
+    std::fs::write(format!("{dir}/req-after"), "").expect("a request");
+    // The client has ended before the gateway walked the directory: what it holds is left for the cleanup, never run.
+    let stop = AtomicBool::new(true);
+    let tally = Mutex::new((0u32, None));
+    let mut refused = 0;
+    let channel = bridge.channel.get().expect("the directory prepare opened");
+    bridge.answer_all(&**channel, 0.0, &stop, &tally, &mut refused);
+    assert_eq!(tally.lock().expect("the tally").0, 0);
+    assert_eq!(refused, 0);
+    assert!(process.asked.lock().expect("the asks").is_empty(), "no check ran for a client that had ended");
+    assert!(std::path::Path::new(&format!("{dir}/req-after")).exists(), "the request is left to clear");
 }
 
 #[test]

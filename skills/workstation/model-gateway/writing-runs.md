@@ -23,9 +23,10 @@ model-gateway run --json '{"workflow":"spec-293","client":"claude","model":"clau
    kept list and are removed the same way.
 2. The delegate runs in the worktree with write permission: Vibe through the
    `delegate-write` agent (`read_file`, `grep`, `write_file`, `edit` and `bash`,
-   every one always allowed since a headless run has nobody to answer `ask`, and
-   the run's Docker Sandbox holds the shell in; nothing outside the worktree, no
-   subagents; setup installs it beside `delegate-readonly`), Claude Code with `--permission-mode acceptEdits` (and
+   every call approved by the gateway's `--approval-policy auto-approve`: Vibe
+   3.1 refuses a tool permission an agent sets, and a headless run has nobody to
+   answer `ask`; the run's Docker Sandbox holds the shell in, nothing outside the
+   worktree, no subagents; setup installs it beside `delegate-readonly`), Claude Code with `--permission-mode acceptEdits` (and
    `--allowedTools Read,Grep,Glob,Edit,Write`), Antigravity with `--mode
    accept-edits`, OpenCode with its edit tools and no shell (but for the one
    `inner_check` command, below), Codex with `-s workspace-write`. The prompt adds "Edit only
