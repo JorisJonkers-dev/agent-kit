@@ -73,12 +73,20 @@ pub const CODEX_PROTECTED_ENV: [&str; 2] = ["CODEX_HOME", "TMPDIR"];
 pub const CLAUDE_PROTECTED_ENV: [&str; 3] = ["CLAUDE_CODE_DISABLE_AUTO_MEMORY", "CLAUDE_CODE_TMPDIR", "TMPDIR"];
 pub const AGY_PROTECTED_ENV: [&str; 1] = ["TMPDIR"];
 
-/// The directory a launch's home is made in: under the run's own directory, else beside the launch's export
+/// The directory the first launch's home is made in: under the run's own directory, else beside the launch's export
 /// directory (which the launch makes only if its client does, so a home that is removed leaves nothing behind).
 pub fn run_home_dir(paths: &LaunchPaths) -> String {
+    run_home_dir_of(paths, 0)
+}
+
+/// The home of launch number `launch` of a run (0 is the first): a later launch of the same run, a repair round, has
+/// a home of its own beside the earlier ones, so a home that stays (one that could not be removed) is never the one a
+/// later launch is made in. What a round keeps for the next is copied between them (`kept_home`).
+pub fn run_home_dir_of(paths: &LaunchPaths, launch: u32) -> String {
+    let name = if launch == 0 { RUN_HOME.to_string() } else { format!("{RUN_HOME}-{launch}") };
     match paths.run_dir.as_deref() {
-        Some(run) => join(&[run, RUN_HOME]),
-        None => format!("{}.{RUN_HOME}", paths.export_dir),
+        Some(run) => join(&[run, &name]),
+        None => format!("{}.{name}", paths.export_dir),
     }
 }
 

@@ -4,8 +4,10 @@
 //! A worker or critic that sees compile errors only after its check takes rounds a language server saves: it gives
 //! diagnostics, go-to-definition and references while the client works. What each client really has:
 //!
-//! - OpenCode reads an `lsp` member of its config: a server per id, with its `command`, the `extensions` it serves,
-//!   its `env` and `initialization` options. The run's own config declares the servers found installed.
+//! - OpenCode 1 reads an `lsp` member of its config: a server per id, with its `command`, the `extensions` it serves,
+//!   its `env` and `initialization` options. The run's own config declares the servers found installed. OpenCode 2
+//!   (the version on the owner's machine) accepts the member and runs no server, so its runs report
+//!   `unavailable: opencode <version> runs no language servers`.
 //! - Claude Code loads language servers from plugins (`.lsp.json` at the plugin's root). The run writes a plugin of
 //!   its own into its home and names it with `--plugin-dir`, so the owner's plugins and settings stay out.
 //! - Codex, Vibe, Hermes and Antigravity have no language server support: the result says
@@ -202,7 +204,7 @@ impl LspReport {
 /// What the run's language servers come to for `client` in the repository at `dir`, or `None` when the repository
 /// holds no language the gateway knows. Nothing here fails the run: a client without support, a sandbox that cannot
 /// run the machine's programs and a server that is not installed are each a reason the result carries.
-pub fn plan(files: &dyn Files, process: &dyn Process, env: &HashMap<String, String>, dir: &str, client: &str) -> Option<LspPlan> {
+pub fn plan(files: &dyn Files, process: &dyn Process, env: &HashMap<String, String>, dir: &str, (client, binary): (&str, &str)) -> Option<LspPlan> {
     let languages = detect(files, dir);
     if languages.is_empty() {
         return None;
@@ -210,6 +212,11 @@ pub fn plan(files: &dyn Files, process: &dyn Process, env: &HashMap<String, Stri
     let unavailable = |why: String| Some(LspPlan { languages: languages.clone(), servers: Vec::new(), reads: Vec::new(), unavailable: Some(why) });
     if !RunClient::parse(client).is_some_and(supports) {
         return unavailable(format!("{client} has no language server support"));
+    }
+    if RunClient::parse(client) == Some(RunClient::Opencode) {
+        if let Some(why) = opencode_blocker(process, binary) {
+            return unavailable(why);
+        }
     }
     if matches!(SandboxBackend::select(env), Ok(SandboxBackend::Sbx)) {
         let host = process.exec("uname", &["-s"], Some(5_000)).ok().filter(|ran| ran.exit_code == 0).map(|ran| ran.stdout.trim().to_string());
@@ -226,6 +233,19 @@ pub fn plan(files: &dyn Files, process: &dyn Process, env: &HashMap<String, Stri
     let mut reads: Vec<String> = servers.iter().flat_map(|server| server.language.toolchain_reads(files, env)).collect();
     reads.dedup();
     Some(LspPlan { languages, servers, reads, unavailable: None })
+}
+
+/// Why the installed OpenCode runs no language server, or `None` when it does. OpenCode 2 accepts the `lsp` config and
+/// runs no server, offers no language server tool and gives no diagnostics (its migration guide says so), so only
+/// a version below 2 is given servers; a version that cannot be read is not assumed to run them.
+fn opencode_blocker(process: &dyn Process, binary: &str) -> Option<String> {
+    let said = process.exec(binary, &["--version"], Some(5_000)).ok().filter(|ran| ran.exit_code == 0).map(|ran| ran.stdout);
+    let version = said.as_deref().and_then(|text| text.split_whitespace().map(|word| word.trim_start_matches('v')).find(|word| word.starts_with(|c: char| c.is_ascii_digit())));
+    match version {
+        None => Some("opencode's version cannot be read, so it is not assumed to run language servers".to_string()),
+        Some(version) if version.split('.').next().and_then(|major| major.parse::<u32>().ok()).is_none_or(|major| major >= 2) => Some(format!("opencode {version} runs no language servers")),
+        Some(_) => None,
+    }
 }
 
 /// Whether the client has language server support the gateway can turn on: OpenCode's `lsp` config and Claude

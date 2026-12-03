@@ -12,6 +12,10 @@ pub const TAIL_BYTES: usize = 4_096;
 /// How much of the end of stdout a failure keeps when stderr is empty.
 pub const OUTPUT_TAIL_BYTES: usize = 2_048;
 
+/// The reason of a run whose launch the gateway itself refused or could not make, after the first launch of a run (a
+/// repair round): the model is not to blame, so it is neither retried nor swapped nor marked.
+pub const GATEWAY_ERROR: &str = "gateway-error";
+
 /// What kind of failure ended a run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FailureKind {
@@ -90,6 +94,8 @@ fn denial(stderr: &str) -> Option<&str> {
 pub fn failure_of(reason: &str, result: &ProcessResult, ending: &Ending, client_error: Option<&str>) -> Failure {
     let (kind, why) = if reason == "launch-failed" {
         (FailureKind::SpawnFailed, last_line(&result.stderr).unwrap_or("the client could not be started").to_string())
+    } else if reason == GATEWAY_ERROR {
+        (FailureKind::GatewayError, last_line(&result.stderr).unwrap_or("the gateway could not make the launch").to_string())
     } else if let Some(stopped) = ending.cancelled_by {
         (FailureKind::Signalled, format!("the gateway was stopped by {} and stopped the client's process group", signal_name(stopped)))
     } else if result.timed_out {

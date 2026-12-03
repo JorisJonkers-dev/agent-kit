@@ -39,7 +39,9 @@ impl Repo {
     }
 
     fn plan(&self, client: &str) -> Option<LspPlan> {
-        plan(&self.files, &self.process, &self.env("host"), &self.dir(), client)
+        // An OpenCode that still runs language servers, unless a test says otherwise.
+        self.process.answer("opencode", ran("opencode v1.14.2\n", 0));
+        plan(&self.files, &self.process, &self.env("host"), &self.dir(), (client, "opencode"))
     }
 }
 
@@ -120,6 +122,28 @@ fn a_client_without_language_server_support_is_unavailable_and_nothing_else() {
 }
 
 #[test]
+fn opencode_2_runs_no_language_servers_so_the_result_never_says_on() {
+    let repo = repo(&["Cargo.toml"], &["rust-analyzer"]);
+    let of = |repo: &Repo| plan(&repo.files, &repo.process, &repo.env("host"), &repo.dir(), ("opencode", "opencode")).expect("a plan");
+    for (said, why) in [
+        (ran("opencode v2.4.4\n", 0), "opencode 2.4.4 runs no language servers"),
+        (ran("3.0.0", 0), "opencode 3.0.0 runs no language servers"),
+        (ran("opencode vnext\n", 0), "opencode's version cannot be read, so it is not assumed to run language servers"),
+        (ran("opencode v2.4.4\n", 1), "opencode's version cannot be read, so it is not assumed to run language servers"),
+        (Err("no opencode".to_string()), "opencode's version cannot be read, so it is not assumed to run language servers"),
+        (ran("opencode v1x.1\n", 0), "opencode 1x.1 runs no language servers"),
+    ] {
+        repo.process.answer("opencode", said);
+        let plan = of(&repo);
+        assert_eq!(plan.unavailable.as_deref(), Some(why));
+        assert_eq!(plan.report().status, format!("unavailable: {why}"));
+        assert!(plan.servers.is_empty());
+    }
+    repo.process.answer("opencode", ran("opencode v1.14.2\n", 0));
+    assert!(of(&repo).is_on());
+}
+
+#[test]
 fn a_server_that_is_not_installed_is_unavailable() {
     let repo = repo(&["Cargo.toml", "pyproject.toml"], &[]);
     let plan = repo.plan("claude").expect("a plan");
@@ -131,7 +155,7 @@ fn a_server_that_is_not_installed_is_unavailable() {
 #[test]
 fn inside_a_docker_sandbox_only_a_linux_machines_servers_can_run() {
     let repo = repo(&["Cargo.toml"], &["rust-analyzer"]);
-    let in_sbx = |repo: &Repo| plan(&repo.files, &repo.process, &repo.env("sbx"), &repo.dir(), "claude").expect("a plan");
+    let in_sbx = |repo: &Repo| plan(&repo.files, &repo.process, &repo.env("sbx"), &repo.dir(), ("claude", "claude")).expect("a plan");
 
     repo.process.answer("uname", ran("Linux\n", 0));
     assert!(in_sbx(&repo).is_on());
@@ -161,7 +185,7 @@ fn the_toolchain_and_caches_a_server_reads_are_granted_where_they_are() {
     env.insert("RUSTUP_HOME".to_string(), format!("{root}/toolchains"));
     env.insert("CARGO_HOME".to_string(), String::new());
     env.insert("GOMODCACHE".to_string(), format!("{root}/nowhere"));
-    let plan = plan(&repo.files, &repo.process, &env, &repo.dir(), "opencode").expect("a plan");
+    let plan = plan(&repo.files, &repo.process, &env, &repo.dir(), ("opencode", "opencode")).expect("a plan");
     assert_eq!(plan.reads, [format!("{root}/toolchains"), format!("{root}/home/.cargo/registry")]);
 }
 
