@@ -1013,7 +1013,7 @@ marketplaces:
   - name: claude-plugins-official
     repo: anthropics/claude-plugins-official
     ref: main
-    commit: 0fbfda5a91f4adc311daca25acc99132f40f0b6e
+    commit: e599fbcef8b361848e833ec5e3f5de10f450dac7
     # Claude Code reserves this name for GitHub sources, so the pinned folder is
     # declared under another name and its plugins install as <plugin>@agent-kit-official.
     declare_as: agent-kit-official
