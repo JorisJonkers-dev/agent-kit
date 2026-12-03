@@ -192,6 +192,8 @@ pub struct LaunchExtras {
     pub confinement: Option<Confinement>,
     /// The session this launch continues (a repair round); a client that cannot resume ignores it.
     pub resume: Option<String>,
+    /// The launch may use no tool at all (a Claude Code call that only reads its prompt and answers: the advisor's).
+    pub no_tools: bool,
 }
 
 /// How the gateway starts one client and reads what it printed.
@@ -460,21 +462,14 @@ fn claude_command(binary: &str, input: &LaunchRequest, paths: &LaunchPaths, prom
         _ if write => "Read,Grep,Glob,Edit,Write".to_string(),
         _ => "Read,Grep,Glob".to_string(),
     };
-    let args = strings(&[
-        "-p",
-        "--model",
-        &input.model,
-        "--output-format",
-        "stream-json",
-        "--verbose",
-        "--permission-mode",
-        if write { "acceptEdits" } else { "plan" },
-        "--allowedTools",
-        &allowed,
-        "--strict-mcp-config",
-        "--disable-slash-commands",
-    ]);
-    let mut args = args;
+    let mut args = strings(&["-p", "--model", &input.model, "--output-format", "stream-json", "--verbose", "--permission-mode", if write { "acceptEdits" } else { "plan" }]);
+    // A call that may use no tool at all (the advisor's) names an empty tool set, which is how Claude Code turns every built-in tool off.
+    if extras.is_some_and(|extras| extras.no_tools) {
+        args.extend(strings(&["--tools", ""]));
+    } else {
+        args.extend(strings(&["--allowedTools", &allowed]));
+    }
+    args.extend(strings(&["--strict-mcp-config", "--disable-slash-commands"]));
     args.extend(effort_args(input));
     // A repair round continues the session of the launch before it.
     if let Some(session) = extras.and_then(|extras| extras.resume.as_deref()) {

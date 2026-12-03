@@ -8,6 +8,7 @@
 //! the command line takes them from a `Runtime`, so tests replace any of them.
 
 pub mod adapters;
+pub mod advisor;
 pub mod address;
 pub mod allowlist;
 pub mod availability;

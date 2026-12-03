@@ -211,6 +211,8 @@ pub struct RunInput {
     pub check: Option<Check>,
     /// A writing run's repair loop: resume the session with the check's errors, and after a dropped run; off unless asked.
     pub repair: Option<crate::repair::Repair>,
+    /// A writing run's advisor: after a failed gate, one short call to a strong model whose advice leads the next round's prompt; off unless asked.
+    pub advisor: Option<crate::advisor::Advisor>,
     /// A writing run's inner check: one command the delegate may run itself, through one allowlisted tool.
     pub inner_check: Option<String>,
     /// The provider a client that runs on one must use; the machine file decides which are allowed.
@@ -314,6 +316,7 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
     } else {
         None
     };
+    let advisor = crate::advisor::read_advisor(raw, mode)?;
     let inner_check = read_inner_check(raw, mode)?;
     let provider = read_optional_string(raw.get("provider"), "provider")?;
     let Escalation { escalate, family_binding, max_attempts } = read_escalation(raw)?;
@@ -348,6 +351,7 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
         base,
         check,
         repair,
+        advisor,
         inner_check,
         provider,
         escalate,
@@ -390,6 +394,7 @@ pub fn input_json(input: &RunInput) -> Value {
             optional("base", input.base.as_deref().map(Value::str)),
             optional("check", input.check.as_ref().map(Check::to_json)),
             optional("repair", input.repair.as_ref().map(crate::repair::Repair::to_json)),
+            optional("advisor", input.advisor.as_ref().map(crate::advisor::Advisor::to_json)),
             optional("inner_check", input.inner_check.as_deref().map(Value::str)),
             optional("headless", input.headless.map(Value::Bool)),
             optional("profile", input.profile.as_deref().map(Value::str)),

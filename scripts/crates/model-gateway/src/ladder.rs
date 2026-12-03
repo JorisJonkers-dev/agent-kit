@@ -274,6 +274,8 @@ struct StepReport {
     status: Status,
     reason: Option<String>,
     run: Option<Value>,
+    /// What the advisor said of this step's failure, for the step after it.
+    advice: Option<crate::advisor::Advice>,
 }
 
 impl StepReport {
@@ -299,6 +301,9 @@ impl StepReport {
                     members.push((if key == "repair" { "gates" } else { key }, value.clone()));
                 }
             }
+        }
+        if let Some(advice) = &self.advice {
+            members.push(("advice", advice.to_json()));
         }
         json::object(members)
     }
@@ -346,6 +351,8 @@ impl RunCommand<'_> {
         // Each step's check output seeds the next step's model, so every check of the ladder runs confined: a machine
         // that cannot confine it is refused now, before any step, with `inner-check-unconfined`.
         crate::check_confine::probe(self.runtime.process.as_ref(), &crate::run_command::temp_root(&self.runtime.env))?;
+        // The advisor, if the run asked for one, is judged now like any call that carries the repository's code.
+        let seat = self.place_advisor(&input)?;
         let step_input = |step: &Step, spent: f64| {
             let mut one = input.clone();
             one.client = step.client.clone();
@@ -356,7 +363,7 @@ impl RunCommand<'_> {
         };
         // Policy, the caps and the client are checked for every step before anything starts.
         let n = steps.len();
-        let mut reports: Vec<StepReport> = steps.iter().map(|step| StepReport { step: step.clone(), tier: None, status: Status::Skipped, reason: None, run: None }).collect();
+        let mut reports: Vec<StepReport> = steps.iter().map(|step| StepReport { step: step.clone(), tier: None, status: Status::Skipped, reason: None, run: None, advice: None }).collect();
         let (mut ready, mut tiers) = (vec![false; n], vec![Tier::Routine; n]);
         for at in named_start.unwrap_or(0)..=last {
             match self.check(&step_input(&steps[at], 0.0)) {
@@ -388,6 +395,7 @@ impl RunCommand<'_> {
         let write = writing(&input).expect("a ladder runs a writing run");
         let (mut shared, mut spent, mut tokens, mut last_run): (Option<SharedWork>, f64, RunTokens, Option<crate::run_command::RunResult>) = (None, 0.0, crate::run::NO_TOKENS, None);
         let mut ended = None::<&str>;
+        let (mut last_advice, mut advice_warnings) = (None::<String>, Vec::<String>::new());
         for at in start..=last {
             if !ready[at] {
                 continue;
@@ -425,7 +433,31 @@ impl RunCommand<'_> {
             let report = run.write.as_ref().expect("a step of a ladder is a writing run, which reports its worktree");
             self.stage(&report.worktree, write.base);
             let diff = self.runtime.git.staged_diff(&report.worktree, write.base).unwrap_or_else(|message| format!("(the diff could not be read: {message})"));
-            shared = Some(SharedWork { dir: report.worktree.clone(), branch: report.branch.clone(), seed: Some((problem_of(self, &input.prompt, &run, report), diff)) });
+            // A step that failed its check, with another step still to run, is read by the advisor, whose advice leads that step's prompt.
+            let mut said = None::<String>;
+            let failed_check = report.check.as_ref().filter(|check| check.exit_code != 0);
+            if let (false, false, true, Some(seat), Some(advisor), Some(check)) = (passed, stop, (at + 1..=last).any(|next| ready[next]), &seat, &input.advisor, failed_check) {
+                let errors = self.failing_errors(check);
+                let command = check.stages.as_ref().and_then(|stages| stages.iter().find(|stage| stage.exit_code != 0)).map_or(check.command.as_str(), |stage| stage.command.as_str());
+                let packet = crate::advisor::Packet { task: &input.prompt, stage: check.failed_stage.as_deref(), command, exit_code: check.exit_code, errors: &errors, diff: &diff, previous: last_advice.as_deref() };
+                let call = crate::advisor::Call {
+                    run_dir: crate::text::dirname(&run.output_path),
+                    round: run.repair.as_ref().map_or(1, |repair| repair.rounds.len()),
+                    time_left_s: None,
+                    price_left_usd: input.max_price_usd.map(|max| (max - spent).max(0.0)),
+                };
+                let advised = self.advise(seat, advisor, &packet, &call)?;
+                spent += advised.cost_usd;
+                tokens = RunTokens { cached: tokens.cached + advised.tokens.cached, input: tokens.input + advised.tokens.input, output: tokens.output + advised.tokens.output };
+                advice_warnings.extend(advised.warning);
+                advice_warnings.extend(advised.launch_warnings);
+                if let Some(given) = advised.advice {
+                    said = Some(given.text.clone());
+                    last_advice = said.clone();
+                    reports[at].advice = Some(given);
+                }
+            }
+            shared = Some(SharedWork { dir: report.worktree.clone(), branch: report.branch.clone(), seed: Some((problem_of(self, &input.prompt, &run, report), diff, said)) });
             last_run = Some(run);
             if passed {
                 break;
@@ -449,6 +481,11 @@ impl RunCommand<'_> {
             result.set("reason", Value::str(stopped));
         } else if last_run.is_none() {
             result.set("reason", Value::str("no-step-ran"));
+        }
+        // What the advisor's calls warned of is the run's warning, beside the last step's own.
+        let warnings: Vec<String> = last_run.as_ref().map_or_else(Vec::new, |run| run.warnings.clone()).into_iter().chain(advice_warnings).collect();
+        if !warnings.is_empty() {
+            result.set("warnings", Value::Arr(warnings.iter().map(|warning| Value::str(warning)).collect()));
         }
         let listed: Vec<Value> = reports.iter().enumerate().map(|(at, report)| report.to_json(at + 1)).collect();
         let ladder = vec![

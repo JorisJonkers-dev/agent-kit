@@ -90,7 +90,7 @@ fn the_prompts_carry_the_errors_the_task_the_diff_and_what_happened() {
 #[test]
 fn the_report_lists_each_round_and_why_the_loop_stopped() {
     let round = RoundRecord { round: 1, reason: "check-failed", via: Via::Resumed, session_id: Some("s".into()), waited_s: None, check_exit_code: Some(1), failed_stage: Some("test".into()), check_output_path: None, cost_usd: 0.5, delegate_reason: None, resume_refused: None };
-    let report = RepairReport { max_rounds: 2, capped: true, rounds: vec![round], stopped: Some("max-rounds") };
+    let report = RepairReport { max_rounds: 2, capped: true, rounds: vec![round], stopped: Some("max-rounds"), advice: Vec::new() };
     assert_eq!(
         crate::json::compact(&report.to_json()),
         r#"{"max_rounds":2,"rounds":[{"round":1,"reason":"check-failed","via":"resumed","check_exit_code":1,"cost_usd":0.5,"session_id":"s","failed_stage":"test"}],"capped":true,"stopped":"max-rounds"}"#

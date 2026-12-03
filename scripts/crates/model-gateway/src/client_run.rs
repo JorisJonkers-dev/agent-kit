@@ -556,6 +556,7 @@ impl ClientRun<'_> {
             home: None,
             confinement: None,
             resume: extras.resume.clone(),
+            no_tools: extras.no_tools,
         })
     }
 
