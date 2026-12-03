@@ -410,6 +410,18 @@ fn the_personal_launchers_never_reach_the_employers_repositories_and_the_work_on
 }
 
 #[test]
+fn a_repository_that_is_no_employers_is_read_past_by_a_personal_launcher() {
+    // A remote whose owner no employer rule names is not the employer's: the session goes on to its own login, and
+    // the work account's is never reached for.
+    let elsewhere = FakeGit::at(WS, &[("origin", "https://github.com/joris/app.git")]);
+    let fake = Fake::new(all_well);
+    let (code, said) = shell(&["claude-personal"], &runtime_with(env(), &fake, &at_work(), elsewhere));
+    assert_eq!(code, 1);
+    assert!(said.contains("claude-personal: the personal profile has no login of its own"), "{said}");
+    assert!(!said.contains("is the employer's"), "{said}");
+}
+
+#[test]
 fn a_machine_without_a_working_sbx_is_refused_with_the_install_and_reads_no_login() {
     let disk = at_work();
     for (answer_with, expected) in [
@@ -543,6 +555,35 @@ fn a_second_session_reuses_the_sandbox_and_a_changed_reach_is_refused_until_it_i
 }
 
 #[test]
+fn a_second_session_of_a_machine_with_no_global_allow_to_deny_and_no_key_to_store_puts_back_the_reach_alone() {
+    let disk = at_work();
+    let name = sandbox_name(ShellClient::Claude, WS);
+    let there: Arc<Mutex<Vec<String>>> = Arc::default();
+    let listing = there.clone();
+    // A machine whose global policy allows nothing, and whose package proxy holds no key.
+    let fake = Fake::new(move |command: &str, args: &[&str]| {
+        if command == "sbx" && args.starts_with(&["ls"]) {
+            return answer(&format!("{}\n", listing.lock().expect("the listing").join("\n")), "", 0);
+        }
+        if command == "sbx" && args.starts_with(&["policy", "ls"]) {
+            return answer(r#"{"rules":[]}"#, "", 0);
+        }
+        with_work_login(command, args)
+    });
+    let machine = runtime_with(env(), &fake, &disk, FakeGit::at(WS, &[]));
+    assert_eq!(shell(&["claude"], &machine).0, 0, "the first session makes it");
+    there.lock().expect("the listing").push(name.clone());
+    let before = fake.calls().len();
+    assert_eq!(shell(&["claude"], &machine).0, 0, "the second reuses it");
+    let again = fake.calls()[before..].to_vec();
+    assert!(!again.iter().any(|call| call.starts_with("sbx create")), "it is not made again: {again:?}");
+    // Its reach is allowed again, and nothing else: there is no global allow to deny and no key to store.
+    assert!(again.iter().any(|call| call.starts_with(&format!("sbx policy allow network --sandbox {name} "))), "{again:?}");
+    assert!(!again.iter().any(|call| call.starts_with("sbx policy deny network")), "{again:?}");
+    assert!(!again.iter().any(|call| call.starts_with("sbx secret set-custom")), "{again:?}");
+}
+
+#[test]
 fn a_sandbox_whose_record_is_missing_or_unreadable_is_refused_rather_than_reused() {
     let name = sandbox_name(ShellClient::Claude, WS);
     let record = format!("{STATE}/shell/{name}/launch.json");
@@ -550,6 +591,7 @@ fn a_sandbox_whose_record_is_missing_or_unreadable_is_refused_rather_than_reused
         (String::new(), format!("the sandbox {name} is there but its record {record} cannot be read (ENOENT: {record}); use --new to remake it")),
         ("not json".to_string(), format!("the sandbox {name} is there but its record {record} does not parse")),
         (r#"{"allow":[]}"#.to_string(), format!("the sandbox {name} is there but its record {record} holds no mounts, hosts and reach")),
+        (r#"{"mounts":"/work/app","allow":[],"reach":"network reach packages"}"#.to_string(), format!("the sandbox {name} is there but its record {record} holds no mounts, hosts and reach")),
     ] {
         let disk = at_work();
         if !files.is_empty() {

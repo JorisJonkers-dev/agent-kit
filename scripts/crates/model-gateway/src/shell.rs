@@ -538,6 +538,11 @@ fn drop_login(files: &dyn Files, seeded: &Seed) -> Option<String> {
     files.remove(copy).err().map(|error| format!("the seed's copy of the login {copy} was not removed ({})", error.message))
 }
 
+/// A `GatewayError`'s message, for a caller that reports text alone.
+fn message_of(error: GatewayError) -> String {
+    error.message
+}
+
 /// One session: the client's own exit code, and what could not be done around it.
 pub struct Outcome {
     pub code: i32,
@@ -568,7 +573,7 @@ fn launch(parsed: &ShellArgs, runtime: &Runtime) -> Result<Outcome, String> {
         return Err(format!("{}: a session runs in Docker Sandboxes only, and {}={} names no sandbox; unset it", client.as_str(), SANDBOX_VARIABLE, backend.as_str()));
     }
     // An `sbx` that is missing or signed out is refused before a login is looked for, naming the install.
-    sbx_launch::preflight(process, &scope).map_err(|error| error.message)?;
+    sbx_launch::preflight(process, &scope).map_err(message_of)?;
     let listed = sbx_listing(process)?;
     // A sandbox an earlier session kept is read before a login is: what it was made with decides whether this session
     // may run in it at all, so a record that cannot be read refuses the session instead of a login being sought.
@@ -587,7 +592,7 @@ fn launch(parsed: &ShellArgs, runtime: &Runtime) -> Result<Outcome, String> {
     let seed_login = seeded.login.as_ref().and_then(|(_, copy)| files.read_text(copy).ok());
     let command = plan_command(&workspace.path, &mounts, session_values(&credential, &seeded, env), &client_words(parsed, &seeded));
     let mut sbx = sbx_launch::translate(client.run_client(), &name, &command, "", &|key| Err(GatewayError::new("sandbox-unsupported", format!("the shell reads no key from the secret store ({key})"))))
-        .map_err(|error| error.message)?;
+        .map_err(message_of)?;
     let (reference, mut warnings) = sbx_images::ensure(process, files, runtime.clock.as_ref(), env, client.as_str()).map_err(|error| error.message)?;
     sbx.image = reference;
     sbx.env_file = join(&[&dir, &format!("env-{}", std::process::id())]);
