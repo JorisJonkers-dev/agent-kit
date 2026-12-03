@@ -231,6 +231,56 @@ fn reads_a_staged_check_and_refuses_a_malformed_one() {
 }
 
 #[test]
+fn reads_a_check_preset_as_the_command_this_repository_runs_for_it() {
+    let writing = |base: &str, check: &str| format!(r#"{{"base":"{base}","check":{check},"mode":"write","repo":"/work/agent-kit"}}"#);
+    let stages = |read: RunInput| match read.check {
+        Some(Check::Stages(stages)) => stages,
+        other => panic!("no stages: {other:?}"),
+    };
+    // Both presets are the gates CI runs, expanded where the check is read and named after the preset.
+    let read = read_run_input(&input(&writing("main", r#"[{"preset":"coverage"},{"preset":"migration-guard"}]"#))).expect("presets");
+    assert_eq!(
+        stages(read),
+        vec![
+            CheckStage { name: "coverage".to_string(), command: "scripts/coverage.sh".to_string() },
+            CheckStage {
+                name: "migration-guard".to_string(),
+                command: "cargo run --locked --quiet --manifest-path scripts/Cargo.toml -p rust-migration-guard -- --base 'main' --body-file /dev/null".to_string(),
+            },
+        ]
+    );
+    // A base that holds shell syntax reaches the guard as the one argument it was.
+    let quoted = stages(read_run_input(&input(&writing("a'b", r#"[{"preset":"migration-guard"}]"#))).expect("a quoted base"));
+    assert_eq!(
+        quoted[0].command,
+        "cargo run --locked --quiet --manifest-path scripts/Cargo.toml -p rust-migration-guard -- --base 'a'\\''b' --body-file /dev/null"
+    );
+    // A preset takes its place in the list, and what the run keeps is the stage it ran.
+    let mixed = read_run_input(&input(&writing("main", r#"[{"name":"compile","command":"cargo check"},{"preset":"coverage"}]"#))).expect("mixed");
+    assert_eq!(stages(mixed.clone()).len(), 2);
+    assert_eq!(
+        crate::json::compact(&mixed.check.expect("a check").to_json()),
+        r#"[{"command":"cargo check","name":"compile"},{"command":"scripts/coverage.sh","name":"coverage"}]"#
+    );
+    // A preset that is neither is refused, naming the two that are.
+    let unknown = refused(read_run_input(&input(&writing("main", r#"[{"preset":"lint"}]"#))));
+    assert_eq!(unknown.code, "invalid-input");
+    assert_eq!(unknown.message, r#""lint" is not a check preset: the presets are coverage, migration-guard"#);
+    // Anything else a preset stage could be is the shape error, and so is a name the expansion already took.
+    for bad in [
+        r#"[{"preset":""}]"#,
+        r#"[{"preset":1}]"#,
+        r#"[{"preset":"coverage","command":"x"}]"#,
+        r#"[{"name":"coverage","command":"x"},{"preset":"coverage"}]"#,
+        r#"[{"name":"Migration-Guard","command":"x"},{"preset":"migration-guard"}]"#,
+    ] {
+        let error = refused(read_run_input(&input(&writing("main", bad))));
+        assert_eq!(error.code, "invalid-input", "{bad}");
+        assert!(error.message.starts_with("a staged check is a list of 1 to 16"), "{bad}: {}", error.message);
+    }
+}
+
+#[test]
 fn reads_a_repair_for_a_writing_run_only() {
     let writing = |repair: &str| format!(r#"{{"base":"main","check":"npm test","mode":"write","repo":"/work/agent-kit",{repair}}}"#);
     assert_eq!(read_run_input(&input(&writing(r#""x":1"#))).expect("writing").repair, None);

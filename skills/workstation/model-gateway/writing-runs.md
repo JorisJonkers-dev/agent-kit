@@ -1,8 +1,8 @@
 ## Writing runs
 
 `"mode": "write"` hands a code change to a client model. It takes `repo`,
-`base` (a ref) and `check` (a command string, or a list of stages, below)
-besides the usual input; a run
+`base` (a ref) and `check` (a command string, or a list of stages or presets,
+below) besides the usual input; a run
 without `repo` is `write-needs-repository`, and one without `base` or `check`
 is `invalid-input`. `base` and `check` on a read-only run are `invalid-input`
 too. The data policy is the same as for any run that reads a repository: the
@@ -489,6 +489,37 @@ lapses before the check starts or between two stages ends the check there:
 whenever the grant cut a check short, even when the check's output could not be
 kept as well (the file system's message is then in `worktree_error`); a check's
 own `check-output.txt` that cannot be kept is `check-output-failed`.
+
+**Check presets.** A stage may name a preset instead of a command, and the
+gateway expands it where the check is read into the stage this repository's CI
+runs, so a delegated change that passes its check is not failed by CI for a gate
+the run never ran (#1145):
+
+```json
+"check": [{"preset": "coverage"}, {"preset": "migration-guard"}]
+```
+
+| Preset | Stage it becomes | What it gates |
+| --- | --- | --- |
+| `coverage` | name `coverage`, `scripts/coverage.sh` | 100 percent of the workspace's lines, with that script's ignore regex, naming every uncovered line and every function or closure that never ran |
+| `migration-guard` | name `migration-guard`, `cargo run --locked --quiet --manifest-path scripts/Cargo.toml -p rust-migration-guard -- --base '<base>' --body-file /dev/null` | no new or changed Python or TypeScript file without a debt line (docs/RUST.md, "Rust migration guard") |
+
+The presets are this repository's own CI gates. `coverage` is the last step of
+its `rust-workspace` job. `migration-guard` is its `Rust Migration Guard` job in
+the local mode of that guard: the guard built from the workspace it sits in,
+against the run's `base`, with an empty body file, so no debt line can let a
+change through. That guard reads `git diff <base>...HEAD`, as it does
+everywhere, so it gates what was committed on the branch (a Codex worker's
+commit) and not a change still staged: read the staged diff too. `coverage`
+measures the whole workspace, as CI does, so it is never weaker than CI and
+slower than a changed-crates run would be; it is `scripts/coverage.sh` and not
+`cargo llvm-cov` because that script is what CI runs, it carries the ignore
+regex, and it names a closure that never ran on a line the rest of which did
+(#1127), which `cargo llvm-cov`'s report cannot. The `base` is quoted for the
+shell whatever it holds. A stage named by a preset is named after it, so a list
+that already holds that name is the shape error; a preset that is neither is
+`invalid-input`, naming the two that are. Expansion happens where the check is
+read, so the run's `input.json` holds the stages it ran, not the preset.
 
 The result is the read-only result and `worktree` (the path), `branch`,
 `staged_files` (relative to the worktree), `check`
