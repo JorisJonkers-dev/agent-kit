@@ -1,0 +1,4 @@
+       model-gateway run --json '{"workflow": "spec-293", "client": "claude",
+                                 "model": "claude-sonnet-5-5", "mode": "write",
+                                 "prompt": "add the flag", "repo": "/path/to/repo",
+                                 "base": "main", "check": "npm test"}'

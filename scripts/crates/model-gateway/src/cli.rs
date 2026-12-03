@@ -6,7 +6,9 @@ use crate::error::GatewayError;
 use crate::json::{self, Object, Value};
 use crate::ports::Runtime;
 
-/// The usage text, exactly as the node runner prints it.
+/// The usage text, exactly as the node runner prints it. Its golden is the parts under
+/// `tests/fixtures/cli-usage/usage/`: one file per command line and one per note, so a command added or reworded
+/// touches only its own file (#1147).
 pub const USAGE: &str = r#"usage: model-gateway models [--json '{"repo": "/path/to/repo"}' | --input FILE] [--free]
        model-gateway catalog [--repo PATH] [--route ROUTE] [--status STATUS] [--modality MODALITY] [--free] [--json]
        model-gateway usage --json '{"days": 7, "workflow": "spec-293"}'

@@ -623,6 +623,18 @@ Also different in `run`: the tools a client's `extras.env` adds are ordered by n
 cargo test --manifest-path scripts/Cargo.toml -p model-gateway   # SCENARIO=<name> replays one scenario
 ```
 
+The help text is not one golden. `tests/fixtures/cli-usage/usage/` holds it as one file per command
+line (`lines/`) and one per note (`notes/`), each named with its place in the text: the lines in the
+order they are printed, back to back, then a blank line and the notes, each separated by one. The
+names count in tens (`010-models.txt`, `020-catalog.txt`, …), so a command inserted between two
+others takes a free number between theirs and no other file changes. A command added or reworded
+therefore changes only its own file, so two such pull requests never conflict (#1147).
+`the_full_help_text_is_what_the_cli_prints` holds their concatenation to what `--help` prints, and
+the `cli-usage` scenario's help steps say `"usage": true` rather than carrying the text. `BLESS=1`
+writes no part: a command line that changed is edited in its own file, and a part that was not
+edited when it should have been fails that one test, which names the byte where the parts and the
+CLI part company.
+
 The scenarios for `models`, `usage` and the grant commands write fake client programs (shell
 scripts under the sandbox's `bin/`, which is the whole `PATH` of those steps, plus a `git` link
 where a step asks for one), so what `models` lists, what the Vibe probe cache holds and what the

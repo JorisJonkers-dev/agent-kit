@@ -1,0 +1,16 @@
+grant reserve holds one Codex node start against a workflow's grant, before the
+node starts: a Gold Band run names its workflow, its repository and its run id,
+and its grant's "max_starts" (grant write --max-starts N, or "max_starts" in
+its object) counts node starts, one per reservation, so the reservation is what
+lets the node start. The dollar "cap_usd" is never read as a start count. It takes "workflow", "client" (a
+metered-employer one), "node" and "attempt" (default 1; a node and attempt that
+ask again hold the one start), and prints the reservation with the grant's
+"max_starts", the starts taken so far (this one included) and the starts left.
+The decision and the reservation line are one locked ledger update, so two
+parallel nodes cannot both pass on the grant's last start; the reservation
+holds for about a minute and then settles, and a settled start still counts, so
+a start is never given back. It refuses with "no-grant" when no grant covers
+the workflow and client, or when the newest one lapsed (naming the grant and
+why), with "no-max-starts" when the grant has no "max_starts" (a grant for
+dollars allows no starts), and with "cap-exceeded" when no start is left. The workflow need not have a record: a
+Gold Band run is not necessarily a workflow this machine started.
