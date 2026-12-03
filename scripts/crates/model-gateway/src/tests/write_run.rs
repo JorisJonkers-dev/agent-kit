@@ -2957,10 +2957,11 @@ fn a_claude_personal_step_with_no_login_of_its_own_fails_with_its_reason_and_is_
 
 // The caller's check runs confined whenever its output goes back to a model: in a repair round and in a ladder step.
 
-/// Whether the launcher was given the inner check's grants: the worktree written, no network, a private directory.
+/// Whether the launcher was given the inner check's grants: the worktree written, no network, a private directory
+/// and the shared check target.
 fn holds_the_inner_checks_grants(words: &[String], worktree: &str) -> bool {
     let values = |flag: &str| super::confined::grant_values(words, flag);
-    words.first().map(String::as_str) == Some("confine") && values("--write").iter().any(|path| path == worktree) && values("--write").len() == 2 && words.iter().any(|word| word == "--no-network")
+    words.first().map(String::as_str) == Some("confine") && values("--write").iter().any(|path| path == worktree) && values("--write").len() == 3 && words.iter().any(|word| word == "--no-network")
 }
 
 #[test]

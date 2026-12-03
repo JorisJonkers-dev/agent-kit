@@ -112,6 +112,15 @@ in `.homebrew-command-wrappers` that execs the binary above it) needs that
 interpreter's install named with `--run` (for `uv` the whole `uv/python`
 directory, since the minor-version link is read too).
 
+`--signal-group` adds one rule, `(allow signal (target pgrp))`, for a check
+that stops what it started as a group (`kill -TERM 0`, a shell killing its
+children): the always-on set above allows a signal to the process itself only.
+The caller starts a confined check in a process group of its own
+(`process_group(0)`), so the rule reaches the check and what it started and
+nothing of the gateway's. Landlock has no narrower form and already allows
+every signal inside the confinement's own domain, so the option adds nothing
+on Linux.
+
 ## The network
 
 `(deny default)` already denies the network. With `--net-connect PORT` the

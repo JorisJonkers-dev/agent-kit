@@ -81,6 +81,11 @@ pub struct Policy {
     pub keychain: bool,
     /// macOS only: a confinement may read the system's and the managed preferences (`cfprefsd`).
     pub preferences: bool,
+    /// macOS only: a confinement may signal the processes of its own process group, and none other. A confined
+    /// command is started in a group of its own, so the group holds nothing but it and what it started, and a shell
+    /// that stops its children as a group works. Landlock's signal scope already allows every signal inside the
+    /// confinement's own domain and has no narrower form, so Linux needs no rule for it.
+    pub signal_group: bool,
 }
 
 /// What a confinement may read, beyond the paths it may write.

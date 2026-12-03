@@ -6,7 +6,8 @@
 //! toolchain nor its dependencies, so the command cannot run there. It runs on the host, in the worktree, by the
 //! gateway, and **confined** (`check_confine`): the command runs what the delegate wrote (`build.rs`, procedural
 //! macros, Makefiles, tests), and its output goes back to the delegate, so it reads the worktree and the toolchain
-//! and nothing else of the machine, writes the worktree and a private temporary directory, and has no network.
+//! and nothing else of the machine, writes the worktree, a private temporary directory and the gateway's shared
+//! `<state>/check-target` (its `CARGO_TARGET_DIR`), and has no network.
 //! A machine that cannot confine it refuses the run with `inner-check-unconfined`. The two sides meet in the
 //! run's own directory, which the sandbox mounts written: the delegate runs the shim
 //! (`sh <run dir>/inner-check/inner-check.sh`), which leaves a request file there and waits for the answer

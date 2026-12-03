@@ -78,6 +78,7 @@ fn the_grants_are_the_worktree_the_toolchain_the_programs_and_what_the_caller_ad
     std::fs::create_dir_all(&private).expect("the private directory");
     let env = HashMap::from([
         ("HOME".to_string(), text(&home)),
+        ("XDG_STATE_HOME".to_string(), text(&root.join("state"))),
         (crate::check_confine::RUN_VARIABLE.to_string(), "/opt/a::/opt/b".to_string()),
         (crate::check_confine::READ_VARIABLE.to_string(), "/opt/c".to_string()),
     ]);
@@ -88,10 +89,18 @@ fn the_grants_are_the_worktree_the_toolchain_the_programs_and_what_the_caller_ad
     let planned = plan(&run, &text(&private), &[&text(&tools), "/no/such/tools"], true).expect("a plan");
 
     let pointer = text(&work.join(".git"));
+    let target = text(&root.join("state/agent-kit/model-gateway/check-target"));
     for (flag, path) in [
         ("--write", text(&work)),
         ("--run", text(&work)),
         ("--write", text(&private)),
+        // The check may run a program it wrote into its own directory.
+        ("--run", text(&private)),
+        // Every confined check builds in the gateway's own target directory, kept between checks, and runs what it
+        // built there.
+        ("--write", target.clone()),
+        ("--run", target.clone()),
+        ("--env", "CARGO_TARGET_DIR".to_string()),
         ("--deny-write", pointer),
         ("--home", text(&home)),
         ("--run", text(&home.join(".rustup"))),
@@ -107,8 +116,12 @@ fn the_grants_are_the_worktree_the_toolchain_the_programs_and_what_the_caller_ad
     }
     assert!(!planned.grants.iter().any(|grant| grant == "/no/such/tools" || grant.is_empty()), "{:?}", planned.grants);
     assert!(planned.grants.contains(&"--no-network".to_string()));
+    // The check may stop what it started as a group, and only that group.
+    assert!(planned.grants.contains(&"--signal-group".to_string()), "{:?}", planned.grants);
     assert_eq!(planned.env.get("RUSTUP_HOME"), Some(&text(&home.join(".rustup"))));
     assert_eq!(planned.env.get("CARGO_NET_OFFLINE").map(String::as_str), Some("true"));
+    assert_eq!(planned.env.get("CARGO_TARGET_DIR"), Some(&target), "{:?}", planned.env);
+    assert!(std::path::Path::new(&target).is_dir(), "the target directory is made before the check runs");
     // The caches are linked into the check's own cargo home, so cargo finds them there.
     let linked = std::fs::read_link(private.join("cargo-home/registry")).expect("a link to the registry");
     assert_eq!(linked, home.join(".cargo/registry"));
@@ -119,6 +132,11 @@ fn the_grants_are_the_worktree_the_toolchain_the_programs_and_what_the_caller_ad
     let planned = plan(&run, &text(&private), &[], false).expect("a plan");
     assert!(!planned.grants.iter().any(|grant| grant == "--deny-write" || grant == "--home" || grant == "--read"), "{:?}", planned.grants);
     assert!(!planned.env.contains_key("RUSTUP_HOME"), "{:?}", planned.env);
+    // No HOME, so no state directory to name: the check gets no target directory of its own, and keeps to its
+    // worktree's `target`.
+    assert!(!planned.env.contains_key("CARGO_TARGET_DIR"), "{:?}", planned.env);
+    assert!(!planned.grants.iter().any(|grant| grant.contains("check-target")), "{:?}", planned.grants);
+    assert!(planned.grants.contains(&"--signal-group".to_string()), "{:?}", planned.grants);
 }
 
 #[test]
@@ -258,6 +276,25 @@ fn a_private_directory_that_cannot_be_made_is_a_refusal_and_the_check_never_runs
     // A directory inside it that cannot be made.
     let refused = confined(&process, &refusing("cargo-home"), &work).expect_err("refused");
     assert!(refused.message.contains("cannot make") && refused.message.contains("cargo-home"), "{}", refused.message);
+    assert!(process.seen.lock().expect("the commands").is_empty());
+}
+
+#[test]
+fn a_check_target_that_cannot_be_made_is_a_refusal_and_the_check_never_runs() {
+    let root = scratch("target");
+    let work = root.join("work");
+    std::fs::create_dir_all(&work).expect("a worktree");
+    let private = root.join("private");
+    std::fs::create_dir_all(&private).expect("the private directory");
+    let env = HashMap::from([("XDG_STATE_HOME".to_string(), text(&root.join("state")))]);
+    let files = RefusingFiles { inner: SystemFiles { cwd: "/".to_string() }, refuse: "check-target".to_string(), elsewhere: None, blind: "", refuse_remove: String::new() };
+    let process = Scripted::passing();
+    let run = CheckRun { files: &files, process: &process, env: &env, temp: &text(&root), command: "make", work_dir: &text(&work), timeout_ms: 1_000, confine: true };
+    let refused = plan(&run, &text(&private), &[], false).expect_err("refused");
+    assert_eq!(refused.code, UNCONFINED);
+    assert!(refused.message.contains("cannot make") && refused.message.contains("check-target"), "{}", refused.message);
+    // A check of such a machine is refused with the same reason, and nothing of it starts.
+    assert_eq!(confined_check(&run).expect_err("refused").code, UNCONFINED);
     assert!(process.seen.lock().expect("the commands").is_empty());
 }
 
