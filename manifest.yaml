@@ -275,7 +275,7 @@ critique:
       sha256: 873b0f4d445b581d5e90fd0a729181d44a3cb77e96593449524841ad9df47a50
       mode: "0644"
     - path: skills/workstation/critique/routing.json
-      sha256: 94a1118a03c43e87484143db901078f578af4532640125056f29fee68e5b7b21
+      sha256: e0bf884ebe816af59989254183ebdcdfbb9a05f6f8636f4be49712d757c1a88c
       mode: "0644"
     - path: skills/workstation/critique/schemas/finding.schema.json
       sha256: 3e5a5fc33f61562457c628c33a8706b6f9fa3d6e849502bc94b7a73464833bc6
@@ -302,7 +302,7 @@ model_gateway:
       sha256: 74ed73d5366d922ab2ecf6761d88d58a1d39e59b1fa89c8a3b83a039d3b23a8c
       mode: "0644"
     - path: skills/workstation/model-gateway/defaults.json
-      sha256: 89501c35d0977dbe65eba6ca67e4af4e7042817313208c27ba0f5a85209ece00
+      sha256: 2bbb595cd78eb63c1d798865675a9426f8fbcc78517628fdaf75786d739c08b1
       mode: "0644"
     - path: skills/workstation/model-gateway/defaults.schema.json
       sha256: 37ab2fcb4e192d73fd78a4f4ce31b414821dadba92116618dad628e905f34997

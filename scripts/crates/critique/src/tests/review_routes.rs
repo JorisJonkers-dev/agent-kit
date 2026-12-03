@@ -30,7 +30,7 @@ const PROFILE_EXCEPTIONS: [(&str, &str); 4] = [
     ("opencode:litellm-paid/paid/mistral-large-4", "owner's substitute critic when the writer's family rules out DeepSeek and GLM Flash (2026-12-01)"),
     ("claude:claude-sonnet-5-5", "paid frontier orchestrator or deep tier"),
     ("claude:claude-haiku-5-5", "Haiku is Anthropic's small tier"),
-    ("codex:gpt-5.5", "paid frontier orchestrator or deep tier"),
+    ("codex:gpt-6.2-sol", "paid frontier orchestrator or deep tier"),
 ];
 
 const REVIEW_PROFILES: [&str; 4] = ["cross-critic", "critique", "red-team", "refute"];
