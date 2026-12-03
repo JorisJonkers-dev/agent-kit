@@ -46,6 +46,7 @@ pub mod home_mcp;
 pub mod inner_check;
 pub mod json;
 pub mod kept_file;
+pub mod ladder;
 pub mod kept_home;
 pub mod launchers;
 pub mod litellm_catalogue;

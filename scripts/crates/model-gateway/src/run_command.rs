@@ -110,7 +110,7 @@ impl RunResult {
         Value::Obj(self.to_object())
     }
 
-    fn to_object(&self) -> Object {
+    pub(crate) fn to_object(&self) -> Object {
         let mut members = vec![
             ("client", Value::str(&self.client)),
             ("cost_usd", Value::Num(self.cost_usd)),
@@ -267,6 +267,17 @@ pub struct RunOptions<'a> {
     pub chain: Option<ChainLink>,
     /// The model's family, when the chain already knows it; the catalogue is not asked.
     pub family: Option<String>,
+    /// Set when this attempt is one step of an escalation ladder: the worktree the steps share, and what the step before it left.
+    pub shared: Option<SharedWork>,
+}
+
+/// What the steps of an escalation ladder share: the worktree the first step made (a later step works in it and
+/// makes none of its own) and what the step before left in it (its errors and its diff).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SharedWork {
+    pub dir: String,
+    pub branch: String,
+    pub seed: Option<(String, String)>,
 }
 
 /// What a run that is a step of a chain writes into its own log: the chain's events so far, then `step.start`, and
@@ -303,7 +314,7 @@ impl ChainLink {
 impl RunOptions<'_> {
     /// The options of a run that is not part of a batch: nothing taken up front, and nothing tagged.
     fn plain<'a, 'b: 'a>(options: &'a AttemptOptions<'b>) -> RunOptions<'a> {
-        RunOptions { link: options.link.clone(), start_check: options.start_check, reservation: None, tag: None, fallback: options.fallback.clone(), retry: options.retry.clone(), chain: None, family: None }
+        RunOptions { link: options.link.clone(), start_check: options.start_check, reservation: None, tag: None, fallback: options.fallback.clone(), retry: options.retry.clone(), chain: None, family: None, shared: None }
     }
 }
 
@@ -319,12 +330,21 @@ pub struct DelegationOptions<'a, 'b> {
     pub slot: Option<SlotTaker<'a, 'b>>,
 }
 
-/// The task of one attempt on one model with its gates (`gated_attempt`): what it is asked and where.
+/// The task of one attempt on one model with its gates (`gated_attempt`): what it is asked, where, and what an
+/// earlier attempt on another model on the same worktree left for it.
 pub(crate) struct GatedTask<'a> {
     pub(crate) task: &'a str,
     pub(crate) paths: &'a LaunchPaths,
     pub(crate) network: &'a NetworkScope,
     pub(crate) worker: Option<&'a Worker>,
+    /// The errors and the diff so far of an attempt that came before, which a new model starts from.
+    pub(crate) seed: Option<Seed>,
+}
+
+/// What an earlier attempt left on the worktree: its failure, in words, and the diff it made.
+pub(crate) struct Seed {
+    pub(crate) problem: String,
+    pub(crate) diff: String,
 }
 
 /// One launch of an attempt and what its output and its process said.
@@ -400,6 +420,8 @@ pub(crate) struct Delegated<'a> {
     pub(crate) ends_at_ms: Option<i64>,
     /// The run's event log, which the launch reports to as it goes.
     pub(crate) events: &'a RunEvents<'a>,
+    /// The ladder this run is a step of: the worktree it shares and what the step before it left.
+    pub(crate) shared: Option<&'a SharedWork>,
 }
 
 pub struct RunCommand<'a> {
@@ -409,6 +431,10 @@ pub struct RunCommand<'a> {
 impl RunCommand<'_> {
     /// Reads the input and runs the delegation: a run, retried, climbed and swapped as the escalation decides.
     pub fn run(&self, raw: &Value) -> Result<Value, GatewayError> {
+        // `escalate` as an object asks for the ladder; as a flag it is the retry, the climb and the swap.
+        if let Some(request) = crate::ladder::read_request(raw)? {
+            return self.run_ladder(&request, raw);
+        }
         if crate::chain_run::names_a_chain(raw) {
             return (crate::chain_run::ChainRunner { command: self }).run(raw);
         }
@@ -437,7 +463,7 @@ impl RunCommand<'_> {
             let give = given.slot.map(|slot| slot(&attempt.client));
             let result = self.run_once(
                 attempt,
-                &RunOptions { link: options.link.clone(), start_check: options.start_check, reservation: taken, tag: given.tag.clone(), fallback: options.fallback.clone(), retry: options.retry.clone(), chain: None, family: None },
+                &RunOptions { link: options.link.clone(), start_check: options.start_check, reservation: taken, tag: given.tag.clone(), fallback: options.fallback.clone(), retry: options.retry.clone(), chain: None, family: None, shared: None },
             );
             drop(give);
             result
@@ -558,9 +584,11 @@ impl RunCommand<'_> {
             })?,
         };
         self.join_workflow(&input.workflow, reservation.as_ref())?;
-        let workplace = match writing(input) {
-            Some(write) => self.write_workplace(&write, root.as_deref().unwrap_or(write.repo), &id, started_at)?,
-            None => self.workplace(root.as_deref(), throwaway)?,
+        let workplace = match (writing(input), &options.shared) {
+            // A step of a ladder works in the worktree the first step made.
+            (Some(_), Some(shared)) => Workplace { dir: shared.dir.clone(), worktree_of: None, throwaway: false, branch: Some(shared.branch.clone()) },
+            (Some(write), None) => self.write_workplace(&write, root.as_deref().unwrap_or(write.repo), &id, started_at)?,
+            (None, _) => self.workplace(root.as_deref(), throwaway)?,
         };
         let input = held_to(input, reservation.as_ref());
         // A gateway killed before it finished a run beside this one left that run's log open; it is closed here.
@@ -613,6 +641,7 @@ impl RunCommand<'_> {
             watched,
             ends_at_ms: reservation.as_ref().and_then(|reservation| reservation.ends_at_ms),
             events: &events,
+            shared: options.shared.as_ref(),
         });
         let warning = self.release(&workplace);
         // A run that ends in an error of the gateway's own (the machine could not confine the inner check once the
@@ -921,7 +950,7 @@ impl RunCommand<'_> {
             Some(_) => format!("{}\n\n{}", input.prompt, crate::inner_check::note(&crate::inner_check::command_of(run.run_dir))),
             None => input.prompt.clone(),
         };
-        let attempt = || self.gated_attempt(run, &GatedTask { task: &asked, paths: &paths, network: &network, worker: codex.worker.as_ref() });
+        let attempt = || self.gated_attempt(run, &GatedTask { task: &asked, paths: &paths, network: &network, worker: codex.worker.as_ref(), seed: run.shared.and_then(|shared| shared.seed.as_ref()).map(|(problem, diff)| Seed { problem: problem.clone(), diff: diff.clone() }) });
         // The bridge answers the delegate's requests across every round of the attempt.
         let (gated, inner_check) = match &bridge {
             Some(bridge) => {
@@ -1049,7 +1078,10 @@ impl RunCommand<'_> {
         let (brief, brief_problems) = self.write_brief(run);
         let brief_text = brief.as_ref().map(|brief| brief.text.as_str());
         let wrap = |text: &str, brief: Option<&str>| wrapped_prompt(text, settings.summary_max_chars, input.mode, task.worker, brief);
-        let mut prompt = wrap(task.task, brief_text);
+        let mut prompt = match &task.seed {
+            None => wrap(task.task, brief_text),
+            Some(seed) => wrap(&crate::repair::new_session(task.task, &seed.diff, &seed.problem), brief_text),
+        };
         let mut prompt_path = task.paths.prompt_path.clone();
         // A run that can go on after a round (a repair) keeps its client's sessions between launches.
         let kept = repair.is_some().then(|| crate::kept_home::kept_dir(run.run_dir));
@@ -1201,7 +1233,7 @@ impl RunCommand<'_> {
     }
 
     /// The error lines of the output of the stage that failed (the check's output for a string check).
-    fn failing_errors(&self, check: &crate::write_run::CheckReport) -> String {
+    pub(crate) fn failing_errors(&self, check: &crate::write_run::CheckReport) -> String {
         let path = check.stages.as_ref().and_then(|stages| stages.iter().find(|stage| stage.exit_code != 0)).map_or(check.output_path.as_str(), |stage| stage.output_path.as_str());
         crate::repair::error_lines(&self.runtime.files.read_text(path).unwrap_or_default())
     }

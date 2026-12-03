@@ -131,6 +131,57 @@ go on after a round (a repair) keeps any. The repair prompt of a resumed round
 still names the errors and the staged files, so a round that starts without
 the earlier context is still told what to fix.
 
+**Escalation ladder.** A writing run whose `escalate` is an object climbs a
+ladder of models instead of staying on one: `{"escalate": {"ladder": [...],
+"start_at": ..., "stop_at": ..., "account": ..., "tier": ...}}`. (`escalate` as
+`true` or `false` is the retry, the climb and the swap of failures.md, which is
+not the ladder; the ladder is off unless `escalate` is an object.) The run
+needs no `client` or `model`: the steps decide them, and a given one is
+ignored.
+
+- **One attempt per model, with its gates.** A step is an ordinary run of one
+  model: the staged check, and with `repair` its repair rounds, are the gates.
+  Only a step that fails them hands over: the next step works in the **same
+  worktree** (one worktree, one branch) as a new session whose prompt holds the
+  task, the failing stage's errors and the staged diff so far. The ladder stops
+  at the first step that passes every gate, at `stop_at`, when `max_price_usd`
+  is spent, or when the owner cancels. Each step is a run of its own: its own
+  run id, event log and ledger line.
+- **The steps**, cheapest first, are `settings.ladder.steps` of defaults.json:
+  `vibe:zai-glm-5-3-flash`, `vibe:deepseek-v4-1-flash-1017` (non-Claude cheap),
+  `vibe:glm-5-3`, `vibe:mistral-large-latest` (non-Claude hard), then
+  `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5` (Claude, because
+  its allowed usage is the more limited). `ladder` on the run replaces them. A
+  step is `"<client>:<model>"`, `{"client","model"}`, or a bare Claude model
+  that names no account.
+- **Claude account.** A Claude step must say which account to bill: client
+  `claude` or `claude-personal`. A ladder with a Claude step that names none is
+  refused up front, before any step is checked or launched
+  (`claude-account-required`). `account` on the run names one account for every
+  Claude step that names none; the gateway never picks one. A client this
+  machine's gateway does not know (`claude-personal` where no such client is
+  set up) refuses its step like any other.
+- **Start point.** `start_at` and `stop_at` name a step by its place (from 1),
+  its `client:model` or its model id. Without `start_at` the gateway starts at
+  the first step the run may use whose catalogue tier is at least the task's
+  `tier` (`trivial` when the run names none, so the cheapest step), preferring a
+  non-Claude step, then the first Claude step that is hard enough, then the
+  strongest step that may run.
+- **Policy and caps** are checked for every step in the window before anything
+  starts (the data policy, the profile, the provider, the estimate against the
+  caps, the grant and the workflow). A refused step is listed as `refused` with
+  its code and message and skipped; with no step left the run is refused
+  (`no-ladder-step`).
+- **The result** is the last attempted step's result with `status`, `cost_usd`
+  and `tokens` of the whole ladder (`ok` only when a step passed every gate),
+  and `ladder`: `{"steps":[...],"start","start_by","task_tier"}`. Each step is
+  `{"step","client","model","account","tier","status","reason","run_id",
+  "cost_usd","tokens","check","staged_files","gates"}` where `status` is
+  `passed`, `failed`, `refused` or `skipped`, `check` is the step's check and
+  `gates` its repair rounds. A step keeps its run home only for its own repair
+  rounds (see the run home above) and a later step starts a new session. A delegate can never reach
+  the gateway: the ladder adds nothing a sandbox could call.
+
 **Inner check.** A writing run has no shell, so a delegate never sees a compiler or
 lint error until the caller's `check` fails after it has finished (in one repair
 campaign, 16 of 28 retries were such errors). `inner_check` is an optional command
