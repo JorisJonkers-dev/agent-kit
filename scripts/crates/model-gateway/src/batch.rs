@@ -92,6 +92,14 @@ pub fn read_batch_input(raw: &Value, max_delegations: f64) -> Result<BatchInput,
         }
         delegations.push(delegation);
     }
+    // Every delegation a caller sends must carry the rating the delegate skill's rating step gives it;
+    // the gateway refuses the first one without it, naming the delegation.
+    if let Some(missing) = delegations.iter().find(|delegation| delegation.input.rating.is_none()) {
+        return Err(GatewayError::new(
+            "rating-required",
+            format!("delegation {}: {}", missing.id, crate::run::RATING_REQUIRED),
+        ));
+    }
     Ok(BatchInput { workflow, delegations })
 }
 

@@ -40,7 +40,7 @@ impl CostClass {
 }
 
 /// How hard a task a model covers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Tier {
     Trivial,
     Routine,
@@ -58,6 +58,10 @@ impl Tier {
             Tier::Hard => "hard",
             Tier::Frontier => "frontier",
         }
+    }
+
+    pub fn parse(text: &str) -> Option<Tier> {
+        Self::ALL.into_iter().find(|tier| tier.as_str() == text)
     }
 
 }

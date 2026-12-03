@@ -35,7 +35,7 @@ use crate::retry_wait::RetryReport;
 use crate::routing::Routing;
 use crate::run::{
     Worker, input_json, named_reset, price_run, read_only_proof, read_run_input, require_allowed_provider, run_failure_reason, run_id, summary_of, wrapped_prompt,
-    ClientReport, LaunchExit, ReadOnlyProof, RunClient, RunInput, RunMode, RunTokens, FORBIDDEN_PROVIDERS, NO_TOKENS, PROVIDER_CLIENTS,
+    ClientReport, LaunchExit, Rating, ReadOnlyProof, RunClient, RunInput, RunMode, RunTokens, FORBIDDEN_PROVIDERS, NO_TOKENS, PROVIDER_CLIENTS,
 };
 use crate::slots::SlotGuard;
 use crate::state_file::Workflows;
@@ -97,6 +97,10 @@ pub struct RunResult {
     pub routing: Routing,
     /// The effort the run asked for and the option its client was given. Not what the provider used.
     pub effort: Option<Requested>,
+    /// The task the delegation was rated as, when the caller sent one: carried so the owner can audit it.
+    pub rating: Option<Rating>,
+    /// The reason the caller gave for a model the task's rating does not cover.
+    pub over_tier_reason: Option<String>,
     /// The chain this run is the last launch of, when it was run by address: every step, which one served and why each
     /// other did not (docs/model-gateway/routes.md section 5).
     pub chain: Option<Value>,
@@ -153,6 +157,8 @@ impl RunResult {
             ("warnings", (!self.warnings.is_empty()).then(|| Value::Arr(self.warnings.iter().map(|line| Value::str(line)).collect()))),
             ("rewritten", self.rewrite.as_ref().map(Rewrite::to_json)),
             ("effort", self.effort.as_ref().map(Requested::to_json)),
+            ("rating", self.rating.as_ref().map(Rating::to_json)),
+            ("over_tier_reason", self.over_tier_reason.as_deref().map(Value::str)),
         ];
         members.extend(optional.into_iter().filter_map(|(key, value)| value.map(|value| (key, value))));
         members.extend(self.fallback.iter().flat_map(FallbackReport::members));
@@ -447,6 +453,9 @@ pub struct RunCommand<'a> {
 impl RunCommand<'_> {
     /// Reads the input and runs the delegation: a run, retried, climbed and swapped as the escalation decides.
     pub fn run(&self, raw: &Value) -> Result<Value, GatewayError> {
+        // The one boundary the CLI and the MCP server's run both pass through: a delegation the caller
+        // sends must carry the rating, so the gateway refuses one without it before anything runs.
+        require_rating(raw)?;
         // `escalate` as an object asks for the ladder; as a flag it is the retry, the climb and the swap.
         if let Some(request) = crate::ladder::read_request(raw)? {
             return self.run_ladder(&request, raw);
@@ -794,6 +803,23 @@ impl RunCommand<'_> {
                 format!("{}:{} is not priced at zero: this client runs free models only, so a billed one is never run", input.client, input.model),
             ));
         }
+        // A model above the task's rating is refused, unless the caller gave the reason a rating could not see.
+        if let Some(rating) = &input.rating {
+            if !chain_step && entry.as_ref().is_some_and(|entry| entry.tier > rating.tier) {
+                let tier = entry.as_ref().map(|entry| entry.tier.as_str()).unwrap_or_default();
+                return Err(GatewayError::new(
+                    "over-tier",
+                    format!("{}:{} is {}, above the task's rating {}: pick a model of that tier, or give over_tier_reason", input.client, input.model, tier, rating.tier.as_str()),
+                ));
+            }
+        }
+        // A chain step on the free proxy is the chain's own: its address says free, and the chain never leaves the free half.
+        if !chain_step && crate::run::is_free_only(&input.client, &input.model) && !self.is_free(&config, &input.client, &input.model) {
+            return Err(GatewayError::new(
+                "free-only-refused",
+                format!("{}:{} is not priced at zero: this client runs free models only, so a billed one is never run", input.client, input.model),
+            ));
+        }
         let family = match entry.as_ref().map(|entry| entry.family.clone()).or_else(|| family_hint.map(str::to_string)).or_else(|| family_of_model_id(&input.model).map(str::to_string)) {
             Some(family) => family,
             None => crate::litellm_catalogue::place_unlisted(self.runtime, &config, &input.client, &input.model)?,
@@ -1079,6 +1105,8 @@ impl RunCommand<'_> {
             rewrite: None,
             routing,
             effort: input.effort.as_deref().map(|effort| Requested::of(&input.client, effort)),
+            rating: input.rating.clone(),
+            over_tier_reason: input.over_tier_reason.clone(),
             chain: None,
             repair,
             lsp,
@@ -1531,6 +1559,9 @@ impl RunCommand<'_> {
             ("tool_scope", profile.1.as_ref().map(tools_json)),
             // The effort asked for and the option the client was given, which the provider may not have honoured.
             ("effort", result.effort.as_ref().map(Requested::to_json)),
+            // The task the delegation was rated as, and the reason a model above it was allowed.
+            ("rating", result.rating.as_ref().map(Rating::to_json)),
+            ("over_tier_reason", result.over_tier_reason.as_deref().map(Value::str)),
         ];
         members.extend(optional.into_iter().filter_map(|(key, value)| value.map(|value| (key, value))));
         // A batch's tag goes last, as the node runner spreads it.
@@ -1613,6 +1644,15 @@ fn require_provider(input: &RunInput, client: &ClientConfig) -> Result<(), Gatew
 }
 
 /// The catalogue entry for a client model, or `None` when the catalogue does not know it; a disabled model is refused.
+/// The rating a delegation a caller sends must carry, checked at the one boundary the CLI and the MCP
+/// server's `run` both pass through. The gateway's own runs never come through here, so they need none.
+fn require_rating(raw: &Value) -> Result<(), GatewayError> {
+    if raw.as_object().map_or(false, |raw| raw.get("rating").is_some()) {
+        return Ok(());
+    }
+    Err(GatewayError::new("rating-required", crate::run::RATING_REQUIRED))
+}
+
 fn catalogue_entry(config: &GatewayConfig, client: &str, model: &str) -> Result<Option<ModelEntry>, GatewayError> {
     if config.disabled.contains(&format!("{client}:{model}")) {
         return Err(GatewayError::new("unknown-model", format!("{client}:{model} is disabled in this machine's configuration")));

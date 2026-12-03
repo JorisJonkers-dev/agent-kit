@@ -4,7 +4,7 @@
 //! proof that lets it go in place. Pure functions and types, no IO: the
 //! launchers and the run command call them.
 
-use crate::config::ModelPrices;
+use crate::config::{ModelPrices, Tier};
 use crate::error::GatewayError;
 use crate::json::{self, Object, Value};
 use crate::profiles::{read_narrowing, Narrowing};
@@ -189,6 +189,23 @@ fn read_check(value: &Value) -> Result<Check, GatewayError> {
     }
 }
 
+/// The task a delegation is for, as the caller rated it: the delegate skill's rating step gives the tier and
+/// the reason a run reaches for the model it names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rating {
+    pub tier: Tier,
+    pub reason: String,
+}
+
+impl Rating {
+    pub fn to_json(&self) -> Value {
+        json::object(vec![("tier", Value::str(self.tier.as_str())), ("reason", Value::str(&self.reason))])
+    }
+}
+
+/// What a run or batch delegation without a rating is refused with: the caller rates the task first.
+pub const RATING_REQUIRED: &str = "rate the task first (the delegate skill's rating step): rating {tier, reason}";
+
 /// One delegation: a named workflow's task handed to one client model. The
 /// input is exactly what the caller sends; everything optional has a default
 /// the run applies, never a second way to say the same thing. The numbers stay
@@ -248,6 +265,12 @@ pub struct RunInput {
     /// against the levels the client model lists before anything starts, and passed to the client as it was
     /// asked: never rounded, mapped, dropped or changed, by a retry, a climb or a swap.
     pub effort: Option<String>,
+    /// The task the caller rated: the tier the delegation is held to and the reason it gave. The over-tier check
+    /// reads it; it is carried on the ledger line and the result beside the run.
+    pub rating: Option<Rating>,
+    /// The reason the caller gave for a model the task's rating does not cover: without it, a model above the
+    /// rating's tier is refused.
+    pub over_tier_reason: Option<String>,
     /// `"public"` declares that the prompt holds only public material, which a read-only run with no repository may do
     /// to reach the public-only (free) routes. It never overrules a repository: one that is not public refuses it.
     pub data_scope: Option<String>,
@@ -342,6 +365,9 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
     if data_scope.is_some() && mode != RunMode::ReadOnly {
         return Err(GatewayError::invalid_input("data_scope public is for read-only runs: a run that writes names its repository"));
     }
+    let rating = read_rating(raw.get("rating"))?;
+    let over_tier_reason = read_optional_string(raw.get("over_tier_reason"), "over_tier_reason")?;
+    let rating = rating.ok_or_else(|| GatewayError::new("rating-required", RATING_REQUIRED))?;
     Ok(RunInput {
         workflow,
         client,
@@ -370,6 +396,8 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
         client_pinned,
         effort,
         data_scope,
+        rating,
+        over_tier_reason,
         tail: Vec::new(),
     })
 }
@@ -408,6 +436,8 @@ pub fn input_json(input: &RunInput) -> Value {
             optional("free_only", input.free_only.map(Value::Bool)),
             optional("free_fallback", input.free_fallback.map(Value::Bool)),
             optional("client_pinned", input.client_pinned.map(Value::Bool)),
+            optional("rating", input.rating.as_ref().map(Rating::to_json)),
+            optional("over_tier_reason", input.over_tier_reason.as_deref().map(Value::str)),
             optional("effort", input.effort.as_deref().map(Value::str)),
             optional("data_scope", input.data_scope.as_deref().map(Value::str)),
         ]
@@ -426,6 +456,27 @@ fn read_flag(value: Option<&Value>, name: &str) -> Result<Option<bool>, GatewayE
         Some(Value::Bool(flag)) => Ok(Some(*flag)),
         Some(_) => Err(GatewayError::invalid_input(format!("{name} must be true or false"))),
     }
+}
+
+/// The rating a delegation carries: the task's tier and the reason it was rated so. A malformed rating
+/// (the wrong shape, an unknown tier, an empty reason) is refused, not guessed.
+fn read_rating(value: Option<&Value>) -> Result<Option<Rating>, GatewayError> {
+    let Some(Value::Obj(members)) = value else {
+        return Ok(None);
+    };
+    let Some(Value::Str(tier)) = members.get("tier") else {
+        return Err(GatewayError::invalid_input("rating must name its tier: trivial, routine, hard or frontier"));
+    };
+    let Some(tier) = Tier::parse(tier) else {
+        return Err(GatewayError::invalid_input("rating.tier must be trivial, routine, hard or frontier"));
+    };
+    let Some(Value::Str(reason)) = members.get("reason") else {
+        return Err(GatewayError::invalid_input("rating must name its reason, a non-empty text"));
+    };
+    if reason.trim().is_empty() {
+        return Err(GatewayError::invalid_input("rating.reason must be a non-empty text"));
+    }
+    Ok(Some(Rating { tier: tier.clone(), reason: reason.clone() }))
 }
 
 /// What a run says about its own escalation, as `read_escalation` reads it.
