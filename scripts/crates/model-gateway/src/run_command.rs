@@ -35,7 +35,7 @@ use crate::retry_wait::RetryReport;
 use crate::routing::Routing;
 use crate::run::{
     Worker, input_json, named_reset, price_run, read_only_proof, read_run_input, require_allowed_provider, run_failure_reason, run_id, summary_of, wrapped_prompt,
-    ClientReport, LaunchExit, ReadOnlyProof, RunClient, RunInput, RunMode, RunTokens, FORBIDDEN_PROVIDERS, NO_TOKENS, PROVIDER_CLIENTS,
+    ClientReport, LaunchExit, Rating, ReadOnlyProof, RunClient, RunInput, RunMode, RunTokens, FORBIDDEN_PROVIDERS, NO_TOKENS, PROVIDER_CLIENTS,
 };
 use crate::slots::SlotGuard;
 use crate::state_file::Workflows;
@@ -97,6 +97,10 @@ pub struct RunResult {
     pub routing: Routing,
     /// The effort the run asked for and the option its client was given. Not what the provider used.
     pub effort: Option<Requested>,
+    /// The task the delegation was rated as, when the caller sent one: carried so the owner can audit it.
+    pub rating: Option<Rating>,
+    /// The reason the caller gave for a model the task's rating does not cover.
+    pub over_tier_reason: Option<String>,
     /// The chain this run is the last launch of, when it was run by address: every step, which one served and why each
     /// other did not (docs/model-gateway/routes.md section 5).
     pub chain: Option<Value>,
@@ -153,6 +157,8 @@ impl RunResult {
             ("warnings", (!self.warnings.is_empty()).then(|| Value::Arr(self.warnings.iter().map(|line| Value::str(line)).collect()))),
             ("rewritten", self.rewrite.as_ref().map(Rewrite::to_json)),
             ("effort", self.effort.as_ref().map(Requested::to_json)),
+            ("rating", self.rating.as_ref().map(Rating::to_json)),
+            ("over_tier_reason", self.over_tier_reason.as_deref().map(Value::str)),
         ];
         members.extend(optional.into_iter().filter_map(|(key, value)| value.map(|value| (key, value))));
         members.extend(self.fallback.iter().flat_map(FallbackReport::members));
@@ -787,6 +793,22 @@ impl RunCommand<'_> {
         require_provider(input, &client)?;
         let entry = catalogue_entry(&config, &input.client, &input.model)?;
         crate::litellm_catalogue::require_usable(self.runtime, &config, &input.client, &input.model)?;
+        // A model above the task's rating is refused, unless the caller gave the reason the rating could not see. A
+        // model the catalogue gives no tier is not refused here (the other rules decide it), and a chain's own step is
+        // the chain's choice, never the caller's.
+        let over_tier = input.rating.as_ref().zip(entry.as_ref()).filter(|(rating, entry)| !chain_step && entry.tier > rating.tier && input.over_tier_reason.is_none());
+        if let Some((rating, entry)) = over_tier {
+            return Err(GatewayError::new(
+                "over-tier",
+                format!(
+                    "{}:{} is {}, above the task's rating {}: pick a model of that tier, or give over_tier_reason",
+                    input.client,
+                    input.model,
+                    entry.tier.as_str(),
+                    rating.tier.as_str()
+                ),
+            ));
+        }
         // A chain step on the free proxy is the chain's own: its address says free, and the chain never leaves the free half.
         if !chain_step && crate::run::is_free_only(&input.client, &input.model) && !self.is_free(&config, &input.client, &input.model) {
             return Err(GatewayError::new(
@@ -1084,6 +1106,8 @@ impl RunCommand<'_> {
             rewrite: None,
             routing,
             effort: input.effort.as_deref().map(|effort| Requested::of(&input.client, effort)),
+            rating: input.rating.clone(),
+            over_tier_reason: input.over_tier_reason.clone(),
             chain: None,
             repair,
             lsp,
@@ -1547,6 +1571,9 @@ impl RunCommand<'_> {
             ("tool_scope", profile.1.as_ref().map(tools_json)),
             // The effort asked for and the option the client was given, which the provider may not have honoured.
             ("effort", result.effort.as_ref().map(Requested::to_json)),
+            // The task the delegation was rated as, and the reason a model above it was allowed.
+            ("rating", result.rating.as_ref().map(Rating::to_json)),
+            ("over_tier_reason", result.over_tier_reason.as_deref().map(Value::str)),
         ];
         members.extend(optional.into_iter().filter_map(|(key, value)| value.map(|value| (key, value))));
         // A batch's tag goes last, as the node runner spreads it.

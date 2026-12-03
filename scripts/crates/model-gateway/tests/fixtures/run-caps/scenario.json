@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"hermes\",\"model\":\"claude-sonnet-4.6\",\"provider\":\"anthropic\",\"mode\":\"read-only\",\"prompt\":\"Estimate me.\"}"
+        "{\"client\":\"hermes\",\"mode\":\"read-only\",\"model\":\"claude-sonnet-4.6\",\"prompt\":\"Estimate me.\",\"provider\":\"anthropic\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -52,7 +52,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"busy\",\"client\":\"hermes\",\"model\":\"claude-sonnet-4.6\",\"provider\":\"anthropic\",\"mode\":\"read-only\",\"prompt\":\"Per workflow.\"}"
+        "{\"client\":\"hermes\",\"mode\":\"read-only\",\"model\":\"claude-sonnet-4.6\",\"prompt\":\"Per workflow.\",\"provider\":\"anthropic\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"busy\"}"
       ],
       "path": [
         "bin"
@@ -74,7 +74,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"fresh\",\"client\":\"hermes\",\"model\":\"claude-sonnet-4.6\",\"provider\":\"anthropic\",\"mode\":\"read-only\",\"prompt\":\"Per day.\"}"
+        "{\"client\":\"hermes\",\"mode\":\"read-only\",\"model\":\"claude-sonnet-4.6\",\"prompt\":\"Per day.\",\"provider\":\"anthropic\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"fresh\"}"
       ],
       "path": [
         "bin"
@@ -96,7 +96,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"next\",\"client\":\"hermes\",\"model\":\"claude-sonnet-4.6\",\"provider\":\"anthropic\",\"mode\":\"read-only\",\"prompt\":\"Yesterday does not count.\"}"
+        "{\"client\":\"hermes\",\"mode\":\"read-only\",\"model\":\"claude-sonnet-4.6\",\"prompt\":\"Yesterday does not count.\",\"provider\":\"anthropic\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"next\"}"
       ],
       "path": [
         "bin"
@@ -118,7 +118,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"lapsed\",\"client\":\"hermes\",\"model\":\"claude-sonnet-4.6\",\"provider\":\"anthropic\",\"mode\":\"read-only\",\"prompt\":\"A reservation that lapsed counts in full.\"}"
+        "{\"client\":\"hermes\",\"mode\":\"read-only\",\"model\":\"claude-sonnet-4.6\",\"prompt\":\"A reservation that lapsed counts in full.\",\"provider\":\"anthropic\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"lapsed\"}"
       ],
       "path": [
         "bin"
@@ -140,7 +140,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"hermes\",\"model\":\"claude-opus-5-5\",\"provider\":\"anthropic\",\"mode\":\"read-only\",\"prompt\":\"No price.\"}"
+        "{\"client\":\"hermes\",\"mode\":\"read-only\",\"model\":\"claude-opus-5-5\",\"prompt\":\"No price.\",\"provider\":\"anthropic\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -159,7 +159,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"model\":\"other/glm-5.3\",\"mode\":\"read-only\",\"prompt\":\"A metered provider of a subsidised client.\"}"
+        "{\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"other/glm-5.3\",\"prompt\":\"A metered provider of a subsidised client.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"

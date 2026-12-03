@@ -4,7 +4,7 @@
       "argv": [
         "batch",
         "--json",
-        "{\"delegations\":[{\"client\":\"claude\",\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Cannot start.\",\"id\":\"gone\"},{\"client\":\"claude\",\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"After it.\",\"depends_on\":[\"gone\"],\"id\":\"after\"}],\"workflow\":\"w\"}"
+        "{\"delegations\":[{\"client\":\"claude\",\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Cannot start.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"id\":\"gone\"},{\"client\":\"claude\",\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"After it.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"depends_on\":[\"gone\"],\"id\":\"after\"}],\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"

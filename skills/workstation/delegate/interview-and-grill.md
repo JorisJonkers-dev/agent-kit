@@ -97,7 +97,8 @@ models and tiers, the gates, the caps, the ladder and the saved answers. Then ru
    writers' and not Claude or Codex, and run for each: `model-gateway run --profile critique --harness opencode
    --json '{"workflow": "<workflow>-grill", "mode": "read-only", "escalate": false, "prompt": "<the plan summary,
    and: list the branches nobody opened, each with a concrete scenario>", "narrow": {"writer_family": "<the
-   writer's family>", "models": ["<that critic's model>"]}}'`. Without `narrow.models` both runs resolve to the
+   writer's family>", "models": ["<that critic's model>"]}, "rating": {"tier": "routine", "reason": "a read of the
+   plan summary"}}'`. Without `narrow.models` both runs resolve to the
    same cheapest model, and without `escalate: false` a failing critic climbs onto Claude. A tier run (`--tier
    tier-review`) takes no `profile`, `harness` or `narrow`, so it cannot exclude the writer's family. Never send
    Claude traffic. On a repository that is not public the owner must first have opted in the critics' families, as

@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"opencode-go/glm-5.3-flash\",\"prompt\":\"---- Your chunk: 1 ----\"}"
+        "{\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"opencode-go/glm-5.3-flash\",\"prompt\":\"---- Your chunk: 1 ----\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -53,7 +53,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"opencode-go/kimi-k3.1-pro\",\"prompt\":\"A second one.\",\"time_limit_s\":600}"
+        "{\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"opencode-go/kimi-k3.1-pro\",\"prompt\":\"A second one.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"time_limit_s\":600,\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
