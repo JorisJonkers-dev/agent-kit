@@ -587,6 +587,8 @@ lock, a start reserved against a grant's `max_starts` in one locked ledger updat
 checks that exactly the grant's starts pass), and the kept-worktrees file with `git worktree
 remove` and `git branch -D` (`worktrees clean`), and `run` for every client (vibe, agy, claude,
 opencode, hermes, codex): launchers, the retry, climb and swap, cost estimation and cap or grant reservation,
+a workflow's own spend cap (`budget_usd`, summed from the ledger before every run, retry, climb and repair round,
+#1144),
 the read-only proof (critique's `routing.json` is embedded like `defaults.json`), throwaway worktrees, the
 run directory, `result.json` and the ledger line. A writing run is ported too: its worktree under the
 repository's common directory on a branch of its own, entered in the kept list, the other checkouts of the
