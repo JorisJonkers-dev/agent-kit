@@ -416,7 +416,7 @@ impl RunCommand<'_> {
     /// and the name of the worktree goes out beside the result. A change of another checkout is checked before
     /// the delegate's own failure: whatever went wrong inside the run, a checkout of the repository beside it
     /// changed, and that is what the result says first.
-    pub(crate) fn finish_write(&self, run: &Delegated, write: &Writing, delegate_reason: Option<&str>, round: Option<usize>, budget_end_ms: Option<i64>) -> FinishedWrite {
+    pub(crate) fn finish_write(&self, run: &Delegated, write: &Writing, delegate_reason: Option<&str>, round: Option<usize>, budget_end_ms: Option<i64>, confine: bool) -> FinishedWrite {
         let branch = run.branch.unwrap_or_default().to_string();
         let worktree = run.work_dir.to_string();
         // A provider's refusal (a 429, a 5xx) is what the run failed of, whatever else changed beside it.
@@ -452,7 +452,7 @@ impl RunCommand<'_> {
                 report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: staged.files, worktree_error: staged.error, brief: None, brief_error: None, inner_check: None },
             };
         }
-        let Some(check) = self.run_check(run, write, round, budget_end_ms) else {
+        let Some(check) = self.run_check(run, write, round, budget_end_ms, confine) else {
             return FinishedWrite {
                 reason: Some("grant-expired".to_string()),
                 report: WriteReport {
@@ -551,7 +551,7 @@ impl RunCommand<'_> {
     /// A repairing run tags each round (`round`): the stage files and a copy of the check's output are kept per
     /// round (`check-output-r<n>-<stage>.txt`, `check-output-r<n>.txt`), while `check-output.txt` is always the
     /// latest round's.
-    fn run_check(&self, run: &Delegated, write: &Writing, round: Option<usize>, budget_end_ms: Option<i64>) -> Option<CheckOutcome> {
+    fn run_check(&self, run: &Delegated, write: &Writing, round: Option<usize>, budget_end_ms: Option<i64>, confine: bool) -> Option<CheckOutcome> {
         let single;
         let (stages, staged): (&[CheckStage], bool) = match write.check {
             Check::Command(command) => {
@@ -568,7 +568,7 @@ impl RunCommand<'_> {
         let started_ms = self.runtime.clock.now_ms();
         for (index, stage) in stages.iter().enumerate() {
             let result = match self.check_time_left(run, write, started_ms, budget_end_ms) {
-                CheckTime::Left(timeout_ms) => self.run_stage(run, &stage.command, timeout_ms),
+                CheckTime::Left(timeout_ms) => self.run_stage(run, &stage.command, timeout_ms, confine),
                 CheckTime::GrantSpent if index == 0 => return None,
                 CheckTime::GrantSpent => {
                     expired = true;
@@ -639,9 +639,10 @@ impl RunCommand<'_> {
     }
 
     /// One check command in the worktree; a command that cannot start has exit code 127 and the reason as its output.
-    /// This check's output is the caller's alone, never shown to a model, so it is the plain one: confining it is for
-    /// a caller whose check feeds a repair or a ladder (`confined_check` with `confine: true`).
-    fn run_stage(&self, run: &Delegated, command: &str, timeout_ms: u64) -> ProcessResult {
+    /// `confine` is whether the check's output goes back to a model (a repair round or a ladder step): then it runs
+    /// through `agent-launcher confine` with the inner check's grants. A run with neither (the final gate, whose
+    /// output only the caller reads) runs it plain.
+    fn run_stage(&self, run: &Delegated, command: &str, timeout_ms: u64, confine: bool) -> ProcessResult {
         let temp = crate::run_command::temp_root(&self.runtime.env);
         let check = CheckRun {
             files: self.runtime.files.as_ref(),
@@ -651,7 +652,7 @@ impl RunCommand<'_> {
             command,
             work_dir: run.work_dir,
             timeout_ms,
-            confine: false,
+            confine,
         };
         confined_check(&check).unwrap_or_else(|error| ProcessResult { stdout: String::new(), stderr: error.message, exit_code: 127, timed_out: false })
     }

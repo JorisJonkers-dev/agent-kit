@@ -269,6 +269,8 @@ pub struct RunOptions<'a> {
     pub family: Option<String>,
     /// Set when this attempt is one step of an escalation ladder: the worktree the steps share, and what the step before it left.
     pub shared: Option<SharedWork>,
+    /// Whether this attempt is a step of an escalation ladder: what its check says goes to the next step's model, so the check runs confined.
+    pub ladder: bool,
 }
 
 /// What the steps of an escalation ladder share: the worktree the first step made (a later step works in it and
@@ -314,7 +316,7 @@ impl ChainLink {
 impl RunOptions<'_> {
     /// The options of a run that is not part of a batch: nothing taken up front, and nothing tagged.
     fn plain<'a, 'b: 'a>(options: &'a AttemptOptions<'b>) -> RunOptions<'a> {
-        RunOptions { link: options.link.clone(), start_check: options.start_check, reservation: None, tag: None, fallback: options.fallback.clone(), retry: options.retry.clone(), chain: None, family: None, shared: None }
+        RunOptions { link: options.link.clone(), start_check: options.start_check, reservation: None, tag: None, fallback: options.fallback.clone(), retry: options.retry.clone(), chain: None, family: None, shared: None, ladder: false }
     }
 }
 
@@ -422,6 +424,8 @@ pub(crate) struct Delegated<'a> {
     pub(crate) events: &'a RunEvents<'a>,
     /// The ladder this run is a step of: the worktree it shares and what the step before it left.
     pub(crate) shared: Option<&'a SharedWork>,
+    /// Whether the run is a step of a ladder (see `RunOptions::ladder`).
+    pub(crate) ladder: bool,
 }
 
 pub struct RunCommand<'a> {
@@ -463,7 +467,7 @@ impl RunCommand<'_> {
             let give = given.slot.map(|slot| slot(&attempt.client));
             let result = self.run_once(
                 attempt,
-                &RunOptions { link: options.link.clone(), start_check: options.start_check, reservation: taken, tag: given.tag.clone(), fallback: options.fallback.clone(), retry: options.retry.clone(), chain: None, family: None, shared: None },
+                &RunOptions { link: options.link.clone(), start_check: options.start_check, reservation: taken, tag: given.tag.clone(), fallback: options.fallback.clone(), retry: options.retry.clone(), chain: None, family: None, shared: None, ladder: false },
             );
             drop(give);
             result
@@ -522,6 +526,10 @@ impl RunCommand<'_> {
             // A machine that cannot confine the check is told now, before the caps hold an estimate, a workflow is
             // joined or a worktree is made: nothing of the run exists yet to settle. (`prepare` asks again, of the
             // run's own grants, once the worktree is there.)
+            crate::check_confine::probe(self.runtime.process.as_ref(), &temp_root(&self.runtime.env))?;
+        } else if writing(asked).is_some() && asked.repair.is_some() {
+            // The check's output goes back to a model in a repair round, so the check runs confined, and a machine
+            // that cannot confine it refuses here, as it does for the inner check (a ladder asks before its steps).
             crate::check_confine::probe(self.runtime.process.as_ref(), &temp_root(&self.runtime.env))?;
         }
         // OpenCode's direct Go provider is run through LiteLLM's copy of the model, and the run says so.
@@ -657,6 +665,7 @@ impl RunCommand<'_> {
             ends_at_ms: reservation.as_ref().and_then(|reservation| reservation.ends_at_ms),
             events: &events,
             shared: options.shared.as_ref(),
+            ladder: options.ladder,
         });
         let warning = self.release(&workplace);
         // A run that ends in an error of the gateway's own (the machine could not confine the inner check once the
@@ -1166,7 +1175,7 @@ impl RunCommand<'_> {
                 answer = played.output.answer.clone();
             }
             session = played.output.session_id.clone().or(session);
-            let finished = write.as_ref().map(|write| self.finish_write(run, write, played.delegate_reason.as_deref(), repair.map(|_| round), budget_end_ms));
+            let finished = write.as_ref().map(|write| self.finish_write(run, write, played.delegate_reason.as_deref(), repair.map(|_| round), budget_end_ms, repair.is_some() || run.ladder));
             let gate_reason = finished.as_ref().map_or(played.delegate_reason.clone(), |finished| finished.reason.clone());
             let check = finished.as_ref().and_then(|finished| finished.report.check.as_ref());
             if repair.is_some() {
