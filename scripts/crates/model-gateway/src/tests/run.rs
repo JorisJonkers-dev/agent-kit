@@ -55,6 +55,7 @@ fn reads_the_input_a_caller_sends_with_the_default_time_limit() {
             carries: None,
             time_limit_s: DEFAULT_TIME_LIMIT_S,
             max_price_usd: None,
+            budget_usd: None,
             base: None,
             check: None,
             allow_no_changes: None,

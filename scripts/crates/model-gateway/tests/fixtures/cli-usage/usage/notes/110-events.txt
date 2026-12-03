@@ -1,0 +1,21 @@
+Every run writes an event log (events.jsonl in its run directory, ADR-0017) and is listed in a global run
+index (run-index.jsonl in the state directory, rotated at 1 MiB, the newest 8 rotated files kept). The
+status commands answer from those and never read the client's raw output. A run is running, stalled (quiet
+past its threshold), ok, failed, cancelled or lost (its gateway died without a finish).
+ps lists the running runs and the ones started in the last 24 hours, newest first (--all lists every run the
+index holds; --state, --workflow and --limit narrow it; at most 50 unless --limit). status RUN says what one run
+is doing: its state, current step, last event, tokens, cost and how long ago its last heartbeat was. RUN is a
+run id or the start of one. logs RUN prints its events and diagnostics, one line each, or only the --types
+named; --json prints the events as they are on disk. cancel RUN sends SIGTERM to the client's whole process
+group (SIGKILL after 5 seconds), removes the run's sandbox with sbx rm --force, and the run ends as
+"cancelled" with exactly one run.finished; the delegation is never retried. gc removes the directories of runs
+that ended more than --days days ago (30 by default; --dry-run only lists them) and the rotated index files
+that old; a run still going is never removed.
+tail prints events as lines, "<ts> <run id> <type> <summary>", of the runs started in the last 24 hours
+(the last 20 unless -n). -f follows: it prints each event as it is written, from the start of every run that
+is going or ended in the last --since seconds (600 by default), and never more than one line per run every
+10 seconds, with "(+N earlier events coalesced)" on the line that stands for the ones it held; a stall, a
+cancel and a finish are always printed at once. --types keeps only those event types (stall,run.finished
+watches a batch for what needs a person), --run and --workflow only those runs; -f ends when --run's run
+finishes, with --exit-when-done when every followed run has, else never. Event types: run.started,
+process.started, sandbox.started, diagnostic, heartbeat (every 15 s), stall, cancel, run.finished.

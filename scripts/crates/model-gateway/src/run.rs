@@ -4,6 +4,7 @@
 //! proof that lets it go in place. Pure functions and types, no IO: the
 //! launchers and the run command call them.
 
+use crate::budget;
 use crate::config::{ModelPrices, Tier};
 use crate::error::GatewayError;
 use crate::json::{self, Object, Value};
@@ -232,6 +233,9 @@ pub struct RunInput {
     pub carries: Option<Carries>,
     pub time_limit_s: f64,
     pub max_price_usd: Option<f64>,
+    /// The spend cap this run puts on its workflow, in USD: the workflow takes it as its own when the run starts it,
+    /// and no run, retry, climb or repair round of it starts once the ledger says the cap is reached.
+    pub budget_usd: Option<f64>,
     /// A writing run's starting point: the ref its worktree is created off.
     pub base: Option<String>,
     /// A writing run's check: a command, or a list of named stages, the gateway runs with `sh -c` in the
@@ -348,6 +352,7 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
         None => None,
         value => Some(required_number_above_0(value, "max_price_usd")?),
     };
+    let budget_usd = budget::read_cap(raw.get("budget_usd"), "budget_usd")?;
     let (base, check) = read_writing(raw, mode, repo.as_deref())?;
     let allow_no_changes = read_flag(raw.get("allow_no_changes"), "allow_no_changes")?;
     let expect = read_expect(raw, mode)?;
@@ -392,6 +397,7 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
         carries,
         time_limit_s,
         max_price_usd,
+        budget_usd,
         base,
         check,
         allow_no_changes,
@@ -434,6 +440,7 @@ pub fn input_json(input: &RunInput) -> Value {
         [
             optional("carries", carries),
             optional("max_price_usd", input.max_price_usd.map(Value::Num)),
+            optional("budget_usd", input.budget_usd.map(Value::Num)),
             optional("provider", input.provider.as_deref().map(Value::str)),
             optional("repo", input.repo.as_deref().map(Value::str)),
             optional("escalate", input.escalate.map(Value::Bool)),

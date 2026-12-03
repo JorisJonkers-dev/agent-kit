@@ -1,0 +1,1 @@
+       model-gateway worktrees clean --json '{"workflow": "spec-293"}'

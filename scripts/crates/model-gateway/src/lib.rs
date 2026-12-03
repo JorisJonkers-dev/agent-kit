@@ -14,6 +14,7 @@ pub mod allowlist;
 pub mod availability;
 pub mod batch;
 pub mod batch_command;
+pub mod budget;
 pub mod cap_guard;
 pub mod claude_accounts;
 pub mod caps;

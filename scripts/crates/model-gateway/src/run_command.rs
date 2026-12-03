@@ -436,6 +436,8 @@ pub(crate) struct Delegated<'a> {
     pub(crate) watched: Vec<WatchedWorktree>,
     /// When the run's grant or workflow lapses; the check may not outlive it.
     pub(crate) ends_at_ms: Option<i64>,
+    /// The spend cap the run's workflow runs under, read before the run started; `None` for a workflow without one.
+    pub(crate) budget_usd: Option<f64>,
     /// The run's event log, which the launch reports to as it goes.
     pub(crate) events: &'a RunEvents<'a>,
     /// The seat of the run's advisor, when it asked for one.
@@ -594,6 +596,10 @@ impl RunCommand<'_> {
             },
         };
         self.require_workflow_open(&input.workflow)?;
+        // The workflow's spend cap, read from the ledger before anything is taken: a run that would start past the
+        // cap is refused here, before its estimate is reserved.
+        let budget_usd = self.workflow_budget(input)?;
+        self.require_budget(input, budget_usd)?;
         let cap = match held {
             Some(_) => CapSource::MeteredPersonal,
             None => self.cap_source(cost_class, input)?,
@@ -623,7 +629,7 @@ impl RunCommand<'_> {
                 run_id: &id,
             })?,
         };
-        self.join_workflow(&input.workflow, reservation.as_ref())?;
+        self.join_workflow(&input.workflow, budget_usd, reservation.as_ref())?;
         let workplace = match (writing(input), &options.shared) {
             // A step of a ladder works in the worktree the first step made.
             (Some(_), Some(shared)) => Workplace { dir: shared.dir.clone(), worktree_of: None, throwaway: false, branch: Some(shared.branch.clone()) },
@@ -683,6 +689,7 @@ impl RunCommand<'_> {
             branch: workplace.branch.as_deref(),
             watched,
             ends_at_ms: reservation.as_ref().and_then(|reservation| reservation.ends_at_ms),
+            budget_usd,
             events: &events,
             shared: options.shared.as_ref(),
             ladder: options.ladder,
@@ -925,12 +932,31 @@ impl RunCommand<'_> {
         workflows::require_open(&(Workflows { runtime: self.runtime }).read()?, name, self.runtime.clock.now_ms()).map(|_| ())
     }
 
+    /// The spend cap the run's workflow runs under: the one `workflow start` gave it, or the one this run names,
+    /// which the workflow takes as its own when it joins. A run that names another cap than the workflow already
+    /// holds is refused, so the cap of the runs already counted against it never moves.
+    fn workflow_budget(&self, input: &RunInput) -> Result<Option<f64>, GatewayError> {
+        let records = (Workflows { runtime: self.runtime }).read()?;
+        let record = records.iter().find(|record| record.name == input.workflow);
+        workflows::require_budget(record, input.budget_usd, &input.workflow)
+    }
+
+    /// The ledger's refusal when the run's workflow has spent the cap `budget_usd` names: the sum is read from the
+    /// ledger before every launch, so a run neither starts nor goes on past a cap another run already reached.
+    fn require_budget(&self, input: &RunInput, budget_usd: Option<f64>) -> Result<(), GatewayError> {
+        let Some(cap_usd) = budget_usd else {
+            return Ok(());
+        };
+        let entries = (LedgerStore { runtime: self.runtime }).read()?;
+        crate::budget::require_room(&entries, &input.workflow, cap_usd)
+    }
+
     /// A run names its workflow, and the gateway keeps that workflow's life: one named for the first time starts
-    /// now. It runs once the estimate is reserved, so a run that cannot start its workflow releases the
-    /// reservation rather than holding it against the caps.
-    fn join_workflow(&self, name: &str, reservation: Option<&Reservation>) -> Result<(), GatewayError> {
+    /// now, under the spend cap the run named. It runs once the estimate is reserved, so a run that cannot start
+    /// its workflow releases the reservation rather than holding it against the caps.
+    fn join_workflow(&self, name: &str, budget_usd: Option<f64>, reservation: Option<&Reservation>) -> Result<(), GatewayError> {
         let now = self.runtime.clock.now_ms();
-        let joined = (Workflows { runtime: self.runtime }).update(|records| workflows::start(records, name, now));
+        let joined = (Workflows { runtime: self.runtime }).update(|records| workflows::start(records, name, now, budget_usd));
         if let Err(error) = joined {
             (CapGuard { runtime: self.runtime }).release(reservation, now)?;
             return Err(error);
@@ -1226,7 +1252,7 @@ impl RunCommand<'_> {
                 remember_warnings(&mut warnings, &played.warnings);
                 // The refused launch used time and money: the new session is a launch like any other, so the stops
                 // that guard a next round guard it too, and it is held to what is left.
-                stop_after_refusal = self.stop_before_launch(run, input, cost_usd, budget_end_ms);
+                stop_after_refusal = self.stop_before_launch(run, input, cost_usd, budget_end_ms, &mut warnings);
                 if stop_after_refusal.is_none() {
                     // A resumed round always has what went wrong beside it: the prompt of the new session is made from it.
                     let problem = pending_problem.take().expect("a resumed round has the problem its new session is told");
@@ -1310,7 +1336,7 @@ impl RunCommand<'_> {
             if round >= limit as usize {
                 return Ok(done(played, finished, Some("max-rounds"), (cost_usd, tokens), &warnings, &advice));
             }
-            if let Some(stop) = self.stop_before_launch(run, input, cost_usd, budget_end_ms) {
+            if let Some(stop) = self.stop_before_launch(run, input, cost_usd, budget_end_ms, &mut warnings) {
                 return Ok(done(played, finished, Some(stop), (cost_usd, tokens), &warnings, &advice));
             }
             // The wait before a dropped run's next round is part of the total budget: one that would leave no time for
@@ -1370,7 +1396,7 @@ impl RunCommand<'_> {
                         advice.push(given);
                     }
                     // What the advisor cost counts against the price the run was given, like any round.
-                    if let Some(stop) = self.stop_before_launch(run, input, cost_usd, budget_end_ms) {
+                    if let Some(stop) = self.stop_before_launch(run, input, cost_usd, budget_end_ms, &mut warnings) {
                         return Ok(done(played, finished, Some(stop), (cost_usd, tokens), &warnings, &advice));
                     }
                 }
@@ -1432,10 +1458,22 @@ impl RunCommand<'_> {
         }
     }
 
-    /// The stop that ends a repair loop before another launch: the price spent, the grant or workflow about to lapse,
-    /// or the attempt's total time used up. `None` when the launch may go ahead.
-    fn stop_before_launch(&self, run: &Delegated, input: &RunInput, cost_usd: f64, budget_end_ms: Option<i64>) -> Option<&'static str> {
+    /// The stop that ends a repair loop before another launch: the workflow's spend cap reached, the price spent,
+    /// the grant or workflow about to lapse, or the attempt's total time used up. `None` when the launch may go
+    /// ahead. A cap that another run of the workflow reached while this one ran pushes its refusal onto `warnings`,
+    /// so the result names what the workflow spent and its cap.
+    fn stop_before_launch(&self, run: &Delegated, input: &RunInput, cost_usd: f64, budget_end_ms: Option<i64>, warnings: &mut Vec<String>) -> Option<&'static str> {
         let now = self.runtime.clock.now_ms();
+        // A ledger the gateway cannot read holds no spend: it never silently stops a round that another run's
+        // figures would have allowed. `require_budget` refuses a run at its start, where the read is the run's own.
+        if let Some(cap_usd) = run.budget_usd {
+            let entries = (LedgerStore { runtime: self.runtime }).read().unwrap_or_default();
+            let spend = crate::budget::Spend::of(&entries, &input.workflow, cap_usd);
+            if spend.reached() {
+                warnings.push(spend.message(&input.workflow));
+                return Some(crate::budget::EXCEEDED);
+            }
+        }
         if input.max_price_usd.is_some_and(|max| cost_usd >= max) {
             return Some("price-limit");
         }
