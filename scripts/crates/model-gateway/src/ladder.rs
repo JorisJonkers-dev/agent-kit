@@ -343,6 +343,9 @@ impl RunCommand<'_> {
         if input.mode != RunMode::Write || writing(&input).is_none() {
             return Err(GatewayError::invalid_input("an escalation ladder is for writing runs: it needs mode write, a repo, a base and a check"));
         }
+        // Each step's check output seeds the next step's model, so every check of the ladder runs confined: a machine
+        // that cannot confine it is refused now, before any step, with `inner-check-unconfined`.
+        crate::check_confine::probe(self.runtime.process.as_ref(), &crate::run_command::temp_root(&self.runtime.env))?;
         let step_input = |step: &Step, spent: f64| {
             let mut one = input.clone();
             one.client = step.client.clone();
@@ -393,7 +396,7 @@ impl RunCommand<'_> {
                 ended = Some("price-limit");
                 break;
             }
-            let options = RunOptions { link: None, start_check: None, reservation: None, tag: None, fallback: None, retry: None, chain: None, family: None, shared: shared.clone() };
+            let options = RunOptions { link: None, start_check: None, reservation: None, tag: None, fallback: None, retry: None, chain: None, family: None, shared: shared.clone(), ladder: true };
             let ran = self.run_once(&step_input(&steps[at], spent), &options);
             let run = match ran {
                 Ok(run) => run,

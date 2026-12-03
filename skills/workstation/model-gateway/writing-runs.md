@@ -229,6 +229,20 @@ ignored.
   rounds (see the run home above) and a later step starts a new session. A delegate can never reach
   the gateway: the ladder adds nothing a sandbox could call.
 
+**Which checks run confined.** The caller's `check` runs `sh -c` in the worktree, so
+it runs what the delegate wrote. When its output goes back to a model it runs through
+`agent-launcher confine` with the inner check's grants (the worktree and toolchain
+read, the worktree except the `.git` pointer and a private temp dir written, no
+network, no Unix sockets): every check of a run with `repair` (each round's check
+feeds the next prompt, and the gateway cannot know beforehand which is the last) and
+every check of a ladder step (its output seeds the next step). The output still
+reaches the prompt. The final gate check of a run with neither, whose output only the
+caller reads, stays on the host as before: no model ever sees it, so confining it
+would only break a check that needs the network or the host's credentials. A machine
+that cannot confine (no `agent-launcher`, no Seatbelt, Landlock below ABI 10) refuses a
+run with `repair` or a ladder before it starts with `inner-check-unconfined`, exactly as
+for the inner check; the check is never run unconfined.
+
 **Inner check.** A writing run has no shell, so a delegate never sees a compiler or
 lint error until the caller's `check` fails after it has finished (in one repair
 campaign, 16 of 28 retries were such errors). `inner_check` is an optional command

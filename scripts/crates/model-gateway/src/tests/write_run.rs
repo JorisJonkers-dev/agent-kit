@@ -250,6 +250,8 @@ struct FakeProcess {
     shim_runs: Arc<Mutex<u32>>,
     /// The words the launcher was given for each check it confined, before its `--`.
     confined: Arc<Mutex<Vec<Vec<String>>>>,
+    /// What the launcher answers when asked whether it can confine (`confine --check`), over its yes.
+    launcher_check: Arc<Mutex<Option<ProcessResult>>>,
 }
 
 type LaunchHook = Arc<dyn Fn(&ProcessCommand) + Send + Sync>;
@@ -342,13 +344,16 @@ impl Process for FakeProcess {
         // with the words the launcher was given kept apart.
         if command.command.ends_with("agent-launcher") {
             if command.args.iter().any(|arg| arg == "--check") {
+                if let Some(says) = self.launcher_check.lock().expect("the launcher").clone() {
+                    return Ok(says);
+                }
                 return Ok(ProcessResult { stdout: "confine: ok".to_string(), stderr: String::new(), exit_code: 0, timed_out: false });
             }
             let at = command.args.iter().position(|arg| arg == "--").expect("a command after the dashes");
             self.confined.lock().expect("the confinements").push(command.args[..at].to_vec());
             let inner = ProcessCommand { command: "sh".to_string(), args: command.args[at + 2..].to_vec(), ..command.clone() };
-            self.commands.lock().expect("the launches").push(inner.clone());
-            return self.exec("sh", &[], inner.timeout_ms);
+            // From here it is the check like any other: its stubbed answer, queued or fixed, is its own.
+            return self.run(&inner);
         }
         let (command, grants) = &super::confined::unwrapped(command);
         self.commands.lock().expect("the launches").push(command.clone());
@@ -2939,4 +2944,218 @@ fn a_claude_personal_step_with_no_login_of_its_own_fails_with_its_reason_and_is_
     assert!(format!("{:?}", member(steps[1], "reason")).contains("claude-personal"), "{:?}", steps[1]);
     // Only the work step launched a client.
     assert_eq!(write.process.launches().len(), 1);
+}
+
+// The caller's check runs confined whenever its output goes back to a model: in a repair round and in a ladder step.
+
+/// Whether the launcher was given the inner check's grants: the worktree written, no network, a private directory.
+fn holds_the_inner_checks_grants(words: &[String], worktree: &str) -> bool {
+    let values = |flag: &str| super::confined::grant_values(words, flag);
+    words.first().map(String::as_str) == Some("confine") && values("--write").iter().any(|path| path == worktree) && values("--write").len() == 2 && words.iter().any(|word| word == "--no-network")
+}
+
+#[test]
+fn the_check_of_a_repair_round_runs_confined_with_the_inner_checks_grants_and_its_errors_reach_the_prompt() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(101, "error[E0308]: mismatched types\n", ""));
+    write.process.queue("sh", exited(0, "ok\n", ""));
+    write.git.set(|state| state.staged = Some(Ok(vec!["src/lib.rs".to_string()])));
+
+    let result = write.run(&repairing(2)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let confined = write.process.confined.lock().expect("the confinements").clone();
+    assert_eq!(confined.len(), 2, "every round's check is confined: {confined:?}");
+    assert!(confined.iter().all(|words| holds_the_inner_checks_grants(words, text(&result, "worktree"))), "{confined:?}");
+    assert!(write.process.launches()[1].stdin.clone().expect("a prompt").contains("error[E0308]: mismatched types"));
+}
+
+#[test]
+fn the_check_of_a_ladder_step_runs_confined_and_its_errors_seed_the_next_step() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(101, "error[E0308]: mismatched types\n", ""));
+    write.process.queue("sh", exited(0, "ok\n", ""));
+
+    let result = write.run(&laddered(CLAUDE_STEPS, "")).expect("a result");
+
+    assert_eq!(statuses(&result), ["failed", "passed", "skipped"]);
+    let confined = write.process.confined.lock().expect("the confinements").clone();
+    assert_eq!(confined.len(), 2, "{confined:?}");
+    assert!(confined.iter().all(|words| holds_the_inner_checks_grants(words, text(&result, "worktree"))), "{confined:?}");
+    assert!(write.process.launches()[1].stdin.clone().expect("a prompt").contains("error[E0308]: mismatched types"));
+}
+
+#[test]
+fn the_final_gate_check_of_a_run_with_no_repair_and_no_ladder_stays_on_the_host_because_no_model_sees_its_output() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(0, "ok\n", ""));
+
+    let result = write.run(&claude_write("")).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    assert!(write.process.confined.lock().expect("the confinements").is_empty());
+    assert_eq!(write.process.checks_run().len(), 1);
+}
+
+/// A launcher that says it cannot hold the grants of a check, as a Linux kernel below Landlock ABI 10 does.
+fn below_abi_10(write: &WriteMachine) {
+    *write.process.launcher_check.lock().expect("the launcher") = Some(ProcessResult { stdout: String::new(), stderr: "agent-launcher: confine: Landlock ABI 8 cannot limit Unix sockets\n".to_string(), exit_code: 125, timed_out: false });
+}
+
+#[test]
+fn a_repair_run_refuses_a_machine_below_landlock_abi_10_before_anything_starts() {
+    let write = machine();
+    below_abi_10(&write);
+
+    let refused = write.run(&repairing(2)).expect_err("refused");
+
+    assert_eq!(refused.code, "inner-check-unconfined");
+    assert!(refused.message.contains("Landlock ABI 8"), "{}", refused.message);
+    assert!(write.process.commands().is_empty(), "nothing was launched or checked");
+    assert!(!write.git.calls().iter().any(|call| call.starts_with("create ")), "no worktree was made");
+}
+
+#[test]
+fn a_ladder_refuses_a_machine_below_landlock_abi_10_and_one_without_the_launcher_before_any_step() {
+    let write = machine();
+    below_abi_10(&write);
+    let refused = write.run(&laddered(CLAUDE_STEPS, "")).expect_err("refused");
+    assert_eq!(refused.code, "inner-check-unconfined");
+    assert!(refused.message.contains("Landlock ABI 8"), "{}", refused.message);
+    assert!(write.process.commands().is_empty());
+
+    struct NoLauncher(FakeProcess);
+    impl Process for NoLauncher {
+        fn resolve(&self, binary: &str) -> Option<String> {
+            (binary != "agent-launcher").then(|| format!("/bin/{binary}"))
+        }
+        fn exec(&self, command: &str, args: &[&str], timeout_ms: Option<u64>) -> Result<ProcessResult, String> {
+            self.0.exec(command, args, timeout_ms)
+        }
+        fn run(&self, command: &ProcessCommand) -> Result<ProcessResult, String> {
+            self.0.run(command)
+        }
+    }
+    let mut write = machine();
+    write.machine.runtime.process = Box::new(NoLauncher(write.process.clone()));
+    let refused = write.run(&laddered(CLAUDE_STEPS, "")).expect_err("refused");
+    assert_eq!(refused.code, "inner-check-unconfined");
+    assert!(refused.message.contains("agent-launcher"), "{}", refused.message);
+    assert!(write.process.commands().is_empty());
+    let refused = write.run(&repairing(2)).expect_err("refused");
+    assert_eq!(refused.code, "inner-check-unconfined");
+}
+
+/// The real launcher for the check, the fake for the client: what a delegate's check can reach is the launcher's word.
+struct RealChecks {
+    fake: FakeProcess,
+    real: Arc<crate::adapters::process::SystemProcess>,
+}
+
+impl Process for RealChecks {
+    fn resolve(&self, binary: &str) -> Option<String> {
+        if binary == "agent-launcher" { self.real.resolve(binary) } else { self.fake.resolve(binary) }
+    }
+    fn exec(&self, command: &str, args: &[&str], timeout_ms: Option<u64>) -> Result<ProcessResult, String> {
+        self.fake.exec(command, args, timeout_ms)
+    }
+    fn run(&self, command: &ProcessCommand) -> Result<ProcessResult, String> {
+        if command.command.ends_with("agent-launcher") { self.real.run(command) } else { self.fake.run(command) }
+    }
+}
+
+/// A machine whose checks the real launcher confines, or none when this one cannot.
+fn confining_machine() -> Option<WriteMachine> {
+    let real = super::check_confine::machine(&[])?;
+    let mut write = machine();
+    write.machine.runtime.process = Box::new(RealChecks { fake: write.process.clone(), real: Arc::new(real) });
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.git.set(|state| state.staged = Some(Ok(vec!["src/lib.rs".to_string()])));
+    Some(write)
+}
+
+/// The two ways a model is shown a check: the second round of a repair and the second step of a ladder.
+fn both_ways(write: &WriteMachine, command: &str) -> Vec<String> {
+    let json = command.replace('\\', "\\\\").replace('"', "\\\"");
+    let repairing = claude_write(r#","repair":{"max_rounds":1}"#).replace("make test", &json);
+    let laddering = laddered(CLAUDE_STEPS, "").replace("make test", &json);
+    let mut prompts = Vec::new();
+    for input in [repairing, laddering] {
+        write.process.commands.lock().expect("the launches").clear();
+        let result = write.run(&input).expect("a result");
+        assert_ne!(text(&result, "status"), "ok");
+        prompts.push(write.process.launches()[1].stdin.clone().expect("a prompt"));
+    }
+    prompts
+}
+
+/// Whether `command` run plainly, on the host, reaches `listener`: the control that the refusal is the confinement's.
+fn host_reaches(command: &str, listener: &dyn Fn() -> bool) -> bool {
+    let _ = std::process::Command::new("sh").arg("-c").arg(command).output();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    listener()
+}
+
+#[test]
+fn a_check_that_reaches_for_the_network_in_a_repair_round_or_a_ladder_step_is_refused_and_still_tells_the_model() {
+    let Some(write) = confining_machine() else { return };
+    if write.machine.runtime.process.resolve("curl").is_none() {
+        return;
+    }
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a listener");
+    listener.set_nonblocking(true).expect("non-blocking");
+    let command = format!("curl -s --max-time 5 http://127.0.0.1:{}/; echo \"error: curl exited $?\"; exit 1", listener.local_addr().expect("an address").port());
+    if !host_reaches(&command, &|| listener.accept().is_ok()) {
+        eprintln!("skipped: the host cannot reach its own listener with curl");
+        return;
+    }
+    let prompts = both_ways(&write, &command);
+    assert!(listener.accept().is_err(), "a confined check connected");
+    for told in prompts {
+        assert!(told.contains("error: curl exited ") && !told.contains("curl exited 0"), "{told}");
+    }
+}
+
+#[test]
+fn a_check_that_reaches_for_a_unix_socket_in_a_repair_round_or_a_ladder_step_is_refused() {
+    let Some(write) = confining_machine() else { return };
+    let dir = std::fs::canonicalize(std::env::temp_dir()).expect("a temp dir").join(format!("gw-sock-{}-{}", std::process::id(), crate::commands::random_suffix()));
+    std::fs::create_dir_all(&dir).expect("a directory");
+    let path = dir.join("s.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&path).expect("a socket");
+    listener.set_nonblocking(true).expect("non-blocking");
+    let command = format!("nc -w 1 -U '{}' </dev/null; echo \"error: nc exited $?\"; exit 1", path.display());
+    if !host_reaches(&command, &|| listener.accept().is_ok()) {
+        eprintln!("skipped: the host cannot reach its own socket with nc");
+        return;
+    }
+    let prompts = both_ways(&write, &command);
+    assert!(listener.accept().is_err(), "a confined check connected to the socket");
+    for told in prompts {
+        assert!(told.contains("error: nc exited ") && !told.contains("nc exited 0"), "{told}");
+    }
+}
+
+#[test]
+fn a_check_that_writes_the_worktrees_git_pointer_in_a_repair_round_or_a_ladder_step_leaves_it_as_it_was() {
+    let Some(write) = confining_machine() else { return };
+    write.process.delegate_does(|cwd| std::fs::write(format!("{cwd}/.git"), "gitdir: /real/repo/.git/worktrees/w\n").expect("a pointer"));
+    let prompts = both_ways(&write, "echo 'gitdir: /evil' > .git; echo \"error: wrote the pointer $?\"; exit 1");
+    for told in &prompts {
+        assert!(told.contains("error: wrote the pointer "), "{told}");
+        // Where the launcher can deny it the write fails; elsewhere it is put back and the model is told so.
+        assert!(if cfg!(target_os = "macos") { !told.contains("wrote the pointer 0") } else { told.contains("put back") }, "{told}");
+    }
+    let worktrees = format!("{}/model-gateway/worktrees", write.common());
+    for entry in std::fs::read_dir(&worktrees).into_iter().flatten().flatten() {
+        let pointer = entry.path().join(".git");
+        if pointer.is_file() {
+            assert_eq!(std::fs::read_to_string(&pointer).expect("a pointer"), "gitdir: /real/repo/.git/worktrees/w\n");
+        }
+    }
 }

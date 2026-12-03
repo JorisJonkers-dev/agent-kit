@@ -35,7 +35,7 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 /// A machine with the launcher on PATH (and the system's), whose environment is `extra` over that.
-fn machine(extra: &[(&str, &str)]) -> Option<SystemProcess> {
+pub(super) fn machine(extra: &[(&str, &str)]) -> Option<SystemProcess> {
     let dir = launcher_dir()?;
     let mut env: HashMap<String, String> = HashMap::from([("PATH".to_string(), format!("{}:/usr/bin:/bin", dir.display()))]);
     env.extend(extra.iter().map(|(name, value)| ((*name).to_string(), (*value).to_string())));
