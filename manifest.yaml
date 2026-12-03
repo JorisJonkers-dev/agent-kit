@@ -347,7 +347,7 @@ model_gateway:
       sha256: 92b96fea2a31989e3f412d0913e7fcb5485bd6fff1924d3d29164191808ffb39
       mode: "0644"
     - path: skills/workstation/model-gateway/writing-runs.md
-      sha256: a838355d7038d3b4a4f147ef034fbb53e7b5769c5c0c5f5fd95cf235b0796f56
+      sha256: b91872f2d28e8fda5ddf8913c35ea820ffa4c3a13a04694ce2487d588d497434
       mode: "0644"
 agent_runner_runtime:
   supported_agents: [codex, claude, shell]

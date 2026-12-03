@@ -249,10 +249,56 @@ fn tools(names: &[&str]) -> (PathBuf, SystemProcess) {
     (dir, process)
 }
 
+/// The shell script `body` written at `path`, executable.
+fn program(path: &Path, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(path.parent().expect("a parent")).expect("a directory");
+    std::fs::write(path, body).expect("a program");
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("executable");
+}
+
+#[test]
+fn a_cargo_subcommand_behind_a_version_managers_shim_runs_inside_the_confinement() {
+    let Some(launcher) = launcher_dir() else { return };
+    let root = scratch("subcommand");
+    let work = root.join("work");
+    std::fs::create_dir_all(&work).expect("a worktree");
+    let home = root.join("home");
+    let home_text = home.to_string_lossy().into_owned();
+    // The fake mise: a shims directory whose `cargo-llvm-cov` is a link to the manager itself, and the install the
+    // manager keeps the tool in.
+    let mise = home.join(".local/share/mise/bin/mise");
+    program(&mise, "#!/bin/sh\necho \"the manager ran\"\n");
+    let shims = home.join(".local/share/mise/shims");
+    std::fs::create_dir_all(&shims).expect("the shims");
+    std::os::unix::fs::symlink(&mise, shims.join("cargo-llvm-cov")).expect("a shim to the manager");
+    let install = home.join(".local/share/mise/installs/aqua-taiki-e-cargo-llvm-cov/1.2.3");
+    program(&install.join("cargo-llvm-cov"), "#!/bin/sh\necho \"llvm-cov ran $*\"\n");
+    // A `cargo` that looks its subcommand up on PATH, as cargo does.
+    let bin = root.join("bin");
+    program(&bin.join("cargo"), "#!/bin/sh\nsub=\"cargo-$1\"\nshift\nexec \"$sub\" \"$@\"\n");
+    // mise puts its shims directory on PATH, which is how the gateway finds the tool.
+    let path = format!("{}:{}:{}:/usr/bin:/bin", bin.display(), shims.display(), launcher.display());
+    let Some(process) = machine(&[("HOME", &home_text), ("PATH", &path)]) else { return };
+    let env = HashMap::from([("HOME".to_string(), home_text), ("PATH".to_string(), path)]);
+
+    let result = run(&process, &env, &work, "cargo llvm-cov --quiet", true);
+
+    // `cargo` found the tool in the install the shim leads to, and ran it inside the confinement; neither the shim
+    // nor the manager it is a link to was what ran.
+    assert_eq!(result.exit_code, 0, "{}", said(&result));
+    assert!(result.stdout.contains("llvm-cov ran --quiet"), "{}", said(&result));
+    assert!(!result.stdout.contains("the manager ran"), "{}", said(&result));
+    // The install is what the check is given: without it the same command finds only the shim, which runs nothing.
+    std::fs::remove_dir_all(&install).expect("the install removed");
+    let missing = run(&process, &env, &work, "cargo llvm-cov --quiet", true);
+    assert!(!missing.stdout.contains("llvm-cov ran"), "{}", said(&missing));
+}
+
 #[test]
 fn the_programs_of_a_command_are_found_through_env_assignments_exec_and_a_shell_dash_c() {
     let (_, process) = tools(&["cargo", "npm", "make", "pytest"]);
-    let found = |command: &str| crate::check_confine::programs(command, &process);
+    let found = |command: &str| crate::check_confine::walk(command, &process).0;
     assert_eq!(found("cargo test"), ["cargo"]);
     assert_eq!(found("env X=1 cargo test"), ["env", "cargo"]);
     assert_eq!(found("X=1 Y=2 cargo test"), ["cargo"]);
