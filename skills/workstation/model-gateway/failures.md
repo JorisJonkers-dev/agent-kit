@@ -7,6 +7,11 @@ ledger line. `"escalate": false` turns all of it off; `max_attempts` (default
 3: the first attempt, the retry, one climb) is how many runs a delegation may
 make in all.
 
+- **A delegation without its rating, and a model rated above it.** `run` and `batch` refuse an input whose
+  delegation carries no `rating` with `rating-required`, before anything is launched, retried or reserved; a batch
+  names the delegation to rate. A model whose tier is above the task's rating is refused with `over-tier` unless the
+  input says what the rating could not see in `over_tier_reason`. Neither is a failed run: the fix is in the input
+  (run.md, "Rating the task"), not in the model's answer, so nothing was spent.
 - **A failed result** is a run whose status is `failed`: a timeout, output the
   adapter cannot parse, a non-zero exit, or a writing run whose check failed.
   Refusals (`policy-refused`, `provider-not-allowed`, `cap-exceeded`,

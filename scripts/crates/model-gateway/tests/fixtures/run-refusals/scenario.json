@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"mistral-small-latest\",\"mode\":\"read-only\",\"prompt\":\"Nested.\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Nested.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -41,7 +41,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"a-model-nobody-knows\",\"mode\":\"read-only\",\"prompt\":\"x\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"a-model-nobody-knows\",\"prompt\":\"x\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -59,7 +59,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"glm-5-3\",\"mode\":\"read-only\",\"prompt\":\"Disabled.\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"glm-5-3\",\"prompt\":\"Disabled.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -80,7 +80,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-6.2-sol\",\"mode\":\"read-only\",\"prompt\":\"Codex without a repository is not permitted.\"}"
+        "{\"client\":\"codex\",\"mode\":\"read-only\",\"model\":\"gpt-6.2-sol\",\"prompt\":\"Codex without a repository is not permitted.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -98,7 +98,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"mistral-small-latest\",\"mode\":\"read-only\",\"prompt\":\"Repository without an entry.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Repository without an entry.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -151,7 +151,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"mistral-small-latest\",\"mode\":\"read-only\",\"prompt\":\"Family not on the entry.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Family not on the entry.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -172,7 +172,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"mistral-small-latest\",\"mode\":\"read-only\",\"prompt\":\"History.\",\"repo\":\"@SANDBOX@/repo\",\"carries\":{\"code\":true,\"history\":true}}"
+        "{\"carries\":{\"code\":true,\"history\":true},\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"History.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -193,7 +193,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"mistral-small-latest\",\"mode\":\"read-only\",\"prompt\":\"Inline code.\",\"carries\":{\"code\":true,\"history\":false}}"
+        "{\"carries\":{\"code\":true,\"history\":false},\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Inline code.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -211,7 +211,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"mistral-small-latest\",\"mode\":\"read-only\",\"prompt\":\"Inline history.\",\"carries\":{\"code\":false,\"history\":true}}"
+        "{\"carries\":{\"code\":false,\"history\":true},\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Inline history.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -229,7 +229,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"mistral-small-latest\",\"mode\":\"read-only\",\"prompt\":\"No remote.\",\"repo\":\"@SANDBOX@/bare\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"No remote.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/bare\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -259,7 +259,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"model\":\"anthropic/claude-sonnet-4.6\",\"mode\":\"read-only\",\"prompt\":\"Provider off the list.\"}"
+        "{\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"anthropic/claude-sonnet-4.6\",\"prompt\":\"Provider off the list.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -277,7 +277,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"model\":\"opencode/gpt-5-nano\",\"mode\":\"read-only\",\"prompt\":\"Pay per token.\"}"
+        "{\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"opencode/gpt-5-nano\",\"prompt\":\"Pay per token.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -298,7 +298,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"model\":\"noslash\",\"mode\":\"read-only\",\"prompt\":\"No provider in the name.\"}"
+        "{\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"noslash\",\"prompt\":\"No provider in the name.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -316,7 +316,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"hermes\",\"model\":\"claude-sonnet-4.6\",\"mode\":\"read-only\",\"prompt\":\"Hermes names no provider.\"}"
+        "{\"client\":\"hermes\",\"mode\":\"read-only\",\"model\":\"claude-sonnet-4.6\",\"prompt\":\"Hermes names no provider.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -337,7 +337,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"hermes\",\"model\":\"claude-sonnet-4.6\",\"provider\":\"openrouter\",\"mode\":\"read-only\",\"prompt\":\"OpenRouter.\"}"
+        "{\"client\":\"hermes\",\"mode\":\"read-only\",\"model\":\"claude-sonnet-4.6\",\"prompt\":\"OpenRouter.\",\"provider\":\"openrouter\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -355,7 +355,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"hermes\",\"model\":\"openrouter/claude-sonnet-4.6\",\"provider\":\"anthropic\",\"mode\":\"read-only\",\"prompt\":\"OpenRouter by the model.\"}"
+        "{\"client\":\"hermes\",\"mode\":\"read-only\",\"model\":\"openrouter/claude-sonnet-4.6\",\"prompt\":\"OpenRouter by the model.\",\"provider\":\"anthropic\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -373,7 +373,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"hermes\",\"model\":\"claude-sonnet-4.6\",\"provider\":\"azure\",\"mode\":\"read-only\",\"prompt\":\"Provider off the list.\"}"
+        "{\"client\":\"hermes\",\"mode\":\"read-only\",\"model\":\"claude-sonnet-4.6\",\"prompt\":\"Provider off the list.\",\"provider\":\"azure\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -391,7 +391,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"over\",\"client\":\"vibe\",\"model\":\"mistral-small-latest\",\"mode\":\"read-only\",\"prompt\":\"Ended.\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Ended.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"over\"}"
       ],
       "path": [
         "bin"
@@ -412,7 +412,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"stale\",\"client\":\"vibe\",\"model\":\"mistral-small-latest\",\"mode\":\"read-only\",\"prompt\":\"Expired.\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Expired.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"stale\"}"
       ],
       "path": [
         "bin"
@@ -433,7 +433,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"glm-5-3\",\"mode\":\"read-only\",\"prompt\":\"Blocked by the provider.\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"glm-5-3\",\"prompt\":\"Blocked by the provider.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -454,7 +454,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"model\":\"opencode-go/kimi-k2.7-code\",\"mode\":\"read-only\",\"prompt\":\"Probe failed.\"}"
+        "{\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"opencode-go/kimi-k2.7-code\",\"prompt\":\"Probe failed.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -472,7 +472,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"model\":\"litellm-nowhere/glm-5.3\",\"mode\":\"read-only\",\"prompt\":\"No such route.\"}"
+        "{\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-nowhere/glm-5.3\",\"prompt\":\"No such route.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -490,7 +490,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"model\":\"litellm-free/free/gemini-3.6-flash\",\"mode\":\"read-only\",\"prompt\":\"Public route, private repository.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-free/free/gemini-3.6-flash\",\"prompt\":\"Public route, private repository.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -511,7 +511,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"model\":\"litellm-vibe/glm-5.3\",\"provider\":\"litellm-vibe\",\"mode\":\"read-only\",\"prompt\":\"A provider of its own.\"}"
+        "{\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/glm-5.3\",\"prompt\":\"A provider of its own.\",\"provider\":\"litellm-vibe\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -529,7 +529,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"model\":\"litellm-vibe/mistral-large-4\",\"mode\":\"read-only\",\"prompt\":\"Blocked group.\"}"
+        "{\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/mistral-large-4\",\"prompt\":\"Blocked group.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"

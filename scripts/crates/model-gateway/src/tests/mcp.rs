@@ -242,7 +242,10 @@ fn text_of(object: &crate::json::Object, key: &str) -> String {
     object.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
 }
 
-const RUN_INPUT: &str = r#"{"workflow":"w","client":"vibe","model":"glm-5-3","mode":"read-only","prompt":"read this","repo":"/r"}"#;
+const RUN_INPUT: &str = r#"{"workflow":"w","client":"vibe","model":"glm-5-3","mode":"read-only","prompt":"read this","repo":"/r","rating":{"tier":"hard","reason":"a read across one repository"}}"#;
+
+/// The same run without the rating every delegation a caller sends must carry.
+const UNRATED_RUN_INPUT: &str = r#"{"workflow":"w","client":"vibe","model":"glm-5-3","mode":"read-only","prompt":"read this","repo":"/r"}"#;
 
 #[test]
 fn run_starts_a_detached_gateway_and_answers_with_the_id_it_named_within_the_settle_wait() {
@@ -292,7 +295,7 @@ fn run_and_batch_need_their_essentials_before_anything_starts() {
 #[test]
 fn batch_starts_a_detached_gateway_and_answers_with_the_batch_id_and_the_delegations() {
     let (machine, spawner) = spawning(true);
-    let plan = r#"{"workflow":"w","delegations":[{"id":"a","prompt":"x","client":"vibe","model":"m"},{"id":"b","depends_on":["a"],"prompt":"y"}]}"#;
+    let plan = r#"{"workflow":"w","delegations":[{"id":"a","prompt":"x","client":"vibe","model":"m","rating":{"tier":"hard","reason":"a"}},{"id":"b","depends_on":["a"],"prompt":"y","rating":{"tier":"routine","reason":"b"}}]}"#;
     let started = data(&machine, "batch", plan);
     assert_eq!(text_of(&started, "status"), "started");
     let id = text_of(&started, "batch_id");
@@ -342,7 +345,7 @@ fn result_of_a_run_that_has_not_written_yet_is_starting_and_of_a_refused_one_is_
 #[test]
 fn result_of_a_batch_is_its_document_once_printed_and_its_runs_while_it_goes() {
     let (machine, spawner) = spawning(true);
-    let id = text_of(&data(&machine, "batch", r#"{"workflow":"w","delegations":[{"id":"a","prompt":"x"}]}"#), "batch_id");
+    let id = text_of(&data(&machine, "batch", r#"{"workflow":"w","delegations":[{"id":"a","prompt":"x","rating":{"tier":"routine","reason":"a"}}]}"#), "batch_id");
     let member = start(&machine, "r-member", "w");
     member.record("batch", parse(&format!(r#"{{"batch_id":"{id}","delegation":"a"}}"#)).expect("JSON"));
     start(&machine, "r-other", "w");
@@ -609,7 +612,7 @@ fn a_run_that_is_alive_and_unlisted_is_starting_for_status_logs_and_answer_and_a
 #[test]
 fn a_batch_that_dies_or_is_refused_is_a_document_with_a_state_and_reads_stderr_too() {
     let (machine, spawner) = spawning(true);
-    let id = text_of(&data(&machine, "batch", r#"{"workflow":"w","delegations":[{"id":"a","prompt":"x"}]}"#), "batch_id");
+    let id = text_of(&data(&machine, "batch", r#"{"workflow":"w","delegations":[{"id":"a","prompt":"x","rating":{"tier":"routine","reason":"a"}}]}"#), "batch_id");
     *spawner.alive.lock().expect("alive") = false;
     let (out, err) = {
         let starts = spawner.started.lock().expect("starts");
@@ -823,7 +826,7 @@ fn an_id_the_server_cannot_keep_a_file_under_is_refused_before_anything_starts()
 fn a_batch_that_cannot_start_and_a_run_index_that_cannot_be_read_are_tool_errors() {
     let (machine, spawner) = spawning(true);
     *spawner.fails.lock().expect("fails") = true;
-    let (error, text) = call(&machine, "batch", r#"{"workflow":"w","delegations":[{"id":"a","prompt":"x"}]}"#);
+    let (error, text) = call(&machine, "batch", r#"{"workflow":"w","delegations":[{"id":"a","prompt":"x","rating":{"tier":"routine","reason":"a"}}]}"#);
     assert!(error && text.contains("could not be started"), "{text}");
     let mut machine = Machine::new(DEFAULTS);
     machine.runtime.env.remove("HOME");
@@ -832,4 +835,21 @@ fn a_batch_that_cannot_start_and_a_run_index_that_cannot_be_read_are_tool_errors
         let (error, text) = call(&machine, if arguments.contains("batch-x") { "result" } else { "status" }, arguments);
         assert!(error && !text.is_empty(), "{arguments}: {text}");
     }
+}
+
+#[test]
+fn run_and_batch_refuse_a_delegation_without_the_rating_the_delegate_skills_step_gives() {
+    let (machine, spawner) = spawning(false);
+    let (error, text) = call(&machine, "run", UNRATED_RUN_INPUT);
+    assert!(error && text.starts_with("rating-required: rate the task first (the delegate skill's rating step)"), "{text}");
+    // A batch names the delegation the caller has to rate, and the run it would start is the command line's own.
+    let unrated = r#"{"workflow":"w","delegations":[{"id":"a","prompt":"x","rating":{"tier":"routine","reason":"a"}},{"id":"b","prompt":"y"}]}"#;
+    let (error, text) = call(&machine, "batch", unrated);
+    assert!(error && text.starts_with("rating-required: delegation b: rate the task first"), "{text}");
+    assert!(spawner.started.lock().expect("starts").is_empty());
+    // A rating of the wrong type is the run's own refusal, once it reads its input.
+    *spawner.prints.lock().expect("prints") = Some(r#"{"status":"error","code":"invalid-input","message":"rating must be an object naming its tier and its reason"}"#.to_string());
+    let malformed = UNRATED_RUN_INPUT.replace(r#""repo":"/r""#, r#""repo":"/r","rating":"routine""#);
+    let (error, text) = call(&machine, "run", &malformed);
+    assert!(error && text.starts_with("invalid-input: rating must be an object"), "{text}");
 }

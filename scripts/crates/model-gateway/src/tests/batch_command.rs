@@ -712,3 +712,24 @@ fn a_batch_the_mcp_server_started_keeps_the_id_it_named_and_a_plain_one_makes_it
     let result = batch(&machine, &plan(&[claude("a", &[])])).expect("a result");
     assert!(text(&result, "batch_id").starts_with("batch-2"), "{}", text(&result, "batch_id"));
 }
+
+#[test]
+fn a_batch_on_the_command_line_must_carry_a_rating_for_every_delegation_it_sends() {
+    let machine = machine();
+    let cli = |args: &[&str]| {
+        let argv: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
+        crate::cli::run_cli(&argv, &machine.runtime)
+    };
+    let unrated = format!(r#"{{"workflow":"w","delegations":[{}]}}"#, delegation("a", "claude", "claude-sonnet-5-5", &[]));
+    let refused = cli(&["batch", "--json", &unrated]);
+    assert_eq!(refused.exit_code, 1);
+    assert!(refused.stdout.contains(r#""code":"rating-required""#), "{}", refused.stdout);
+    assert!(refused.stdout.contains("delegation a: rate the task first (the delegate skill's rating step)"), "{}", refused.stdout);
+    // A plan that lists no delegation is refused by its own reading, which says what is missing.
+    let listing = cli(&["batch", "--json", r#"{"workflow":"w"}"#]);
+    assert!(listing.stdout.contains(r#""code":"invalid-input""#) && listing.stdout.contains("a batch must list its delegations"), "{}", listing.stdout);
+    // With every delegation rated, the plan goes ahead.
+    let rated = format!(r#"{{"workflow":"w","delegations":[{}]}}"#, claude("a", &[]).replace(r#""mode""#, r#""rating":{"tier":"hard","reason":"crosses modules"},"mode""#));
+    let accepted = cli(&["batch", "--json", &rated]);
+    assert_eq!(accepted.exit_code, 0, "{} {}", accepted.stdout, accepted.stderr);
+}

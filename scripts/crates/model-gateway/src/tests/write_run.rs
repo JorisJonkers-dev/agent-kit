@@ -1493,6 +1493,8 @@ fn a_writing_run_result_prints_its_members_in_the_order_the_node_runner_writes_t
         rewrite: None,
         routing: crate::routing::Routing::unseen("claude"),
         effort: None,
+        rating: None,
+        over_tier_reason: None,
         chain: None,
         repair: None,
         lsp: None,

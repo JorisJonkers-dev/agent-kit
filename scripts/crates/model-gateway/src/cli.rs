@@ -488,6 +488,14 @@ fn run_command(named: &Named<'_>, input: Input<'_>, extras: Extras, runtime: &Ru
     for (name, value) in flags {
         object.set(name, Value::str(&value));
     }
+    // Every delegation a caller sends carries the rating the delegate skill's rating step gives it. This is the one
+    // boundary the command line and the MCP server's `run` and `batch` both pass through (the server starts them as this
+    // same command), and a run the gateway builds itself never comes here.
+    match named.command {
+        Command::Run => crate::run::require_rating(&object)?,
+        Command::Batch => crate::batch::require_ratings(&object)?,
+        _ => {}
+    }
     commands::run(named.command, named.name, &object, runtime)
 }
 

@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"write\",\"repo\":\"@SANDBOX@/repo\",\"base\":\"main\",\"check\":\"test -f new.txt\",\"client\":\"claude\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Fail.\",\"escalate\":false}"
+        "{\"base\":\"main\",\"check\":\"test -f new.txt\",\"client\":\"claude\",\"escalate\":false,\"mode\":\"write\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Fail.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -88,7 +88,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"write\",\"repo\":\"@SANDBOX@/repo\",\"base\":\"main\",\"check\":\"test -f new.txt\",\"client\":\"claude\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Too slow.\",\"time_limit_s\":1,\"escalate\":false}"
+        "{\"base\":\"main\",\"check\":\"test -f new.txt\",\"client\":\"claude\",\"escalate\":false,\"mode\":\"write\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Too slow.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"time_limit_s\":1,\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"

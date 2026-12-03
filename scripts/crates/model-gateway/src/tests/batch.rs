@@ -200,3 +200,24 @@ fn a_delegation_whose_escalate_is_a_ladder_is_refused_with_its_own_code_and_a_fl
     assert!(read_batch_input(&parse(&plan("true")).expect("JSON"), 50.0).is_ok());
     assert!(read_batch_input(&parse(&plan("false")).expect("JSON"), 50.0).is_ok());
 }
+
+#[test]
+fn every_delegation_a_caller_sends_carries_its_rating_and_the_plan_says_which_one_does_not() {
+    let plan = |delegations: &str| parse(&format!(r#"{{"workflow":"plan","delegations":[{delegations}]}}"#)).expect("JSON");
+    let rate = |raw: &str| raw.replace(r#""id":"a""#, r#""id":"a","rating":{"tier":"routine","reason":"one flag"}"#);
+    let rated = plan(&rate(&task("a")));
+    assert!(crate::batch::require_ratings(rated.as_object().expect("an object")).is_ok());
+    // A plan that lists no delegations is left to its own reading, which says what is missing.
+    let listing = parse(r#"{"workflow":"plan"}"#).expect("JSON");
+    assert!(crate::batch::require_ratings(listing.as_object().expect("an object")).is_ok());
+    let unrated = plan(&format!("{},{}", rate(&task("a")), task("b")));
+    let refused = crate::batch::require_ratings(unrated.as_object().expect("an object")).expect_err("delegation b");
+    assert_eq!((refused.code.as_str(), refused.message.as_str()), ("rating-required", "delegation b: rate the task first (the delegate skill's rating step): rating {tier, reason}"));
+    // A delegation that names no id is still named as the one to rate.
+    let nameless = plan(&task("a").replace(r#""id":"a","#, ""));
+    let refused = crate::batch::require_ratings(nameless.as_object().expect("an object")).expect_err("no id");
+    assert_eq!(refused.message, "delegation (no id): rate the task first (the delegate skill's rating step): rating {tier, reason}");
+    // Something that is not a delegation at all is the parse's to refuse, not this check's.
+    let odd = plan("5");
+    assert!(crate::batch::require_ratings(odd.as_object().expect("an object")).is_ok());
+}

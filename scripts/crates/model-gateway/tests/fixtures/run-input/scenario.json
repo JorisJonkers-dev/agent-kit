@@ -79,7 +79,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"extras\":{}}"
+        "{\"client\":\"vibe\",\"extras\":{},\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -97,7 +97,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"extras\":null}"
+        "{\"client\":\"vibe\",\"extras\":null,\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -115,7 +115,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"}}"
       ],
       "path": [
         "bin"
@@ -133,7 +133,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"\"}"
       ],
       "path": [
         "bin"
@@ -151,7 +151,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"bad name\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"bad name\"}"
       ],
       "path": [
         "bin"
@@ -169,7 +169,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":5,\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":5}"
       ],
       "path": [
         "bin"
@@ -187,7 +187,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\"}"
+        "{\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -205,7 +205,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"nobody\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\"}"
+        "{\"client\":\"nobody\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -223,7 +223,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":5,\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\"}"
+        "{\"client\":5,\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -241,7 +241,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"VIBE\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\"}"
+        "{\"client\":\"VIBE\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -259,7 +259,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"nope-\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\"}"
+        "{\"client\":\"nope-\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -277,7 +277,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-Vibe/mistral-small-latest\",\"prompt\":\"p\"}"
+        "{\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-Vibe/mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -295,7 +295,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"nope\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\"}"
+        "{\"client\":\"nope\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -313,7 +313,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\"}"
+        "{\"client\":\"vibe\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -331,7 +331,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"plan\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\"}"
+        "{\"client\":\"vibe\",\"mode\":\"plan\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -349,7 +349,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":5,\"model\":\"mistral-small-latest\",\"prompt\":\"p\"}"
+        "{\"client\":\"vibe\",\"mode\":5,\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -367,7 +367,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"prompt\":\"p\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -385,7 +385,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"\",\"prompt\":\"p\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -403,7 +403,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":5,\"prompt\":\"p\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":5,\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -421,7 +421,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -439,7 +439,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -457,7 +457,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":[\"x\"]}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":[\"x\"],\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -475,7 +475,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"repo\":\"\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -493,7 +493,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"repo\":5}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":5,\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -511,7 +511,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"carries\":\"yes\"}"
+        "{\"carries\":\"yes\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -529,7 +529,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"carries\":{\"code\":true}}"
+        "{\"carries\":{\"code\":true},\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -547,7 +547,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"carries\":{\"code\":\"y\",\"history\":false}}"
+        "{\"carries\":{\"code\":\"y\",\"history\":false},\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -565,7 +565,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"carries\":[]}"
+        "{\"carries\":[],\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -583,7 +583,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"time_limit_s\":0}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"time_limit_s\":0,\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -601,7 +601,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"time_limit_s\":-5}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"time_limit_s\":-5,\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -619,7 +619,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"time_limit_s\":1.5}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"time_limit_s\":1.5,\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -637,7 +637,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"time_limit_s\":\"60\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"time_limit_s\":\"60\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -655,7 +655,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"time_limit_s\":null}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"time_limit_s\":null,\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -673,7 +673,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"max_price_usd\":0}"
+        "{\"client\":\"vibe\",\"max_price_usd\":0,\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -691,7 +691,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"max_price_usd\":-1}"
+        "{\"client\":\"vibe\",\"max_price_usd\":-1,\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -709,7 +709,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"max_price_usd\":\"1\"}"
+        "{\"client\":\"vibe\",\"max_price_usd\":\"1\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -727,7 +727,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"max_price_usd\":null}"
+        "{\"client\":\"vibe\",\"max_price_usd\":null,\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -745,7 +745,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"base\":\"main\"}"
+        "{\"base\":\"main\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -763,7 +763,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"check\":\"true\"}"
+        "{\"check\":\"true\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -781,7 +781,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"provider\":\"\"}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"provider\":\"\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -799,7 +799,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"provider\":5}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"provider\":5,\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -817,7 +817,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"escalate\":\"no\"}"
+        "{\"client\":\"vibe\",\"escalate\":\"no\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -835,7 +835,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"family_binding\":1}"
+        "{\"client\":\"vibe\",\"family_binding\":1,\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -853,7 +853,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"headless\":\"yes\"}"
+        "{\"client\":\"vibe\",\"headless\":\"yes\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -871,7 +871,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"max_attempts\":0}"
+        "{\"client\":\"vibe\",\"max_attempts\":0,\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -889,7 +889,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"max_attempts\":1.5}"
+        "{\"client\":\"vibe\",\"max_attempts\":1.5,\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -907,7 +907,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"max_attempts\":\"3\"}"
+        "{\"client\":\"vibe\",\"max_attempts\":\"3\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -925,7 +925,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"max_attempts\":-1}"
+        "{\"client\":\"vibe\",\"max_attempts\":-1,\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -943,7 +943,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"write\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\"}"
+        "{\"client\":\"vibe\",\"mode\":\"write\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -961,7 +961,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"write\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"client\":\"vibe\",\"mode\":\"write\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -979,7 +979,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"write\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"repo\":\"@SANDBOX@/repo\",\"base\":\"\"}"
+        "{\"base\":\"\",\"client\":\"vibe\",\"mode\":\"write\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -997,7 +997,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"write\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"repo\":\"@SANDBOX@/repo\",\"base\":\"main\"}"
+        "{\"base\":\"main\",\"client\":\"vibe\",\"mode\":\"write\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -1015,7 +1015,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"write\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"repo\":\"@SANDBOX@/repo\",\"base\":\"main\",\"check\":\"\"}"
+        "{\"base\":\"main\",\"check\":\"\",\"client\":\"vibe\",\"mode\":\"write\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -1033,7 +1033,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"write\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"base\":\"main\",\"check\":\"true\"}"
+        "{\"base\":\"main\",\"check\":\"true\",\"client\":\"vibe\",\"mode\":\"write\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -1051,7 +1051,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"unknown_field\":1,\"time_limit_s\":0}"
+        "{\"client\":\"vibe\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"p\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"time_limit_s\":0,\"unknown_field\":1,\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"

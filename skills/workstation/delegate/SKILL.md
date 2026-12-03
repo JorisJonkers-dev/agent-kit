@@ -23,6 +23,8 @@ repeat them; read that file for anything not shown here.
 
 ## Plan first: `models` and `usage`
 
+Every `run` and `batch` delegation carries the `rating` the rating step below gives the task (`{"tier": "trivial|routine|hard|frontier", "reason": "<what makes it that hard>"}`): the gateway refuses a delegation without one (`rating-required`), and a model above that tier (`over-tier`, unless `over_tier_reason` says why).
+
 A campaign, as [`interview-and-grill.md`](interview-and-grill.md) defines it (one definition, there), starts
 with the owner interview and ends its planning with the plan grill, both in that file; any other plan skips them.
 

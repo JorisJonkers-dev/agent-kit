@@ -4,7 +4,7 @@
       "argv": [
         "batch",
         "--json",
-        "{\"delegations\":[{\"client\":\"vibe\",\"id\":\"retry\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Make it work.\"}],\"workflow\":\"w\"}"
+        "{\"delegations\":[{\"client\":\"vibe\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"id\":\"retry\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Make it work.\"}],\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -45,7 +45,7 @@
       "argv": [
         "batch",
         "--json",
-        "{\"delegations\":[{\"client\":\"vibe\",\"id\":\"climb\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Make it work.\"},{\"client\":\"vibe\",\"depends_on\":[\"climb\"],\"id\":\"after\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Use the climb.\"}],\"workflow\":\"w\"}"
+        "{\"delegations\":[{\"client\":\"vibe\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"id\":\"climb\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Make it work.\"},{\"client\":\"vibe\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"depends_on\":[\"climb\"],\"id\":\"after\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Use the climb.\"}],\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
