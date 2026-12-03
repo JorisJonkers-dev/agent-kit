@@ -158,7 +158,8 @@ run adds a `reason`: `timeout`, `parse-error`, `exit-<n>`, `rate-limited`,
 `denied-action` (Antigravity was denied an action), `client-error` (the
 client's own output reports an error), `failed` (Hermes' own usage report
 counts the run as failed) or, for a writing run, `check-failed`,
-`check-output-failed`, `stage-failed` or `worktree-git-tampered` (the
+`check-output-failed`, `stage-failed`, `no-changes` (the delegate changed no
+file, so the check was skipped) or `worktree-git-tampered` (the
 delegate rewrote its worktree's `.git` pointer, git directory or branch; see
 `writing-runs.md`). `rate-limited` and `auth` are what the
 client's own error channel — its stderr, the error its structured output

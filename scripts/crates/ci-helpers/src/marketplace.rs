@@ -16,6 +16,7 @@ use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const MANIFEST: &str = ".claude-plugin/marketplace.json";
 const PLUGIN_MANIFEST: &str = ".claude-plugin/plugin.json";
@@ -50,6 +51,19 @@ const KNOWN_FIELDS: [&str; 25] = [
     "supportUrl",
     "privacyPolicyUrl",
     "termsOfServiceUrl",
+];
+/// The git variables that, inherited, would point a command at another
+/// repository, index, object store or protocol set than the one it names.
+const INHERITED_GIT_VARS: [&str; 9] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_NAMESPACE",
+    "GIT_CONFIG",
+    "GIT_ALLOW_PROTOCOL",
 ];
 const OFFICIAL: &str = "claude-plugins-official";
 const COSMETIC_HOOK_FIELDS: [&str; 2] = ["timeout", "statusMessage"];
@@ -107,6 +121,17 @@ fn is_https(text: &str) -> bool {
                 .chars()
                 .any(|c| c.is_whitespace() || "'\"\\".contains(c))
     })
+}
+
+/// `command` with the inherited git environment dropped: it reads the
+/// repository, index and protocol it names, so a leak from the process around
+/// it cannot redirect the command or refuse the fetch. The machine's own git
+/// configuration (credentials, URL rewrites) still applies.
+pub(crate) fn isolated_git(command: &mut Command) -> &mut Command {
+    for name in INHERITED_GIT_VARS {
+        command.env_remove(name);
+    }
+    command.env("GIT_TERMINAL_PROMPT", "0")
 }
 
 /// Fetches upstream repositories at pinned commits, once each.
@@ -176,12 +201,9 @@ impl Fetcher {
             [&git[..], &["checkout", "-q", "FETCH_HEAD"]].concat(),
         ];
         for step in steps {
-            let output = Command::new("git")
-                .args(step)
-                .env("GIT_TERMINAL_PROMPT", "0")
-                .output();
+            let output = isolated_git(Command::new("git").args(step)).output();
             if !output.is_ok_and(|output| output.status.success()) {
-                return Err(failed);
+                return Err(failed.clone());
             }
         }
         self.cache.push((key, dest.clone()));
@@ -881,10 +903,12 @@ fn parse_args(args: &[String], default_git_base: &str) -> Result<Args, String> {
 
 fn base_text(args: &Args, cwd: &Path) -> Checked<String> {
     if let Some(reference) = &args.base_ref {
-        let shown = Command::new("git")
-            .current_dir(cwd)
-            .args(["show", &format!("{reference}:{}", args.registry)])
-            .output();
+        let shown = isolated_git(
+            Command::new("git")
+                .current_dir(cwd)
+                .args(["show", &format!("{reference}:{}", args.registry)]),
+        )
+        .output();
         let shown = shown.map_err(|error| error.to_string())?;
         if !shown.status.success() {
             return Err(String::from_utf8_lossy(&shown.stderr).trim().to_string());
@@ -930,19 +954,28 @@ pub fn run_env(args: &[String], io: &mut Io, env: &Env) -> i32 {
     }
 }
 
+/// A work root no other run shares. Removing it at the end of a review would
+/// otherwise delete a parallel review's checkouts: the process id and the clock
+/// do not tell two runs in one process apart.
+pub(crate) fn work_root() -> PathBuf {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    std::env::temp_dir().join(format!(
+        "ci-helpers-{}-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::SeqCst),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ))
+}
+
 fn review(args: &Args, io: &mut Io, env: &Env) -> Checked<i32> {
     let base = Registry::parse(&base_text(args, &env.cwd)?)?;
     let head = Registry::parse(
         &fs::read_to_string(env.cwd.join(&args.registry))
             .map_err(|error| format!("{}: {error}", args.registry))?,
     )?;
-    let tmp = std::env::temp_dir().join(format!(
-        "ci-helpers-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
-    ));
+    let tmp = work_root();
     let (mut lines, findings) = check(&base, &head, &mut Fetcher::new(&args.git_base, &tmp));
     let _ = fs::remove_dir_all(&tmp);
     if findings > 0 {

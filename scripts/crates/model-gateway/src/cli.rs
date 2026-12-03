@@ -193,7 +193,10 @@ what it wrote, and then runs the check, so what the check writes is not part of
 the staged diff. The gateway never commits, merges or pushes; a Codex worker may commit inside its worktree. The result adds
 "worktree", "branch", "staged_files" and "check" (command, exit_code and
 output_path); a check that fails is "failed" with reason "check-failed", and a
-run that times out leaves its worktree unstaged. Every writing worktree is kept
+run that times out leaves its worktree unstaged. A delegate that ends without
+changing any file did nothing, so the run is "failed" with reason "no-changes"
+and no check is run; "allow_no_changes": true accepts an empty diff and runs the
+check on the base as it stands. Every writing worktree is kept
 until worktrees clean removes it, with its branch, for the workflow that ended
 ("workflow") or for all of them ("all": true).
 
