@@ -28,6 +28,21 @@ document, with the worktree, branch, staged files, check, brief and inner check 
 delegate never has this server: the gateway strips it from every client config it prepares and
 refuses a run that would carry it (`gateway-mcp-in-sandbox`, [failures.md](failures.md)).
 
+## Choosing a worker
+
+The `delegate` skill holds the rules; this is the short form for any agent that calls the gateway.
+
+- Rate the task first, and pick the lowest-tier model that covers it, never a model above its tier.
+- Cost class is not price: Claude, Vibe and OpenCode Go are all `subsidised`. A Claude Opus writing run
+  costs tens of dollars; a GLM Flash or DeepSeek Flash run costs under one.
+- The default writer is a Flash model on Vibe or OpenCode Go, with `check`, `repair` and `inner_check`.
+- A strong Claude model is a short read-only plan or an `advisor`, or the writer of a frontier task, and
+  then only after the owner hears the expected cost.
+- Run each `check` stage once on the `base` before launching.
+- Pass `"escalate": false` on a Claude run: the default climb moves Sonnet on to Opus.
+
+The MCP server sends the same rules as its instructions when a session connects.
+
 ## What is in here
 
 - The runner is the Rust `model-gateway` command on PATH (setup builds it with
