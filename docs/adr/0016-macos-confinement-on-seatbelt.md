@@ -112,14 +112,23 @@ in `.homebrew-command-wrappers` that execs the binary above it) needs that
 interpreter's install named with `--run` (for `uv` the whole `uv/python`
 directory, since the minor-version link is read too).
 
-`--signal-group` adds one rule, `(allow signal (target pgrp))`, for a check
-that stops what it started as a group (`kill -TERM 0`, a shell killing its
-children): the always-on set above allows a signal to the process itself only.
-The caller starts a confined check in a process group of its own
-(`process_group(0)`), so the rule reaches the check and what it started and
-nothing of the gateway's. Landlock has no narrower form and already allows
-every signal inside the confinement's own domain, so the option adds nothing
-on Linux.
+`--signal-group` adds one rule, `(allow signal (target same-sandbox))`, for a check
+that stops what it started (`kill -TERM 0`, a shell killing its children): the
+always-on set above allows a signal to the process itself only. #1133 scoped
+the rule to the check's own process group (`(target pgrp)`), which #1151 found
+too narrow: a descendant that puts itself in a process group of its own
+(`setpgid`, `setsid`) is not in that group, and the gateway's own `Process`
+starts every client that way, so three of model-gateway's signal tests failed
+inside the confinement and passed on the host. `(target same-sandbox)` matches
+every process under the same Seatbelt profile, which is the confined process and
+what it started, at any depth, and nothing else, so the
+gateway's processes stay out of reach without leaning on the process group the
+caller made (`process_group(0)`). `(target children)` was tried first and
+refused the grandchild, so it reaches direct children only. Landlock has no narrower form and already
+allows every signal inside the confinement's own domain, so the option adds
+nothing on Linux. `tests/confine.rs` pins the difference: a confined program
+stops a grandchild it put in a process group of its own, and without the option
+the same signal is refused.
 
 ## The network
 

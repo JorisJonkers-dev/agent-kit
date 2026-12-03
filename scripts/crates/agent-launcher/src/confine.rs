@@ -39,12 +39,13 @@
 //!   keeps credentials in files, which a `--read`/`--write` names: a no-op.
 //! * `--preferences`: (macOS) the command may read the system's and the
 //!   managed preferences (Codex asks before it starts). A no-op on Linux.
-//! * `--signal-group`: the command may also signal the processes of its own process group, which is what a check
-//!   that stops what it started as a group does (`kill -TERM 0`, a shell killing its children). macOS gets one
-//!   Seatbelt rule scoped to the group (`(allow signal (target pgrp))`); the caller starts a confined command in a
-//!   group of its own, so the group holds nothing of the caller's. Landlock's signal scope already allows every
-//!   signal inside the confinement's own domain and has no narrower form, so on Linux the option adds nothing and
-//!   is not refused: there is nothing left to grant.
+//! * `--signal-group`: the command may also signal every process it started, at any depth, and none other, so a
+//!   check that stops what it started as a group works (`kill -TERM 0`, a shell killing its children), and so does a
+//!   program that starts a child in a process group of its own and stops that group. macOS gets one Seatbelt rule
+//!   (`(allow signal (target same-sandbox))`); nothing of the caller's is reached, since only processes under the
+//!   same profile match.
+//!   Landlock's signal scope already allows every signal inside the confinement's own domain and has no narrower
+//!   form, so on Linux the option adds nothing and is not refused: there is nothing left to grant.
 //! * `--env`: an environment variable the command keeps, besides the few it
 //!   always gets (see [`KEEP_ENV`]); given once or more.
 //! * `--check`: build the confinement and say whether this machine can hold

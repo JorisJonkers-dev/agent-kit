@@ -176,10 +176,12 @@ const PREFERENCES_RULES: &str = "(allow mach-lookup (global-name \"com.apple.cfp
 /// What `--net-loopback` adds: a server on any loopback port, and a connection to it.
 const LOOPBACK_RULES: &str = "(allow network-bind (local tcp \"localhost:*\"))\n(allow network-inbound (local tcp \"localhost:*\"))\n(allow network-outbound (remote tcp \"localhost:*\"))\n";
 
-/// What `--signal-group` adds: a signal to a process of the confined command's own process group. The caller starts
-/// it in a group of its own, so the group holds nothing but the command and what it started. The runtime set grants
-/// a signal to itself only (`(allow signal (target self))`).
-const SIGNAL_GROUP_RULE: &str = "(allow signal (target pgrp))\n";
+/// What `--signal-group` adds: a signal to any process the confined command started, at any depth, and to no
+/// process it did not. A descendant that puts itself in a process group of its own (`setpgid`, `setsid`; the
+/// gateway's own `Process` starts every client that way) is not in the command's group, so a `(target pgrp)` rule
+/// would refuse to stop it, and `(target children)` reaches direct children only. `same-sandbox` matches every process
+/// under this profile, which is the command and what it started. The runtime set grants a signal to itself only (`(allow signal (target self))`).
+const SIGNAL_RULE: &str = "(allow signal (target same-sandbox))\n";
 
 /// The directory sockets name resolution talks to: the only way off the
 /// machine that is not a TCP connect, and only granted with a port.
@@ -256,7 +258,7 @@ fn confinement(
         text += PREFERENCES_RULES;
     }
     if policy.signal_group {
-        text += SIGNAL_GROUP_RULE;
+        text += SIGNAL_RULE;
     }
     // `/System` is granted whole, and the user's volume is mounted beneath it
     // (`/System/Volumes/Data`, which firmlinks `/Users`, `/Library` and

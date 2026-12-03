@@ -26,10 +26,12 @@
 //!   check and, if the check changed, replaced or removed it, put back after, and the check's output says so.
 //! - **Network**: none (`--no-network`): no TCP connect or bind, no UDP (DNS included), no connect to a pathname Unix
 //!   socket (the Docker socket, the SSH agent, D-Bus, launchd) and no signal to another process. A check may signal
-//!   the processes of its own process group (`--signal-group`: a shell that stops what it started as a group), and
-//!   the gateway starts it in a group of its own, so that group holds nothing of the gateway's. On Linux the
-//!   launcher holds that only on a kernel whose Landlock ABI limits all four (ABI 10, Linux 6.12) and refuses below
-//!   it; on macOS the Seatbelt profile denies each.
+//!   every process it started, at any depth (`--signal-group`: a shell that stops what it started as a group, and
+//!   the gateway's own tests, which start their client in a process group of its own and signal that group), and
+//!   nothing else: the gateway starts the check in a group of its own, and a Seatbelt rule that matched the group
+//!   alone refused exactly those children. On Linux the launcher holds the network limits only on a kernel whose
+//!   Landlock ABI limits all four (ABI 10, Linux 6.12) and refuses below it; on macOS the Seatbelt profile denies
+//!   each.
 //! - **Environment**: `PATH`, locale and terminal variables, and the few this module sets; no token or key of the
 //!   gateway's environment is passed on.
 //! - **Not reachable**: the rest of `$HOME` (`~/.ssh`, `~/.config`, `~/.cargo/credentials.toml`), the gateway's
@@ -279,8 +281,8 @@ pub(crate) fn plan(run: &CheckRun, private: &str, tools: &[&str], deny_pointer: 
         env.insert("CARGO_TARGET_DIR".to_string(), target);
     }
     args.push("--no-network".to_string());
-    // A check may stop what it started as a group (`kill -TERM 0`); the launcher scopes that signal grant to the
-    // check's own process group, which the gateway made for it alone.
+    // A check may stop what it started: as a group (`kill -TERM 0`) and, since the crate's own tests start a client
+    // in a group of its own, as the descendants it started at any depth. Nothing outside the check is a descendant.
     args.push("--signal-group".to_string());
     for name in env.keys().filter(|name| !matches!(name.as_str(), "HOME" | "TMPDIR" | "PATH")) {
         args.extend(["--env".to_string(), name.clone()]);
