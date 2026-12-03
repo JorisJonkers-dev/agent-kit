@@ -311,9 +311,13 @@ impl RunCommand<'_> {
         // No worktree: the advisor works in an empty directory of its own, which goes when the call ends.
         let work_dir = files.temp_dir(&crate::run_command::temp_root(&self.runtime.env), "model-gateway-advice-").map_err(GatewayError::from_fs)?;
         let client = RunClient::parse(&advisor.client).expect("an advisor names a client the gateway launches");
+        // Its own export directory and home, beside the run's rather than in them: the run's launches own those. It
+        // exists before the launch: a sandbox refuses to mount a directory that is not there.
+        let export_dir = join(&[call.run_dir, &format!("advisor-round-{}", call.round)]);
+        // A directory that cannot be made fails the launch below, which gives the round no advice and says why.
+        let _ = files.mkdir_all(&export_dir);
         let paths = LaunchPaths {
-            // Its own export directory and home, beside the run's rather than in them: the run's launches own those.
-            export_dir: join(&[call.run_dir, &format!("advisor-round-{}", call.round)]),
+            export_dir,
             prompt_path,
             run_dir: None,
             work_dir: work_dir.clone(),

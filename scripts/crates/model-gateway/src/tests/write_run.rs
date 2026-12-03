@@ -3298,6 +3298,8 @@ fn advice_after_a_failed_check_leads_the_next_prompt_is_saved_and_counted() {
     assert!(told.contains("## Advice for this round") && told.contains("clone it"), "{told}");
     assert!(told.find("clone it").expect("advice") < told.find("error[E0308]").expect("errors"), "{told}");
     // The advice is saved in the run directory and in the result, and its price is the run's.
+    // The advisor's own directory is made before its launch, since a sandbox will not mount one that is missing.
+    assert!(std::path::Path::new(&format!("{}/model-gateway/runs/{}/advisor-round-1", write.common(), text(&result, "run_id"))).is_dir());
     assert_eq!(run_file(&write, &result, "advice-round-1.md").trim(), "1. In `src/lib.rs` near `fn y`, the borrow of z ends too late; clone it.");
     let advice = advice_of(&result);
     assert_eq!((advice.len(), text(advice[0], "text").contains("clone it"), member(advice[0], "round"), member(advice[0], "cost_usd")), (1, true, Some(&Value::Num(1.0)), Some(&Value::Num(0.1))));

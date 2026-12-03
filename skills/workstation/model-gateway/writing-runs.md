@@ -22,9 +22,10 @@ model-gateway run --json '{"workflow":"spec-293","client":"claude","model":"clau
    gateways made under `<git common dir>/model-gateway/worktrees` stay in the
    kept list and are removed the same way.
 2. The delegate runs in the worktree with write permission: Vibe through the
-   `delegate-write` agent (`read_file`, `grep`, `write_file` and `edit`, no
-   shell, nothing outside the worktree, no subagents; setup installs it beside
-   `delegate-readonly`), Claude Code with `--permission-mode acceptEdits` (and
+   `delegate-write` agent (`read_file`, `grep`, `write_file`, `edit` and `bash`,
+   every one always allowed since a headless run has nobody to answer `ask`, and
+   the run's Docker Sandbox holds the shell in; nothing outside the worktree, no
+   subagents; setup installs it beside `delegate-readonly`), Claude Code with `--permission-mode acceptEdits` (and
    `--allowedTools Read,Grep,Glob,Edit,Write`), Antigravity with `--mode
    accept-edits`, OpenCode with its edit tools and no shell (but for the one
    `inner_check` command, below), Codex with `-s workspace-write`. The prompt adds "Edit only
@@ -433,7 +434,7 @@ was. The caller's `check` of a writing run is such a plain check.
 | Client | How the one command is allowed |
 |---|---|
 | Claude Code | one exact `Bash(sh <shim>)` entry in `--allowedTools` (no wildcard) |
-| Vibe | the run home's own agent `delegate-write-check`: `delegate-write` plus a `bash` tool whose allowlist is the one command |
+| Vibe | the run home's own agent `delegate-write-check`: `delegate-write` with the one command on its `bash` allowlist, which lets that command reach the shim outside the worktree |
 | OpenCode | writing runs only: its run-local config allows the `shell` action (the name OpenCode's permission rules use for its shell tool) for that one command, after the rule that denies it, and denies every other |
 | Codex, Hermes, Antigravity | refused with `inner-check-unsupported` before anything is taken: they cannot be held to one command (Codex runs with its own sandbox off, Hermes has no shell tool, Antigravity is refused in every sandbox) |
 

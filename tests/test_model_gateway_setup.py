@@ -539,7 +539,8 @@ def test_the_delegate_agent_can_only_read_and_search_inside_its_working_director
     """
     doc = _delegate_file()
     assert doc["enabled_tools"] == ["read_file", "grep"]
-    assert "tools" not in doc
+    # A headless run has nobody to answer `ask`, so both tools are always allowed.
+    assert doc["tools"] == {"read_file": {"permission": "always"}, "grep": {"permission": "always"}}
     assert doc["outside_workdir"] == "deny"
     assert "enable_mcp" not in doc
     assert "mcp_servers" not in doc
@@ -554,18 +555,18 @@ def _write_delegate_file() -> dict:
     return tomllib.loads((KIT_ROOT / DELEGATE_AGENTS_DIR / f"{WRITE_DELEGATE_AGENT}.toml").read_text())
 
 
-def test_the_write_delegate_reads_searches_writes_and_edits_inside_its_working_directory_and_runs_no_shell() -> None:
-    """A writing delegation (#300) runs in a worktree the gateway made, so the agent may change files.
+def test_the_write_delegate_reads_searches_writes_edits_and_runs_a_shell_inside_its_working_directory() -> None:
+    """A writing delegation (#300) runs in a worktree the gateway made, inside its own Docker Sandbox.
 
-    It still has no bash (the gateway runs the caller's check itself), no
-    subagents, no skills, no MCP, nothing outside the working directory and no
-    project context. Its two write tools are always allowed, because a
-    headless run has nobody to ask.
+    It may change files and run a shell, so it can build and test as it works;
+    the sandbox is what holds the shell in. Still no subagents, no skills, no
+    MCP, nothing outside the working directory and no project context. Every
+    tool is always allowed, because a headless run has nobody to ask.
     """
     doc = _write_delegate_file()
-    assert doc["enabled_tools"] == ["read_file", "grep", "write_file", "edit"]
-    assert not {"bash", "task"} & set(doc["enabled_tools"])
-    assert doc["tools"] == {"write_file": {"permission": "always"}, "edit": {"permission": "always"}}
+    assert doc["enabled_tools"] == ["read_file", "grep", "write_file", "edit", "bash"]
+    assert "task" not in doc["enabled_tools"]
+    assert doc["tools"] == {tool: {"permission": "always"} for tool in doc["enabled_tools"]}
     assert doc["outside_workdir"] == "deny"
     assert "enable_mcp" not in doc
     assert "mcp_servers" not in doc
