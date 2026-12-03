@@ -2215,6 +2215,22 @@ fn a_repair_round_that_finds_the_workflow_over_its_budget_is_not_started() {
 }
 
 #[test]
+fn a_repair_round_of_a_workflow_still_under_its_budget_is_started() {
+    let write = machine();
+    // The workflow runs under $2 and has spent nothing: the cap is read before each round and lets every one start.
+    let workflows = crate::state_file::workflows_path(&write.machine.runtime.env).expect("the workflows path");
+    write.machine.write_at(&workflows, r#"{"version":1,"workflows":[{"budget_usd":2,"name":"w","started_at":"2026-11-04T09:00:00.000Z"}]}"#);
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(1, "error: still broken\n", ""));
+
+    let result = write.run(&claude_write(r#","repair":{"max_rounds":1}"#)).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    assert_eq!(write.process.launches().len(), 2);
+    assert_ne!(member(member(&result, "repair").expect("repair"), "stopped").and_then(Value::as_str), Some("budget-exceeded"));
+}
+
+#[test]
 fn a_repair_stops_when_no_time_is_left_on_the_grant() {
     let write = machine();
     write.machine.write_grants(&[grant(5.0, 600.0)]);
