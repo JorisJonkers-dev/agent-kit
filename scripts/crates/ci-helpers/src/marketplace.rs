@@ -211,18 +211,32 @@ impl Fetcher {
     }
 }
 
-/// The path with `.` and `..` folded away, links followed when it exists.
+/// The path with `.` and `..` folded away, links followed: an existing path
+/// through itself, a missing one through its deepest existing ancestor, so that
+/// a missing path carries the real prefix of the tree holding it even when that
+/// tree is reached through a symlink.
 fn resolve(path: &Path) -> PathBuf {
-    fs::canonicalize(path).unwrap_or_else(|_| {
-        path.components().fold(PathBuf::new(), |mut folded, part| {
-            match part {
-                Component::ParentDir => {
-                    folded.pop();
-                }
-                other => folded.push(other),
+    if let Ok(real) = fs::canonicalize(path) {
+        return real;
+    }
+    let folded = fold(path);
+    let existing = folded.ancestors().find_map(|ancestor| {
+        let real = fs::canonicalize(ancestor).ok()?;
+        Some(real.join(folded.strip_prefix(ancestor).unwrap_or(&folded)))
+    });
+    existing.unwrap_or(folded)
+}
+
+/// The path with `.` and `..` folded away, without asking the filesystem.
+fn fold(path: &Path) -> PathBuf {
+    path.components().fold(PathBuf::new(), |mut folded, part| {
+        match part {
+            Component::ParentDir => {
+                folded.pop();
             }
-            folded
-        })
+            other => folded.push(other),
+        }
+        folded
     })
 }
 

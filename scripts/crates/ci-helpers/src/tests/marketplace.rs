@@ -468,6 +468,31 @@ fn a_local_source_must_stay_inside_the_marketplace() {
         .contains("does not exist"));
 }
 
+/// The work root sits under a symlink, as macOS's temporary directory does: the
+/// checkout's own path and the path its contents resolve to differ, and a
+/// source that is not there is still missing where the checkout is.
+#[test]
+fn a_missing_source_inside_a_checkout_reached_through_a_symlink_does_not_exist() {
+    let tmp = Tmp::new();
+    let repo = upstream(&tmp, "owner/tools");
+    let old = commit(&repo, &plain());
+    let missing = market(&[json!({"name": "inrepo", "source": "./nowhere"})]);
+    let new = commit(&repo, &with(&plain(), &[(MANIFEST, &missing, 0o644)]));
+    let real = tmp.join("real");
+    fs::create_dir_all(&real).unwrap();
+    std::os::unix::fs::symlink(&real, tmp.join("link")).unwrap();
+    let mut fetcher = marketplace::Fetcher::new(
+        &format!("file://{}", tmp.join("upstream").display()),
+        &tmp.join("link/work"),
+    );
+    let base = Registry::parse(&registry(&old, &["inrepo"])).unwrap();
+    let head = Registry::parse(&registry(&new, &["inrepo"])).unwrap();
+    let (lines, findings) = marketplace::check(&base, &head, &mut fetcher);
+    let report = lines.join("\n");
+    assert!(report.contains("its source ./nowhere does not exist"), "{report}");
+    assert_eq!(findings, 1, "{report}");
+}
+
 #[test]
 fn hostile_upstream_urls_are_refused_unrun() {
     let tmp = Tmp::new();
