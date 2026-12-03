@@ -1105,3 +1105,37 @@ fn git_prints_the_staged_change_against_a_base_and_says_why_it_cannot() {
     let error = repositories.staged_diff(&text(&repo), "no-such-ref").expect_err("no such base");
     assert!(error.contains("no-such-ref"), "{error}");
 }
+
+#[test]
+fn the_personal_profiles_directory_is_recognised_however_it_is_written() {
+    use crate::claude_accounts::names_personal_dir;
+    let sandbox = Sandbox::new();
+    let root = sandbox.text();
+    let files = SystemFiles { cwd: format!("{root}/home") };
+    std::fs::create_dir_all(format!("{root}/home/.claude-personal")).expect("personal");
+    std::fs::create_dir_all(format!("{root}/home/.claude")).expect("work");
+    std::os::unix::fs::symlink(format!("{root}/home/.claude-personal"), format!("{root}/link-to-personal")).expect("link");
+    std::os::unix::fs::symlink(format!("{root}/home"), format!("{root}/link-to-home")).expect("link to home");
+    let env: HashMap<String, String> = [("HOME".to_string(), format!("{root}/home"))].into_iter().collect();
+    for spelled in [
+        format!("{root}/home/.claude-personal"),
+        format!("{root}/home/.claude-personal/"),
+        format!("{root}/home//.claude-personal//"),
+        format!("{root}/home/./.claude-personal"),
+        format!("{root}/home/.claude/../.claude-personal"),
+        format!("{root}/home/../home/.claude-personal"),
+        format!("{root}/link-to-personal"),
+        format!("{root}/link-to-home/.claude-personal"),
+        ".claude-personal".to_string(),
+        "./.claude-personal/".to_string(),
+        ".claude/../.claude-personal".to_string(),
+    ] {
+        assert_eq!(names_personal_dir(&files, &env, &spelled), Some(true), "{spelled}");
+    }
+    for other in [format!("{root}/home/.claude"), format!("{root}/home/.claude/"), ".claude".to_string(), format!("{root}/link-to-home/.claude")] {
+        assert_eq!(names_personal_dir(&files, &env, &other), Some(false), "{other}");
+    }
+    // A directory that is not there cannot be resolved: suspicious, never read.
+    assert_eq!(names_personal_dir(&files, &env, &format!("{root}/home/.claude-gone")), None);
+    assert_eq!(names_personal_dir(&files, &env, "nowhere"), None);
+}
