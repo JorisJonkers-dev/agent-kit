@@ -39,7 +39,10 @@ model-gateway run --json '{"workflow":"spec-293","client":"claude","model":"clau
    and to what is left of the grant; its output, stdout then stderr, goes to
    `check-output.txt`; a check that cannot start has exit code 127). It never stages again, so whatever the check writes (coverage, a
    build, a rewritten lockfile) is not part of the delegate's diff and stays an
-   unstaged change in the worktree. The gateway never commits, merges or
+   unstaged change in the worktree. A delegate that staged nothing did nothing,
+   so the check is not run at all and the run fails with `no-changes`, unless
+   the input said `"allow_no_changes": true`, which runs the check on the
+   untouched base as it always did. The gateway never commits, merges or
    pushes itself (a Codex worker may commit inside its worktree, above): the
    worktree and the branch are the caller's to take.
 

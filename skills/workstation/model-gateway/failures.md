@@ -16,11 +16,11 @@ make in all.
   `reason` and `failure` in `result.json`.
 - **Repair.** A writing run that asked for `repair` (writing-runs.md) first
   puts a failed check, a delegate that changed no file, or a dropped run right
-  inside the same attempt: it
-  resumes the client's session (or starts a new one on the same worktree) with
-  the failing stage's errors, up to `max_rounds` rounds, before the failure
-  reaches the retry below. The result lists the rounds. A check that fails the
-  way it failed the round before ends the loop with `repair.stopped:
+  inside the same attempt: it resumes the client's session (or starts a new one
+  on the same worktree) with the failing stage's errors, up to `max_rounds`
+  rounds, before the failure reaches the retry below. The result lists the
+  rounds. A check that fails the way it failed the round before ends the loop
+  with `repair.stopped:
   "no-progress"` (the run's `reason` stays `check-failed`); an `advisor` adds a
   strong model's advice to the next prompt, and its failure is a warning, never a
   failed run (writing-runs.md). `advisor-needs-account` refuses an `advisor` that
