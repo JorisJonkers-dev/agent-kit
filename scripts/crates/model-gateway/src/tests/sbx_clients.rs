@@ -134,11 +134,121 @@ fn on_linux_a_claude_launch_reads_the_login_from_the_credentials_file_in_the_hom
 fn on_linux_claude_config_dir_names_where_the_credentials_file_is() {
     let disk = Disk::default();
     disk.files.lock().expect("files").insert("/home/me/.claude/.credentials.json".to_string(), login(1));
-    disk.files.lock().expect("files").insert("/home/me/.claude-personal/.credentials.json".to_string(), r#"{"claudeAiOauth":{"accessToken":"linux-secret"}}"#.to_string());
+    disk.files.lock().expect("files").insert("/home/me/.claude-work/.credentials.json".to_string(), r#"{"claudeAiOauth":{"accessToken":"linux-secret"}}"#.to_string());
     let mut env = claude_env();
-    env.insert("CLAUDE_CONFIG_DIR".to_string(), "/home/me/.claude-personal".to_string());
+    env.insert("CLAUDE_CONFIG_DIR".to_string(), "/home/me/.claude-work".to_string());
     let file = linux_launch(&disk, &env, &[]).expect("a run");
     assert!(file.lines().any(|line| line == "CLAUDE_CODE_OAUTH_TOKEN=linux-secret"), "{file}");
+}
+
+// The two accounts: `claude` is the work account, `claude-personal` the personal profile's own.
+
+const PERSONAL_DIR: &str = "/home/me/.claude-personal";
+
+/// `security` has the one keychain item `service` names, with `token`; every other item is not found.
+fn keychain_of(service: String, token: &'static str) -> impl Fn(&[&str]) -> Result<crate::ports::ProcessResult, String> {
+    move |args: &[&str]| {
+        if args.first() == Some(&"find-generic-password") {
+            let asked = args.iter().position(|arg| *arg == "-s").and_then(|at| args.get(at + 1)).copied().unwrap_or_default();
+            return if asked == service { answer(&format!(r#"{{"claudeAiOauth":{{"accessToken":"{token}"}}}}"#), "", 0) } else { answer("", "not found", 44) };
+        }
+        healthy(args)
+    }
+}
+
+fn personal_launch(disk: &Disk, sbx: &Sbx, env: &std::collections::HashMap<String, String>) -> Result<String, (String, String)> {
+    match (ClientRun { process: sbx, files: disk, clock: &Fixed, env }.launch(&launch_request(RunClient::ClaudePersonal, Some(RunMode::ReadOnly)))) {
+        Ok(_) => Ok(env_file(disk)),
+        Err(error) => {
+            assert!(!sbx.calls().iter().any(|call| call.starts_with("sbx create")), "nothing is made without a login: {:?}", sbx.calls());
+            Err(gateway_code(error))
+        }
+    }
+}
+
+#[test]
+fn the_personal_profiles_keychain_item_is_named_after_its_config_directory() {
+    // The item Claude Code makes on this machine for CLAUDE_CONFIG_DIR=/Users/j.w.jonkers/.claude-personal.
+    assert_eq!(crate::claude_accounts::keychain_service("/Users/j.w.jonkers/.claude-personal"), "Claude Code-credentials-f1685128");
+}
+
+#[test]
+fn a_personal_launch_takes_the_token_of_the_personal_keychain_item_and_nothing_of_the_work_account() {
+    let disk = Disk::default();
+    let env = claude_env();
+    let sbx = Sbx::new(keychain_of(crate::claude_accounts::keychain_service(PERSONAL_DIR), "personal-secret"));
+    let file = personal_launch(&disk, &sbx, &env).expect("a run");
+    assert!(file.lines().any(|line| line == "CLAUDE_CODE_OAUTH_TOKEN=personal-secret"), "{file}");
+    let asked: Vec<String> = sbx.calls().into_iter().filter(|call| call.contains("find-generic-password")).collect();
+    assert!(!asked.is_empty() && asked.iter().all(|call| call.contains("Claude Code-credentials-")), "the work item is never asked for: {asked:?}");
+    // The work account, on the same machine, uses its own item.
+    let work = Sbx::new(keychain_of("Claude Code-credentials".to_string(), "work-secret"));
+    let disk = Disk::default();
+    ClientRun { process: &work, files: &disk, clock: &Fixed, env: &env }.launch(&launch_request(RunClient::Claude, Some(RunMode::ReadOnly))).expect("a run");
+    assert!(env_file(&disk).lines().any(|line| line == "CLAUDE_CODE_OAUTH_TOKEN=work-secret"));
+}
+
+#[test]
+fn a_personal_launch_never_falls_back_to_the_work_accounts_login() {
+    // Only the work item exists, the gateway's environment holds a token and ~/.claude holds a login.
+    let disk = Disk::default();
+    disk.files.lock().expect("files").insert("/home/me/.claude/.credentials.json".to_string(), login(super::sandbox::SBX_NOW + 60_000));
+    let mut env = claude_env();
+    env.insert("CLAUDE_CODE_OAUTH_TOKEN".to_string(), "work-secret".to_string());
+    let sbx = Sbx::new(keychain_of("Claude Code-credentials".to_string(), "work-secret"));
+    let (code, message) = personal_launch(&disk, &sbx, &env).expect_err("refused");
+    assert_eq!(code, "credential-missing");
+    assert!(message.contains("claude-personal") && message.contains("never used for it") && !message.contains("work-secret"), "{message}");
+    assert!(!sbx.calls().iter().any(|call| call.contains("work-secret")));
+}
+
+#[test]
+fn a_personal_launch_reads_the_personal_credentials_file_where_there_is_no_keychain() {
+    let disk = Disk::default();
+    disk.files.lock().expect("files").insert(format!("{PERSONAL_DIR}/.credentials.json"), r#"{"claudeAiOauth":{"accessToken":"personal-file-secret"}}"#.to_string());
+    let sbx = Sbx::new(no_keychain);
+    let file = personal_launch(&disk, &sbx, &claude_env()).expect("a run");
+    assert!(file.lines().any(|line| line == "CLAUDE_CODE_OAUTH_TOKEN=personal-file-secret"), "{file}");
+    // An expired personal login is refused by name, never replaced by another.
+    let disk = Disk::default();
+    disk.files.lock().expect("files").insert(format!("{PERSONAL_DIR}/.credentials.json"), login(super::sandbox::SBX_NOW - 1));
+    let (code, message) = personal_launch(&disk, &Sbx::new(no_keychain), &claude_env()).expect_err("expired");
+    assert_eq!(code, "credential-expired");
+    assert!(message.starts_with("claude-personal:") && !message.contains("linux-secret"), "{message}");
+}
+
+#[test]
+fn the_work_account_never_reads_the_personal_profiles_config_directory() {
+    let disk = Disk::default();
+    disk.files.lock().expect("files").insert(format!("{PERSONAL_DIR}/.credentials.json"), r#"{"claudeAiOauth":{"accessToken":"personal-secret"}}"#.to_string());
+    // The gateway runs inside a claude-personal session: CLAUDE_CONFIG_DIR names the personal directory.
+    let mut env = claude_env();
+    env.insert("CLAUDE_CONFIG_DIR".to_string(), PERSONAL_DIR.to_string());
+    let (code, _) = linux_launch(&disk, &env, &[]).expect_err("the work account has no login of its own here");
+    assert_eq!(code, "sandbox-unsupported");
+    disk.files.lock().expect("files").insert("/home/me/.claude/.credentials.json".to_string(), login(super::sandbox::SBX_NOW + 60_000));
+    let file = linux_launch(&disk, &env, &[]).expect("the work account's own file");
+    assert!(file.lines().any(|line| line == "CLAUDE_CODE_OAUTH_TOKEN=linux-secret") && !file.contains("personal-secret"), "{file}");
+}
+
+#[test]
+fn the_work_account_never_reads_the_personal_profile_through_a_spelling_of_its_directory() {
+    for spelled in ["/home/me/.claude/../.claude-personal", "/home/me/./.claude-personal", "/home/me/.claude-personal/", "/home/me//.claude-personal", "/home/me/x/../.claude-personal/"] {
+        let disk = Disk::default();
+        disk.files.lock().expect("files").insert(format!("{PERSONAL_DIR}/.credentials.json"), r#"{"claudeAiOauth":{"accessToken":"personal-secret"}}"#.to_string());
+        let mut env = claude_env();
+        env.insert("CLAUDE_CONFIG_DIR".to_string(), spelled.to_string());
+        let (code, _) = linux_launch(&disk, &env, &[]).expect_err("the work account has no login of its own here");
+        assert_eq!(code, "sandbox-unsupported", "{spelled}");
+    }
+    // A config directory that cannot be resolved (relative, here) is refused by name and nothing is read.
+    let disk = Disk::default();
+    disk.files.lock().expect("files").insert("/home/me/.claude/.credentials.json".to_string(), login(super::sandbox::SBX_NOW + 60_000));
+    let mut env = claude_env();
+    env.insert("CLAUDE_CONFIG_DIR".to_string(), "../.claude-personal".to_string());
+    let (code, message) = linux_launch(&disk, &env, &[]).expect_err("refused");
+    assert_eq!(code, "credential-missing");
+    assert!(message.contains("cannot be resolved") && !message.contains("linux-secret"), "{message}");
 }
 
 #[test]
@@ -380,9 +490,12 @@ fn a_claude_launch_that_keeps_its_sessions_has_the_sandbox_copy_them_from_and_to
     let sbx = Sbx::new(with_login);
     let env = claude_env();
     let mut request = launch_request(RunClient::Claude, Some(RunMode::ReadOnly));
+    request.paths.run_dir = Some("/run".to_string());
     request.extras.keep_home = Some("/run/kept-home".to_string());
     ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&request).expect("a run");
     let calls = sbx.calls();
     let copies: Vec<&String> = calls.iter().filter(|call| call.starts_with("sbx exec ") && call.contains("sh -c")).collect();
-    assert!(copies.len() == 1 && copies[0].ends_with(&format!(" sh {HOME}/claude-state")), "{calls:?}");
+    assert!(copies.len() == 1 && copies[0].ends_with(" sh /run/client-home/claude-state"), "{calls:?}");
+    // The copy-out is bounded before it writes to the host, and copies links as links, never what they point at.
+    assert!(copies[0].contains("not copied out") && copies[0].contains("cp -RP"), "{}", copies[0]);
 }

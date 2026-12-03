@@ -14,6 +14,7 @@ pub mod availability;
 pub mod batch;
 pub mod batch_command;
 pub mod cap_guard;
+pub mod claude_accounts;
 pub mod caps;
 pub mod catalog;
 pub mod chain;

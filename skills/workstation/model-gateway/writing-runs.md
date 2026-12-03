@@ -33,9 +33,9 @@ model-gateway run --json '{"workflow":"spec-293","client":"claude","model":"clau
    repository's brief when there is one: see "Repository brief" below.
 3. When the delegate has finished, the gateway stages everything in the
    worktree with `git add -A` and lists what that staged, and only then runs
-   `check` there with `sh -c` (held to `time_limit_s`; its output, stdout then
-   stderr, goes to `check-output.txt`; a check that cannot start has exit code
-   127). It never stages again, so whatever the check writes (coverage, a
+   `check` there with `sh -c` (the whole check is held to `time_limit_s`, in all,
+   and to what is left of the grant; its output, stdout then stderr, goes to
+   `check-output.txt`; a check that cannot start has exit code 127). It never stages again, so whatever the check writes (coverage, a
    build, a rewritten lockfile) is not part of the delegate's diff and stays an
    unstaged change in the worktree. The gateway never commits, merges or
    pushes itself (a Codex worker may commit inside its worktree, above): the
@@ -75,9 +75,10 @@ first launch. `on` names what calls for one and defaults to both:
   529, a reset, closed or refused connection, or an `exit-<n>` whose stderr or
   error says so). It waits `settings.repair.backoff_s` seconds, doubled for each
   further dropped round up to `backoff_max_s`, and continues the session,
-  telling the model it continues an interrupted turn. A timeout, a cancel, a
-  rate limit, a refused credential and a change beside the run are never
-  repaired.
+  telling the model it continues an interrupted turn (that prompt names the
+  interruption only: a dropped run is not checked, so there are no errors and
+  no staged files to name). A timeout, a cancel, a rate limit, a refused
+  credential and a change beside the run are never repaired.
 
 Which clients resume: **Claude Code** (`--resume <session_id>`), **Codex**
 (`exec resume <thread_id>`) and **OpenCode** (`--session <id>`), when the
@@ -87,7 +88,12 @@ a run whose output named no session: the round is a **new session on the same
 worktree**, whose prompt holds the task, the errors (or the interruption) and
 the staged diff so far (cut at 30,000 characters). A client that is asked for a
 session it does not have (`No conversation found`) goes on the same way, in
-the same round, and the round says `resume_refused`. Every resume, either way,
+the same round, and the round says `resume_refused`; the refused launch's cost
+and tokens count in the run's and in its round's `cost_usd`, the new session is held to the price, grant and
+total time that are left (the loop stops with `price-limit`, `grant-expired` or `time-budget` instead of
+launching it), and that session id is not offered again, so
+later rounds start a new session straight away. A `repair.resume` event names
+the session it resumed, and none for a new-session round. Every resume, either way,
 is a `repair.resume` event of the run's log (`round`, `reason`, `via`,
 `session_id`, `waited_s`). A repair is one run: one run id, one ledger line
 that sums every round's cost, and a result whose `tokens` and `cost_usd` do too.
@@ -98,14 +104,31 @@ Each round is `{"round","reason","via","session_id","waited_s","check_exit_code"
 `reason` is `initial`, `check-failed` or `transient` (what made the round
 happen), `via` is `initial`, `resumed` or `new-session`, and `check_exit_code`
 is `null` for a round whose delegate failed so that no check ran. `stopped` is
-`max-rounds`, `price-limit` or `grant-expired` when the gates still failed and
-no round was left or the run's price or grant would be overrun. The run's
+`max-rounds`, `price-limit`, `grant-expired` or `time-budget` when the gates
+still failed and no round was left or the run's price, grant or total time
+would be overrun. The run's
 `status` is `ok` only when the last round's check passed. Each round keeps its
-own files in the run directory: `prompt-repair-<n>.md`, `output-round-<n>.json`,
-`stderr-round-<n>.txt` and `check-output-r<n>.txt` (stage files
+own files in the run directory: `prompt-repair-<n>.md` (and
+`prompt-repair-<n>-new-session.md` when the client refused the session and the
+round went on as a new one), `output-round-<n>.json`, `stderr-round-<n>.txt`
+(`output-round-<n>-resume-refused.json` and `stderr-round-<n>-resume-refused.txt`
+for the refused launch), and `check-output-r<n>.txt` (stage files
 `check-output-r<n>-<stage>.txt`), while `output.json`, `stderr.txt` and
 `check-output.txt` are the last round's. A later round is held to the price the
 first round left: a run whose rounds have spent `max_price_usd` stops.
+
+**Total time.** The rounds of one attempt (every launch, backoff and check) have
+one budget in all, `settings.repair.total_budget_s` (3600 shipped; 1 to 86400),
+counted from the first launch. Each launch and each check is held to what is
+left of it (never more than `time_limit_s`), and no further round starts with a
+second or less left: the loop ends with `stopped: "time-budget"`. A backoff that
+would leave a second or less for the next round ends the loop the same way, without
+sleeping. Each step of
+an escalation ladder is an attempt of its own and has its own budget. A run
+without `repair` has only `time_limit_s` for its launch and, separately, for
+its check. When a new session needs the diff, the worktree is staged for it at
+that point; if git cannot stage, the prompt and a `warnings` entry say the
+diff may be incomplete.
 
 Resuming needs the client's session to still exist, and a launch's home (and on
 the sbx backend its sandbox) is new every round. So the gateway **keeps the run
@@ -116,9 +139,31 @@ included. Kept are Claude Code's `~/.claude/projects` (copied out of the
 sandbox before it is removed and back in after the next is made), Codex's
 `sessions`, OpenCode's data directory and Vibe's session log. Credentials
 (`.credentials.json`, `auth.json`, anything named a token, a key or a secret)
-are never kept: they come from the normal launch path every round. The kept
+are never kept: they come from the normal launch path every round. Each
+step of a ladder keeps its own sessions in its own run directory, never shared
+with another step, so nothing one model or account wrote is restored for
+another. Keeping and restoring copy only regular files and directories: they
+never follow a symlink. A link, device or fifo inside a client's
+session directory is skipped (copied as nothing), a tree of more than 20,000
+files or 512 MiB is refused, and a path that leads out of the home or the kept
+directory is refused with a warning, so a planted link cannot pull a file from
+outside into the kept state (a link to `/dev/zero` fills nothing) or write one
+through it. On the sbx backend Claude Code's sessions are copied with `cp -RP`
+and everything that is not a file or directory is deleted after the copy; the
+copy out of the sandbox checks first, inside the sandbox, that the tree holds
+no more than 20,000 entries and 512 MiB and no one file larger, and copies
+nothing (a warning) otherwise, so the host's disk is never filled first; and
+nothing is copied out of a sandbox whose client never started. The kept directory
+must be the run's own `kept-home` (anything else is refused), credentials are
+recognised by name (`.credentials.json`, `auth.json`, `.netrc`, `id_rsa*`,
+`id_ed25519*`, `id_ecdsa*`, `.env`, `.env.*`, `*.p12`, `*.pem`, `*.key`, anything
+named token, secret or credential) and removing one is a `warnings` entry. The kept
 state is deleted when the run ends, whatever it came to; only a run that can
-go on after a round (a repair) keeps any. The repair prompt of a resumed round
+go on after a round (a repair) keeps any. A gateway that died leaves it behind:
+`workflow end` and `worktrees clean` remove the `kept-home` of the workflow's
+runs (a ladder's steps are runs of their own); `worktrees clean`
+with `all` removes every one, and names the directories it removed in
+`kept_homes_removed`. The repair prompt of a resumed round
 still names the errors and the staged files, so a round that starts without
 the earlier context is still told what to fix.
 
@@ -150,8 +195,10 @@ ignored.
   refused up front, before any step is checked or launched
   (`claude-account-required`). `account` on the run names one account for every
   Claude step that names none; the gateway never picks one. A client this
-  machine's gateway does not know (`claude-personal` where no such client is
-  set up) refuses its step like any other.
+  machine's gateway does not know, or whose login is missing (`claude-personal`
+  lists only while the personal profile has a login of its own: sandbox.md),
+  refuses its step like any other. Each account's steps use only that account's
+  login, and nothing moves a step from one to the other.
 - **Start point.** `start_at` and `stop_at` name a step by its place (from 1),
   its `client:model` or its model id. Without `start_at` the gateway starts at
   the first step the run may use whose catalogue tier is at least the task's
@@ -232,18 +279,22 @@ A stage's `name` is 1 to 40 letters, digits, `-`, `_` or `.` (not starting with
 `command` runs exactly like a string `check`. The stages share one deadline,
 `time_limit_s` from when the check starts: each stage is held to what is left of
 it (and of the grant), and a stage that finds the time spent is not started and
-fails with exit code 124. A malformed list is `invalid-input`. Each stage keeps its own output in the run directory
+fails with exit code 124 (a repairing run's total budget, below, can cut it shorter). A malformed list is `invalid-input`. Each stage keeps its own output in the run directory
 as `check-output-<name>.txt`; a stage that never ran has no file. The check's
 result then also has `stages`, one `{"name","command","exit_code","output_path"}`
-per stage that ran (the stages after the first failure are not run and not
-listed), and `failed_stage`, the name of the stage that failed (absent when all
-passed). Its `exit_code` is the failing stage's (0 when every stage passed), its
-`command` the stages' commands joined with ` && `, and `check-output.txt` /
+per stage that ran (the stages after the first failure, or after the grant
+lapsed, are not run and not listed), and `failed_stage`, the name of the stage
+that failed (absent when all passed). Its `exit_code` is the failing stage's (0
+when every stage passed), its `command` the commands of the stages that ran
+joined with ` && `, and `check-output.txt` /
 `output_path` is the failing stage's output (the last stage's when all passed),
 so what a retry reads of a failed check is the stage that failed. A string
 `check` is unchanged and has neither `stages` nor `failed_stage`. A grant that
-lapses between two stages ends the check there: `grant-expired`, with the stages
-that ran.
+lapses before the check starts or between two stages ends the check there:
+`grant-expired`, with the stages that ran. `grant-expired` is reported first
+whenever the grant cut a check short, even when the check's output could not be
+kept as well (the file system's message is then in `worktree_error`); a check's
+own `check-output.txt` that cannot be kept is `check-output-failed`.
 
 The result is the read-only result and `worktree` (the path), `branch`,
 `staged_files` (relative to the worktree) and `check`
