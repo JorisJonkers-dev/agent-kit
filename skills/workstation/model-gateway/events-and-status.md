@@ -26,7 +26,7 @@ same for every client. Each line has `v` (the schema version, `1`), `seq`
 | `usage` | tokens and dollars the client reported: `gen_ai.usage.input_tokens` (the cached prompt included, as in the ledger), `gen_ai.usage.output_tokens`, `cached_input_tokens`, `cost_usd` (`null` when the client prices nothing) |
 | `stall` | the client wrote nothing for the threshold: `silent_s`, `threshold_s`, `cancel_at_s` |
 | `cancel` | the run is being cancelled: `by` (`owner` or `stall`) and `reason` |
-| `repair.resume` | a repair round of a writing run (writing-runs.md): `round`, `reason` (`check-failed`, `transient`), `via` (`resumed`, `new-session`), `session_id`, `waited_s` (the backoff, for a transient round), `of_run_id` |
+| `repair.resume` | a repair round of a writing run (writing-runs.md): `round`, `reason` (`check-failed`, `no-changes`, `transient`), `via` (`resumed`, `new-session`), `session_id`, `waited_s` (the backoff, for a transient round), `of_run_id` |
 | `run.finished` | exactly once: `status` (`ok`, `failed`, `cancelled`, `lost`), `exit_code`, `signal`, `reason`, `failure`, `stderr_tail`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `cached_input_tokens`, `cost_usd`, `pid`, `duration_s` |
 
 `message`, `plan`, `tool.*` and `usage` come from the client's stdout, one

@@ -117,7 +117,9 @@ first launch. `on` names what calls for one and defaults to both:
   staged the diff; it then continues the **same client session** with the
   failing stage's error lines (the tail of that stage's output filtered to the
   lines that carry errors, each with the lines that continue it) and the
-  staged files, and asks for a fix, and runs the check again.
+  staged files, and asks for a fix, and runs the check again. A delegate that
+  finished without changing any file is repaired under this switch too, with a
+  nudge instead of errors (see `reason: "no-changes"` under the result, below).
 - `transient`: the provider dropped the run (a 5xx such as 502, 503, 504 or
   529, a reset, closed or refused connection, or an `exit-<n>` whose stderr or
   error says so). It waits `settings.repair.backoff_s` seconds, doubled for each
@@ -148,7 +150,7 @@ that sums every round's cost, and a result whose `tokens` and `cost_usd` do too.
 The result adds `repair`: `{"max_rounds","rounds":[...],"capped","stopped"}`.
 Each round is `{"round","reason","via","session_id","waited_s","check_exit_code",
 "failed_stage","check_output_path","cost_usd","delegate_reason","resume_refused"}`:
-`reason` is `initial`, `check-failed` or `transient` (what made the round
+`reason` is `initial`, `check-failed`, `no-changes` or `transient` (what made the round
 happen), `via` is `initial`, `resumed` or `new-session`, and `check_exit_code`
 is `null` for a round whose delegate failed so that no check ran. `stopped` is
 `max-rounds`, `price-limit`, `grant-expired`, `time-budget` or `no-progress`
@@ -174,7 +176,8 @@ and repeats of lines do not matter), the loop stops with `stopped:
 `check-failed`. The guard is always on for a run with `repair`, whether or not
 it has an advisor; `max-rounds`, `price-limit`, `grant-expired` and
 `time-budget` are decided first. A dropped (transient) round forgets the
-previous failure.
+previous failure. Two rounds in a row that change no file at all end the loop
+the same way, with `stopped: "no-progress"`.
 
 **Advisor.** A writing run may take `advisor`, off unless it is given:
 `{"client": "claude" | "claude-personal", "model": "...", "effort": "low",
@@ -491,6 +494,12 @@ when one was not), `lsp` (`{"servers","status"}`, when the repository holds a la
 server) and `inner_check` (when the run had one). `status` is `ok` only when the
 delegate finished and the check exited 0; a failing check is `failed` with
 `reason: "check-failed"`, and its worktree is kept and staged all the same. A
+delegate that finished without changing any file did nothing, so the run is
+`failed` with `reason: "no-changes"` and the check is skipped: it would pass on
+the untouched base and report a pass for nothing. A run with `repair` resumes
+the delegate once with "You ended without changing any file, so nothing was
+done. The task needs changes to the files: do it now, then end.", and
+`"allow_no_changes": true` accepts an empty diff and runs the check as before. A
 run whose delegate did not finish (`timeout`, `exit-<n>`, `parse-error`, ...)
 leaves its worktree unstaged and kept, runs no check and has no `check` in its
 result. If the gateway itself fails after the delegate ran (git cannot stage the

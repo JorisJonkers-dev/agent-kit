@@ -15,7 +15,8 @@ make in all.
   the run directory (`output.json`, `stderr.txt` and `events.jsonl`) beside the
   `reason` and `failure` in `result.json`.
 - **Repair.** A writing run that asked for `repair` (writing-runs.md) first
-  puts a failed check or a dropped run right inside the same attempt: it
+  puts a failed check, a delegate that changed no file, or a dropped run right
+  inside the same attempt: it
   resumes the client's session (or starts a new one on the same worktree) with
   the failing stage's errors, up to `max_rounds` rounds, before the failure
   reaches the retry below. The result lists the rounds. A check that fails the
@@ -32,6 +33,13 @@ make in all.
   the caps or the client refuse every step in the window; the message lists each
   reason). A step that is refused on its own is listed as `refused` and skipped.
   Inside a `batch` the ladder is refused with `ladder-in-batch` (batch.md says why).
+- **`no-changes`** is a writing run whose delegate finished without changing a
+  file: it did nothing, so the check is skipped instead of passing on the
+  untouched base. A run with `repair` resumes the delegate once with "You ended
+  without changing any file, so nothing was done. The task needs changes to the
+  files: do it now, then end." (two such rounds in a row stop with
+  `repair.stopped: "no-progress"`), and `"allow_no_changes": true` accepts an
+  empty diff and runs the check as it always did.
 - **`worktree-git-tampered`** is a writing run whose delegate rewrote its
   worktree's `.git` pointer, a file of the worktree's git directory that names
   another directory, the object store's `objects/info/alternates`, or its own

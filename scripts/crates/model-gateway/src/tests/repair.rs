@@ -85,6 +85,9 @@ fn the_prompts_carry_the_errors_the_task_the_diff_and_what_happened() {
     let fresh = new_session("do it", "+added", &failed_check(&brief));
     assert!(fresh.starts_with("do it") && fresh.contains("error: boom") && fresh.contains("+added") && fresh.contains("```diff"), "{fresh}");
     assert!(new_session("t", "d", &dropped_run("reset")).contains("interrupted before it finished (reset)"));
+    // A round after a delegate that changed nothing has no errors to show, only that nothing was done.
+    assert_eq!(resume_after_no_changes(), "You ended without changing any file, so nothing was done. The task needs changes to the files: do it now, then end.");
+    assert!(new_session("do it", "", &untouched_run()).contains("It ended without changing any file, so nothing was done."));
 }
 
 #[test]

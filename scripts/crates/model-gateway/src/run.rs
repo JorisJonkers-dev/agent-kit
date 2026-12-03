@@ -209,6 +209,9 @@ pub struct RunInput {
     /// A writing run's check: a command, or a list of named stages, the gateway runs with `sh -c` in the
     /// worktree once the delegate ends.
     pub check: Option<Check>,
+    /// `true` accepts a delegate that ended without changing a file: the check runs on the untouched base as it always
+    /// did. Without it such a run fails with `no-changes`, and the check is not run.
+    pub allow_no_changes: Option<bool>,
     /// A writing run's repair loop: resume the session with the check's errors, and after a dropped run; off unless asked.
     pub repair: Option<crate::repair::Repair>,
     /// A writing run's advisor: after a failed gate, one short call to a strong model whose advice leads the next round's prompt; off unless asked.
@@ -309,6 +312,7 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
         value => Some(required_number_above_0(value, "max_price_usd")?),
     };
     let (base, check) = read_writing(raw, mode, repo.as_deref())?;
+    let allow_no_changes = read_flag(raw.get("allow_no_changes"), "allow_no_changes")?;
     let repair = if mode == RunMode::Write {
         crate::repair::read_repair(raw)?
     } else if raw.get("repair").is_some() {
@@ -350,6 +354,7 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
         max_price_usd,
         base,
         check,
+        allow_no_changes,
         repair,
         advisor,
         inner_check,
@@ -393,6 +398,7 @@ pub fn input_json(input: &RunInput) -> Value {
             optional("max_attempts", input.max_attempts.map(Value::Num)),
             optional("base", input.base.as_deref().map(Value::str)),
             optional("check", input.check.as_ref().map(Check::to_json)),
+            optional("allow_no_changes", input.allow_no_changes.map(Value::Bool)),
             optional("repair", input.repair.as_ref().map(crate::repair::Repair::to_json)),
             optional("advisor", input.advisor.as_ref().map(crate::advisor::Advisor::to_json)),
             optional("inner_check", input.inner_check.as_deref().map(Value::str)),

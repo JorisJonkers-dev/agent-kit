@@ -57,6 +57,7 @@ fn reads_the_input_a_caller_sends_with_the_default_time_limit() {
             max_price_usd: None,
             base: None,
             check: None,
+            allow_no_changes: None,
             repair: None,
             advisor: None,
             inner_check: None,
@@ -177,6 +178,14 @@ fn refuses_a_repo_a_carries_mark_a_time_limit_or_a_price_that_is_not_what_it_say
 fn reads_a_writing_run_with_its_base_and_check() {
     let read = read_run_input(&input(r#"{"base":"main","check":"npm test","mode":"write","repo":"/work/agent-kit"}"#)).expect("writing");
     assert_eq!((read.mode, read.base.as_deref(), read.check, read.repo.as_deref()), (RunMode::Write, Some("main"), Some(Check::Command("npm test".to_string())), Some("/work/agent-kit")));
+    // A run reports no empty diff as done unless its caller says so, and then only for `true`.
+    assert_eq!(read.allow_no_changes, None);
+    let allowing = read_run_input(&input(r#"{"base":"main","check":"npm test","mode":"write","repo":"/work/agent-kit","allow_no_changes":true}"#)).expect("allowing");
+    assert_eq!(allowing.allow_no_changes, Some(true));
+    assert!(crate::json::compact(&input_json(&allowing)).contains(r#""allow_no_changes":true"#));
+    assert_eq!(read_run_input(&input(r#"{"allow_no_changes":false}"#)).expect("read-only").allow_no_changes, Some(false));
+    assert_eq!(code(r#"{"allow_no_changes":"true"}"#), "invalid-input");
+    assert_eq!(message(r#"{"allow_no_changes":"true"}"#), "allow_no_changes must be true or false");
 }
 
 #[test]
