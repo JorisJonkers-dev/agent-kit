@@ -1578,6 +1578,22 @@ def test_model_gateway_is_declared_and_installed_for_every_workstation_client() 
     assert "model-gateway: not set up in cloud mode" in script
 
 
+def test_the_sandbox_launchers_are_installed_only_outside_the_cloud() -> None:
+    """The six interactive launchers are `model-gateway shell <client>` (#961, ADR-0019).
+
+    A session runs in a Docker Sandbox of its own, and a cloud run has none, so setup
+    installs them beside vibe-study and vibe-private, in the block `--cloud` skips.
+    """
+    script = render_registry.render_setup_script(_registry())
+    start = script.index('if [ "${CLOUD}" != 1 ]; then')
+    block = script[start : script.index("\n  fi\n", start)]
+    for name in ("claude-sbx", "claude-personal-sbx", "codex-sbx", "opencode-sbx", "vibe-sbx", "vibe-study-sbx"):
+        assert (KIT_ROOT / "installer" / name).is_file(), name
+        assert f"    install_kit_command {name}\n" in block, name
+        # Once, and only there: a copy outside the block would reach a cloud session.
+        assert script.count(f"install_kit_command {name}\n") == 1, name
+
+
 def test_the_read_only_run_state_server_is_retired_and_removed() -> None:
     data = _registry()
     assert "run-state" in render_registry.retired_servers(data)
