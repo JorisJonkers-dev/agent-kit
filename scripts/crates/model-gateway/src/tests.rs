@@ -30,6 +30,7 @@ mod guards;
 mod escalation_run;
 mod run_command;
 mod write_run;
+mod expect;
 mod inner_check;
 mod check_confine;
 mod check_plan;

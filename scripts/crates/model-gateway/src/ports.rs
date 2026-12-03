@@ -330,6 +330,8 @@ pub trait Git: Send + Sync {
     /// The files staged in `path`, against the commit the run's base named when the worktree was made (a worktree
     /// the gateway did not make takes `base` as it is given), and the files its branch committed since.
     fn staged_files(&self, path: &str, base: Option<&str>) -> Result<Vec<String>, String>;
+    /// The files `path` adds against `base`: those it made new in the index, and those its branch committed since.
+    fn added_files(&self, path: &str, base: &str) -> Result<Vec<String>, String>;
     /// The staged change in `path` as a diff against `base`, as git prints it; a git that cannot print one says so.
     fn staged_diff(&self, _path: &str, _base: &str) -> Result<String, String> {
         Err("this git cannot print a diff".to_string())

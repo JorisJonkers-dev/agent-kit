@@ -460,6 +460,7 @@ fn a_worktree_with_no_record_is_refused_by_every_call_that_reads_it() {
     for answer in [
         git.stage_all(&path).map(|()| String::new()),
         git.staged_files(&path, Some("main")).map(|_| String::new()),
+        git.added_files(&path, "main").map(|_| String::new()),
         git.status(&path),
         git.verify_worktree(&path).map(|()| String::new()),
     ] {
@@ -934,4 +935,52 @@ fn a_repository_the_gateway_may_not_write_its_directory_in_gets_no_worktree() {
     assert!(error.contains("model-gateway"), "{error}");
     assert!(!second.exists());
     assert!(!listed(&rig).contains("second"));
+}
+
+#[test]
+fn the_files_a_change_adds_are_the_new_ones_it_staged_and_no_file_it_only_changed() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    // One file changed, one added, and one added and committed on the run's own branch.
+    std::fs::write(rig.worktree.join("kept.txt"), "changed\n").expect("a change");
+    std::fs::create_dir_all(rig.worktree.join("a/b")).expect("a folder");
+    std::fs::write(rig.worktree.join("a/b/new.txt"), "new\n").expect("a file");
+    std::fs::write(rig.worktree.join("committed.txt"), "c\n").expect("a file");
+    run(&rig.worktree, &["add", "committed.txt"]);
+    run(&rig.worktree, &["commit", "-q", "-m", "delegate"]);
+    std::fs::write(rig.worktree.join("later.txt"), "later\n").expect("a file nobody staged yet");
+    assert_eq!(git.stage_all(&text(&rig.worktree)), Ok(()));
+
+    assert_eq!(
+        git.added_files(&text(&rig.worktree), "main"),
+        Ok(vec!["a/b/new.txt".to_string(), "committed.txt".to_string(), "later.txt".to_string()])
+    );
+}
+
+#[test]
+fn a_new_file_a_delegate_committed_and_then_removed_from_the_worktree_is_still_one_it_added() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    std::fs::write(rig.worktree.join("committed.txt"), "c\n").expect("a file");
+    run(&rig.worktree, &["add", "committed.txt"]);
+    run(&rig.worktree, &["commit", "-q", "-m", "delegate"]);
+    // The commit is reset out of the worktree's files, as a delegate hiding it would: the branch still carries it.
+    std::fs::remove_file(rig.worktree.join("committed.txt")).expect("removed");
+    assert_eq!(git.stage_all(&text(&rig.worktree)), Ok(()));
+
+    assert_eq!(git.added_files(&text(&rig.worktree), "main"), Ok(vec!["committed.txt".to_string()]));
+}
+
+#[test]
+fn a_listing_of_what_a_change_adds_needs_a_base_git_can_compare_with() {
+    let rig = Rig::new();
+    let git = rig.git(&[]);
+    // A checkout the gateway only watches has no commit of its own to compare with, so it takes the base it is given;
+    // one git cannot read is an error, never an empty list that would read as a change that adds nothing.
+    let repo = text(&rig.repo);
+    git.seal(&repo, &repo).expect("the checkout is recorded");
+
+    let error = git.added_files(&repo, "no-such-ref").expect_err("git cannot compare");
+
+    assert!(error.contains("no-such-ref"), "{error}");
 }

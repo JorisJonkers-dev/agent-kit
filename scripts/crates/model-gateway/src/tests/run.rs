@@ -58,6 +58,7 @@ fn reads_the_input_a_caller_sends_with_the_default_time_limit() {
             base: None,
             check: None,
             allow_no_changes: None,
+            expect: None,
             repair: None,
             advisor: None,
             inner_check: None,

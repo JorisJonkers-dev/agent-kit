@@ -240,6 +240,9 @@ pub struct RunInput {
     /// `true` accepts a delegate that ended without changing a file: the check runs on the untouched base as it always
     /// did. Without it such a run fails with `no-changes`, and the check is not run.
     pub allow_no_changes: Option<bool>,
+    /// A writing run's expectation of the change: the globs a staged file must match, and the globs no added file
+    /// may match. A staged worktree that does not meet it fails the run with `brief-unmet`, before the check runs.
+    pub expect: Option<crate::expect::Expect>,
     /// A writing run's repair loop: resume the session with the check's errors, and after a dropped run; off unless asked.
     pub repair: Option<crate::repair::Repair>,
     /// A writing run's advisor: after a failed gate, one short call to a strong model whose advice leads the next round's prompt; off unless asked.
@@ -347,6 +350,7 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
     };
     let (base, check) = read_writing(raw, mode, repo.as_deref())?;
     let allow_no_changes = read_flag(raw.get("allow_no_changes"), "allow_no_changes")?;
+    let expect = read_expect(raw, mode)?;
     let repair = if mode == RunMode::Write {
         crate::repair::read_repair(raw)?
     } else if raw.get("repair").is_some() {
@@ -391,6 +395,7 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
         base,
         check,
         allow_no_changes,
+        expect,
         repair,
         advisor,
         inner_check,
@@ -437,6 +442,7 @@ pub fn input_json(input: &RunInput) -> Value {
             optional("base", input.base.as_deref().map(Value::str)),
             optional("check", input.check.as_ref().map(Check::to_json)),
             optional("allow_no_changes", input.allow_no_changes.map(Value::Bool)),
+            optional("expect", input.expect.as_ref().map(crate::expect::Expect::to_json)),
             optional("repair", input.repair.as_ref().map(crate::repair::Repair::to_json)),
             optional("advisor", input.advisor.as_ref().map(crate::advisor::Advisor::to_json)),
             optional("inner_check", input.inner_check.as_deref().map(Value::str)),
@@ -533,6 +539,18 @@ fn read_writing(raw: &Object, mode: RunMode, repo: Option<&str>) -> Result<(Opti
         return Err(GatewayError::invalid_input("a writing run must name its check, a command that tests the change"));
     };
     Ok((Some(base.clone()), Some(read_check(check)?)))
+}
+
+/// A writing run's `expect`: the globs its change must touch and the globs it must not add. A read-only run has no
+/// worktree to compare, and one that names it is refused rather than having it ignored.
+fn read_expect(raw: &Object, mode: RunMode) -> Result<Option<crate::expect::Expect>, GatewayError> {
+    let Some(value) = raw.get("expect") else {
+        return Ok(None);
+    };
+    if mode != RunMode::Write {
+        return Err(GatewayError::invalid_input("expect is for writing runs only"));
+    }
+    Ok(Some(crate::expect::read(value)?))
 }
 
 /// A writing run's inner check: a non-empty command string. A read-only run has no worktree to run it in, and one

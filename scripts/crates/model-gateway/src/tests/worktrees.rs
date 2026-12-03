@@ -63,6 +63,10 @@ impl Git for RecordingGit {
         unreachable!("the test stages nothing")
     }
 
+    fn added_files(&self, _path: &str, _base: &str) -> Result<Vec<String>, String> {
+        unreachable!("the test adds no file")
+    }
+
     fn staged_files(&self, _path: &str, _base: Option<&str>) -> Result<Vec<String>, String> {
         unreachable!("the test lists nothing")
     }
