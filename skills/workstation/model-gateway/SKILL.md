@@ -70,7 +70,7 @@ model-gateway ps | status RUN | tail | logs RUN      # what the runs are doing
 model-gateway cancel RUN                             # end a run
 ```
 
-Every command also takes its input inline as `--json '{...}'`.
+Every command also takes its input inline as `--json '{...}'`; a `run` or `batch` input carries the `rating` each delegation must have (run.md, "Rating the task").
 
 Models are named by address: `free/<model>`, `paid/<model>`, `auto/<model>`,
 `<harness>:<pricing>/<model>` or a `tier-*` name. Each command's input, output

@@ -1,0 +1,2 @@
+       model-gateway grant reserve --json '{"workflow": "spec-293", "client": "codex",
+                                 "node": "codex-1"}'

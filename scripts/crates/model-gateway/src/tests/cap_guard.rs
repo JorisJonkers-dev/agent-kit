@@ -217,6 +217,7 @@ fn a_workflow_record_writes_its_end_only_when_it_has_one() {
         name: "w".to_string(),
         started_at: "2026-11-04T00:00:00.000Z".to_string(),
         ended_at: ended_at.map(str::to_string),
+        budget_usd: None,
         ended_last,
     };
     let written = |record: WorkflowRecord| crate::json::compact(&record.to_json());
@@ -224,6 +225,10 @@ fn a_workflow_record_writes_its_end_only_when_it_has_one() {
     assert_eq!(written(record(None, false)), r#"{"name":"w","started_at":"2026-11-04T00:00:00.000Z"}"#);
     assert_eq!(written(record(Some("e"), true)), r#"{"name":"w","started_at":"2026-11-04T00:00:00.000Z","ended_at":"e"}"#);
     assert_eq!(written(record(Some("e"), false)), r#"{"ended_at":"e","name":"w","started_at":"2026-11-04T00:00:00.000Z"}"#);
+    // A workflow under a spend cap writes it first, whether or not it has ended, and one without writes nothing for it.
+    let capped = |ended_at: Option<&str>, ended_last: bool| WorkflowRecord { budget_usd: Some(2.0), ..record(ended_at, ended_last) };
+    assert_eq!(written(capped(None, false)), r#"{"budget_usd":2,"name":"w","started_at":"2026-11-04T00:00:00.000Z"}"#);
+    assert_eq!(written(capped(Some("e"), true)), r#"{"budget_usd":2,"name":"w","started_at":"2026-11-04T00:00:00.000Z","ended_at":"e"}"#);
 }
 
 #[test]
@@ -232,6 +237,7 @@ fn a_workflow_stops_taking_runs_when_someone_ends_it_or_its_24_hours_run_out_whi
         name: "w".to_string(),
         started_at: "2026-11-04T00:00:00.000Z".to_string(),
         ended_at: ended_at.map(str::to_string),
+        budget_usd: None,
         ended_last: false,
     };
     let at = |text: &str| timestamps::parse(text).expect("a timestamp");

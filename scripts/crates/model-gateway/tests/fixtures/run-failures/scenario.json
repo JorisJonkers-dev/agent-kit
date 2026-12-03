@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"claude\",\"model\":\"claude-haiku-5-5\",\"mode\":\"read-only\",\"escalate\":false,\"prompt\":\"Exits non-zero.\"}"
+        "{\"client\":\"claude\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Exits non-zero.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -66,7 +66,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"claude\",\"model\":\"claude-haiku-5-5\",\"mode\":\"read-only\",\"escalate\":false,\"prompt\":\"Prints nothing.\"}"
+        "{\"client\":\"claude\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Prints nothing.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -97,7 +97,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"claude\",\"model\":\"claude-haiku-5-5\",\"mode\":\"read-only\",\"escalate\":false,\"prompt\":\"Claude reports an error.\"}"
+        "{\"client\":\"claude\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Claude reports an error.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -128,7 +128,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"agy\",\"model\":\"gemini-3.8-flash-low\",\"mode\":\"read-only\",\"escalate\":false,\"prompt\":\"Agy is denied.\"}"
+        "{\"client\":\"agy\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"gemini-3.8-flash-low\",\"prompt\":\"Agy is denied.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -159,7 +159,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"agy\",\"model\":\"gemini-3.8-flash-low\",\"mode\":\"read-only\",\"escalate\":false,\"prompt\":\"Agy times out itself.\"}"
+        "{\"client\":\"agy\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"gemini-3.8-flash-low\",\"prompt\":\"Agy times out itself.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -190,7 +190,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"agy\",\"model\":\"gemini-3.8-flash-low\",\"mode\":\"read-only\",\"escalate\":false,\"prompt\":\"Agy fails.\"}"
+        "{\"client\":\"agy\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"gemini-3.8-flash-low\",\"prompt\":\"Agy fails.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -221,7 +221,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"hermes\",\"model\":\"claude-sonnet-4.6\",\"provider\":\"anthropic\",\"mode\":\"read-only\",\"escalate\":false,\"prompt\":\"Hermes fails.\"}"
+        "{\"client\":\"hermes\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"claude-sonnet-4.6\",\"prompt\":\"Hermes fails.\",\"provider\":\"anthropic\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -253,7 +253,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-6.2-sol\",\"mode\":\"read-only\",\"escalate\":false,\"prompt\":\"Codex fails.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"client\":\"codex\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"gpt-6.2-sol\",\"prompt\":\"Codex fails.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -318,7 +318,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"model\":\"opencode-go/glm-5.3-flash\",\"mode\":\"read-only\",\"escalate\":false,\"prompt\":\"Opencode errors.\"}"
+        "{\"client\":\"opencode\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"opencode-go/glm-5.3-flash\",\"prompt\":\"Opencode errors.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -349,7 +349,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"vibe\",\"model\":\"mistral-small-latest\",\"mode\":\"read-only\",\"escalate\":false,\"prompt\":\"Vibe prints no journal.\"}"
+        "{\"client\":\"vibe\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Vibe prints no journal.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"

@@ -1,0 +1,2 @@
+       model-gateway run --tier tier-free --json '{"workflow": "spec-293", "mode": "read-only",
+                                 "prompt": "...", "repo": "/path/to/repo"}'

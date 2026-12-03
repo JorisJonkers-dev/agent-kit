@@ -4,7 +4,7 @@
       "argv": [
         "batch",
         "--json",
-        "{\"delegations\":[{\"client\":\"vibe\",\"id\":\"find\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Find where the flag is read.\"},{\"client\":\"vibe\",\"depends_on\":[\"find\"],\"id\":\"review\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Review the finding.\"}],\"workflow\":\"w\"}"
+        "{\"delegations\":[{\"client\":\"vibe\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"id\":\"find\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Find where the flag is read.\"},{\"client\":\"vibe\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"depends_on\":[\"find\"],\"id\":\"review\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Review the finding.\"}],\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -46,7 +46,7 @@
       "argv": [
         "batch",
         "--json",
-        "{\"delegations\":[{\"client\":\"vibe\",\"id\":\"read\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Read the readme.\",\"repo\":\"@SANDBOX@/repo\"},{\"client\":\"vibe\",\"depends_on\":[\"read\"],\"id\":\"summarise\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Summarise it.\",\"repo\":\"@SANDBOX@/repo\"}],\"workflow\":\"w\"}"
+        "{\"delegations\":[{\"client\":\"vibe\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"id\":\"read\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Read the readme.\",\"repo\":\"@SANDBOX@/repo\"},{\"client\":\"vibe\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"depends_on\":[\"read\"],\"id\":\"summarise\",\"mode\":\"read-only\",\"model\":\"mistral-small-latest\",\"prompt\":\"Summarise it.\",\"repo\":\"@SANDBOX@/repo\"}],\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"

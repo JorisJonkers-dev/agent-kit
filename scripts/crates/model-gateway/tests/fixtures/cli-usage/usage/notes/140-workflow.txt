@@ -1,0 +1,3 @@
+workflow start, workflow end and workflow list keep a workflow's life: start
+and end take "name", and list takes nothing. A workflow nobody ends within 24
+hours counts as ended, and a run may not join one that ended.
