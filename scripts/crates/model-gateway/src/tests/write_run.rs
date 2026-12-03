@@ -3737,3 +3737,27 @@ fn a_ladder_step_has_a_run_and_a_home_of_its_own_so_a_home_that_stayed_never_blo
     let homes_left = std::fs::read_dir(&runs).expect("the runs").filter(|run| run.as_ref().expect("a run").path().join("client-home").exists()).count();
     assert_eq!(homes_left, 2);
 }
+
+#[test]
+fn a_ladder_step_with_a_staged_check_and_rounds_is_advised_with_the_stage_the_price_left_and_its_next_round() {
+    let write = machine();
+    // Step one has two rounds: the first round's advice is for round 1, and the step's own failure is advised for round 2.
+    for said in [CLAUDE_SESSION_ANSWER, ADVICE_ANSWER, CLAUDE_SESSION_ANSWER, ADVICE_ANSWER, CLAUDE_SESSION_ANSWER] {
+        write.process.queue("claude", answer(said));
+    }
+    write.process.queue("sh", exited(101, "error[E0308]: first\n", ""));
+    write.process.queue("sh", exited(101, "error[E0308]: second\n", ""));
+    write.process.queue("sh", exited(0, "ok\n", ""));
+    write.process.queue("sh", exited(0, "ok\n", ""));
+    let input = laddered(CLAUDE_STEPS, "")
+        .replace(r#""check":"make test""#, r#""check":[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}]"#)
+        .replacen(r#""mode":"write""#, &format!(r#""mode":"write","max_price_usd":5{ADVISOR},"repair":{{"max_rounds":1}}"#), 1);
+
+    let result = write.run(&input).expect("a result");
+
+    assert_eq!(statuses(&result), ["failed", "passed", "skipped"], "{result:?}");
+    let advice = member(steps_of(&result)[0], "advice").expect("advice");
+    assert_eq!(member(advice, "round"), Some(&Value::Num(2.0)));
+    let packet = advisor_launches(&write).last().expect("an advisor call").stdin.clone().expect("a packet");
+    assert!(packet.contains("stage `compile`") && packet.contains("cargo check"), "{packet}");
+}
