@@ -55,6 +55,13 @@ pub const NO_TERMINAL: &str = "the launchers are for interactive use only: they 
 /// What `claude` says when it has no login of its own to hand in.
 const CLAUDE_LOGIN: &str = "claude: no subscription login was found for the work account; sign in with `claude`, or set CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`";
 
+/// What `vibe` says when the keychain holds no key for it: the session hands its client the one credential the
+/// gateway's Vibe runs read, and nothing signs in for it inside the sandbox.
+const VIBE_LOGIN: &str = "vibe: no login was found: a session takes Vibe's key from the keychain, which holds none; sign in with `vibe` first";
+
+/// The name the Study account's key is kept under in the secret store, the one checkout's `vibe-study` reads.
+const STUDY_KEY: &str = "MISTRAL_STUDY_API_KEY";
+
 /// The organisation whose checkouts the personal launchers never reach, whatever its spelling (`NedapISEP`).
 const EMPLOYER_ISEP: &str = "nedapisep";
 
@@ -104,9 +111,9 @@ impl ShellClient {
         if self == ShellClient::VibeStudy { "vibe" } else { self.as_str() }
     }
 
-    /// Whether a session starts it now; the clients a later slice adds are refused by name until then.
+    /// Whether a session starts it now; the one client a later slice adds is refused by name until then.
     fn ready(self) -> bool {
-        matches!(self, ShellClient::Claude | ShellClient::ClaudePersonal | ShellClient::Codex)
+        !matches!(self, ShellClient::Hermes)
     }
 
     /// Whether a session of it may carry the employer's data (owner decision 5): the work account's two launchers
@@ -313,27 +320,84 @@ pub fn seed_dir(state: &str, name: &str) -> String {
     join(&[state, "shell", name, "seed"])
 }
 
+/// The word after a flag in a client's arguments.
+fn after<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
+    args.iter().position(|word| word == flag).and_then(|at| args.get(at + 1)).map(String::as_str)
+}
+
+/// The owner's OpenCode config: `$XDG_CONFIG_HOME/opencode/opencode.json`, as `run_home` reads it.
+fn owner_config(env: &HashMap<String, String>) -> String {
+    let dir = env
+        .get("XDG_CONFIG_HOME")
+        .filter(|dir| !dir.is_empty())
+        .cloned()
+        .unwrap_or_else(|| join(&[env.get("HOME").map_or("", String::as_str), ".config"]));
+    join(&[&dir, "opencode", "opencode.json"])
+}
+
+/// The model the owner's OpenCode config names as its default, or why there is none to run.
+fn owner_model(files: &dyn Files, env: &HashMap<String, String>) -> Result<String, String> {
+    let path = owner_config(env);
+    let parsed = files.read_text(&path).ok().and_then(|text| json::parse(&text).ok());
+    let Some(parsed) = parsed else {
+        return Err(format!("opencode: {path} cannot be read; name a model with --model <provider>/<model>, or re-run agent-kit setup so it writes the LiteLLM providers there"));
+    };
+    match parsed.as_object().and_then(|config| config.get("model")).and_then(Value::as_str) {
+        Some(model) if !model.is_empty() => Ok(model.to_string()),
+        _ => Err(format!("opencode: {path} names no default model; name one with --model <provider>/<model>")),
+    }
+}
+
+/// The model an OpenCode session runs, resolved and checked: what the owner named, else the config's own default.
+fn opencode_model(files: &dyn Files, env: &HashMap<String, String>, args: &[String]) -> Result<String, String> {
+    let named = match after(args, "--model").or_else(|| after(args, "-m")) {
+        Some(model) => model.to_string(),
+        None => owner_model(files, env)?,
+    };
+    resolve_opencode_model(&named)
+}
+
+/// Why a model cannot run a session, or the model it runs as. OpenCode's own `opencode-go/<id>` names no LiteLLM
+/// proxy address, which the sandbox requires, so it runs on the LiteLLM route of the same model, exactly as a
+/// gateway run rewrites it (owner decision 1). A `litellm-<route>` model and one of OpenCode's free models run as
+/// named; anything else would reach a provider whose sign-in is in the owner's `opencode.db`, which a session never
+/// reads, so it is refused.
+fn resolve_opencode_model(model: &str) -> Result<String, String> {
+    if let Some(target) = crate::go_route::litellm_name(model) {
+        return Ok(target);
+    }
+    let litellm = crate::models::open_code_provider(model).is_some_and(|provider| provider.starts_with("litellm-"));
+    if litellm || crate::run::is_zen_free(model) {
+        return Ok(model.to_string());
+    }
+    Err(format!(
+        "opencode: {model} is not a model a session runs; it runs a LiteLLM route (litellm-<route>/<model>) or one of OpenCode's free models (opencode/<model>-free), and OpenCode's own sign-in is in the owner's opencode.db, which a session never reads"
+    ))
+}
+
 /// What the seed gives the session: the variables the client reads its home from, the login the host's copy holds,
-/// and the words its command line needs first.
+/// the words its command line needs first, and the model an OpenCode session was resolved to.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Seed {
     pub env: Vec<(String, String)>,
     /// The login the seed holds a copy of: the owner's file, and the copy in the seed.
     pub login: Option<(String, String)>,
     pub args: Vec<String>,
+    /// The model an OpenCode session runs, which replaces any `--model` the owner named (a Go model is rewritten).
+    pub model: Option<String>,
 }
 
 /// Fills the seed with what the client copies into its own home in the sandbox.
-fn fill_seed(files: &dyn Files, env: &HashMap<String, String>, client: ShellClient, seed: &str) -> Result<Seed, String> {
-    if client == ShellClient::ClaudePersonal {
-        return personal_seed(files, env, seed);
+fn fill_seed(files: &dyn Files, env: &HashMap<String, String>, client: ShellClient, model: Option<&str>, seed: &str) -> Result<Seed, String> {
+    match client {
+        ShellClient::ClaudePersonal => personal_seed(files, env, seed),
+        ShellClient::Codex => codex_seed(files, env, seed),
+        ShellClient::Opencode => opencode_seed(files, env, model.unwrap_or_default(), seed),
+        ShellClient::Vibe | ShellClient::VibeStudy => vibe_seed(files, env, seed),
+        // The work account's Claude Code needs nothing of the owner's: its state is the sandbox's, and its login comes
+        // in the env file.
+        _ => Ok(Seed::default()),
     }
-    if client == ShellClient::Codex {
-        return codex_seed(files, env, seed);
-    }
-    // The work account's Claude Code needs nothing of the owner's: its state is the sandbox's, and its login comes
-    // in the env file.
-    Ok(Seed::default())
 }
 
 /// The personal account's seed: a copy of its overlay, which its launch passes as `--settings`, and nothing else of
@@ -353,6 +417,49 @@ fn codex_seed(files: &dyn Files, env: &HashMap<String, String>, seed: &str) -> R
     Ok(Seed { env: vec![("CODEX_HOME".to_string(), SANDBOX_HOME.to_string())], login: home.login, ..Seed::default() })
 }
 
+/// OpenCode's seed: the session's own config, with the one provider its model names and no rule that narrows its
+/// tools (the sandbox is the boundary), and the variables that put OpenCode's config, cache and data under the
+/// sandbox's own copy. Its data directory is the sandbox's, never the owner's, where `opencode.db` holds the sign-in
+/// of every provider a session does not run.
+fn opencode_seed(files: &dyn Files, env: &HashMap<String, String>, model: &str, seed: &str) -> Result<Seed, String> {
+    let provider = crate::models::open_code_provider(model);
+    let entry = match provider.as_deref() {
+        Some(name) if name.starts_with("litellm-") => Some((name, crate::run_home::opencode_provider(files, env, name, model)?)),
+        _ => None,
+    };
+    let config = join(&[seed, "opencode.json"]);
+    let text = format!("{}\n", json::pretty(&crate::run_home::opencode_config_open(entry)));
+    files.write_private(&config, &text).map_err(|error| format!("opencode: cannot write the session's config {config}: {}", error.message))?;
+    let inside = |name: &str| join(&[SANDBOX_HOME, name]);
+    let env = [
+        ("OPENCODE_CONFIG", inside("opencode.json")),
+        ("OPENCODE_CONFIG_CONTENT", "{}".to_string()),
+        ("OPENCODE_DISABLE_AUTOUPDATE", "1".to_string()),
+        ("OPENCODE_DISABLE_CLAUDE_CODE", "1".to_string()),
+        ("OPENCODE_DISABLE_PROJECT_CONFIG", "1".to_string()),
+        ("OPENCODE_CONFIG_DIR", inside(".config/opencode")),
+        ("XDG_CONFIG_HOME", inside(".config")),
+        ("XDG_DATA_HOME", inside(".local/share")),
+        ("XDG_STATE_HOME", inside(".local/state")),
+        ("XDG_CACHE_HOME", inside(".cache")),
+    ]
+    .into_iter()
+    .map(|(name, value)| (name.to_string(), value))
+    .collect();
+    Ok(Seed { env, model: Some(model.to_string()), ..Seed::default() })
+}
+
+/// Vibe's seed: the gateway's own Vibe home (a copy of the owner's `config.toml` and agent files), pointed at the
+/// sandbox's copy of it, with MCP off as every Vibe run has it.
+fn vibe_seed(files: &dyn Files, env: &HashMap<String, String>, seed: &str) -> Result<Seed, String> {
+    crate::run_home::prepare_vibe(files, env, seed)?;
+    let env = vec![
+        ("VIBE_HOME".to_string(), join(&[SANDBOX_HOME, "vibe"])),
+        ("VIBE_ENABLE_MCP".to_string(), "false".to_string()),
+    ];
+    Ok(Seed { env, ..Seed::default() })
+}
+
 /// What a sandbox mounts: the workspace written (it is what the agent commits in), the seed read-only, and the git
 /// paths a commit needs.
 fn mounts_of(workspace: &Workspace, seed: &str) -> Vec<Mount> {
@@ -363,18 +470,48 @@ fn mounts_of(workspace: &Workspace, seed: &str) -> Vec<Mount> {
     mounts
 }
 
-/// The flag a client starts with: the sandbox is the boundary, so its own approvals and its own sandbox are off.
-fn bypass(client: ShellClient) -> &'static str {
-    if client == ShellClient::Codex { "--dangerously-bypass-approvals-and-sandbox" } else { "--dangerously-skip-permissions" }
+/// The words a client starts with: the sandbox is the boundary, so its own approvals and its own sandbox are off.
+/// OpenCode's allow-all config is that boundary instead, so it takes no flag; Vibe 3.1 ignores the tool permissions
+/// an agent file sets and asks by default, so its approval policy is what makes a session usable.
+fn bypass(client: ShellClient) -> &'static [&'static str] {
+    match client {
+        ShellClient::Claude | ShellClient::ClaudePersonal => &["--dangerously-skip-permissions"],
+        ShellClient::Codex => &["--dangerously-bypass-approvals-and-sandbox"],
+        ShellClient::Vibe | ShellClient::VibeStudy => &["--approval-policy", "auto-approve"],
+        _ => &[],
+    }
+}
+
+/// The owner's own arguments without the model, which a session names itself: an OpenCode Go model is the LiteLLM
+/// route runs use, and a second `--model` would override it.
+fn without_model(args: &[String]) -> Vec<String> {
+    let mut kept = Vec::new();
+    let mut at = 0;
+    while let Some(word) = args.get(at) {
+        if word == "--model" || word == "-m" {
+            at += 2;
+            continue;
+        }
+        kept.push(word.clone());
+        at += 1;
+    }
+    kept
 }
 
 /// The words after the plan command's `--`: the client's own program (the first word is where the plan finds the client
 /// it runs), the bypass its sandbox makes safe, what the seed adds, then the owner's own.
 fn client_words(parsed: &ShellArgs, seeded: &Seed) -> Vec<String> {
     let program = sbx_launch::program_of(parsed.client.run_client()).unwrap_or_default();
-    let mut words = vec![program.to_string(), bypass(parsed.client).to_string()];
+    let mut words = vec![program.to_string()];
+    words.extend(bypass(parsed.client).iter().map(|word| (*word).to_string()));
     words.extend(seeded.args.iter().cloned());
-    words.extend(parsed.passthrough.iter().cloned());
+    match &seeded.model {
+        Some(model) => {
+            words.extend(["--model".to_string(), model.clone()]);
+            words.extend(without_model(&parsed.passthrough));
+        }
+        None => words.extend(parsed.passthrough.iter().cloned()),
+    }
     words
 }
 
@@ -410,14 +547,60 @@ fn plan_command(cwd: &str, mounts: &[Mount], values: BTreeMap<String, String>, w
 }
 
 /// The login a session hands its client, read the way a launch reads it: Claude Code's subscription token from the
-/// account that launcher is, and nothing for Codex, which signs in from the copy of its `auth.json`.
-fn session_credential(client: ShellClient, runtime: &Runtime) -> Result<Option<(String, String)>, String> {
-    let run = ClientRun { process: runtime.process.as_ref(), files: runtime.files.as_ref(), clock: runtime.clock.as_ref(), env: &runtime.env };
-    match run.credential_for(client.run_client()).map_err(|error| error.message)? {
-        Some(pair) => Ok(Some(pair)),
-        None if client == ShellClient::Claude => Err(CLAUDE_LOGIN.to_string()),
-        None => Ok(None),
+/// account that launcher is, Vibe's key from the keychain, and nothing for Codex, which signs in from the copy of its
+/// `auth.json`. OpenCode's LiteLLM key is the route's, read from the secret store as a run's wrapper reads it; its
+/// free models need none. The Study account's key is its own, never the personal one.
+fn session_credential(client: ShellClient, runtime: &Runtime, model: Option<&str>) -> Result<Option<(String, String)>, String> {
+    if client == ShellClient::Opencode {
+        return opencode_credential(runtime, model);
     }
+    if client == ShellClient::VibeStudy {
+        return study_credential(runtime);
+    }
+    let run = ClientRun { process: runtime.process.as_ref(), files: runtime.files.as_ref(), clock: runtime.clock.as_ref(), env: &runtime.env };
+    let credential = run.credential_for(client.run_client()).map_err(|error| error.message)?;
+    match (client, credential) {
+        (_, Some(pair)) => Ok(Some(pair)),
+        (ShellClient::Claude, None) => Err(CLAUDE_LOGIN.to_string()),
+        (ShellClient::Vibe, None) => Err(VIBE_LOGIN.to_string()),
+        _ => Ok(None),
+    }
+}
+
+/// The key a session on a LiteLLM route reads, under the name the route's own key has; none for one of OpenCode's
+/// free models, which sign in as nobody.
+fn opencode_credential(runtime: &Runtime, model: Option<&str>) -> Result<Option<(String, String)>, String> {
+    let Some(key) = model.and_then(crate::models::open_code_provider).as_deref().and_then(crate::launchers::hermes_key) else {
+        return Ok(None);
+    };
+    let value = sbx_launch::read_key(runtime.process.as_ref(), &key).map_err(|error| format!("opencode: {}", error.message))?;
+    Ok(Some((key, value)))
+}
+
+/// The Study account's key, handed to Vibe as `MISTRAL_API_KEY`; the personal key is never read for it.
+fn study_credential(runtime: &Runtime) -> Result<Option<(String, String)>, String> {
+    let value = sbx_launch::read_key(runtime.process.as_ref(), STUDY_KEY).map_err(|error| format!("vibe-study: {}; sign in with `vibe-study --login`", error.message))?;
+    Ok(Some(("MISTRAL_API_KEY".to_string(), value)))
+}
+
+/// The config a session's client reaches its provider through: the copy in its seed, which `translate` reads for the
+/// hosts the sandbox allows. A client whose hosts are fixed has none to read.
+fn route_config(files: &dyn Files, client: ShellClient, seed: &str) -> Result<String, String> {
+    if sbx_clients::fixed_hosts(client.run_client()).is_some() {
+        return Ok(String::new());
+    }
+    let path = sbx_launch::config_path(client.run_client(), seed);
+    files.read_text(&path).map_err(|error| format!("{}: the session's config {path} cannot be read ({})", client.as_str(), error.message))
+}
+
+/// Rewrites the seed's config where its route is a loopback address, which the sandbox reaches as the host's: the
+/// sandbox copies the seed, so the copy it reads names the host it can reach.
+fn rewrite_route(files: &dyn Files, client: ShellClient, seed: &str, route_text: &str) -> Result<(), String> {
+    let Some(rewritten) = sbx_launch::rewritten_config(client.run_client(), route_text) else {
+        return Ok(());
+    };
+    let path = sbx_launch::config_path(client.run_client(), seed);
+    files.write_private(&path, &rewritten).map_err(|error| format!("{}: the session's config {path} could not be rewritten for the sandbox ({})", client.as_str(), error.message))
 }
 
 /// What a dry run says instead of starting: the sandbox the session would make, its mounts and its hosts, read
@@ -563,6 +746,12 @@ fn launch(parsed: &ShellArgs, runtime: &Runtime) -> Result<Outcome, String> {
     // refused here, before anything is read or made.
     let workspace = workspace(files, runtime.git.as_ref(), env, parsed.path.as_deref())?;
     data_policy(client, &workspace)?;
+    // An OpenCode session's model is read before anything is asked of sbx: a model no route carries is refused with
+    // nothing made.
+    let model = match client {
+        ShellClient::Opencode => Some(opencode_model(files, env, &parsed.passthrough)?),
+        _ => None,
+    };
     let state = state_dir(env).map_err(|error| error.message)?;
     let name = sandbox_name(client, &workspace.path);
     let dir = join(&[&state, "shell", &name]);
@@ -589,20 +778,22 @@ fn launch(parsed: &ShellArgs, runtime: &Runtime) -> Result<Outcome, String> {
     } else {
         None
     };
-    let credential = session_credential(client, runtime)?;
+    let credential = session_credential(client, runtime, model.as_deref())?;
     // The seed is made new for every session: what an earlier one refreshed went back to the owner's file, and a
     // session never reads what another one left there.
     files.remove(&seed).map_err(|error| format!("the seed {seed} could not be remade ({})", error.message))?;
     files.mkdir_all(&seed).map_err(|error| format!("the seed {seed} could not be made ({})", error.message))?;
-    let seeded = fill_seed(files, env, client, &seed)?;
+    let seeded = fill_seed(files, env, client, model.as_deref(), &seed)?;
     let seed_login = seeded.login.as_ref().and_then(|(_, copy)| files.read_text(copy).ok());
+    let route_text = route_config(files, client, &seed)?;
     let command = plan_command(&workspace.path, &mounts, session_values(&credential, &seeded, env), &client_words(parsed, &seeded));
-    let mut sbx = sbx_launch::translate(client.run_client(), &name, &command, "", &no_key)
+    let mut sbx = sbx_launch::translate(client.run_client(), &name, &command, &route_text, &no_key)
         .map_err(message_of)?;
-    let (reference, mut warnings) = sbx_images::ensure(process, files, runtime.clock.as_ref(), env, client.as_str()).map_err(|error| error.message)?;
+    let (reference, mut warnings) = sbx_images::ensure(process, files, runtime.clock.as_ref(), env, client.run_client().as_str()).map_err(|error| error.message)?;
     sbx.image = reference;
     sbx.env_file = join(&[&dir, &format!("env-{}", std::process::id())]);
     sbx_launch::apply_network(&mut sbx, process, files, env, &scope, &parsed.allow, &join(&[&seed, "packages.npmrc"])).map_err(|error| error.message)?;
+    rewrite_route(files, client, &seed, &route_text)?;
     // `--new` remakes the sandbox: whatever holds its name goes first, and the record with it.
     if parsed.new {
         let _ = process.exec(SBX, &["rm", "--force", &name], Some(SBX_TIMEOUT_MS));
