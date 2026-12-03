@@ -50,7 +50,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-5.5\",\"mode\":\"read-only\",\"escalate\":false,\"time_limit_s\":1,\"prompt\":\"Codex too slow.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-6.2-sol\",\"mode\":\"read-only\",\"escalate\":false,\"time_limit_s\":1,\"prompt\":\"Codex too slow.\",\"repo\":\"@SANDBOX@/repo\"}"
       ],
       "path": [
         "bin"

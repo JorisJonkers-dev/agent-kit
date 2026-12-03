@@ -189,7 +189,7 @@ fn claude_is_given_each_of_the_five_levels_on_each_of_the_three_models_and_nothi
 #[test]
 fn every_other_launcher_is_the_same_with_or_without_an_effort_because_no_other_clients_levels_are_known() {
     let sandbox = LaunchExtras { sandbox: Some(SandboxProfile::ReadOnly), ..LaunchExtras::default() };
-    for (client, model) in [(RunClient::Vibe, "glm-5-3"), (RunClient::Agy, "gemini-3.8-flash-high"), (RunClient::Opencode, "litellm-vibe/glm-5.3"), (RunClient::Hermes, "m"), (RunClient::Codex, "gpt-5.5")] {
+    for (client, model) in [(RunClient::Vibe, "glm-5-3"), (RunClient::Agy, "gemini-3.8-flash-high"), (RunClient::Opencode, "litellm-vibe/glm-5.3"), (RunClient::Hermes, "m")] {
         for mode in [None, Some(RunMode::ReadOnly), Some(RunMode::Write)] {
             for extras in [None, Some(&sandbox)] {
                 assert_eq!(args_of(client, &request(model, mode, Some("high")), extras), args_of(client, &request(model, mode, None), extras), "{}", client.as_str());

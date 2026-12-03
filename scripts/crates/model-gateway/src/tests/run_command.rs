@@ -451,7 +451,7 @@ fn a_dependent_that_starts_later_needs_its_grant_to_still_stand_and_is_held_to_w
 /// A machine on the shipped defaults whose repository `/work/x` is a nedap checkout, opted in for `opt_in` (or not).
 fn nedap_machine(opt_in: Option<&str>) -> Machine {
     let mut machine = Machine::new(crate::SHIPPED_DEFAULTS);
-    machine.runtime.git = Box::new(super::config::StubGit::new(Some("/work/x"), &[("origin", "git@github.com:nedap/x.git")]));
+    { let mut git = super::config::StubGit::new(Some("/work/x"), &[("origin", "git@github.com:nedap/x.git")]); git.inside = Some("/work/".to_string()); machine.runtime.git = Box::new(git); }
     if let Some(clients) = opt_in {
         machine.write_override(&format!(r#"{{"settings":{{"employer_repositories":{{"nedap":{{"clients":[{clients}],"code":true}}}}}}}}"#));
     }

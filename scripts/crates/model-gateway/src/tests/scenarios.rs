@@ -483,7 +483,7 @@ impl Replay {
             process: Box::new(SystemProcess { env: env.clone() }),
             git: Box::new(SystemGit { env: env.clone(), timeout_ms: TIMEOUT_MS }),
             env,
-            defaults: crate::SHIPPED_DEFAULTS.to_string(),
+            defaults: priced_codex(crate::SHIPPED_DEFAULTS),
             defaults_path: "defaults.json".to_string(),
             routing: crate::SHIPPED_ROUTING.to_string(),
         };
@@ -645,4 +645,20 @@ fn the_filesystem_boundary_message_reads_as_the_plain_one() {
     // A start without its end is left as it is.
     let partial = "fatal: (or any parent up to mount point /home) and nothing more";
     assert_eq!(mask_git_boundary(partial), partial);
+}
+
+/// The shipped Codex models carry no prices, so a metered run on one cannot be estimated. The goldens exercise the metered
+/// path, so they price those lines as the Codex model the goldens were recorded with was priced.
+fn priced_codex(defaults: &str) -> String {
+    defaults
+        .lines()
+        .map(|line| {
+            if line.contains(r#""client": "codex""#) && line.contains("grant needed.\"}") {
+                line.replacen("grant needed.\"}", r#"grant needed.", "prices": {"input": 1.25, "cached_input": 0.125, "output": 10}}"#, 1)
+            } else {
+                line.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }

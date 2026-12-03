@@ -137,6 +137,8 @@ impl Files for StubFiles {
 
 /// The git a test hands the runtime: one answer for the root and one for the remotes.
 pub struct StubGit {
+    /// When set, `root` answers only for paths under this prefix and `None` elsewhere.
+    pub inside: Option<String>,
     pub root: Result<Option<String>, String>,
     pub remotes: Result<Vec<GitRemote>, String>,
 }
@@ -144,6 +146,7 @@ pub struct StubGit {
 impl StubGit {
     pub fn new(root: Option<&str>, remotes: &[(&str, &str)]) -> StubGit {
         StubGit {
+            inside: None,
             root: Ok(root.map(str::to_string)),
             remotes: Ok(remotes.iter().map(|(name, url)| GitRemote { name: name.to_string(), url: url.to_string() }).collect()),
         }
@@ -159,7 +162,12 @@ impl Git for StubGit {
         unreachable!("the test adds no worktree")
     }
 
-    fn root(&self, _path: &str) -> Result<Option<String>, String> {
+    fn root(&self, path: &str) -> Result<Option<String>, String> {
+        if let Some(prefix) = &self.inside {
+            if !path.starts_with(prefix.as_str()) {
+                return Ok(None);
+            }
+        }
         self.root.clone()
     }
 
@@ -1099,7 +1107,7 @@ fn the_shipped_defaults_load_with_no_override() {
     let runtime = runtime(StubFiles::new(), StubGit::new(None, &[]), home_env("/home/me"));
     let config = load_config(&runtime).expect("the configuration");
     assert_eq!(config.clients.len(), 7);
-    assert_eq!(config.models.len(), 67);
+    assert_eq!(config.models.len(), 69);
 }
 
 #[test]

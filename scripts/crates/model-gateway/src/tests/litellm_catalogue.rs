@@ -174,7 +174,7 @@ fn a_listed_model_carries_its_cost_and_the_providers_that_serve_it_in_fallback_o
     assert_eq!(field(2, "cost"), r#"{"class":"subsidised","input_per_mtok":"unknown","output_per_mtok":"unknown"}"#);
     assert_eq!(field(2, "providers"), "[]");
     // Another client's model is priced by its own defaults entry and served by its route or its model's provider.
-    assert_eq!(field(3, "cost"), r#"{"class":"metered-employer","input_per_mtok":1.25,"output_per_mtok":10}"#);
+    assert_eq!(field(3, "cost"), r#"{"class":"metered-employer","input_per_mtok":"unknown","output_per_mtok":"unknown"}"#);
     assert_eq!(field(3, "providers"), r#"[{"provider":"codex","upstream_id":"gpt-5.5","route":"codex"}]"#);
     assert_eq!(field(4, "providers"), r#"[{"provider":"opencode-go","upstream_id":"opencode-go/kimi-k2.7-code","route":"opencode-go"}]"#);
     assert_eq!(field(5, "cost"), r#"{"class":"subsidised","input_per_mtok":"unknown","output_per_mtok":"unknown"}"#);

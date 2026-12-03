@@ -253,7 +253,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-5.5\",\"mode\":\"read-only\",\"escalate\":false,\"prompt\":\"Codex fails.\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-6.2-sol\",\"mode\":\"read-only\",\"escalate\":false,\"prompt\":\"Codex fails.\",\"repo\":\"@SANDBOX@/repo\"}"
       ],
       "path": [
         "bin"

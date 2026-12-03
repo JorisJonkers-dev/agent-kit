@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"codex\",\"mode\":\"read-only\",\"model\":\"gpt-5.5\",\"prompt\":\"Check the repository.\",\"repo\":\"@SANDBOX@/repo\",\"carries\":{\"code\":true,\"history\":false}}"
+        "{\"workflow\":\"w\",\"client\":\"codex\",\"mode\":\"read-only\",\"model\":\"gpt-6.2-sol\",\"prompt\":\"Check the repository.\",\"repo\":\"@SANDBOX@/repo\",\"carries\":{\"code\":true,\"history\":false}}"
       ],
       "path": [
         "bin"
@@ -84,7 +84,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"codex\",\"mode\":\"read-only\",\"model\":\"gpt-5.5\",\"prompt\":\"And again.\",\"repo\":\"@SANDBOX@/repo\",\"time_limit_s\":300}"
+        "{\"workflow\":\"w\",\"client\":\"codex\",\"mode\":\"read-only\",\"model\":\"gpt-6.2-sol\",\"prompt\":\"And again.\",\"repo\":\"@SANDBOX@/repo\",\"time_limit_s\":300}"
       ],
       "path": [
         "bin"

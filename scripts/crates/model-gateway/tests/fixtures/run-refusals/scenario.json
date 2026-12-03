@@ -80,7 +80,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-5.5\",\"mode\":\"read-only\",\"prompt\":\"Codex without a repository is not permitted.\"}"
+        "{\"workflow\":\"w\",\"client\":\"codex\",\"model\":\"gpt-6.2-sol\",\"mode\":\"read-only\",\"prompt\":\"Codex without a repository is not permitted.\"}"
       ],
       "path": [
         "bin"
