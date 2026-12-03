@@ -1,0 +1,17 @@
+A delegation that fails does not come straight back: "escalate" (true by
+default; false turns it all off), "family_binding" (true by default: only a
+model of the requested family ever answers; false lets another family answer,
+and the summary then says so) and "max_attempts" (3 by default) govern it. A
+failed result (a timeout, output that cannot be parsed, a failed check, a
+non-zero exit) is retried once on the same client model with the failure in the
+prompt, but an answer that says the client model cannot run — the account's
+quota, with the reset it names, or a model the account cannot use — is never
+retried: it is swapped at once, and the gateway remembers it until it is
+usable again, so no later attempt of any delegation starts on it before
+then. A second failure climbs to the next stronger permitted subsidised
+model; and a client that cannot start is
+swapped for another of its cost class at the same tier or above. Each attempt
+is a run of its own, and the result carries "attempts" (run_id, client, model,
+status, reason), "skipped" and, when nothing is left to try, "escalation":
+"exhausted". When no client model of the cost class can start, the result is
+{"status": "unavailable"} with the "reasons" per candidate, and exit 0.

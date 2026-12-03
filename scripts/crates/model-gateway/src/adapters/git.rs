@@ -562,7 +562,29 @@ impl Git for SystemGit {
         let mut names: Vec<String> = split_names(&answer.stdout);
         // What the delegate committed on its own branch counts too, so staging nothing new cannot hide it.
         if let (Some(base_oid), Some(branch)) = (&sealed.base_oid, &sealed.branch) {
-            for name in self.committed_files(path, base_oid, branch)? {
+            for name in self.committed(path, base_oid, branch, false)? {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            names.sort();
+        }
+        Ok(names)
+    }
+
+    fn added_files(&self, path: &str, base: &str) -> Result<Vec<String>, String> {
+        let sealed = git_seal::lookup(path).ok_or_else(|| unrecorded(path))?;
+        // Compared as `staged_files` compares: with the commit the run's base named when its worktree was made, and
+        // with the base it is given when the gateway only watches the checkout.
+        let against = sealed.base_oid.as_deref().unwrap_or(base);
+        let answer = self.run_sealed(path, &["diff", "--cached", "--name-only", "-z", "--diff-filter=A", "--end-of-options", against, "--"], self.timeout_ms)?;
+        if answer.exit_code != 0 {
+            return Err(words(&answer));
+        }
+        let mut names: Vec<String> = split_names(&answer.stdout);
+        // A Codex delegate may commit its new files instead of staging them, and those are new too.
+        if let (Some(base_oid), Some(branch)) = (&sealed.base_oid, &sealed.branch) {
+            for name in self.committed(path, base_oid, branch, true)? {
                 if !names.contains(&name) {
                     names.push(name);
                 }
@@ -626,8 +648,9 @@ impl SystemGit {
     }
 
     /// The files that differ between the run's base and the tip of its branch: the branch must still descend from
-    /// the base, or the delegate rewrote its history and the run is `worktree-git-tampered`.
-    fn committed_files(&self, path: &str, base_oid: &str, branch: &str) -> Result<Vec<String>, String> {
+    /// the base, or the delegate rewrote its history and the run is `worktree-git-tampered`. `added_only` takes the
+    /// files the branch makes new, which is all a `not_added` glob is held to.
+    fn committed(&self, path: &str, base_oid: &str, branch: &str, added_only: bool) -> Result<Vec<String>, String> {
         let reference = format!("refs/heads/{branch}");
         let tip = self.run_sealed(path, &["rev-parse", "--verify", "--end-of-options", &reference], self.timeout_ms)?;
         if tip.exit_code != 0 {
@@ -641,7 +664,12 @@ impl SystemGit {
         if descends.exit_code != 0 {
             return Err(format!("{TAMPERED}: the branch {branch} of {path} no longer descends from the commit the run started from"));
         }
-        let changed = self.run_sealed(path, &["diff", "--name-only", "-z", "--no-ext-diff", "--no-textconv", base_oid, tip, "--"], self.timeout_ms)?;
+        let mut args = vec!["diff", "--name-only", "-z", "--no-ext-diff", "--no-textconv"];
+        if added_only {
+            args.push("--diff-filter=A");
+        }
+        args.extend([base_oid, tip, "--"]);
+        let changed = self.run_sealed(path, &args, self.timeout_ms)?;
         if changed.exit_code != 0 {
             return Err(words(&changed));
         }

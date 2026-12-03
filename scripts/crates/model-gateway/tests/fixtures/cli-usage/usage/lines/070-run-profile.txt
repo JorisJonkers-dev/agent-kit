@@ -1,0 +1,3 @@
+       model-gateway run --profile red-team --harness opencode --json '{"workflow": "spec-293",
+                                 "mode": "read-only", "prompt": "...",
+                                 "narrow": {"writer_family": "anthropic"}}'

@@ -1,0 +1,1 @@
+       model-gateway shell <client> [--new] [--net REACH] [--allow HOST]... [PATH] [-- ARGS]

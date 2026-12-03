@@ -76,6 +76,11 @@ pub const WORKTREE_GIT_TAMPERED: &str = "worktree-git-tampered";
 /// this reason at all.
 pub const NO_CHANGES: &str = "no-changes";
 
+/// The reason of a run whose staged work does not meet the `expect` it was given: a path the change had to touch
+/// with nothing staged to match it, or a path it must not add that the change adds. The check is not run: it would
+/// judge a change the caller already knows to be the wrong one. `brief_unmet` names what is missing.
+pub const BRIEF_UNMET: &str = "brief-unmet";
+
 /// A writing run's input, narrowed: its repository, base and check are all named.
 pub struct Writing<'a> {
     pub input: &'a RunInput,
@@ -173,6 +178,9 @@ pub struct WriteReport {
     pub staged_files: Option<Vec<String>>,
     /// What git or the file system said when the gateway could not stage the worktree or keep the check's output.
     pub worktree_error: Option<String>,
+    /// What the run's `expect` asked and the staged work did not do, naming each glob it missed; absent when the
+    /// run was given no `expect` or met all of it.
+    pub brief_unmet: Option<String>,
     /// The repository's brief the prompt started with; absent when the worktree keeps none.
     pub brief: Option<BriefReport>,
     /// Why a brief the worktree keeps was not used (a link, a file outside the worktree, one that cannot be read);
@@ -201,6 +209,9 @@ impl WriteReport {
         members.push(("staged_files", staged));
         if let Some(error) = &self.worktree_error {
             members.push(("worktree_error", Value::str(error)));
+        }
+        if let Some(unmet) = &self.brief_unmet {
+            members.push(("brief_unmet", Value::str(unmet)));
         }
         if let Some(brief) = &self.brief {
             members.push(("brief", brief.to_json()));
@@ -440,6 +451,7 @@ impl RunCommand<'_> {
                     check: None,
                     staged_files: staged.as_ref().map_or(Some(Vec::new()), |staged| staged.files.clone()),
                     worktree_error: staged.and_then(|staged| staged.error),
+                    brief_unmet: None,
                     brief: None,
                 brief_error: None,
                 inner_check: None,
@@ -449,14 +461,14 @@ impl RunCommand<'_> {
         let Some(staged) = staged else {
             return FinishedWrite {
                 reason: delegate_reason.map(str::to_string),
-                report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: Some(Vec::new()), worktree_error: None, brief: None, brief_error: None, inner_check: None },
+                report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: Some(Vec::new()), worktree_error: None, brief_unmet: None, brief: None, brief_error: None, inner_check: None },
             };
         };
         if staged.reason.as_deref() == Some(WORKTREE_GIT_TAMPERED) {
             // The check would run in a worktree whose git is not the gateway's: it is not started.
             return FinishedWrite {
                 reason: staged.reason,
-                report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: staged.files, worktree_error: staged.error, brief: None, brief_error: None, inner_check: None },
+                report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: staged.files, worktree_error: staged.error, brief_unmet: None, brief: None, brief_error: None, inner_check: None },
             };
         }
         // A delegate that ended without changing a file did nothing: the check would pass on the untouched base and
@@ -465,8 +477,57 @@ impl RunCommand<'_> {
         if untouched && !write.input.allow_no_changes.unwrap_or(false) {
             return FinishedWrite {
                 reason: Some(NO_CHANGES.to_string()),
-                report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: Some(Vec::new()), worktree_error: None, brief: None, brief_error: None, inner_check: None },
+                report: WriteReport { branch, worktree, foreign_worktree: None, check: None, staged_files: Some(Vec::new()), worktree_error: None, brief_unmet: None, brief: None, brief_error: None, inner_check: None },
             };
+        }
+        // The caller's `expect` is what the delegate's own word cannot settle: a path the change had to touch, and a
+        // path it must not add, are compared with the worktree as staged, before the caller's check (which would only
+        // judge a change the caller already knows to be the wrong one). A staging that failed has no listing to
+        // compare, and the run fails of that failure instead.
+        if let (Some(expect), None, Some(files)) = (write.input.expect.as_ref(), staged.reason.as_ref(), staged.files.as_ref()) {
+            let added = if expect.not_added.is_empty() {
+                Vec::new()
+            } else {
+                match self.runtime.git.added_files(run.work_dir, write.base) {
+                    Ok(added) => added,
+                    // What the delegate added could not be listed, as a listing of what it staged could not be: the
+                    // run is a failed one of the gateway's own, and no check judges a change it cannot see whole.
+                    Err(message) => {
+                        return FinishedWrite {
+                            reason: Some("stage-list-failed".to_string()),
+                            report: WriteReport {
+                                branch,
+                                worktree,
+                                foreign_worktree: None,
+                                check: None,
+                                staged_files: Some(files.clone()),
+                                worktree_error: Some(message),
+                                brief_unmet: None,
+                                brief: None,
+                                brief_error: None,
+                                inner_check: None,
+                            },
+                        }
+                    }
+                }
+            };
+            if let Some(unmet) = crate::expect::unmet(expect, files, &added) {
+                return FinishedWrite {
+                    reason: Some(BRIEF_UNMET.to_string()),
+                    report: WriteReport {
+                        branch,
+                        worktree,
+                        foreign_worktree: None,
+                        check: None,
+                        staged_files: Some(files.clone()),
+                        worktree_error: None,
+                        brief_unmet: Some(unmet),
+                        brief: None,
+                        brief_error: None,
+                        inner_check: None,
+                    },
+                };
+            }
         }
         let Some(check) = self.run_check(run, write, round, budget_end_ms, confine) else {
             return FinishedWrite {
@@ -478,6 +539,7 @@ impl RunCommand<'_> {
                     check: None,
                     staged_files: staged.files,
                     worktree_error: staged.error,
+                    brief_unmet: None,
                     brief: None,
                 brief_error: None,
                 inner_check: None,
@@ -506,6 +568,7 @@ impl RunCommand<'_> {
                 check: Some(check.report),
                 staged_files: staged.files,
                 worktree_error: failure,
+                brief_unmet: None,
                 brief: None,
                 brief_error: None,
                 inner_check: None,
