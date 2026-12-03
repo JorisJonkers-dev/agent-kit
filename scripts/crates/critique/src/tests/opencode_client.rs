@@ -264,7 +264,7 @@ fn a_critic_is_launched_read_only_on_the_model_and_its_report_carries_the_stream
     let saved = parse(&files.read_text("/c/result.json").unwrap()).unwrap();
     assert_eq!(saved.as_object().unwrap().get("cost_usd"), Some(&model_gateway::json::Value::Num(0.002)));
     let launched = process.seen().into_iter().find(|line| line.contains("sbx-plan grants")).expect("a plan launch");
-    assert!(launched.contains(&format!("opencode run --standalone --model {MODEL} --format json prompt")), "{launched}");
+    assert!(launched.contains(&format!("opencode run --standalone --model {MODEL} --format json -- prompt")), "{launched}");
     // The model's own run home holds the config; nothing of the packet search is offered to a critic that has none.
     assert!(!launched.contains("search-server"), "{launched}");
 }
