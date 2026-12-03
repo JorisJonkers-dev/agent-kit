@@ -64,9 +64,10 @@ VIBE_DELEGATE_AGENT_KEYS = {"name", "surfaces", "note"}
 # What a read-only delegate may do: read a file and search the working
 # directory. Vibe 3.0.4 has no listing tool, so `grep` is how it finds files.
 DELEGATE_TOOLS = ("read_file", "grep")
-# What a writing delegate may add: create or overwrite a file and edit one in
-# place. There is no shell tool among them: the gateway runs the check itself.
-DELEGATE_WRITE_TOOLS = ("write_file", "edit")
+# What a writing delegate may add: create or overwrite a file, edit one in
+# place, and a shell, so it can build and test as it works. Every delegate runs
+# in its own Docker Sandbox (ADR-0019), which is what holds the shell in.
+DELEGATE_WRITE_TOOLS = ("write_file", "edit", "bash")
 # The one delegate agent that may write; every other `delegate-*` is read-only.
 WRITE_DELEGATE_AGENT = "delegate-write"
 # Mistral bills cached prompt tokens at this share of the input price
@@ -1065,8 +1066,9 @@ def render_vibe_delegate_agent(agent: dict[str, Any]) -> str:
 
     Every setting is fixed here, so no entry can widen a delegate. Its tool
     list is what keeps shells, skills and subagents from it, and writes too
-    unless it is ``delegate-write``, which adds ``write_file`` and ``edit``
-    (set to ``always``, as a headless run has nobody to ask);
+    unless it is ``delegate-write``, which adds ``write_file``, ``edit`` and
+    ``bash``. Every tool is set to ``always``: a headless run has nobody to
+    ask, so ``ask`` is a refusal, and the sandbox is what contains the run;
     ``outside_workdir = "deny"`` keeps it inside the directory the gateway
     points it at, and ``include_project_context = false`` keeps the home's
     ``AGENTS.md`` out of its prompt. It pins no model and sets no
@@ -1096,9 +1098,8 @@ def render_vibe_delegate_agent(agent: dict[str, Any]) -> str:
         "include_project_context = false",
         "",
     ]
-    if writes:
-        for tool in DELEGATE_WRITE_TOOLS:
-            lines += [f"[tools.{tool}]", 'permission = "always"', ""]
+    for tool in tools:
+        lines += [f"[tools.{tool}]", 'permission = "always"', ""]
     lines += ["[session_logging]", "enabled = false"]
     return "\n".join(lines) + "\n"
 

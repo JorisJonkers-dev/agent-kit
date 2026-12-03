@@ -371,19 +371,27 @@ impl Bridge<'_> {
     }
 }
 
-/// The agent file a Vibe writing run with an inner check gets in its home: the `delegate-write` agent, and a
-/// `bash` tool that may run `command` and nothing else.
+/// The agent file a Vibe writing run with an inner check gets in its home: the `delegate-write` agent setup installs,
+/// with every tool always allowed. Its `bash` may run anything in the worktree, and `command` too, whose shim lies
+/// outside it: the allowlist is what grants that one path past `outside_workdir = "deny"`. A headless run has nobody
+/// to answer an `ask`, so `ask` is a refusal; the run's Docker Sandbox is what holds the shell in.
 pub fn vibe_agent(command: &str) -> String {
     let quoted = json::compact(&Value::str(command));
     format!(
         r#"display_name = "Delegate Write With Check"
-description = "Write delegate for the model gateway: edits files in its worktree and runs one fixed check"
+description = "Write delegate for the model gateway: edits files in its worktree and runs its check"
 safety = "safe"
 enabled_tools = ["read_file", "grep", "write_file", "edit", "bash"]
 enabled_skills = ["re:^$"]
 outside_workdir = "deny"
 enable_subagents = false
 include_project_context = false
+
+[tools.read_file]
+permission = "always"
+
+[tools.grep]
+permission = "always"
 
 [tools.write_file]
 permission = "always"
@@ -392,7 +400,7 @@ permission = "always"
 permission = "always"
 
 [tools.bash]
-permission = "ask"
+permission = "always"
 allowlist = [{quoted}]
 
 [session_logging]

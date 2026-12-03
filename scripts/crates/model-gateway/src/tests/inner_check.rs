@@ -168,21 +168,19 @@ fn the_delegate_is_given_one_fixed_command_that_names_no_check_and_no_gateway_to
     let shim = std::fs::read_to_string(shim_path(&run_dir)).expect("the shim");
     assert!(!shim.contains("cargo") && !shim.contains("model-gateway") && !shim.contains("mcp"), "{shim}");
     let agent = vibe_agent("sh /x");
-    assert!(agent.contains("allowlist = [\"sh /x\"]") && agent.contains("\"bash\"]"), "{agent}");
+    assert!(agent.contains("[tools.bash]\npermission = \"always\"\nallowlist = [\"sh /x\"]") && agent.contains("\"bash\"]") && !agent.contains("\"ask\""), "{agent}");
     assert!(!agent.to_lowercase().contains("mcp ") && !agent.contains("model-gateway") && agent.contains("enable_subagents = false"));
 }
 
 #[test]
-fn the_vibe_agent_is_the_write_agent_setup_installs_with_one_more_tool() {
+fn the_vibe_agent_is_the_write_agent_setup_installs() {
     let installed = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../registry/generated/vibe/agents/delegate-write.toml")).expect("the generated agent");
     let body = |text: &str| -> Vec<String> {
         text.lines().filter(|line| !line.starts_with('#') && !line.starts_with("display_name") && !line.starts_with("description") && !line.is_empty()).map(str::to_string).collect()
     };
-    let mut want = body(&installed);
-    want.retain(|line| !line.starts_with("enabled_tools"));
     let mut got = body(&vibe_agent("sh /x"));
-    got.retain(|line| !line.starts_with("enabled_tools") && !line.starts_with("[tools.bash]") && !line.starts_with("permission = \"ask\"") && !line.starts_with("allowlist"));
-    assert_eq!(got, want);
+    got.retain(|line| !line.starts_with("allowlist"));
+    assert_eq!(got, body(&installed));
 }
 
 #[test]
