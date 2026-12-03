@@ -366,24 +366,26 @@ fn a_confinement_denies_everything_and_grants_reads_runs_writes_and_ports() {
 }
 
 #[test]
-fn a_confinement_that_may_signal_its_process_group_gets_the_one_rule_and_nothing_else() {
+fn a_confinement_that_may_signal_its_descendants_gets_the_one_rule_and_nothing_else() {
     let root = scratch("signal-group");
     let mut asked = confined(&root, Some(vec![443]));
     let without = profile(&asked).unwrap();
-    assert!(!without.text.contains("(target pgrp)"), "{}", without.text);
-    // The always-on set signals the confined process itself, never its group.
+    assert!(!without.text.contains("(target same-sandbox)"), "{}", without.text);
+    // The always-on set signals the confined process itself, and no process group is ever granted: a child in a
+    // group of its own is what the gateway's own `Process` starts, and the check has to be able to stop it.
     assert!(without.text.contains("(allow signal (target self))\n"), "{}", without.text);
+    assert!(!without.text.contains("(target pgrp)"), "{}", without.text);
     asked.signal_group = true;
     let p = profile(&asked).unwrap();
-    assert!(p.text.contains(SIGNAL_GROUP_RULE), "{}", p.text);
-    assert_eq!(SIGNAL_GROUP_RULE, "(allow signal (target pgrp))\n");
+    assert!(p.text.contains(SIGNAL_RULE), "{}", p.text);
+    assert_eq!(SIGNAL_RULE, "(allow signal (target same-sandbox))\n");
     // Nothing else of the profile changes: the rule names no path and adds no parameter.
-    assert_eq!(p.text.replace(SIGNAL_GROUP_RULE, ""), without.text);
+    assert_eq!(p.text.replace(SIGNAL_RULE, ""), without.text);
     assert_eq!(p.params, without.params);
     // A write limit (no confinement) has no signal rules to widen.
     let mut limit = policy(&root);
     limit.signal_group = true;
-    assert!(!profile(&limit).unwrap().text.contains(SIGNAL_GROUP_RULE));
+    assert!(!profile(&limit).unwrap().text.contains(SIGNAL_RULE));
 }
 
 #[test]

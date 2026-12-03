@@ -488,3 +488,81 @@ fn loopback_is_open_at_any_port_and_a_remote_port_nobody_granted_is_still_refuse
     let closed = net_probe(&["--net-connect", "443"], &format!("c{o},b"));
     assert!(closed.contains(&format!("c{o}: {REFUSED_NET}")) && closed.contains(&format!("b: {REFUSED_NET}")), "{closed}");
 }
+
+const SIGNAL_PROBE: &str = "AGENT_LAUNCHER_SIGNAL_PROBE";
+
+/// Runs this test binary under the confinement as the signal probe below, with the marker its grandchild would
+/// write.
+fn run_signal_probe(options: &[&str], marker: &Path) -> String {
+    let me = std::env::current_exe().unwrap();
+    let deps = me.parent().unwrap().to_str().unwrap().to_string();
+    let mut all = vec!["--run", deps.as_str(), "--env", SIGNAL_PROBE, "--env", "LLVM_PROFILE_FILE"];
+    all.extend_from_slice(options);
+    let out = Command::new(LAUNCHER)
+        .arg("confine")
+        .args(&all)
+        .arg("--")
+        .arg(&me)
+        .args(["--exact", "signal_probe", "--nocapture", "--test-threads=1"])
+        .env(SIGNAL_PROBE, marker)
+        .output()
+        .unwrap();
+    text(&out)
+}
+
+/// The signal probe: run under the confinement as this test binary, it starts a child shell in a process group of
+/// its own, that shell starts a grandchild which would touch the marker a second from now, and the probe then
+/// signals the whole group. It reports `started` (the grandchild's pid), whether the signal was accepted
+/// (`signal=0`, or `signal=-1` when it was refused), how the child shell ended and whether the marker appeared.
+#[test]
+fn signal_probe() {
+    let Ok(marker) = std::env::var(SIGNAL_PROBE) else { return };
+    use std::io::BufRead;
+    use std::os::unix::process::CommandExt;
+    // The child shell leads a group of its own, as the gateway starts every client (`process_group(0)`); the
+    // grandchild is in that group and not in the confined process's, which is what a `(target pgrp)` rule missed.
+    let script = format!("/bin/sh -c 'sleep 1; : > {}' & echo started=$!; wait", marker);
+    let mut group = Command::new("/bin/sh")
+        .args(["-c", &script])
+        .process_group(0)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let leader = group.id() as i32;
+    let mut line = String::new();
+    std::io::BufReader::new(group.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    println!("{}", line.trim());
+    // SAFETY: kill(2) takes plain integers; a negative pid names the process group the child shell leads.
+    let asked = unsafe { libc::kill(-leader, libc::SIGTERM) };
+    println!("signal={asked}");
+    let status = group.wait().unwrap();
+    // Long enough for the grandchild's `sleep 1` to pass and its `: > marker` to have run, had it lived.
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    let late = if Path::new(&marker).exists() { "present" } else { "absent" };
+    println!("stopped={} marker={late}", status.code().is_none());
+}
+
+/// A confined check runs the programs it built, and the gateway's own `Process` starts each client in a process
+/// group of its own. A signal grant scoped to the check's group cannot stop such a child (#1151); the descendants
+/// grant can, at any depth.
+#[test]
+fn a_confined_program_stops_a_grandchild_it_put_in_a_process_group_of_its_own() {
+    let root = scratch("signal-children");
+    let marker = root.join("late");
+    let granted = run_signal_probe(&["--signal-group", "--write", root.to_str().unwrap()], &marker);
+    assert!(granted.contains("started="), "{granted}");
+    assert!(granted.contains("signal=0"), "{granted}");
+    assert!(granted.contains("stopped=true"), "{granted}");
+    assert!(granted.contains("marker=absent"), "{granted}");
+    assert!(!marker.exists(), "the grandchild outlived the signal");
+    // macOS grants the rule only when asked; without it the same signal is refused and the grandchild lives on to
+    // write its marker. Landlock already allows every signal inside the confinement's own domain, so Linux needs
+    // no control.
+    #[cfg(target_os = "macos")]
+    {
+        let refused = run_signal_probe(&["--write", root.to_str().unwrap()], &marker);
+        assert!(refused.contains("signal=-1"), "{refused}");
+        assert!(refused.contains("marker=present"), "{refused}");
+    }
+    fs::remove_dir_all(&root).unwrap();
+}
