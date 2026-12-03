@@ -1,5 +1,31 @@
 # Changelog
 
+## [7.2.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.1.1...v7.2.0) (2026-12-03)
+
+
+### Features
+
+* **delegate:** interview the owner before a gateway campaign and grill the plan ([#1078](https://github.com/JorisJonkers-dev/agent-kit/issues/1078)) ([d003729](https://github.com/JorisJonkers-dev/agent-kit/commit/d003729b568d5d0919565b86bd09bcf08a9ee4c5))
+* **model-gateway:** a complete MCP server, installed by setup, never inside a sandbox ([#1077](https://github.com/JorisJonkers-dev/agent-kit/issues/1077)) ([5576d7e](https://github.com/JorisJonkers-dev/agent-kit/commit/5576d7e882b5ca29b0bbf2e7f8d061a2bfd0fbab))
+* **model-gateway:** an escalation ladder, one gated attempt per model on one worktree ([#1076](https://github.com/JorisJonkers-dev/agent-kit/issues/1076)) ([142558a](https://github.com/JorisJonkers-dev/agent-kit/commit/142558a540fbae6e6e178461fe4d8bb383b16c0d))
+* **model-gateway:** keep the run home between rounds so resume finds its session ([#1074](https://github.com/JorisJonkers-dev/agent-kit/issues/1074)) ([ef3622e](https://github.com/JorisJonkers-dev/agent-kit/commit/ef3622e779bc91b7f89c9495b46ccf0e5e3ea436))
+* **model-gateway:** let a writing delegate run one fixed inner check ([#1075](https://github.com/JorisJonkers-dev/agent-kit/issues/1075)) ([18a8f4c](https://github.com/JorisJonkers-dev/agent-kit/commit/18a8f4cf6f2aa3c8123b1b90156f93e1a8161018))
+* **model-gateway:** prepend delegate-brief.md to every writing prompt ([#1072](https://github.com/JorisJonkers-dev/agent-kit/issues/1072)) ([845cf8a](https://github.com/JorisJonkers-dev/agent-kit/commit/845cf8a0f4b3e4b704208178838de4f16321cce9))
+* **model-gateway:** repair a writing run in place after a failed check or a dropped run ([#1073](https://github.com/JorisJonkers-dev/agent-kit/issues/1073)) ([ff99ff8](https://github.com/JorisJonkers-dev/agent-kit/commit/ff99ff8e76c6a22362adf57fe3e8ee9399cb7d91))
+* **model-gateway:** staged checks for a writing run ([#1071](https://github.com/JorisJonkers-dev/agent-kit/issues/1071)) ([e3a3e80](https://github.com/JorisJonkers-dev/agent-kit/commit/e3a3e80cab70abeb76a7b282af016c6ce66afb34))
+
+
+### Bug Fixes
+
+* **deps:** update minor and patch dependencies ([#1023](https://github.com/JorisJonkers-dev/agent-kit/issues/1023)) ([36009a7](https://github.com/JorisJonkers-dev/agent-kit/commit/36009a77c472d55c8dda697041b3161debc733d1))
+* **model-gateway:** confine the caller's check when its output goes back to a model ([#1088](https://github.com/JorisJonkers-dev/agent-kit/issues/1088)) ([ae4ae5e](https://github.com/JorisJonkers-dev/agent-kit/commit/ae4ae5ea2f2c9f58d695e8ef13593b3b18918b91))
+* **model-gateway:** confine the inner check and stop reading a symlinked brief ([#1081](https://github.com/JorisJonkers-dev/agent-kit/issues/1081)) ([63246e8](https://github.com/JorisJonkers-dev/agent-kit/commit/63246e89e540db5d6f8dec7dd6a291a8b8d0ec55))
+* **model-gateway:** keep profiles current and say why a model was refused ([#1083](https://github.com/JorisJonkers-dev/agent-kit/issues/1083)) ([0a36dfa](https://github.com/JorisJonkers-dev/agent-kit/commit/0a36dfa17df470724f0a57e890e64fe69bfeb4d1))
+* **model-gateway:** never let git follow a worktree pointer a delegate wrote ([#1084](https://github.com/JorisJonkers-dev/agent-kit/issues/1084)) ([56907f6](https://github.com/JorisJonkers-dev/agent-kit/commit/56907f63d59962622461bef35ff003becfcbd0b2))
+* **model-gateway:** review fixes and follow-ups for staged checks, repair, kept state and the ladder ([#1080](https://github.com/JorisJonkers-dev/agent-kit/issues/1080)) ([712efa1](https://github.com/JorisJonkers-dev/agent-kit/commit/712efa164259afb61812bec9c3fa7d9c30d89afa))
+* **plugins:** update anthropics/claude-plugins-official digest to e599fbc ([#1086](https://github.com/JorisJonkers-dev/agent-kit/issues/1086)) ([45e299a](https://github.com/JorisJonkers-dev/agent-kit/commit/45e299a30a399737664d688b04334e00c72431e0))
+* **plugins:** update codenamev/ai-software-architect digest to 8d83ed3 ([#1087](https://github.com/JorisJonkers-dev/agent-kit/issues/1087)) ([c1026c3](https://github.com/JorisJonkers-dev/agent-kit/commit/c1026c3834f6d489e2eda3fe817fc91857973185))
+
 ## [7.1.1](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.1.0...v7.1.1) (2026-12-01)
 
 
