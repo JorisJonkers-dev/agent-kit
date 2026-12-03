@@ -34,3 +34,6 @@ Split a task until each piece fits one fresh context window and one tier.
   pointer to one exemplary test in it, so no task prompt repeats them.
 - Give a writing run an `inner_check` (a fast compile or lint command, for claude, vibe or opencode) so the delegate
   sees those errors itself instead of the caller's `check` finding them after it has finished; see `writing-runs.md`.
+- For a writing run with `repair` that a cheap model may loop on, add an `advisor` (`{"client": "claude", "model": "..."}`,
+  the account named): after each failed check one short no-tools call to a strong model points the cheap worker at the fix,
+  and a check that fails the same way twice stops the run as `no-progress`. See `writing-runs.md`.

@@ -1792,7 +1792,10 @@ fn a_client_that_refuses_the_session_goes_on_as_a_new_session_in_the_same_round(
 fn a_check_that_keeps_failing_ends_after_the_rounds_it_was_given_and_the_run_fails() {
     let write = machine();
     write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
-    write.process.answer("sh", exited(1, "error: still broken\n", ""));
+    // Each round fails differently, so the loop guard has nothing to stop on and only the rounds it was given end it.
+    write.process.queue("sh", exited(1, "error: still broken\n", ""));
+    write.process.queue("sh", exited(1, "error: broken another way\n", ""));
+    write.process.queue("sh", exited(1, "error: broken a third way\n", ""));
 
     let result = write.run(&repairing(2)).expect("a result");
 
@@ -3160,6 +3163,378 @@ fn a_check_that_writes_the_worktrees_git_pointer_in_a_repair_round_or_a_ladder_s
     }
 }
 
+// The advisor: after a failed gate, one short call to a strong model whose advice leads the next round's prompt.
+
+const ADVISOR: &str = r#","advisor":{"client":"claude","model":"claude-sonnet-5-5"}"#;
+
+const ADVICE_ANSWER: &str = r#"{"type":"result","result":"1. In `src/lib.rs` near `fn y`, the borrow of z ends too late; clone it.","total_cost_usd":0.10,"usage":{"input_tokens":200,"output_tokens":40}}"#;
+
+const COMPILE_ERROR: &str = "   Compiling x\nerror[E0308]: mismatched types\n --> src/lib.rs:3:5\n";
+
+fn advised(rounds: u32) -> String {
+    claude_write(&format!(r#","repair":{{"max_rounds":{rounds}}}{ADVISOR}"#))
+}
+
+/// The launches that were the advisor's: the ones with no tool at all.
+fn advisor_launches(write: &WriteMachine) -> Vec<ProcessCommand> {
+    write.process.launches().into_iter().filter(|launch| launch.args.contains(&"--tools".to_string())).collect()
+}
+
+fn run_file(write: &WriteMachine, result: &Value, name: &str) -> String {
+    std::fs::read_to_string(format!("{}/model-gateway/runs/{}/{name}", write.common(), text(result, "run_id"))).expect("a file of the run")
+}
+
+fn advice_of(result: &Value) -> Vec<&Value> {
+    match member(member(result, "repair").expect("a repair report"), "advice") {
+        Some(Value::Arr(advice)) => advice.iter().collect(),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn queue_a_failed_round_then_a_pass(write: &WriteMachine, advisor: Answer) {
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", advisor);
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(101, COMPILE_ERROR, ""));
+    write.process.queue("sh", exited(0, "ok\n", ""));
+    write.git.set(|state| state.staged = Some(Ok(vec!["src/lib.rs".to_string()])));
+}
+
+#[test]
+fn advice_after_a_failed_check_leads_the_next_prompt_is_saved_and_counted() {
+    let write = machine();
+    queue_a_failed_round_then_a_pass(&write, answer(ADVICE_ANSWER));
+
+    let result = write.run(&advised(2)).expect("a result");
+
+    assert_eq!((text(&result, "status"), member(&result, "reason")), ("ok", None));
+    let launches = write.process.launches();
+    assert_eq!(launches.len(), 3, "the worker, the advisor, the worker");
+    // The advisor has no tools, no allowed-tools list, the asked effort and answer length, and a directory that is not the worktree.
+    let advisor = &launches[1];
+    let at = advisor.args.iter().position(|arg| arg == "--tools").expect("no tools");
+    assert_eq!(advisor.args[at + 1], "");
+    assert!(!advisor.args.contains(&"--allowedTools".to_string()) && !advisor.args.contains(&"--resume".to_string()));
+    assert!(advisor.args.windows(2).any(|pair| pair == ["--model", "claude-sonnet-5-5"]) && advisor.args.windows(2).any(|pair| pair == ["--effort", "low"]), "{advisor:?}");
+    assert_eq!(advisor.env.get("CLAUDE_CODE_MAX_OUTPUT_TOKENS").map(String::as_str), Some("600"));
+    assert_ne!(advisor.cwd, launches[0].cwd);
+    let packet = advisor.stdin.clone().expect("a packet");
+    assert!(packet.contains("src/lib.rs:3:5") && packet.contains("make test") && packet.contains("mismatched types") && !packet.contains("Compiling"), "{packet}");
+    // The worker's next prompt starts with the advice, then the errors.
+    let told = launches[2].stdin.clone().expect("a prompt");
+    assert!(told.contains("## Advice for this round") && told.contains("clone it"), "{told}");
+    assert!(told.find("clone it").expect("advice") < told.find("error[E0308]").expect("errors"), "{told}");
+    // The advice is saved in the run directory and in the result, and its price is the run's.
+    assert_eq!(run_file(&write, &result, "advice-round-1.md").trim(), "1. In `src/lib.rs` near `fn y`, the borrow of z ends too late; clone it.");
+    let advice = advice_of(&result);
+    assert_eq!((advice.len(), text(advice[0], "text").contains("clone it"), member(advice[0], "round"), member(advice[0], "cost_usd")), (1, true, Some(&Value::Num(1.0)), Some(&Value::Num(0.1))));
+    assert!(text(advice[0], "path").ends_with("advice-round-1.md"));
+    assert_eq!(member(&result, "cost_usd"), Some(&Value::Num(0.6)));
+    let tokens = member(&result, "tokens").expect("tokens");
+    assert_eq!(member(tokens, "output"), Some(&Value::Num(50.0)));
+    assert!(events_of(&write, &result).contains(r#""given":true"#));
+    assert!(run_file(&write, &result, "input.json").contains("claude-sonnet-5-5"));
+}
+
+#[test]
+fn an_advisor_is_off_unless_the_run_names_one() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(101, COMPILE_ERROR, ""));
+    write.process.queue("sh", exited(0, "ok\n", ""));
+
+    let result = write.run(&repairing(2)).expect("a result");
+
+    assert!(advisor_launches(&write).is_empty() && !write.process.launches()[1].stdin.clone().expect("a prompt").contains("Advice"));
+    assert_eq!(member(member(&result, "repair").expect("repair"), "advice"), None);
+}
+
+#[test]
+fn the_advisors_packet_holds_only_the_hunks_of_the_files_the_errors_name_and_stays_under_the_cap() {
+    let write = machine();
+    let big = "+x".repeat(20_000);
+    let diff = format!("diff --git a/src/lib.rs b/src/lib.rs\n+fn y() {{}}\ndiff --git a/src/other.rs b/src/other.rs\n+SECRET_OTHER_FILE\ndiff --git a/src/huge.rs b/src/huge.rs\n{big}\n");
+    write.git.set(|state| state.diff = Some(Ok(diff)));
+    let errors = format!("{COMPILE_ERROR} --> src/huge.rs:1:1\n");
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(ADVICE_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(101, &errors, ""));
+    write.process.queue("sh", exited(0, "ok\n", ""));
+
+    write.run(&advised(1)).expect("a result");
+
+    let packet = advisor_launches(&write)[0].stdin.clone().expect("a packet");
+    assert!(packet.contains("+fn y() {}") && packet.contains("src/other.rs | +1 -0") && !packet.contains("SECRET_OTHER_FILE"), "{packet}");
+    assert!(packet.len() <= crate::advisor::CONTEXT_MAX_BYTES + 1_500, "the packet and the prompt around it: {}", packet.len());
+}
+
+#[test]
+fn the_next_advice_is_shown_what_the_advisor_said_before() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(ADVICE_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(ADVICE_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(1, "error: first\n", ""));
+    write.process.queue("sh", exited(1, "error: second\n", ""));
+    write.process.queue("sh", exited(0, "ok\n", ""));
+
+    let result = write.run(&advised(2)).expect("a result");
+
+    let calls = advisor_launches(&write);
+    assert_eq!(calls.len(), 2);
+    assert!(!calls[0].stdin.clone().expect("a packet").contains("previous advice"));
+    assert!(calls[1].stdin.clone().expect("a packet").contains("previous advice") && calls[1].stdin.clone().expect("a packet").contains("clone it"));
+    assert_eq!(advice_of(&result).len(), 2);
+    assert!(std::path::Path::new(&format!("{}/model-gateway/runs/{}/advice-round-2.md", write.common(), text(&result, "run_id"))).is_file());
+}
+
+#[test]
+fn an_advisor_that_fails_leaves_the_plain_repair_prompt_a_warning_and_its_cost() {
+    let failures: Vec<(Answer, &str)> = vec![
+        (exited(1, "", "boom\n"), "it exited 1: boom"),
+        (Ok(ProcessResult { stdout: String::new(), stderr: String::new(), exit_code: 0, timed_out: true }), "it timed out"),
+        (answer(r#"{"type":"result","result":"  ","total_cost_usd":0.1}"#), "it answered nothing"),
+        (Err("no such program".to_string()), "no such program"),
+    ];
+    for (advisor, why) in failures {
+        let write = machine();
+        queue_a_failed_round_then_a_pass(&write, advisor);
+
+        let result = write.run(&advised(2)).expect("a result");
+
+        assert_eq!(text(&result, "status"), "ok", "{why}");
+        let told = write.process.launches()[2].stdin.clone().expect("a prompt");
+        assert!(!told.contains("Advice for this round") && told.contains("error[E0308]"), "{told}");
+        let warnings = format!("{:?}", member(&result, "warnings"));
+        assert!(warnings.contains("gave no advice") && warnings.contains("plain repair prompt") && warnings.contains(why), "{warnings}");
+        assert_eq!(member(member(&result, "repair").expect("repair"), "advice"), None);
+    }
+    // What a failed call cost still counts.
+    let write = machine();
+    queue_a_failed_round_then_a_pass(&write, exited(1, r#"{"type":"result","result":"","total_cost_usd":0.1}"#, "boom\n"));
+    let result = write.run(&advised(2)).expect("a result");
+    assert_eq!(member(&result, "cost_usd"), Some(&Value::Num(0.6)));
+}
+
+#[test]
+fn an_advisor_on_an_account_the_machine_does_not_have_is_refused_and_never_moved_to_the_other_account() {
+    let write = machine();
+    let input = claude_write(r#","repair":{"max_rounds":2},"advisor":{"client":"claude-personal","model":"claude-sonnet-5-5"}"#);
+
+    let error = write.run(&input).expect_err("a refusal");
+
+    assert_eq!(error.code, "unknown-model");
+    assert!(write.process.launches().is_empty());
+}
+
+#[test]
+fn what_the_advisor_costs_is_held_to_the_runs_price() {
+    let write = machine();
+    queue_a_failed_round_then_a_pass(&write, answer(ADVICE_ANSWER));
+    // The first round costs 0.25 and the advice 0.10: the 0.30 the run was given is spent before the second round.
+    let result = write.run(&claude_write(&format!(r#","max_price_usd":0.3,"repair":{{"max_rounds":2}}{ADVISOR}"#))).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "price-limit");
+    assert_eq!(write.process.launches().len(), 2);
+    assert_eq!(advice_of(&result).len(), 1);
+    assert_eq!(member(&result, "cost_usd"), Some(&Value::Num(0.35)));
+    // The call itself was held to what was left of the price.
+    let advisor = &write.process.launches()[1];
+    assert!(advisor.args.contains(&"--tools".to_string()));
+}
+
+#[test]
+fn a_dropped_run_is_resumed_without_asking_the_advisor() {
+    let write = machine();
+    write.process.queue("claude", exited(2, "{\"type\":\"system\",\"session_id\":\"S1\"}\n", "API Error: 502 Bad Gateway\n"));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.answer("sh", exited(0, "", ""));
+
+    let result = write.run(&advised(2)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    assert!(advisor_launches(&write).is_empty());
+}
+
+#[test]
+fn a_client_that_starts_a_new_session_gets_the_advice_at_the_top_of_its_prompt() {
+    let write = machine();
+    let vibe = r#"[{"type":"message","role":"assistant","content":[{"text":"done\nSUMMARY: ok"}]}]"#;
+    write.process.queue("vibe", answer(vibe));
+    write.process.queue("claude", answer(ADVICE_ANSWER));
+    write.process.queue("vibe", answer(vibe));
+    write.process.queue("sh", exited(1, "error: the test failed\n", ""));
+    write.process.queue("sh", exited(0, "", ""));
+    let input = r#"{"workflow":"w","client":"vibe","mode":"write","model":"zai-glm-5-3","prompt":"the task","repo":"/repo","base":"main","check":"make test","escalate":false,"repair":{"max_rounds":1},"advisor":{"client":"claude","model":"claude-sonnet-5-5"}}"#;
+
+    let result = write.run(input).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let second = run_file(&write, &result, "prompt-repair-1.md");
+    assert!(second.starts_with("## Advice for this round") || second.contains("## Advice for this round"), "{second}");
+    assert!(second.find("clone it").expect("advice") < second.find("the task").expect("the task"), "{second}");
+}
+
+#[test]
+fn a_session_the_client_refuses_still_gets_the_advice_in_the_new_session() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(ADVICE_ANSWER));
+    write.process.queue("claude", exited(1, "", "No conversation found with session ID: S1\n"));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(1, "error: broken\n", ""));
+    write.process.queue("sh", exited(0, "", ""));
+
+    let result = write.run(&advised(1)).expect("a result");
+
+    assert_eq!(text(&result, "status"), "ok");
+    let launches = write.process.launches();
+    assert_eq!(launches.len(), 4);
+    let told = launches[3].stdin.clone().expect("a prompt");
+    assert!(told.contains("Advice for this round") && told.contains("clone it") && told.contains("+the line the first session wrote"), "{told}");
+}
+
+#[test]
+fn a_check_that_fails_the_same_way_twice_ends_the_loop_as_no_progress() {
+    let write = machine();
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    // The same errors, with the timings a runner prints and the colour it adds, are the same errors.
+    write.process.queue("sh", exited(1, "error: still broken (took 0.31s)\nerror: also this\n", ""));
+    write.process.queue("sh", exited(1, "error: also this\n\u{1b}[31merror: still broken (took 12ms)\u{1b}[0m\n", ""));
+
+    let result = write.run(&repairing(4)).expect("a result");
+
+    assert_eq!((text(&result, "status"), text(&result, "reason")), ("failed", "check-failed"));
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "no-progress");
+    assert_eq!(write.process.launches().len(), 2);
+    assert_eq!(rounds(&result).len(), 2);
+}
+
+#[test]
+fn a_failure_that_changes_between_rounds_is_not_no_progress_and_a_dropped_round_forgets_the_last_one() {
+    let write = machine();
+    write.process.queue("claude", exited(0, &format!("{CLAUDE_SESSION_ANSWER}\n"), ""));
+    write.process.answer("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(1, "error: one\n", ""));
+    write.process.queue("sh", exited(1, "error: two\n", ""));
+    write.process.queue("sh", exited(1, "error: two\n", ""));
+
+    let result = write.run(&repairing(2)).expect("a result");
+
+    // Round 1 failed differently from round 0, so round 2 was run; it failed as round 1 did, but the limit ended it first.
+    assert_eq!(text(member(&result, "repair").expect("repair"), "stopped"), "max-rounds");
+    assert_eq!(write.process.launches().len(), 3);
+}
+
+#[test]
+fn an_advisor_the_data_policy_does_not_permit_refuses_the_run_before_anything_starts() {
+    let write = machine();
+    // The repository lets only the OpenAI family read its code: the worker may, the Claude advisor may not.
+    write.machine.write_at(
+        &crate::locations::allowlist_path(&write.machine.runtime.env).expect("allowlist path"),
+        r#"{"version":1,"repositories":{"github.com/acme/x":{"code":true,"families":["openai"],"history":true,"updated_at":"2026-11-04T00:00:00.000Z"}}}"#,
+    );
+    write.process.answer("codex", answer(CODEX_ANSWER));
+    let input = codex_write(r#","repair":{"max_rounds":1},"advisor":{"client":"claude","model":"claude-sonnet-5-5"}"#);
+
+    let error = write.run(&input).expect_err("a refusal");
+
+    assert_eq!(error.code, "policy-refused");
+    assert!(write.process.launches().is_empty());
+}
+
+#[test]
+fn an_advisor_whose_model_or_effort_the_catalogue_refuses_refuses_the_run_before_anything_starts() {
+    let write = machine();
+    let unknown = claude_write(r#","repair":{"max_rounds":1},"advisor":{"client":"claude","model":"claude-nope-1"}"#);
+    assert!(write.run(&unknown).is_err());
+    let effort = claude_write(r#","repair":{"max_rounds":1},"advisor":{"client":"claude","model":"claude-sonnet-5-5","effort":"bogus"}"#);
+    assert_eq!(write.run(&effort).expect_err("a refusal").code, "effort-refused");
+    assert!(write.process.launches().is_empty());
+}
+
+#[test]
+fn a_ladder_step_that_fails_its_gates_is_read_by_the_advisor_before_the_next_step() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", answer(ADVICE_ANSWER));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(101, COMPILE_ERROR, ""));
+    write.process.queue("sh", exited(0, "ok\n", ""));
+    write.git.set(|state| state.staged = Some(Ok(vec!["src/lib.rs".to_string()])));
+    let input = laddered(CLAUDE_STEPS, "").replacen(r#""mode":"write""#, &format!(r#""mode":"write"{ADVISOR}"#), 1);
+
+    let result = write.run(&input).expect("a result");
+
+    assert_eq!(statuses(&result), ["failed", "passed", "skipped"]);
+    let launches = write.process.launches();
+    assert_eq!(launches.len(), 3, "step one, the advisor, step two");
+    assert!(launches[1].args.contains(&"--tools".to_string()));
+    let told = launches[2].stdin.clone().expect("a prompt");
+    assert!(told.contains("## Advice for this round") && told.contains("clone it"), "{told}");
+    assert!(told.find("clone it").expect("advice") < told.find("error[E0308]").expect("errors"), "{told}");
+    let steps = steps_of(&result);
+    assert!(text(member(steps[0], "advice").expect("advice"), "text").contains("clone it"));
+    assert_eq!(member(steps[1], "advice"), None);
+    // The advice is the run's cost: two steps at 0.25 and one call at 0.10.
+    assert_eq!(member(&result, "cost_usd"), Some(&Value::Num(0.6)));
+}
+
+#[test]
+fn a_ladder_whose_advisor_fails_goes_on_with_the_plain_prompt_and_says_so() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("claude", exited(1, "", "boom\n"));
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(101, COMPILE_ERROR, ""));
+    write.process.queue("sh", exited(0, "ok\n", ""));
+    let result = write.run(&laddered(CLAUDE_STEPS, "").replacen(r#""mode":"write""#, &format!(r#""mode":"write"{ADVISOR}"#), 1)).expect("a result");
+
+    assert_eq!(statuses(&result), ["failed", "passed", "skipped"]);
+    assert!(!write.process.launches()[2].stdin.clone().expect("a prompt").contains("Advice for this round"));
+    assert!(format!("{:?}", member(&result, "warnings")).contains("gave no advice"));
+    assert_eq!(member(steps_of(&result)[0], "advice"), None);
+}
+
+#[test]
+fn a_ladder_with_no_step_left_after_the_failure_does_not_ask_the_advisor() {
+    let write = machine();
+    write.process.queue("claude", answer(CLAUDE_SESSION_ANSWER));
+    write.process.queue("sh", exited(101, COMPILE_ERROR, ""));
+    let result = write.run(&laddered(r#"["claude:claude-haiku-5"]"#, "").replacen(r#""mode":"write""#, &format!(r#""mode":"write"{ADVISOR}"#), 1)).expect("a result");
+
+    assert_eq!(statuses(&result), ["failed"]);
+    assert_eq!(write.process.launches().len(), 1);
+}
+
+#[test]
+fn an_advisor_whose_diff_cannot_be_read_is_shown_none_and_still_advises() {
+    let write = machine();
+    queue_a_failed_round_then_a_pass(&write, answer(ADVICE_ANSWER));
+    write.git.set(|state| state.diff = Some(Err("no diff".to_string())));
+
+    write.run(&advised(2)).expect("a result");
+
+    let packet = advisor_launches(&write)[0].stdin.clone().expect("a packet");
+    assert!(packet.contains("0 file(s) changed") && packet.contains("mismatched types"), "{packet}");
+}
+
+#[test]
+fn a_run_on_a_sandbox_backend_checks_the_advisors_image_for_its_effort_before_anything_starts() {
+    let mut write = machine();
+    write.machine.runtime.env.insert("AGENT_KIT_SANDBOX".to_string(), "sbx-dry-run".to_string());
+
+    let error = write.run(&advised(1)).expect_err("a refusal");
+
+    assert!(error.message.contains("dry run"), "{error:?}");
+    assert!(write.process.launches().is_empty());
+}
+
 // A repair round has a run home of its own (#1092): a home an earlier launch left behind never blocks the next one.
 
 /// The real files, except that a home the launch made cannot be removed (it stays, as on the machine whose `rm`
@@ -3361,4 +3736,28 @@ fn a_ladder_step_has_a_run_and_a_home_of_its_own_so_a_home_that_stayed_never_blo
     let runs = format!("{}/model-gateway/runs", write.common());
     let homes_left = std::fs::read_dir(&runs).expect("the runs").filter(|run| run.as_ref().expect("a run").path().join("client-home").exists()).count();
     assert_eq!(homes_left, 2);
+}
+
+#[test]
+fn a_ladder_step_with_a_staged_check_and_rounds_is_advised_with_the_stage_the_price_left_and_its_next_round() {
+    let write = machine();
+    // Step one has two rounds: the first round's advice is for round 1, and the step's own failure is advised for round 2.
+    for said in [CLAUDE_SESSION_ANSWER, ADVICE_ANSWER, CLAUDE_SESSION_ANSWER, ADVICE_ANSWER, CLAUDE_SESSION_ANSWER] {
+        write.process.queue("claude", answer(said));
+    }
+    write.process.queue("sh", exited(101, "error[E0308]: first\n", ""));
+    write.process.queue("sh", exited(101, "error[E0308]: second\n", ""));
+    write.process.queue("sh", exited(0, "ok\n", ""));
+    write.process.queue("sh", exited(0, "ok\n", ""));
+    let input = laddered(CLAUDE_STEPS, "")
+        .replace(r#""check":"make test""#, r#""check":[{"name":"compile","command":"cargo check"},{"name":"test","command":"cargo test"}]"#)
+        .replacen(r#""mode":"write""#, &format!(r#""mode":"write","max_price_usd":5{ADVISOR},"repair":{{"max_rounds":1}}"#), 1);
+
+    let result = write.run(&input).expect("a result");
+
+    assert_eq!(statuses(&result), ["failed", "passed", "skipped"], "{result:?}");
+    let advice = member(steps_of(&result)[0], "advice").expect("advice");
+    assert_eq!(member(advice, "round"), Some(&Value::Num(2.0)));
+    let packet = advisor_launches(&write).last().expect("an advisor call").stdin.clone().expect("a packet");
+    assert!(packet.contains("stage `compile`") && packet.contains("cargo check"), "{packet}");
 }
