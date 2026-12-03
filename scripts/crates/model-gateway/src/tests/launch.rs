@@ -1141,7 +1141,7 @@ fn a_vibe_writing_run_with_an_inner_check_runs_through_an_agent_of_its_own_home_
     assert_eq!(flag(&process.first(), "--agent").as_deref(), Some("delegate-write-check"));
     let written = files.written.lock().expect("written");
     let agent = written.get("/run/export.client-home/vibe/agents/delegate-write-check.toml").expect("the agent file");
-    assert!(agent.contains(&format!("allowlist = [\"{CHECK}\"]")) && agent.contains("[tools.bash]\npermission = \"always\""), "{agent}");
+    assert!(agent.contains(&format!("allowlist = [\"{CHECK}\"]")) && !agent.contains("permission"), "{agent}");
     // No MCP server is attached beside it.
     assert!(!process.first().env.contains_key("VIBE_MCP_SERVERS"));
     assert_eq!(process.first().env.get("VIBE_ENABLE_MCP").map(String::as_str), Some("false"));
