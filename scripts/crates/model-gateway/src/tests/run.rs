@@ -3,7 +3,7 @@
 //! run id and the read-only proof. Ported from the node runner's tests of the
 //! same module, with the JavaScript string behaviour they rely on pinned too.
 
-use crate::config::ModelPrices;
+use crate::config::{ModelPrices, Tier};
 use crate::error::GatewayError;
 use crate::json::{parse, Value};
 use crate::run::*;
@@ -55,9 +55,11 @@ fn reads_the_input_a_caller_sends_with_the_default_time_limit() {
             carries: None,
             time_limit_s: DEFAULT_TIME_LIMIT_S,
             max_price_usd: None,
+            budget_usd: None,
             base: None,
             check: None,
             allow_no_changes: None,
+            expect: None,
             repair: None,
             advisor: None,
             inner_check: None,
@@ -72,6 +74,8 @@ fn reads_the_input_a_caller_sends_with_the_default_time_limit() {
             free_fallback: None,
             client_pinned: None,
             effort: None,
+            rating: None,
+            over_tier_reason: None,
             data_scope: None,
             tail: Vec::new(),
         }
@@ -842,4 +846,61 @@ fn reads_an_inner_check_of_a_writing_run_and_refuses_it_anywhere_else_or_empty()
     assert_eq!(code(r#"{"inner_check":"cargo check"}"#), "invalid-input");
     let read = write(r#","inner_check":"cargo check""#).expect("input");
     assert!(crate::json::compact(&input_json(&read)).contains(r#""inner_check":"cargo check""#));
+}
+
+#[test]
+fn a_rating_is_the_tasks_tier_and_the_reason_it_was_rated_so() {
+    let read = read_run_input(&input(r#"{"rating":{"tier":"routine","reason":"one flag, with its tests"},"over_tier_reason":"the review is the hard part"}"#)).expect("a rated input");
+    assert_eq!(read.rating, Some(Rating { tier: Tier::Routine, reason: "one flag, with its tests".to_string() }));
+    assert_eq!(read.over_tier_reason.as_deref(), Some("the review is the hard part"));
+    // The tiers are ordered the way the over-tier check reads them: trivial < routine < hard < frontier.
+    assert!(Tier::Trivial < Tier::Routine && Tier::Routine < Tier::Hard && Tier::Hard < Tier::Frontier);
+    assert_eq!(Tier::ALL.map(Tier::as_str), ["trivial", "routine", "hard", "frontier"]);
+    assert_eq!(Tier::parse("hard"), Some(Tier::Hard));
+    assert_eq!(Tier::parse("Hard"), None);
+    // The parser reads a rating when one is there and does not require it: the boundary does that, so the gateway's
+    // own runs (an advisor call, a chain step, a free fallback) carry theirs without reading it again.
+    assert_eq!(read_run_input(&input("{}")).expect("unrated").rating, None);
+    let null = v(r#"{"client":"vibe","mode":"read-only","model":"zai-glm-5-3","prompt":"p","workflow":"w","rating":null}"#);
+    assert_eq!(read_run_input(&null).expect("a null rating").rating, None);
+    // What the run and the ledger carry is the rating as it was sent.
+    let written = input_json(&read);
+    assert_eq!(written.as_object().and_then(|object| object.get("rating")).map(crate::json::compact).as_deref(), Some(r#"{"tier":"routine","reason":"one flag, with its tests"}"#));
+}
+
+#[test]
+fn a_malformed_rating_is_refused_and_never_guessed() {
+    let shape = |text: &str| code(&format!(r#"{{"rating":{text}}}"#));
+    // A rating that is not an object at all, or an object missing its parts.
+    for bad in [r#""routine""#, "5", "[]", "{}", r#"{"reason":"one flag"}"#, r#"{"tier":"routine"}"#] {
+        assert_eq!(shape(bad), "invalid-input", "{bad}");
+    }
+    assert_eq!(message(r#"{"rating":"routine"}"#), "rating must be an object naming its tier and its reason");
+    assert_eq!(message(r#"{"rating":{"tier":"routine"}}"#), "rating must name its reason, a non-empty text");
+    // A tier the delegate skill does not name, and a reason that is not text or is blank.
+    for bad in [r#"{"tier":"harder","reason":"x"}"#, r#"{"tier":"Hard","reason":"x"}"#, r#"{"tier":5,"reason":"x"}"#] {
+        assert_eq!(shape(bad), "invalid-input", "{bad}");
+    }
+    assert_eq!(message(r#"{"rating":{"tier":"harder","reason":"x"}}"#), "rating.tier must be trivial, routine, hard or frontier");
+    for bad in [r#"{"tier":"routine","reason":""}"#, r#"{"tier":"routine","reason":"  "}"#, r#"{"tier":"routine","reason":5}"#] {
+        assert_eq!(shape(bad), "invalid-input", "{bad}");
+    }
+    assert_eq!(message(r#"{"rating":{"tier":"routine","reason":" "}}"#), "rating.reason must be a non-empty text");
+    // The reason a model above the rating was allowed is text, and an empty one is no reason at all.
+    assert_eq!(code(r#"{"over_tier_reason":""}"#), "invalid-input");
+    assert_eq!(message(r#"{"over_tier_reason":""}"#), "over_tier_reason must be a non-empty string");
+    assert_eq!(code(r#"{"over_tier_reason":true}"#), "invalid-input");
+}
+
+#[test]
+fn the_boundary_requires_the_rating_the_delegate_skills_rating_step_gives() {
+    let raw = |text: &str| v(text).as_object().cloned().expect("an object");
+    let required = refused(require_rating(&raw(r#"{"workflow":"w","prompt":"p"}"#)));
+    assert_eq!((required.code.as_str(), required.message.as_str()), ("rating-required", RATING_REQUIRED));
+    // A rating is an object: its shape is the parse's to judge, so a malformed one is refused there, not here.
+    assert!(require_rating(&raw(r#"{"rating":{"tier":"routine","reason":"r"}}"#)).is_ok());
+    assert!(require_rating(&raw(r#"{"rating":{"tier":"nowhere"}}"#)).is_ok());
+    // A null is no rating, and a wrong type is a malformed one.
+    assert_eq!(refused(require_rating(&raw(r#"{"rating":null}"#))).code, "rating-required");
+    assert_eq!(refused(require_rating(&raw(r#"{"rating":"routine"}"#))).code, "invalid-input");
 }

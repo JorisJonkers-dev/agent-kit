@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"claude\",\"model\":\"claude-haiku-5-5\",\"mode\":\"read-only\",\"prompt\":\"Fails, then the client is refused.\"}"
+        "{\"client\":\"claude\",\"mode\":\"read-only\",\"model\":\"claude-haiku-5-5\",\"prompt\":\"Fails, then the client is refused.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"

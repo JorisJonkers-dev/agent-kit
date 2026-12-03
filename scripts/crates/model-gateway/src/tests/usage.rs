@@ -129,7 +129,7 @@ fn client_of(report: &Value, id: &str) -> Value {
 }
 
 fn report(input: &UsageInput, config: &GatewayConfig, readings: &[ClientReading], entries: &[LedgerEntry]) -> Value {
-    usage_report(input, config, readings, entries, now())
+    usage_report(input, config, readings, entries, now(), &[])
 }
 
 fn days(days: f64) -> UsageInput {

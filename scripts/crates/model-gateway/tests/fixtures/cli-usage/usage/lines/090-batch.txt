@@ -1,0 +1,6 @@
+       model-gateway batch --json '{"workflow": "spec-293", "delegations": [
+                                 {"id": "a", "client": "vibe", "model": "glm-5-3",
+                                  "mode": "read-only", "prompt": "read this", "repo": "/path/to/repo"},
+                                 {"id": "b", "depends_on": ["a"], "client": "claude",
+                                  "model": "claude-sonnet-5-5", "mode": "read-only",
+                                  "prompt": "review a's finding", "repo": "/path/to/repo"}]}'

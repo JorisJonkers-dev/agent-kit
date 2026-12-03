@@ -1,0 +1,1 @@
+An error prints "status": "error" with its "code" and exits 1.

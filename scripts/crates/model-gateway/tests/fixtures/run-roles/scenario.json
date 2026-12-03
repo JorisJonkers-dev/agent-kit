@@ -8,7 +8,7 @@
         "--harness",
         "opencode",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"escalate\":false}"
+        "{\"escalate\":false,\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -75,7 +75,7 @@
         "--harness",
         "opencode",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"escalate\":false}"
+        "{\"escalate\":false,\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -97,7 +97,7 @@
         "--harness",
         "opencode",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"escalate\":false,\"narrow\":{\"writer_family\":\"zhipu\"}}"
+        "{\"escalate\":false,\"mode\":\"read-only\",\"narrow\":{\"writer_family\":\"zhipu\"},\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -119,7 +119,7 @@
         "--harness",
         "opencode",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"escalate\":false}"
+        "{\"escalate\":false,\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -141,7 +141,7 @@
         "--harness",
         "claude",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"escalate\":false}"
+        "{\"escalate\":false,\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -163,7 +163,7 @@
         "--harness",
         "hermes",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"escalate\":false}"
+        "{\"escalate\":false,\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -185,7 +185,7 @@
         "--harness",
         "vibe",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"escalate\":false}"
+        "{\"escalate\":false,\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -207,7 +207,7 @@
         "--harness",
         "opencode",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"escalate\":false}"
+        "{\"escalate\":false,\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -229,7 +229,7 @@
         "--harness",
         "opencode",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"escalate\":false,\"narrow\":{\"models\":[\"opencode:litellm-paid/paid/glm-5.3\"]}}"
+        "{\"escalate\":false,\"mode\":\"read-only\",\"narrow\":{\"models\":[\"opencode:litellm-paid/paid/glm-5.3\"]},\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -251,7 +251,7 @@
         "--harness",
         "opencode",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"escalate\":false,\"narrow\":{\"models\":[\"opencode:litellm-paid/paid/qwen3.8-flash\"]}}"
+        "{\"escalate\":false,\"mode\":\"read-only\",\"narrow\":{\"models\":[\"opencode:litellm-paid/paid/qwen3.8-flash\"]},\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -269,7 +269,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"escalate\":false,\"harness\":\"opencode\"}"
+        "{\"escalate\":false,\"harness\":\"opencode\",\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -291,7 +291,7 @@
         "--harness",
         "opencode",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"escalate\":false,\"client\":\"opencode\",\"model\":\"litellm-paid/paid/ministral-8b\"}"
+        "{\"client\":\"opencode\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"litellm-paid/paid/ministral-8b\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -309,7 +309,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"research\",\"harness\":\"\"}"
+        "{\"escalate\":false,\"harness\":\"\",\"mode\":\"read-only\",\"profile\":\"research\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -327,7 +327,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"research\",\"harness\":3}"
+        "{\"escalate\":false,\"harness\":3,\"mode\":\"read-only\",\"profile\":\"research\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -346,7 +346,7 @@
         "run",
         "--profile",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"escalate\":false}"
+        "{\"escalate\":false,\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -368,7 +368,7 @@
         "--profile",
         "b",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"escalate\":false}"
+        "{\"escalate\":false,\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -386,7 +386,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"research\",\"harness\":\"opencode\"}",
+        "{\"escalate\":false,\"harness\":\"opencode\",\"mode\":\"read-only\",\"profile\":\"research\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}",
         "--profile"
       ],
       "path": [
@@ -405,7 +405,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"mode\":\"read-only\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"research\",\"harness\":\"opencode\"}"
+        "{\"escalate\":false,\"harness\":\"opencode\",\"mode\":\"read-only\",\"profile\":\"research\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"

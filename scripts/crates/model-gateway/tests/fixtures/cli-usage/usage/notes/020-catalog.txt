@@ -1,0 +1,9 @@
+catalog prints one row per canonical model the proxy serves, as a plain table
+(--json prints one JSON object instead): its modality, family, tier, context
+length, free flag, cost (class and input and output price per million tokens, or
+"unknown"), every deployment in fallback order with the provider, the LiteLLM
+route and key that reach it, its probe status and the provider's own reason, and
+the clients and profiles that can run it now. A model that cannot run is a row
+with its reason, never a missing one. --route keeps the models a deployment or a
+client of that route serves, --status those with that probe status, --modality
+those of that modality and --free the free ones.

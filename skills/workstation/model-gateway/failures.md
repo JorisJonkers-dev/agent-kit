@@ -7,16 +7,31 @@ ledger line. `"escalate": false` turns all of it off; `max_attempts` (default
 3: the first attempt, the retry, one climb) is how many runs a delegation may
 make in all.
 
+- **A delegation without its rating, and a model rated above it.** `run` and `batch` refuse an input whose
+  delegation carries no `rating` with `rating-required`, before anything is launched, retried or reserved; a batch
+  names the delegation to rate. A model whose tier is above the task's rating is refused with `over-tier` unless the
+  input says what the rating could not see in `over_tier_reason`. Neither is a failed run: the fix is in the input
+  (run.md, "Rating the task"), not in the model's answer, so nothing was spent.
 - **A failed result** is a run whose status is `failed`: a timeout, output the
   adapter cannot parse, a non-zero exit, or a writing run whose check failed.
   Refusals (`policy-refused`, `provider-not-allowed`, `cap-exceeded`,
-  `no-grant`, `no-estimate`, `workflow-ended`, `gateway-mcp-in-sandbox` and the other error codes) are
+  `budget-exceeded`, `no-grant`, `no-estimate`, `workflow-ended`,
+  `gateway-mcp-in-sandbox` and the other error codes) are
   errors before anything is launched and are never retried. The raw or partial output stays in
   the run directory (`output.json`, `stderr.txt` and `events.jsonl`) beside the
   `reason` and `failure` in `result.json`.
+- **`budget-exceeded`** is the workflow's own spend cap (`budget_usd`,
+  run.md): the ledger's sum of the workflow's `cost_usd` has reached the cap, so
+  the next run, retry, climb or repair round of it is refused, naming what the
+  workflow spent and its cap. A run already in flight is not stopped: a repair
+  round that finds the cap reached is not started, the run ends as it was going
+  to end (`check-failed`, say) and its `repair.stopped` is `"budget-exceeded"`,
+  with the refusal among its `warnings`. `workflow list` and `usage` show the
+  figures. A workflow without a `budget_usd` is held to no such cap, as before.
 - **Repair.** A writing run that asked for `repair` (writing-runs.md) first
-  puts a failed check, a delegate that changed no file, or a dropped run right
-  inside the same attempt: it resumes the client's session (or starts a new one
+  puts a failed check, a delegate that changed no file, a change that does not
+  meet the run's `expect`, or a dropped run right inside the same attempt: it
+  resumes the client's session (or starts a new one
   on the same worktree) with the failing stage's errors, up to `max_rounds`
   rounds, before the failure reaches the retry below. The result lists the
   rounds. A check that fails the way it failed the round before ends the loop
@@ -40,6 +55,15 @@ make in all.
   files: do it now, then end." (two such rounds in a row stop with
   `repair.stopped: "no-progress"`), and `"allow_no_changes": true` accepts an
   empty diff and runs the check as it always did.
+- **`brief-unmet`** is a writing run whose staged change does not do what the
+  caller's `expect` asked (writing-runs.md): a `changed` glob with no staged
+  file behind it, or a file the change adds that matches a `not_added` glob. The
+  message in `brief_unmet` names each glob it missed and each file it added that
+  it must not, and no check is run: it would pass on a change the caller already
+  knows is the wrong one. A run with `repair` takes it like a failed check (under
+  `on: ["check-failed"]`) and puts that message in the next round's prompt; two
+  rounds that miss it the same way stop the loop with
+  `repair.stopped: "no-progress"`.
 - **`worktree-git-tampered`** is a writing run whose delegate rewrote its
   worktree's `.git` pointer, a file of the worktree's git directory that names
   another directory, the object store's `objects/info/alternates`, or its own

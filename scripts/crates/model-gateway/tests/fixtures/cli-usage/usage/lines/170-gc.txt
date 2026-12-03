@@ -1,0 +1,1 @@
+       model-gateway gc [--days N] [--dry-run] [--json]

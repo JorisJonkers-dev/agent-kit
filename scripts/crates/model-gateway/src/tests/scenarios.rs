@@ -501,23 +501,40 @@ impl Replay {
 }
 
 /// One step as a golden holds it: its exit code, output and files, the files in the order the old golden had them
-/// (a new file goes last), so a rewrite changes only what changed.
+/// (a new file goes last), so a rewrite changes only what changed. A step whose golden is the help text keeps
+/// saying so, rather than carrying the text itself.
 fn golden_step(got: &Outcome, golden: &Value, index: usize) -> Value {
-    let old: Vec<&str> = match field(golden, "steps") {
-        Some(Value::Arr(steps)) => match steps.get(index).and_then(|step| field(step, "files")) {
-            Some(Value::Obj(files)) => files.entries().into_iter().map(|(path, _)| path).collect(),
-            _ => Vec::new(),
-        },
+    let old_step = match field(golden, "steps") {
+        Some(Value::Arr(steps)) => steps.get(index),
+        _ => None,
+    };
+    let old: Vec<&str> = match old_step.and_then(|step| field(step, "files")) {
+        Some(Value::Obj(files)) => files.entries().into_iter().map(|(path, _)| path).collect(),
         _ => Vec::new(),
     };
     let mut paths: Vec<&str> = old.into_iter().filter(|path| got.files.contains_key(*path)).collect();
     paths.extend(got.files.keys().map(String::as_str).filter(|path| !paths.contains(path)).collect::<Vec<_>>());
     let files = paths.into_iter().map(|path| (path, got.files[path].as_deref().map_or(Value::Null, Value::str))).collect();
-    crate::json::object(vec![("exit", Value::Num(got.exit as f64)), ("stdout", Value::str(&got.stdout)), ("stderr", Value::str(&got.stderr)), ("files", crate::json::object(files))])
+    let mut members = vec![("exit", Value::Num(got.exit as f64))];
+    if is_usage_step(old_step) {
+        members.push(("usage", Value::Bool(true)));
+    } else {
+        members.push(("stdout", Value::str(&got.stdout)));
+    }
+    members.push(("stderr", Value::str(&got.stderr)));
+    members.push(("files", crate::json::object(files)));
+    crate::json::object(members)
 }
 
-/// The golden of one step: its exit code, output and files.
-pub fn expected(golden: &Value, index: usize) -> Outcome {
+/// Whether a golden step's stdout is the help text under `usage/`, which the fixture holds as one file per command
+/// line and per note, so a change to one command never touches another's file.
+fn is_usage_step(step: Option<&Value>) -> bool {
+    matches!(step.and_then(|step| field(step, "usage")), Some(Value::Bool(true)))
+}
+
+/// The golden of one step: its exit code, output and files. A help step's output is the text under `usage/`,
+/// assembled from its parts.
+pub fn expected(golden: &Value, index: usize, dir: &Path) -> Outcome {
     let step = match field(golden, "steps") {
         Some(Value::Arr(steps)) => &steps[index],
         _ => panic!("golden without steps"),
@@ -530,7 +547,25 @@ pub fn expected(golden: &Value, index: usize) -> Outcome {
         Some(Value::Num(code)) => *code as i64,
         _ => -1,
     };
-    Outcome { exit, files, stderr: text(step, "stderr").to_string(), stdout: text(step, "stdout").to_string() }
+    let stdout = if is_usage_step(Some(step)) { usage_text(dir) } else { text(step, "stdout").to_string() };
+    Outcome { exit, files, stderr: text(step, "stderr").to_string(), stdout }
+}
+
+/// The help text, as the CLI prints it, from the parts a scenario's fixture holds for it: one file per command line
+/// under `usage/lines/`, in the order they are printed, then one file per note under `usage/notes/`, each separated
+/// by a blank line. The names count in tens so they sort into that order, and a command added or reworded touches only
+/// its own file: two such pull requests never conflict (#1147).
+pub fn usage_text(dir: &Path) -> String {
+    fn parts(dir: &Path) -> Vec<String> {
+        let mut paths: Vec<PathBuf> = std::fs::read_dir(dir).unwrap_or_else(|error| panic!("{}: {error}", dir.display())).flatten().map(|entry| entry.path()).collect();
+        paths.sort();
+        paths.iter().map(|path| std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))).collect()
+    }
+    let usage = dir.join("usage");
+    let mut text: String = parts(&usage.join("lines")).concat();
+    text.push('\n');
+    text.push_str(&parts(&usage.join("notes")).join("\n"));
+    text
 }
 
 pub fn scenario_names() -> Vec<String> {
@@ -581,6 +616,19 @@ fn the_random_parts_of_a_run_are_numbered_by_first_appearance() {
     assert_eq!(masked.files["short"].as_deref(), Some("20261103T120000Z-abcde model-gateway-run-Ab1 20261103T120000Z-ABCDEF"));
 }
 
+/// One test that the full help text is what the CLI prints: the parts under the `cli-usage` fixture are the whole of
+/// it, byte for byte, so a command or a flag that is not in its own part shows up here before any scenario replays. A
+/// part that changes is the only file a change to that command touches (#1147).
+#[test]
+fn the_full_help_text_is_what_the_cli_prints() {
+    let runtime = crate::default_runtime();
+    let help = run_cli(&["--help".to_string()], &runtime);
+    assert_eq!((help.exit_code, help.stderr.as_str()), (0, ""), "the CLI did not answer --help");
+    let parts = usage_text(&fixtures().join("cli-usage"));
+    let differing = help.stdout.bytes().zip(parts.bytes()).position(|(printed, part)| printed != part);
+    assert!(help.stdout == parts, "the help text ({} bytes) and the parts under tests/fixtures/cli-usage/usage/ ({} bytes) differ, first at byte {differing:?}", help.stdout.len(), parts.len());
+}
+
 #[test]
 fn every_scenario_gives_the_bytes_the_node_runner_gave() {
     let names = scenario_names();
@@ -597,7 +645,7 @@ fn every_scenario_gives_the_bytes_the_node_runner_gave() {
         assert!(!steps.is_empty(), "{name} has no steps");
         let mut blessed: Vec<Value> = Vec::new();
         for (index, step) in steps.iter().enumerate() {
-            let want = expected(&golden, index);
+            let want = expected(&golden, index, &replay.dir);
             let got = replay.step(step);
             if bless {
                 blessed.push(golden_step(&got, &golden, index));

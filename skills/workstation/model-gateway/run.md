@@ -6,7 +6,7 @@ succeeded or failed; only a refusal is an error, and it prints
 `{"status":"error","code":"<slug>","message":"<one line>"}` and exits 1.
 
 ```sh
-model-gateway run --json '{"workflow":"review","client":"vibe","model":"mistral-large-latest","mode":"read-only","prompt":"Review src/app.ts","repo":"/path/to/repo"}'
+model-gateway run --json '{"workflow":"review","client":"vibe","model":"mistral-large-latest","mode":"read-only","prompt":"Review src/app.ts","repo":"/path/to/repo","rating":{"tier":"routine","reason":"one file, read once"}}'
 model-gateway run --input <file.json>
 ```
 
@@ -14,7 +14,8 @@ The input is `workflow`, `client`, `model` (an alias `models` listed), `mode`,
 `prompt`, and optionally `repo`, `carries` (`{"code":bool,"history":bool}`,
 only for an inline run), `data_scope` (`"public"`: a read-only run with no `repo` states that its
 prompt holds only public material, which lets it reach the free route; a `repo` that is not public
-refuses it, see `policy`), `time_limit_s` (default 900), `max_price_usd` and
+refuses it, see `policy`), `time_limit_s` (default 900), `max_price_usd`, `budget_usd` (a
+cap on the whole workflow, see "A workflow's spend budget" below) and
 `provider` (which a Hermes run must name, and which this machine must allow),
 `escalate` (default `true`; `false` turns off the retry, the climb and the
 fall-through below), `family_binding` (default `true`; see below), `free_fallback` (default `true`:
@@ -25,8 +26,10 @@ for a repository that is not public, independent of `escalate`),
 `settings.retry_wait` (see "Waiting for a free model" below),
 `max_attempts` (default 3), `headless` (a boolean that
 changes nothing else: a run marked headless is refused and launched exactly
-like any other), `tier` (see below), `free_only` (a boolean; see below) and
-`effort` (see "Setting the effort" below).
+like any other), `tier` (see below), `free_only` (a boolean; see below),
+`effort` (see "Setting the effort" below), `rating` (which every delegation a
+caller sends carries; see "Rating the task" below) and `over_tier_reason` (the
+reason a model above the rating may run it).
 `free_only: true` refuses the run, before anything starts, with code
 `free-only-refused` unless the model is `free` (the one definition above); it also turns off the retry,
 the climb and the fall-through, so a free-only run never moves to another
@@ -61,6 +64,24 @@ apply to a pinned run as to any other; a `nedap` repository is reached only by
 (policy.md). No profile, tier or critique route may
 name a provider's own model id on a provider's route; the ones that still do are
 listed in `tests/address_audit.rs`, and the list can only shrink.
+
+### Rating the task
+
+Every delegation a caller sends carries the rating the delegate skill's rating step gives it: `rating` is
+`{"tier": "trivial" | "routine" | "hard" | "frontier", "reason": "<one line: what makes the task that hard>"}`.
+`run` and `batch` refuse an input without one before anything else, with code `rating-required` and the message
+`rate the task first (the delegate skill's rating step): rating {tier, reason}`; a batch names the delegation that has
+none. A malformed rating (a shape that is not an object, a tier the delegate skill does not name, a reason that is empty)
+is `invalid-input`. The gateway's own calls — an advisor, a chain step, an escalation step, a free fallback — inherit
+the rating of the run that makes them, so they are never asked for one.
+
+A model whose tier is above the rating's is refused, with code `over-tier` and both tiers in the message, unless the
+caller says what a rating could not see in `over_tier_reason` (a non-empty text): the caller knows things about the
+model it picked that the rating step did not. A `profile` run is held to the tier of the model the profile resolves to,
+and the gateway's own climb and free fallback to the tier of the model they move to: a climb above the rating stops the
+delegation, with the refusal in `stopped_reason`. A chain's own step, each step of a `tier` run, is the chain's choice
+and is never held to it, and a model the catalogue gives no tier is left to the other checks. The rating and any `over_tier_reason` are written on the
+run's ledger line and on its result, as `rating` and `over_tier_reason`, so the owner can audit who rated what.
 
 ### Setting the effort
 
@@ -152,6 +173,26 @@ The run's record carries `"effort": {"requested": "low", "option_passed": "--eff
 the ledger line and in the run's `effort` event, and `status` shows it. That is what was asked and what the client
 was given. It is not what the provider used. A run without an effort has no such member anywhere.
 
+### A workflow's spend budget
+
+`budget_usd` caps what a whole workflow may cost, and the figure is read from the ledger rather than from the
+caller's own tally: the sum of `cost_usd` over the workflow's run lines, so repair rounds, cancelled attempts and a
+pricier model all count. `workflow start` takes it
+(`model-gateway workflow start --json '{"name": "spec-293", "budget_usd": 5}'`, batch.md), and a run that starts a
+workflow may name it instead. A workflow keeps the cap it took: a later caller that names another one is refused
+(`invalid-input`, naming both) instead of moving the cap under the runs already counted against it.
+
+Before any run, retry, climb or repair round of the workflow launches, the gateway sums those lines, and once the
+sum has reached the cap it refuses with `budget-exceeded` and the figures:
+`workflow spec-293 has spent $5.12 of its $5.00 budget: no run, retry, climb or repair round of it starts once the
+cap is reached`. A run already in flight is not stopped: a repair round that finds the cap reached is not started,
+and the run ends with `repair.stopped: "budget-exceeded"` and that line among its `warnings`.
+
+`workflow list` shows every workflow under a cap with `budget_usd` and what the ledger says it spent (`spent_usd`),
+and `usage` lists them under `budgets` (`{workflow, budget_usd, spent_usd}`), so the figures are read rather than
+added up. Unlike `max_price_usd`, which holds one run, its rounds and its check, to what they may cost,
+`budget_usd` holds every run of the workflow.
+
 ### Running by address
 
 A run that names no `client` and whose `model` is an address (`paid/deepseek-flash`, `free/glm-flash`, `auto/deepseek-flash`,
@@ -205,6 +246,10 @@ client or mode is `code: "not-supported-yet"`.
 
 Everything that can refuse the run happens before anything is launched:
 
+- `rating-required` — the input a caller sends carries no `rating`: the task is rated first (the delegate skill's
+  rating step). A batch names the delegation without one, and counts it a refusal of the whole plan.
+- `over-tier` — the model is rated above the task's rating, and the input gives no `over_tier_reason`: pick a model of
+  that tier, or say why this one may run it. A chain's own step is never refused this way.
 - `nested-delegation` — the gateway sets `AGENT_KIT_DELEGATION=1` in every
   delegate's environment and refuses any call made under it, so a delegate
   cannot delegate on.
@@ -257,6 +302,10 @@ Everything that can refuse the run happens before anything is launched:
 - `cap-exceeded` — the run's estimate does not fit what its cap has left: the
   metered-personal caps for a metered-personal run, the grant for a Codex run
   (below).
+- `budget-exceeded` — the ledger says the run's workflow has spent its
+  `budget_usd` ("A workflow's spend budget" above), so no run, retry, climb or
+  repair round of it starts. The message names what the workflow spent and its
+  cap.
 - `worktree-failed` — git could not add the throwaway worktree, or create a
   writing run's worktree off its base (below). A
   worktree git cannot remove after the run is not an error: the result is

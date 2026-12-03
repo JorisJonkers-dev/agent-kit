@@ -4,7 +4,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/ministral-8b\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"nowhere\"}"
+        "{\"client\":\"opencode\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"litellm-vibe/ministral-8b\",\"profile\":\"nowhere\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -44,7 +44,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/glm-5.3\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"cheap-research\"}"
+        "{\"client\":\"opencode\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"litellm-vibe/glm-5.3\",\"profile\":\"cheap-research\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -63,7 +63,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/ministral-8b\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"cheap-research\",\"narrow\":{\"models\":[\"opencode:litellm-vibe/glm-5.3\"]}}"
+        "{\"client\":\"opencode\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"litellm-vibe/ministral-8b\",\"narrow\":{\"models\":[\"opencode:litellm-vibe/glm-5.3\"]},\"profile\":\"cheap-research\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -82,7 +82,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/ministral-8b\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"cheap-research\",\"narrow\":{\"mcp\":[\"github\"]}}"
+        "{\"client\":\"opencode\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"litellm-vibe/ministral-8b\",\"narrow\":{\"mcp\":[\"github\"]},\"profile\":\"cheap-research\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -101,7 +101,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/ministral-8b\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"cheap-research\",\"narrow\":{\"max_spend_usd\":5}}"
+        "{\"client\":\"opencode\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"litellm-vibe/ministral-8b\",\"narrow\":{\"max_spend_usd\":5},\"profile\":\"cheap-research\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -120,7 +120,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/glm-5.3\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"cross-critic\"}"
+        "{\"client\":\"opencode\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"litellm-vibe/glm-5.3\",\"profile\":\"cross-critic\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -139,7 +139,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/glm-5.3\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"cross-critic\",\"narrow\":{\"writer_family\":\"zhipu\",\"models\":[\"opencode:litellm-vibe/glm-5.3\"]}}"
+        "{\"client\":\"opencode\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"litellm-vibe/glm-5.3\",\"narrow\":{\"writer_family\":\"zhipu\",\"models\":[\"opencode:litellm-vibe/glm-5.3\"]},\"profile\":\"cross-critic\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -158,7 +158,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/glm-5.3\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"cross-critic\",\"repo\":\"@SANDBOX@/repo\",\"narrow\":{\"writer_family\":\"mistral\"}}"
+        "{\"client\":\"opencode\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"litellm-vibe/glm-5.3\",\"narrow\":{\"writer_family\":\"mistral\"},\"profile\":\"cross-critic\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -212,7 +212,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-vibe/glm-5.3\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"cheap-research\",\"repo\":\"@SANDBOX@/repo\",\"narrow\":{\"models\":[\"opencode:litellm-opencode-go/qwen3.8-flash\"]}}"
+        "{\"client\":\"opencode\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"litellm-vibe/glm-5.3\",\"narrow\":{\"models\":[\"opencode:litellm-opencode-go/qwen3.8-flash\"]},\"profile\":\"cheap-research\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
@@ -234,7 +234,7 @@
       "argv": [
         "run",
         "--json",
-        "{\"workflow\":\"w\",\"client\":\"opencode\",\"mode\":\"read-only\",\"model\":\"litellm-free/free/gemini-3.6-flash\",\"prompt\":\"Look it up.\",\"escalate\":false,\"profile\":\"public-gemini\",\"repo\":\"@SANDBOX@/repo\"}"
+        "{\"client\":\"opencode\",\"escalate\":false,\"mode\":\"read-only\",\"model\":\"litellm-free/free/gemini-3.6-flash\",\"profile\":\"public-gemini\",\"prompt\":\"Look it up.\",\"rating\":{\"tier\":\"frontier\",\"reason\":\"fixture\"},\"repo\":\"@SANDBOX@/repo\",\"workflow\":\"w\"}"
       ],
       "path": [
         "bin"
