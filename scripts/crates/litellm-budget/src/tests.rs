@@ -254,7 +254,11 @@ fn a_missing_credential_is_named_not_printed() {
     let tmp = Tmp::new();
     let mut c = ctx(&tmp, "https://x.example/v1");
     c.env.clear();
-    c.secret = tmp.script("refuse", "exit 1");
+    // A store that refuses: PATH's `false` exits 1 for any arguments. It is not
+    // written here, so the spawn cannot fail with "text file busy" while another
+    // test thread forks, which would otherwise pass this assertion through the
+    // spawn-failed branch and leave the refusal uncovered (#1136).
+    c.secret = PathBuf::from("false");
     let failure = credential("LITELLM_VIBE_KEY", &c).unwrap_err();
     assert_eq!(failure.code, 2);
     assert!(failure.message.contains("LITELLM_VIBE_KEY"));
