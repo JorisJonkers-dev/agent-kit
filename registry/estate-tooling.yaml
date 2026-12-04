@@ -179,7 +179,7 @@ workstation_secrets:
     check_method: GET
     export: false
   # The Omnigent fleet's Pi workers (JorisJonkers-dev/omnigent-fleet): the Mistral API groups only.
-  - env: OMNIGENT_GATEWAY_KEY
+  - env: LITELLM_OMNIGENT_KEY
     mint: litellm
     check: "https://litellm.jorisjonkers.dev/key/info"
     check_method: GET
@@ -305,7 +305,7 @@ litellm:
     # sandbox; no harness provider is written for it. No `free` group: that group is public-only,
     # and the fleet's free work runs on OpenCode Zen instead.
     - agent: omnigent
-      key_env: OMNIGENT_GATEWAY_KEY
+      key_env: LITELLM_OMNIGENT_KEY
       budget_eur: null
       budget_duration: null
       data_scope: any

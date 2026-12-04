@@ -84,7 +84,7 @@
     },
     {
       "agent": "omnigent",
-      "key_env": "OMNIGENT_GATEWAY_KEY",
+      "key_env": "LITELLM_OMNIGENT_KEY",
       "budget_eur": null,
       "budget_duration": null,
       "data_scope": "any",
