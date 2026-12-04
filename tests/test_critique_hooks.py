@@ -27,15 +27,25 @@ import render_registry  # noqa: E402
 from setup_harness import Run, setup_run  # noqa: E402
 
 GUARD = "projects-layout-guard"
-HOOKS = ("critique-commit-gate", "critique-pr-gate", "critique-session-start", GUARD)
+DELEGATE = "delegate-gate"
+HOOKS = ("critique-commit-gate", "critique-pr-gate", "critique-session-start", GUARD, DELEGATE)
 EVENTS = {
     "critique-commit-gate": "PreToolUse",
     "critique-pr-gate": "PreToolUse",
     "critique-session-start": "SessionStart",
     GUARD: "PreToolUse",
+    DELEGATE: "PreToolUse",
 }
-# The skill each hook's script lives in (ADR-0002, ADR-0009).
-SKILLS = {name: "critique" for name in HOOKS} | {GUARD: "projects-layout"}
+# The skill each hook's script lives in (ADR-0002, ADR-0009, ADR-0023).
+SKILLS = {name: "critique" for name in HOOKS} | {GUARD: "projects-layout", DELEGATE: "delegate"}
+# The hooks that gate more than a shell command, per agent home (ADR-0009, ADR-0023).
+MATCHERS = {
+    GUARD: {"claude": "Bash|EnterWorktree", "codex": "Bash"},
+    DELEGATE: {
+        "claude": "Bash|Monitor|mcp__model-gateway__run|mcp__model-gateway__batch",
+        "codex": "Bash|mcp__model_gateway__run|mcp__model_gateway__batch",
+    },
+}
 
 OWN_HOOK = {"matcher": "Bash", "hooks": [{"type": "command", "command": "node /opt/own/audit-hook.js"}]}
 CODING_AGENTS = {"hooks": [{"type": "command", "command": 'node "/h/.hindsight/coding-agents/dist/codex-hook.js"'}]}
@@ -48,7 +58,9 @@ def _retired(home: Path) -> dict:
 def _group(agent_home: Path, name: str) -> dict:
     """The one matcher group setup wires per hook: sh running the script in the agent home's skill for it."""
     script = agent_home / "skills" / SKILLS[name] / "hooks" / f"{name}.sh"
-    matcher = "Bash|EnterWorktree" if name == GUARD and agent_home.name == ".claude" else "Bash"
+    # Every profile but Codex's is a Claude Code home, and it takes Claude's matcher.
+    agent = "codex" if agent_home.name == ".codex" else "claude"
+    matcher = MATCHERS.get(name, {}).get(agent, "Bash")
     group: dict = {"matcher": matcher} if EVENTS[name] == "PreToolUse" else {}
     group["hooks"] = [{"type": "command", "command": f'/bin/sh "{script}"', "timeout": 5}]
     return group
@@ -107,7 +119,7 @@ def test_the_renderer_installs_exactly_the_hooks_the_validator_allows() -> None:
     assert all(set(h["agents"]) == {"claude", "codex"} for h in hooks)
 
 
-def test_a_fresh_machine_gets_the_four_hooks_in_claude_code_and_codex(fresh: Run) -> None:
+def test_a_fresh_machine_gets_the_five_hooks_in_claude_code_and_codex(fresh: Run) -> None:
     assert "FAIL  critique hooks" not in fresh.stderr, fresh.stderr
     for agent, file in ((".claude", "settings.json"), (".codex", "hooks.json")):
         home = fresh.home / agent
@@ -117,6 +129,7 @@ def test_a_fresh_machine_gets_the_four_hooks_in_claude_code_and_codex(fresh: Run
                 _group(home, "critique-commit-gate"),
                 _group(home, "critique-pr-gate"),
                 _group(home, GUARD),
+                _group(home, DELEGATE),
             ],
             "SessionStart": [_group(home, "critique-session-start")],
         }, agent
@@ -139,6 +152,7 @@ def test_the_operators_own_hooks_survive_and_the_retired_purge_still_runs_beside
             _group(claude, "critique-commit-gate"),
             _group(claude, "critique-pr-gate"),
             _group(claude, GUARD),
+            _group(claude, DELEGATE),
         ],
         "Stop": [{"hooks": [{"type": "command", "command": "say done"}]}],
         "SessionStart": [_group(claude, "critique-session-start")],
@@ -150,6 +164,7 @@ def test_the_operators_own_hooks_survive_and_the_retired_purge_still_runs_beside
             _group(codex, "critique-commit-gate"),
             _group(codex, "critique-pr-gate"),
             _group(codex, GUARD),
+            _group(codex, DELEGATE),
         ],
         "UserPromptSubmit": [CODING_AGENTS],
         "SessionStart": [_group(codex, "critique-session-start")],
@@ -193,6 +208,7 @@ def test_a_hook_that_moved_is_replaced_in_place_so_codex_keeps_its_position(tmp_
         OWN_HOOK,
         _group(codex, "critique-commit-gate"),
         _group(codex, GUARD),
+        _group(codex, DELEGATE),
     ]
 
 
@@ -212,6 +228,7 @@ def test_a_critique_handler_sharing_a_group_with_the_operators_is_split_out(tmp_
         _group(claude, "critique-commit-gate"),
         _group(claude, "critique-pr-gate"),
         _group(claude, GUARD),
+        _group(claude, DELEGATE),
     ]
 
 
@@ -241,6 +258,31 @@ def test_a_profile_settings_symlink_stays_a_symlink(lived_in: Run) -> None:
         _hooks(lived_in.home / ".claude" / "settings.json"), "critique-commit-gate"
     )
     assert len(_named(_hooks(personal), "critique-commit-gate")) == 1
+    # The shared file keeps the primary's paths: a second merge through the link
+    # would rewrite every hook to ~/.claude-personal/skills/... for both profiles.
+    assert "Claude Code personal" not in lived_in.stdout
+    assert str(lived_in.home / ".claude" / "skills" / "delegate") in json.dumps(_hooks(personal))
+
+
+def test_a_personal_profile_with_its_own_settings_gets_the_hooks_through_its_linked_skills(tmp_path: Path) -> None:
+    """ADR-0023: the personal account's delegations are gated too, when its settings are its own."""
+
+    def owned(home: Path) -> None:
+        _write(home / ".claude-personal" / "settings.json", {"model": "sonnet"})
+        (home / ".claude-personal" / "skills").symlink_to(home / ".claude" / "skills")
+
+    run = setup_run(tmp_path, "Darwin", args=("--no-profiles",), prepare_home=owned)
+
+    personal = run.home / ".claude-personal"
+    assert not (personal / "settings.json").is_symlink()
+    assert json.loads((personal / "settings.json").read_text())["model"] == "sonnet"
+    assert _hooks(personal / "settings.json")["PreToolUse"] == [
+        _group(personal, "critique-commit-gate"),
+        _group(personal, "critique-pr-gate"),
+        _group(personal, GUARD),
+        _group(personal, DELEGATE),
+    ]
+    assert "critique hooks installed in Claude Code personal" in run.stdout
 
 
 def test_uninstall_removes_the_hooks_and_keeps_the_operators(tmp_path: Path) -> None:

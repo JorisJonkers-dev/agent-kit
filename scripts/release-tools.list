@@ -25,6 +25,7 @@ coverage-gate           coverage-gate           bin
 ci-wait                 ci-wait                 bin
 litellm-gate            litellm-gate            bin
 projects-layout-guard   projects-layout-guard   bin
+delegate-gate           delegate-gate           bin
 estate                  estate                  bin
 pr-composer             pr-composer             bin
 agent-kit-merge         agent-kit-merge         bin

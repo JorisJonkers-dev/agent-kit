@@ -303,16 +303,21 @@ def validate_surface_parity(manifest: dict[str, Any]) -> None:
 
 HOOKS_ADR = "docs/adr/0002-exactly-three-critique-hooks.md"
 LAYOUT_HOOK_ADR = "docs/adr/0009-projects-layout-guard.md"
-# ADR-0002 allows the three critique hooks and ADR-0009 the projects-layout
-# guard, each on one event. Any other name needs its own ADR before it can be
-# added here.
+DELEGATE_HOOK_ADR = "docs/adr/0023-delegate-gate-hook.md"
+# ADR-0002 allows the three critique hooks, ADR-0009 the projects-layout guard
+# and ADR-0023 the delegate gate, each on one event. Any other name needs its
+# own ADR before it can be added here.
 ALLOWED_HOOK_EVENTS = {
     "critique-commit-gate": "PreToolUse",
     "critique-pr-gate": "PreToolUse",
     "critique-session-start": "SessionStart",
     "projects-layout-guard": "PreToolUse",
+    "delegate-gate": "PreToolUse",
 }
-HOOK_ADRS = {name: HOOKS_ADR for name in ALLOWED_HOOK_EVENTS} | {"projects-layout-guard": LAYOUT_HOOK_ADR}
+HOOK_ADRS = {name: HOOKS_ADR for name in ALLOWED_HOOK_EVENTS} | {
+    "projects-layout-guard": LAYOUT_HOOK_ADR,
+    "delegate-gate": DELEGATE_HOOK_ADR,
+}
 
 
 def validate_hooks(manifest: dict[str, Any]) -> None:

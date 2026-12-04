@@ -1173,7 +1173,7 @@ is a later child of #802, and the tarball will carry it when it exists.
 * **What ships.** The `workspace_tools` of `registry/estate-tooling.yaml`
   (agent-launcher, gold-band-gate, gold-band-run-start, gold-band-findings,
   gold-band-proof, research-layout, ticket-publish, workflow-lint,
-  coverage-gate, ci-wait, litellm-gate, projects-layout-guard, estate, pr-composer,
+  coverage-gate, ci-wait, litellm-gate, projects-layout-guard, delegate-gate, estate, pr-composer,
   agent-kit-merge), `code-nav`, critique, model-gateway, build-tracker and the
   workstation tools (agent-kit-keys, litellm-harness, measure-litellm-budget, which is
   the binary of the `litellm-budget` crate, and workstation-kube) and gold-band-registry

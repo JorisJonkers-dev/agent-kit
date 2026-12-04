@@ -2499,8 +2499,13 @@ CRITIQUE_HOOKS
 }
 
 critique_hooks() {
-  _critique_hooks "$1" "${CLAUDE_HOME}" settings.json 'Claude Code' '[["critique-commit-gate","PreToolUse","Bash","critique"],["critique-pr-gate","PreToolUse","Bash","critique"],["critique-session-start","SessionStart",null,"critique"],["projects-layout-guard","PreToolUse","Bash|EnterWorktree","projects-layout"]]' 'critique/hooks/critique-commit-gate critique/hooks/critique-pr-gate critique/hooks/critique-session-start projects-layout/hooks/projects-layout-guard'
-  _critique_hooks "$1" "${CODEX_HOME}" hooks.json 'Codex' '[["critique-commit-gate","PreToolUse","Bash","critique"],["critique-pr-gate","PreToolUse","Bash","critique"],["critique-session-start","SessionStart",null,"critique"],["projects-layout-guard","PreToolUse","Bash","projects-layout"]]' 'critique/hooks/critique-commit-gate critique/hooks/critique-pr-gate critique/hooks/critique-session-start projects-layout/hooks/projects-layout-guard'
+  _critique_hooks "$1" "${CLAUDE_HOME}" settings.json 'Claude Code' '[["critique-commit-gate","PreToolUse","Bash","critique"],["critique-pr-gate","PreToolUse","Bash","critique"],["critique-session-start","SessionStart",null,"critique"],["projects-layout-guard","PreToolUse","Bash|EnterWorktree","projects-layout"],["delegate-gate","PreToolUse","Bash|Monitor|mcp__model-gateway__run|mcp__model-gateway__batch","delegate"]]' 'critique/hooks/critique-commit-gate critique/hooks/critique-pr-gate critique/hooks/critique-session-start projects-layout/hooks/projects-layout-guard delegate/hooks/delegate-gate'
+  local dir
+  dir="$HOME/.claude-personal"
+  if [ -d "${dir}" ] && [ -d "${dir}/skills" ] && [ ! "${dir}/settings.json" -ef "${CLAUDE_HOME}/settings.json" ]; then
+    _critique_hooks "$1" "${dir}" settings.json 'Claude Code personal' '[["critique-commit-gate","PreToolUse","Bash","critique"],["critique-pr-gate","PreToolUse","Bash","critique"],["critique-session-start","SessionStart",null,"critique"],["projects-layout-guard","PreToolUse","Bash|EnterWorktree","projects-layout"],["delegate-gate","PreToolUse","Bash|Monitor|mcp__model-gateway__run|mcp__model-gateway__batch","delegate"]]' 'critique/hooks/critique-commit-gate critique/hooks/critique-pr-gate critique/hooks/critique-session-start projects-layout/hooks/projects-layout-guard delegate/hooks/delegate-gate'
+  fi
+  _critique_hooks "$1" "${CODEX_HOME}" hooks.json 'Codex' '[["critique-commit-gate","PreToolUse","Bash","critique"],["critique-pr-gate","PreToolUse","Bash","critique"],["critique-session-start","SessionStart",null,"critique"],["projects-layout-guard","PreToolUse","Bash","projects-layout"],["delegate-gate","PreToolUse","Bash|mcp__model_gateway__run|mcp__model_gateway__batch","delegate"]]' 'critique/hooks/critique-commit-gate critique/hooks/critique-pr-gate critique/hooks/critique-session-start projects-layout/hooks/projects-layout-guard delegate/hooks/delegate-gate'
 }
 
 # -----------------------------------------------------------------
@@ -9584,7 +9589,7 @@ workspace_tools_setup() {
   fi
   [ "${CHECK_ONLY}" = 1 ] && mode=(--check)
   out=$(bash "${KIT_ROOT}/scripts/install-workspace-tools.sh" ${mode[@]+"${mode[@]}"} \
-    agent-launcher gold-band-gate gold-band-run-start gold-band-findings gold-band-proof research-layout ticket-publish workflow-lint coverage-gate ci-wait litellm-gate estate projects-layout-guard pr-composer agent-kit-merge 2>&1) || rc=$?
+    agent-launcher gold-band-gate gold-band-run-start gold-band-findings gold-band-proof research-layout ticket-publish workflow-lint coverage-gate ci-wait litellm-gate estate projects-layout-guard delegate-gate pr-composer agent-kit-merge 2>&1) || rc=$?
   while IFS= read -r line; do [ -n "${line}" ] && log "${line}"; done <<< "${out}"
   [ "${rc}" = 0 ] || warn "workspace tools: not all installed (exit ${rc}); the installed ones are unchanged"
 }

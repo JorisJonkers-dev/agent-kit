@@ -1181,6 +1181,8 @@ workspace_tools:
     surfaces: [workstation]
   - name: projects-layout-guard
     surfaces: [workstation]
+  - name: delegate-gate
+    surfaces: [workstation]
   - name: pr-composer
     surfaces: [workstation]
   - name: agent-kit-merge
@@ -1950,7 +1952,11 @@ local_skills:
     surfaces: [workstation]
     note: >-
       Drives the gateway in skills/workstation/model-gateway/ and links to
-      its SKILL.md for fields and codes.
+      its SKILL.md for fields and codes. Setup also merges
+      hooks/delegate-gate.sh into Claude Code and Codex
+      (docs/adr/0023-delegate-gate-hook.md); the hook runs the Rust
+      delegate-gate that setup installs as a workspace tool, and allows the
+      call until it is installed.
 
   - name: research
     path: skills/workstation/research

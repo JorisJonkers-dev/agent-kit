@@ -200,7 +200,7 @@ class ValidateManifestAttachmentProfiles(unittest.TestCase):
 
 
 class ValidateManifestHooks(unittest.TestCase):
-    """ADR-0002 allows exactly three critique hooks; anything else fails CI."""
+    """ADR-0002 allows exactly three critique hooks; ADR-0009 and ADR-0023 one each; anything else fails CI."""
 
     validator: ClassVar[ModuleType]
 
@@ -215,7 +215,13 @@ class ValidateManifestHooks(unittest.TestCase):
 
         self.assertEqual(
             set(manifest["hooks"]),
-            {"critique-commit-gate", "critique-pr-gate", "critique-session-start", "projects-layout-guard"},
+            {
+                "critique-commit-gate",
+                "critique-pr-gate",
+                "critique-session-start",
+                "projects-layout-guard",
+                "delegate-gate",
+            },
         )
 
     def test_the_layout_guard_must_cite_its_own_adr(self) -> None:
@@ -223,6 +229,33 @@ class ValidateManifestHooks(unittest.TestCase):
         hook["adr"] = "docs/adr/0002-exactly-three-critique-hooks.md"
         with self.assertRaisesRegex(AssertionError, "must cite docs/adr/0009-projects-layout-guard.md"):
             self.validator.validate_hooks({"hooks": {"projects-layout-guard": hook}})
+
+    def test_the_delegate_gate_must_cite_its_own_adr(self) -> None:
+        hook = dict(self.validator.load_manifest()["hooks"]["delegate-gate"])
+        hook["adr"] = "docs/adr/0009-projects-layout-guard.md"
+        with self.assertRaisesRegex(AssertionError, "must cite docs/adr/0023-delegate-gate-hook.md"):
+            self.validator.validate_hooks({"hooks": {"delegate-gate": hook}})
+
+    def test_the_delegate_gate_runs_before_the_tool_call_and_names_the_delegate_skill(self) -> None:
+        hook = self.validator.load_manifest()["hooks"]["delegate-gate"]
+
+        self.assertEqual(hook["event"], "PreToolUse")
+        self.assertEqual(hook["skill"], "delegate")
+        self.assertEqual(hook["agents"], ["claude", "codex"])
+        self.assertEqual(
+            hook["matcher"],
+            {
+                "claude": "Bash|Monitor|mcp__model-gateway__run|mcp__model-gateway__batch",
+                "codex": "Bash|mcp__model_gateway__run|mcp__model_gateway__batch",
+            },
+        )
+        self.assertTrue((self.validator.ROOT / hook["adr"]).is_file())
+
+    def test_the_delegate_gate_on_another_event_fails(self) -> None:
+        hook = dict(self.validator.load_manifest()["hooks"]["delegate-gate"])
+        hook["event"] = "PostToolUse"
+        with self.assertRaisesRegex(AssertionError, "hook delegate-gate must run on PreToolUse"):
+            self.validator.validate_hooks({"hooks": {"delegate-gate": hook}})
 
     def test_a_per_agent_matcher_must_name_every_agent_of_the_hook(self) -> None:
         hook = dict(self.validator.load_manifest()["hooks"]["projects-layout-guard"])

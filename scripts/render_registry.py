@@ -2075,9 +2075,15 @@ def _leaked_runner_git_config_fn(w: Any) -> None:
     w("")
 
 
-def _critique_hooks_fn(w: Any) -> None:
-    """`critique_hooks install|remove`: the three critique hooks, merged by name into Claude Code and Codex."""
+def _critique_hooks_fn(w: Any, data: dict[str, Any]) -> None:
+    """`critique_hooks install|remove`: the manifest's hooks, merged by name into Claude Code and Codex.
+
+    Claude Code also gets them in each other profile that exists (the personal
+    account): that profile keeps its own settings.json when the fold into the
+    primary failed, and `--no-profiles` never links it at all.
+    """
     hooks = critique_hooks()
+    others = [(str(profile["name"]), str(profile["config_dir"])) for profile in claude_profiles(data)[1:]]
     w("# -----------------------------------------------------------------")
     w("# The critique hooks (docs/adr/0002-exactly-three-critique-hooks.md):")
     w("# merged by NAME into Claude Code's settings.json and Codex's")
@@ -2142,6 +2148,20 @@ def _critique_hooks_fn(w: Any) -> None:
         )
         names = " ".join(f'{h["skill"]}/hooks/{h["name"]}' for h in mine)
         w(f'  _critique_hooks "$1" "${{{home_var}}}" {file} {_q(label)} {_q(spec)} {_q(names)}')
+        if agent == "claude" and others:
+            # The other Claude profiles (the personal account) get the same hooks, with
+            # this profile's paths in them. One that shares settings.json with the
+            # primary is already covered by the call above; one whose skills are not
+            # linked cannot reach the scripts at all.
+            w("  local dir")
+            for name, config_dir in others:
+                w(f'  dir="{config_dir}"')
+                w(
+                    '  if [ -d "${dir}" ] && [ -d "${dir}/skills" ] '
+                    '&& [ ! "${dir}/settings.json" -ef "${CLAUDE_HOME}/settings.json" ]; then'
+                )
+                w(f'    _critique_hooks "$1" "${{dir}}" {file} {_q(f"{label} {name}")} {_q(spec)} {_q(names)}')
+                w("  fi")
     w("}")
     w("")
 
@@ -5154,7 +5174,7 @@ def render_setup_script(data: dict[str, Any]) -> str:
     _no_agent_attribution_fns(w)
     _leaked_runner_git_config_fn(w)
     _leaked_runner_workspace_trust_fn(w)
-    _critique_hooks_fn(w)
+    _critique_hooks_fn(w, data)
 
     # --- --uninstall: remove what a PREVIOUS install.sh/install-agents.sh wrote ---
     speckit_names = [
