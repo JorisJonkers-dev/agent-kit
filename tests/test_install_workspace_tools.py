@@ -207,6 +207,7 @@ DECLARED = [
     "litellm-gate",
     "estate",
     "projects-layout-guard",
+    "delegate-gate",
     "pr-composer",
     "agent-kit-merge",
 ]

@@ -66,7 +66,7 @@ The tools are listed once, in `scripts/release-tools.list`: the registry's
 `workspace_tools:` (`agent-launcher`, `gold-band-gate`, `gold-band-run-start`,
 `gold-band-findings`, `gold-band-proof`, `research-layout`, `ticket-publish`,
 `workflow-lint`, `coverage-gate`, `ci-wait`, `litellm-gate`, `projects-layout-guard`,
-`estate`, `pr-composer`, `agent-kit-merge`), `code-nav`, `critique`, `model-gateway`,
+`delegate-gate`, `estate`, `pr-composer`, `agent-kit-merge`), `code-nav`, `critique`, `model-gateway`,
 `build-tracker`, the workstation tools (`agent-kit-keys`, `litellm-harness`,
 `measure-litellm-budget`, `workstation-kube`) and `gold-band-registry`, which the
 Gold Band instance checks run (setup exports `GOLD_BAND_REGISTRY_BIN` to the
@@ -1227,13 +1227,16 @@ runs the installer when it does not.
 
 ## Hooks
 
-The estate ships **four agent hooks**: the critique pipeline's
+The estate ships **five agent hooks**: the critique pipeline's
 `critique-commit-gate`, `critique-pr-gate` and `critique-session-start`
-([ADR-0002](adr/0002-exactly-three-critique-hooks.md)), and
+([ADR-0002](adr/0002-exactly-three-critique-hooks.md)),
 `projects-layout-guard`, which denies a clone or worktree outside
-`~/Projects/<owner>/` ([ADR-0009](adr/0009-projects-layout-guard.md)). The
-guard's script is in the `projects-layout` skill, and the same rule is written
-as a marked block into each client's global instruction file. The three
+`~/Projects/<owner>/` ([ADR-0009](adr/0009-projects-layout-guard.md)), and
+`delegate-gate`, which denies a model-gateway delegation until the session's
+transcript shows the `delegate` skill was loaded
+([ADR-0023](adr/0023-delegate-gate-hook.md)). Each guard's script is in its own
+skill (the `projects-layout` and `delegate` skills), and the layout rule is
+written as a marked block into each client's global instruction file. The three
 knowledge-recall hooks are retired along with the knowledge base they wrote
 into.
 
@@ -1244,6 +1247,12 @@ rewritten where it stands, because Codex keys its trust by position, and the
 file is rewritten only when it changes. Codex runs them once you trust them in
 `/hooks`; `/flow setup` checks that. `--uninstall` removes them. What they do
 is in [the pipeline README](../skills/critique/README.md).
+
+The merge also runs for each secondary Claude profile that exists
+(`~/.claude-personal`) whose `settings.json` is its own file rather than the
+link into the primary, with that profile's paths in the hook commands, so the
+personal account gets the same gates. A profile that shares the primary's
+`settings.json` is already covered by the one merge.
 
 Just before that merge, on every run, it purges the retired hooks itself: it strips hook
 groups from `settings.json` and `~/.codex/hooks.json` whose command basename is

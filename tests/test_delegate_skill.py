@@ -10,7 +10,9 @@ stubbed (tests/setup_harness.py).
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
 import sys
 import urllib.parse
 from pathlib import Path
@@ -25,6 +27,8 @@ from setup_harness import Run, setup_run  # noqa: E402
 
 SKILL = KIT_ROOT / "skills" / "workstation" / "delegate"
 SKILL_MD = SKILL / "SKILL.md"
+# The fail-open shim the harness runs (docs/adr/0023-delegate-gate-hook.md).
+GATE = SKILL / "hooks" / "delegate-gate.sh"
 GATEWAY_SKILL = KIT_ROOT / "skills" / "workstation" / "model-gateway" / "SKILL.md"
 GATEWAY_PARTS = sorted(GATEWAY_SKILL.parent.glob("*.md"))
 HOMES = (".claude", ".codex", ".vibe", ".vibe-private", ".gemini/config", ".gemini/antigravity-cli")
@@ -91,7 +95,10 @@ def macos_run(tmp_path_factory: pytest.TempPathFactory) -> Run:
 
 def test_the_front_matter_names_the_skill_and_says_when_to_use_it() -> None:
     front = yaml.safe_load(_text().split("---")[1])
+    # Only the owner starts delegation (/delegate): the model may not load the skill on its
+    # own, and the delegate-gate hook refuses a delegation without it (docs/adr/0023-delegate-gate-hook.md).
     assert set(front) == {"name", "description", "disable-model-invocation"}
+    assert front["disable-model-invocation"] is True
     assert front["name"] == "delegate"
     description = front["description"]
     assert description.startswith("Use when planning work to hand to other model clients")
@@ -117,6 +124,41 @@ def test_setup_installs_the_skill_into_every_agent_home(macos_run: Run) -> None:
     for home in HOMES:
         dest = macos_run.home / home / "skills" / "delegate" / "SKILL.md"
         assert dest.read_bytes() == SKILL_MD.read_bytes(), home
+
+
+def test_setup_installs_the_gate_with_the_skill_where_the_hook_runs_it(macos_run: Run) -> None:
+    for home in (".claude", ".codex"):
+        script = macos_run.home / home / "skills" / "delegate" / "hooks" / "delegate-gate.sh"
+        assert script.read_bytes() == GATE.read_bytes(), home
+
+
+def _shim(env: dict[str, str], payload: str = "{}") -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["/bin/sh", str(GATE)],
+        input=payload,
+        capture_output=True,
+        text=True,
+        check=False,
+        env={"PATH": os.environ["PATH"], **env},
+    )
+
+
+def test_the_gate_shim_runs_the_installed_gate_with_the_payload_on_stdin(tmp_path: Path) -> None:
+    gate = tmp_path / "delegate-gate"
+    gate.write_text('#!/bin/sh\necho "gate saw: $(cat)"\n')
+    gate.chmod(0o755)
+    result = _shim({"HOME": str(tmp_path / "home"), "WORKSPACE_TOOLS_BIN_DIR": str(tmp_path)}, "payload")
+    assert (result.returncode, result.stdout) == (0, "gate saw: payload\n")
+
+
+def test_the_gate_shim_allows_the_call_when_the_gate_is_not_installed(tmp_path: Path) -> None:
+    # ADR-0023: a gate that is missing must not block every delegation on the machine.
+    result = _shim({"HOME": str(tmp_path)})
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+    plain = tmp_path / "delegate-gate"
+    plain.write_text("#!/bin/sh\necho nope\n")  # not executable
+    result = _shim({"HOME": str(tmp_path), "WORKSPACE_TOOLS_BIN_DIR": str(tmp_path)})
+    assert (result.returncode, result.stdout) == (0, "")
 
 
 def test_the_skill_does_not_duplicate_the_gateway_reference_and_links_to_it() -> None:

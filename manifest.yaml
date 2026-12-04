@@ -2,7 +2,7 @@ version: 2
 generated: partial
 notes:
   - "This manifest pins the current repo surfaces: repo skills, agents and the runtime package are rendered by scripts/render_agent_kit.py. Every path is where a file lands. Skills and agents land in gitignored directories, so each of their entries also names its `source` under skills/repo/ or agents/, and the sha256 pins that source. installer/setup-workstation.sh is a SEPARATE artifact, rendered from registry/estate-tooling.yaml by scripts/render_registry.py and verified by its own --check; this manifest does not pin it."
-  - "The estate ships exactly three agent hooks, the critique hooks docs/adr/0002-exactly-three-critique-hooks.md allows: critique-commit-gate, critique-pr-gate and critique-session-start. The validator fails on any other name; a new hook needs its own ADR. The knowledge-recall hooks (edit recall, git-commit capture, session digest) stay retired with the knowledge base they wrote into, and setup-workstation.sh still purges them from an existing settings.json (agent-kit#40 moved this off the retired install-agents.sh)."
+  - "The estate ships five agent hooks: the three critique hooks docs/adr/0002-exactly-three-critique-hooks.md allows (critique-commit-gate, critique-pr-gate and critique-session-start), the projects-layout guard of docs/adr/0009-projects-layout-guard.md and the delegate gate of docs/adr/0023-delegate-gate-hook.md. The validator fails on any other name; a new hook needs its own ADR. The knowledge-recall hooks (edit recall, git-commit capture, session digest) stay retired with the knowledge base they wrote into, and setup-workstation.sh still purges them from an existing settings.json (agent-kit#40 moved this off the retired install-agents.sh)."
   - "Repo skill bodies are intentionally agent-specific today; parity means every shared skill has both Claude and Codex targets unless an explicit unsupported reason is present."
 
 artifact:
@@ -105,8 +105,8 @@ skills:
 # memory-api equivalent, so nothing replaces them. See the
 # agent-kit#40 PR body.
 
-# hooks: the three critique hooks ADR-0002 allows, and the projects-layout
-# guard ADR-0009 allows.
+# hooks: the three critique hooks ADR-0002 allows, the projects-layout guard
+# ADR-0009 allows, and the delegate gate ADR-0023 allows.
 #
 # The three knowledge-recall hooks that used to live here were retired with
 # the knowledge base they wrote into, and setup-workstation.sh still purges
@@ -139,6 +139,15 @@ hooks:
     skill: projects-layout
     agents: [claude, codex]
     purpose: Deny a clone or worktree outside ~/Projects/<owner>/<repo> and ~/Projects/<owner>/worktrees/<repo>/<name>.
+  delegate-gate:
+    adr: docs/adr/0023-delegate-gate-hook.md
+    event: PreToolUse
+    matcher:
+      claude: Bash|Monitor|mcp__model-gateway__run|mcp__model-gateway__batch
+      codex: Bash|mcp__model_gateway__run|mcp__model_gateway__batch
+    skill: delegate
+    agents: [claude, codex]
+    purpose: Deny a model-gateway delegation until the session's transcript shows the delegate skill was loaded.
 
 # settings: intentionally absent. The only settings files the kit ever
 # pinned (.claude/settings.json, .codex/hooks.json) existed solely to wire the
