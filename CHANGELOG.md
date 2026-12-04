@@ -1,5 +1,21 @@
 # Changelog
 
+## [7.8.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.7.0...v7.8.0) (2026-12-04)
+
+
+### Features
+
+* **installer:** install the delegate-gate hook for Claude Code and Codex (ADR-0023) ([#1168](https://github.com/JorisJonkers-dev/agent-kit/issues/1168)) ([677d4b7](https://github.com/JorisJonkers-dev/agent-kit/commit/677d4b75814adca4554807f00c6a290fe599e54c))
+* **model-gateway:** Ruby and Kotlin language servers and guides for writing runs ([#1173](https://github.com/JorisJonkers-dev/agent-kit/issues/1173)) ([0bfe468](https://github.com/JorisJonkers-dev/agent-kit/commit/0bfe468d16ae26d4bc0563027db901c75aba20a6)), closes [#1170](https://github.com/JorisJonkers-dev/agent-kit/issues/1170)
+
+
+### Bug Fixes
+
+* **delegate-gate:** refuse with a plain not-allowed message that teaches no way around it ([#1167](https://github.com/JorisJonkers-dev/agent-kit/issues/1167)) ([41b1828](https://github.com/JorisJonkers-dev/agent-kit/commit/41b18285417ab133c40e001e935724cf848986c3))
+* **model-gateway:** run any program behind a version manager's shim from its install in the confined check ([#1169](https://github.com/JorisJonkers-dev/agent-kit/issues/1169)) ([6cb663d](https://github.com/JorisJonkers-dev/agent-kit/commit/6cb663d7246faeaff768ad1ab18275b231c36f44)), closes [#1162](https://github.com/JorisJonkers-dev/agent-kit/issues/1162)
+* **plugins:** update codenamev/ai-software-architect digest to e2181d4 ([#1164](https://github.com/JorisJonkers-dev/agent-kit/issues/1164)) ([c145465](https://github.com/JorisJonkers-dev/agent-kit/commit/c14546583de86925752f338de22e28c5051d3c6e))
+* **plugins:** update jgraph/drawio-mcp digest to fe1245e ([#1165](https://github.com/JorisJonkers-dev/agent-kit/issues/1165)) ([5d84a32](https://github.com/JorisJonkers-dev/agent-kit/commit/5d84a328e71334b7b20a4402d96d6d09eaa97379))
+
 ## [7.7.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.6.0...v7.7.0) (2026-12-03)
 
 
