@@ -1206,7 +1206,25 @@ by name when the binary is absent:
 | `php-lsp` | `intelephense` | npm | npm |
 | `csharp-lsp` | `csharp-ls` | `dotnet tool install` | `csharp-ls` |
 | `swift-lsp` | `sourcekit-lsp` | the Swift/Xcode toolchain — nothing to install | `sourcekit-lsp` |
-| `liquid-lsp` | `shopify` | off by default: never installed; install it by hand to turn it on | same |
+| `liquid-lsp` | `shopify` | off by default: never installed; name it in `AGENT_KIT_LSP_PLUGINS` and install it by hand to turn it on | same |
+
+Only the owner's languages are on: TypeScript, Kotlin, Ruby, Go and Rust.
+Every other server is **installed and disabled**, because an enabled plugin is
+a server that can start in a session and a line of tool surface. Setup
+disables what the list does not name on every run and never uninstalls it, so
+naming one later only has to add the binary.
+
+`AGENT_KIT_LSP_PLUGINS` adds servers to that list, by plugin name, space
+separated:
+
+```sh
+AGENT_KIT_LSP_PLUGINS="clangd-lsp lua-lsp" ./installer/setup-workstation.sh
+```
+
+Setup then installs those binaries too (on NixOS it names the nix-config
+package to declare) and enables their plugins. `liquid-lsp` is the exception:
+it is never installed, so it needs its binary by hand even when the list names
+it.
 
 A server with a runtime (`jdtls` runs `java`) counts as present only when
 both are on `PATH`; the launcher alone answers no request.

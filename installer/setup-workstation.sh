@@ -28,6 +28,7 @@
 # Run outside an agent-kit checkout (`curl | bash`), it fetches the kit
 # bundle attached to its own GitHub release and re-runs the copy inside it.
 # AGENT_KIT_SKILLS_BUNDLE_URL overrides where that bundle comes from.
+# AGENT_KIT_LSP_PLUGINS adds language servers to the six setup turns on.
 #
 # The Rust tools are that release's prebuilt ones, checked against its SHA256SUMS, when the
 # kit is a release bundle or a checkout whose build inputs equal a release tag's; otherwise
@@ -77,7 +78,7 @@ while [ "$#" -gt 0 ]; do
     --build-from-source) export AGENT_KIT_BUILD_FROM_SOURCE=1 ;;
     --cloud) CLOUD=1; DO_PROFILES=0 ;;
     --uninstall) UNINSTALL=1 ;;
-    --help|-h) sed -n '2,41p' "$0"; exit 0 ;;
+    --help|-h) sed -n '2,42p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 64 ;;
   esac
   shift
@@ -112,6 +113,15 @@ non_nix_copy() {
     printf '%s\n' "${path}"
     return 0
   done < <(type -aP "$1" 2>/dev/null)
+  return 1
+}
+
+# The language-server plugins this machine turns on; AGENT_KIT_LSP_PLUGINS adds more.
+LSP_PLUGINS="typescript-lsp pyright-lsp kotlin-lsp ruby-lsp gopls-lsp rust-analyzer-lsp ${AGENT_KIT_LSP_PLUGINS:-}"
+lsp_wanted() {
+  case " ${LSP_PLUGINS} " in
+    *" $1 "*) return 0 ;;
+  esac
   return 1
 }
 
@@ -3502,6 +3512,10 @@ for install in installs:
   # nothing about it. Install the plugin, but leave it disabled until
   # the binary is on PATH. This enables it on a second run once the
   # binary is installed.
+  #
+  # Only the servers LSP_PLUGINS names -- the owner's languages, plus
+  # AGENT_KIT_LSP_PLUGINS -- get that far. The rest stay installed and
+  # disabled: enabled, each one is a server that can start in a session.
   # ---------------------------------------------------------------
   if [ "${DO_LSP}" = 1 ]; then
     log "language servers"
@@ -3514,7 +3528,10 @@ for install in installs:
         run claude plugin uninstall typescript-lsp@claude-plugins-official >/dev/null 2>&1 \
           && ok "typescript-lsp: removed the copy installed as typescript-lsp@claude-plugins-official" ;;
       esac
-      if run claude plugin install typescript-lsp@agent-kit-official --yes --scope user; then
+      if ! lsp_wanted typescript-lsp; then
+        run claude plugin disable typescript-lsp@agent-kit-official >/dev/null 2>&1 || true
+        log "typescript-lsp: not in AGENT_KIT_LSP_PLUGINS; plugin disabled"
+      elif run claude plugin install typescript-lsp@agent-kit-official --yes --scope user; then
         if command -v typescript-language-server >/dev/null 2>&1; then
           run claude plugin enable typescript-lsp@agent-kit-official >/dev/null 2>&1 || true
           ok "typescript-lsp: typescript-language-server on PATH, plugin enabled"
@@ -3552,7 +3569,10 @@ for install in installs:
         run claude plugin uninstall pyright-lsp@claude-plugins-official >/dev/null 2>&1 \
           && ok "pyright-lsp: removed the copy installed as pyright-lsp@claude-plugins-official" ;;
       esac
-      if run claude plugin install pyright-lsp@agent-kit-official --yes --scope user; then
+      if ! lsp_wanted pyright-lsp; then
+        run claude plugin disable pyright-lsp@agent-kit-official >/dev/null 2>&1 || true
+        log "pyright-lsp: not in AGENT_KIT_LSP_PLUGINS; plugin disabled"
+      elif run claude plugin install pyright-lsp@agent-kit-official --yes --scope user; then
         if command -v pyright-langserver >/dev/null 2>&1; then
           run claude plugin enable pyright-lsp@agent-kit-official >/dev/null 2>&1 || true
           ok "pyright-lsp: pyright-langserver on PATH, plugin enabled"
@@ -3590,7 +3610,10 @@ for install in installs:
         run claude plugin uninstall kotlin-lsp@claude-plugins-official >/dev/null 2>&1 \
           && ok "kotlin-lsp: removed the copy installed as kotlin-lsp@claude-plugins-official" ;;
       esac
-      if run claude plugin install kotlin-lsp@agent-kit-official --yes --scope user; then
+      if ! lsp_wanted kotlin-lsp; then
+        run claude plugin disable kotlin-lsp@agent-kit-official >/dev/null 2>&1 || true
+        log "kotlin-lsp: not in AGENT_KIT_LSP_PLUGINS; plugin disabled"
+      elif run claude plugin install kotlin-lsp@agent-kit-official --yes --scope user; then
         if command -v kotlin-lsp >/dev/null 2>&1; then
           run claude plugin enable kotlin-lsp@agent-kit-official >/dev/null 2>&1 || true
           ok "kotlin-lsp: kotlin-lsp on PATH, plugin enabled"
@@ -3632,7 +3655,10 @@ for install in installs:
         run claude plugin uninstall jdtls-lsp@claude-plugins-official >/dev/null 2>&1 \
           && ok "jdtls-lsp: removed the copy installed as jdtls-lsp@claude-plugins-official" ;;
       esac
-      if run claude plugin install jdtls-lsp@agent-kit-official --yes --scope user; then
+      if ! lsp_wanted jdtls-lsp; then
+        run claude plugin disable jdtls-lsp@agent-kit-official >/dev/null 2>&1 || true
+        log "jdtls-lsp: not in AGENT_KIT_LSP_PLUGINS; plugin disabled"
+      elif run claude plugin install jdtls-lsp@agent-kit-official --yes --scope user; then
         if command -v jdtls >/dev/null 2>&1 && command -v java >/dev/null 2>&1; then
           run claude plugin enable jdtls-lsp@agent-kit-official >/dev/null 2>&1 || true
           ok "jdtls-lsp: jdtls on PATH, plugin enabled"
@@ -3686,7 +3712,10 @@ for install in installs:
           run claude plugin uninstall ruby-lsp@claude-plugins-official >/dev/null 2>&1 \
             && ok "ruby-lsp: removed the copy installed as ruby-lsp@claude-plugins-official" ;;
         esac
-        if run claude plugin install ruby-lsp@agent-kit-official --yes --scope user; then
+        if ! lsp_wanted ruby-lsp; then
+          run claude plugin disable ruby-lsp@agent-kit-official >/dev/null 2>&1 || true
+          log "ruby-lsp: not in AGENT_KIT_LSP_PLUGINS; plugin disabled"
+        elif run claude plugin install ruby-lsp@agent-kit-official --yes --scope user; then
           if command -v ruby-lsp >/dev/null 2>&1; then
             run claude plugin enable ruby-lsp@agent-kit-official >/dev/null 2>&1 || true
             ok "ruby-lsp: ruby-lsp on PATH, plugin enabled"
@@ -3733,7 +3762,10 @@ for install in installs:
           run claude plugin uninstall gopls-lsp@claude-plugins-official >/dev/null 2>&1 \
             && ok "gopls-lsp: removed the copy installed as gopls-lsp@claude-plugins-official" ;;
         esac
-        if run claude plugin install gopls-lsp@agent-kit-official --yes --scope user; then
+        if ! lsp_wanted gopls-lsp; then
+          run claude plugin disable gopls-lsp@agent-kit-official >/dev/null 2>&1 || true
+          log "gopls-lsp: not in AGENT_KIT_LSP_PLUGINS; plugin disabled"
+        elif run claude plugin install gopls-lsp@agent-kit-official --yes --scope user; then
           if command -v gopls >/dev/null 2>&1; then
             run claude plugin enable gopls-lsp@agent-kit-official >/dev/null 2>&1 || true
             ok "gopls-lsp: gopls on PATH, plugin enabled"
@@ -3780,7 +3812,10 @@ for install in installs:
           run claude plugin uninstall rust-analyzer-lsp@claude-plugins-official >/dev/null 2>&1 \
             && ok "rust-analyzer-lsp: removed the copy installed as rust-analyzer-lsp@claude-plugins-official" ;;
         esac
-        if run claude plugin install rust-analyzer-lsp@agent-kit-official --yes --scope user; then
+        if ! lsp_wanted rust-analyzer-lsp; then
+          run claude plugin disable rust-analyzer-lsp@agent-kit-official >/dev/null 2>&1 || true
+          log "rust-analyzer-lsp: not in AGENT_KIT_LSP_PLUGINS; plugin disabled"
+        elif run claude plugin install rust-analyzer-lsp@agent-kit-official --yes --scope user; then
           if command -v rust-analyzer >/dev/null 2>&1; then
             run claude plugin enable rust-analyzer-lsp@agent-kit-official >/dev/null 2>&1 || true
             ok "rust-analyzer-lsp: rust-analyzer on PATH, plugin enabled"
@@ -3831,7 +3866,10 @@ for install in installs:
           run claude plugin uninstall lua-lsp@claude-plugins-official >/dev/null 2>&1 \
             && ok "lua-lsp: removed the copy installed as lua-lsp@claude-plugins-official" ;;
         esac
-        if run claude plugin install lua-lsp@agent-kit-official --yes --scope user; then
+        if ! lsp_wanted lua-lsp; then
+          run claude plugin disable lua-lsp@agent-kit-official >/dev/null 2>&1 || true
+          log "lua-lsp: not in AGENT_KIT_LSP_PLUGINS; plugin disabled"
+        elif run claude plugin install lua-lsp@agent-kit-official --yes --scope user; then
           if command -v lua-language-server >/dev/null 2>&1; then
             run claude plugin enable lua-lsp@agent-kit-official >/dev/null 2>&1 || true
             ok "lua-lsp: lua-language-server on PATH, plugin enabled"
@@ -3878,7 +3916,10 @@ for install in installs:
           run claude plugin uninstall clangd-lsp@claude-plugins-official >/dev/null 2>&1 \
             && ok "clangd-lsp: removed the copy installed as clangd-lsp@claude-plugins-official" ;;
         esac
-        if run claude plugin install clangd-lsp@agent-kit-official --yes --scope user; then
+        if ! lsp_wanted clangd-lsp; then
+          run claude plugin disable clangd-lsp@agent-kit-official >/dev/null 2>&1 || true
+          log "clangd-lsp: not in AGENT_KIT_LSP_PLUGINS; plugin disabled"
+        elif run claude plugin install clangd-lsp@agent-kit-official --yes --scope user; then
           if command -v clangd >/dev/null 2>&1; then
             run claude plugin enable clangd-lsp@agent-kit-official >/dev/null 2>&1 || true
             ok "clangd-lsp: clangd on PATH, plugin enabled"
@@ -3925,7 +3966,10 @@ for install in installs:
           run claude plugin uninstall php-lsp@claude-plugins-official >/dev/null 2>&1 \
             && ok "php-lsp: removed the copy installed as php-lsp@claude-plugins-official" ;;
         esac
-        if run claude plugin install php-lsp@agent-kit-official --yes --scope user; then
+        if ! lsp_wanted php-lsp; then
+          run claude plugin disable php-lsp@agent-kit-official >/dev/null 2>&1 || true
+          log "php-lsp: not in AGENT_KIT_LSP_PLUGINS; plugin disabled"
+        elif run claude plugin install php-lsp@agent-kit-official --yes --scope user; then
           if command -v intelephense >/dev/null 2>&1; then
             run claude plugin enable php-lsp@agent-kit-official >/dev/null 2>&1 || true
             ok "php-lsp: intelephense on PATH, plugin enabled"
@@ -3959,7 +4003,10 @@ for install in installs:
           run claude plugin uninstall csharp-lsp@claude-plugins-official >/dev/null 2>&1 \
             && ok "csharp-lsp: removed the copy installed as csharp-lsp@claude-plugins-official" ;;
         esac
-        if run claude plugin install csharp-lsp@agent-kit-official --yes --scope user; then
+        if ! lsp_wanted csharp-lsp; then
+          run claude plugin disable csharp-lsp@agent-kit-official >/dev/null 2>&1 || true
+          log "csharp-lsp: not in AGENT_KIT_LSP_PLUGINS; plugin disabled"
+        elif run claude plugin install csharp-lsp@agent-kit-official --yes --scope user; then
           if command -v csharp-ls >/dev/null 2>&1; then
             run claude plugin enable csharp-lsp@agent-kit-official >/dev/null 2>&1 || true
             ok "csharp-lsp: csharp-ls on PATH, plugin enabled"
@@ -4010,7 +4057,10 @@ for install in installs:
           run claude plugin uninstall swift-lsp@claude-plugins-official >/dev/null 2>&1 \
             && ok "swift-lsp: removed the copy installed as swift-lsp@claude-plugins-official" ;;
         esac
-        if run claude plugin install swift-lsp@agent-kit-official --yes --scope user; then
+        if ! lsp_wanted swift-lsp; then
+          run claude plugin disable swift-lsp@agent-kit-official >/dev/null 2>&1 || true
+          log "swift-lsp: not in AGENT_KIT_LSP_PLUGINS; plugin disabled"
+        elif run claude plugin install swift-lsp@agent-kit-official --yes --scope user; then
           if command -v sourcekit-lsp >/dev/null 2>&1; then
             run claude plugin enable swift-lsp@agent-kit-official >/dev/null 2>&1 || true
             ok "swift-lsp: sourcekit-lsp on PATH, plugin enabled"
@@ -4050,7 +4100,10 @@ for install in installs:
           run claude plugin uninstall liquid-lsp@claude-plugins-official >/dev/null 2>&1 \
             && ok "liquid-lsp: removed the copy installed as liquid-lsp@claude-plugins-official" ;;
         esac
-        if run claude plugin install liquid-lsp@agent-kit-official --yes --scope user; then
+        if ! lsp_wanted liquid-lsp; then
+          run claude plugin disable liquid-lsp@agent-kit-official >/dev/null 2>&1 || true
+          log "liquid-lsp: not in AGENT_KIT_LSP_PLUGINS; plugin disabled"
+        elif run claude plugin install liquid-lsp@agent-kit-official --yes --scope user; then
           if command -v shopify >/dev/null 2>&1; then
             run claude plugin enable liquid-lsp@agent-kit-official >/dev/null 2>&1 || true
             ok "liquid-lsp: shopify on PATH, so plugin enabled (off by default)"

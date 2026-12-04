@@ -1251,6 +1251,13 @@ coding_agents:
 # work there) and says to declare that package in nix-config instead.
 # A server with `enabled: false` is never installed; installing its binary
 # by hand turns it on.
+#
+# `default_enabled: false` keeps a server installed but off: setup disables
+# its plugin unless AGENT_KIT_LSP_PLUGINS names it, because an enabled
+# plugin is a server that can start in a session and a line of tool
+# surface. The servers left on are the owner's languages -- TypeScript,
+# Kotlin, Ruby, Go and Rust; docs/SETUP.md, "Language servers have two
+# halves". A server setup turned off is disabled, never uninstalled.
 # -------------------------------------------------------------------
 language_servers:
   - plugin: typescript-lsp
@@ -1321,6 +1328,7 @@ language_servers:
     nixos: jdt-language-server
     languages: [java]
     enabled: true
+    default_enabled: false
     # A milestone's file name carries a build timestamp, which the milestone's
     # own latest.txt names, so one pin (the milestone) derives the URL. The
     # launcher is a Python script that runs the JDK in container_base.
@@ -1381,6 +1389,7 @@ language_servers:
     nixos: lua-language-server
     languages: [lua]
     enabled: true
+    default_enabled: false
     cloud: false
   - plugin: clangd-lsp
     binary: clangd
@@ -1389,12 +1398,14 @@ language_servers:
     nixos_group: polyglot
     languages: [c, cpp]
     enabled: true
+    default_enabled: false
     cloud: false
   - plugin: php-lsp
     binary: intelephense
     install: "npm install -g intelephense"
     languages: [php]
     enabled: true
+    default_enabled: false
     cloud: false
     container:
       datasource: npm
@@ -1412,6 +1423,7 @@ language_servers:
     nixos_group: polyglot
     languages: [csharp]
     enabled: true
+    default_enabled: false
     cloud: false
   - plugin: swift-lsp
     binary: sourcekit-lsp
@@ -1422,12 +1434,14 @@ language_servers:
     nixos_group: polyglot
     languages: [swift]
     enabled: true
+    default_enabled: false
     cloud: false
   - plugin: liquid-lsp
     binary: shopify
     install: "npm install -g @shopify/cli"
     languages: [liquid]
     enabled: false
+    default_enabled: false
     cloud: false
 
 # -------------------------------------------------------------------
