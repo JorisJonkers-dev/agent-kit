@@ -422,7 +422,10 @@ on Linux) and can reach only this:
   `shims` directory, or `~/.cargo/bin` — and is run from the install it leads to (the version
   directory under the manager's `installs`, looked up by name without running the manager),
   both granted run and leading the check's `PATH`, the install first, so the manager itself
-  stays out of reach. The user's cargo configuration (`config.toml` and `config` in `$CARGO_HOME`) is
+  stays out of reach. A program the command line names itself behind a version manager's shim
+  (`uv`, `jq`, `actionlint`) is run the same way: from the install the manager keeps it in,
+  which leads the check's `PATH` and is granted run, and the `shims` directory itself is not
+  granted, so `PATH` finds the tool and never the manager a shim is a link to. The user's cargo configuration (`config.toml` and `config` in `$CARGO_HOME`) is
   copied into the check's own `CARGO_HOME` without any line that sets a `token`, so a
   source replacement (a local registry) finds its cached index offline; `credentials.toml`
   is never copied;
