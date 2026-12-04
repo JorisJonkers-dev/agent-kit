@@ -94,7 +94,7 @@ fn mcp_run_and_batch_are_denied_without_the_skill() {
     for tool in DELEGATION_TOOLS {
         let out = reason(&mcp(tool, &path), &ctx).unwrap();
         assert!(
-            out.starts_with("model-gateway run/batch needs the delegate skill first"),
+            out.starts_with("Not allowed: delegation through the model gateway is reserved for the owner"),
             "{tool}: {out}"
         );
     }
@@ -267,7 +267,7 @@ fn an_assignment_name_is_read_past_its_first_letter() {
     for command in commands {
         let out = reason(&shell_call("Bash", command, &path), &ctx).unwrap();
         assert!(
-            out.starts_with("model-gateway run/batch needs the delegate skill"),
+            out.starts_with("Not allowed: delegation through the model gateway is reserved for the owner"),
             "{command}: {out}"
         );
     }
@@ -330,7 +330,7 @@ fn a_failed_or_unanswered_skill_call_does_not() {
         let path = session(&format!("skill-refused-{at}"), case);
         let out = reason(&mcp("mcp__model-gateway__run", &path), &ctx).unwrap();
         assert!(
-            out.starts_with("model-gateway run/batch needs the delegate skill"),
+            out.starts_with("Not allowed: delegation through the model gateway is reserved for the owner"),
             "{at}: {out}"
         );
     }
@@ -371,7 +371,7 @@ fn a_meta_or_sidechain_or_agent_slash_line_does_not() {
     for (at, case) in cases.iter().enumerate() {
         let path = session(&format!("slash-refused-{at}"), case);
         let out = reason(&mcp("mcp__model-gateway__run", &path), &ctx).unwrap();
-        assert!(out.starts_with("model-gateway run/batch"), "{at}: {out}");
+        assert!(out.starts_with("Not allowed:"), "{at}: {out}");
     }
     // A typed command in a subagent's transcript is not the human typing it.
     let dir = scratch("slash-agent");
@@ -417,7 +417,7 @@ fn prose_tool_results_and_summaries_do_not() {
     let ctx = quiet();
     let out = reason(&mcp("mcp__model-gateway__run", &path), &ctx).unwrap();
     assert!(
-        out.starts_with("model-gateway run/batch needs the delegate skill"),
+        out.starts_with("Not allowed: delegation through the model gateway is reserved for the owner"),
         "{out}"
     );
 }
@@ -478,7 +478,7 @@ fn an_unreadable_subagent_transcript_proves_nothing() {
     .to_string();
     let out = reason(&payload, &quiet()).unwrap();
     assert!(
-        out.starts_with("model-gateway run/batch needs the delegate skill"),
+        out.starts_with("Not allowed: delegation through the model gateway is reserved for the owner"),
         "{out}"
     );
 }
@@ -506,7 +506,7 @@ fn an_unsafe_agent_id_is_ignored() {
         .to_string();
         let out = reason(&payload, &ctx).unwrap();
         assert!(
-            out.starts_with("model-gateway run/batch needs the delegate skill"),
+            out.starts_with("Not allowed: delegation through the model gateway is reserved for the owner"),
             "{id}: {out}"
         );
     }
@@ -517,16 +517,16 @@ fn an_unreadable_transcript_denies_and_names_delegate() {
     let ctx = quiet();
     let missing = Path::new("/nonexistent/delegate-gate/session.jsonl");
     let out = reason(&mcp("mcp__model-gateway__run", missing), &ctx).unwrap();
-    assert!(out.starts_with("cannot read the session transcript"), "{out}");
+    assert!(out.starts_with("Not allowed: the session transcript cannot be read"), "{out}");
     assert!(out.contains("delegate"), "{out}");
     // No transcript path at all.
     let payload = json!({"tool_name": "mcp__model_gateway__batch", "tool_input": {}}).to_string();
     let out = reason(&payload, &ctx).unwrap();
-    assert!(out.starts_with("cannot read the session transcript"), "{out}");
+    assert!(out.starts_with("Not allowed: the session transcript cannot be read"), "{out}");
     // A directory is not a transcript.
     let dir = scratch("directory");
     let out = reason(&mcp("mcp__model-gateway__run", &dir), &ctx).unwrap();
-    assert!(out.starts_with("cannot read the session transcript"), "{out}");
+    assert!(out.starts_with("Not allowed: the session transcript cannot be read"), "{out}");
     // An empty path has no file name, so no subagent directory either.
     let payload = json!({
         "tool_name": "mcp__model-gateway__run",
@@ -536,7 +536,7 @@ fn an_unreadable_transcript_denies_and_names_delegate() {
     })
     .to_string();
     let out = reason(&payload, &ctx).unwrap();
-    assert!(out.starts_with("cannot read the session transcript"), "{out}");
+    assert!(out.starts_with("Not allowed: the session transcript cannot be read"), "{out}");
 }
 
 #[test]
@@ -644,4 +644,16 @@ fn help_prints_usage_and_broken_stdin_allows() {
     let mut out = Vec::new();
     assert_eq!(run_cli(&[], &mut "not a payload".as_bytes(), &mut out), 0);
     assert!(out.is_empty());
+}
+
+#[test]
+fn every_reason_says_not_allowed_and_never_explains_how_to_delegate() {
+    // The owner starts delegation; a refusal must not teach an agent to load the skill or reach the gateway itself.
+    for text in [crate::NO_EVIDENCE, crate::CANNOT_READ, crate::NOT_JSON] {
+        assert!(text.starts_with("Not allowed:"), "{text}");
+        assert!(text.contains("/delegate"), "{text}");
+        for how in ["Skill tool", "load", "rating", "cheapest", "grill", "then retry"] {
+            assert!(!text.contains(how), "{how} in {text}");
+        }
+    }
 }

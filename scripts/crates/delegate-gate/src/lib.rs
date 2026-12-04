@@ -58,14 +58,15 @@ const PREFIX_WORDS: [&str; 6] = ["command", "env", "exec", "nice", "nohup", "tim
 /// and a heredoc body each nest one further.
 const MAX_DEPTH: usize = 5;
 
-/// No transcript, or a skill call with no answer: load the skill and follow it.
-const NO_EVIDENCE: &str = "model-gateway run/batch needs the delegate skill first: load it (Skill tool, skill `delegate`) and follow it (rating, cheapest model, interview and grill for a campaign)";
+/// No sign the owner started delegation in this session. The reasons say only that delegation is not allowed and who
+/// may start it: no instructions for reaching the gateway, so an agent is not led to start delegating on its own.
+const NO_EVIDENCE: &str = "Not allowed: delegation through the model gateway is reserved for the owner, who starts it by typing /delegate ($delegate in Codex). Do not retry this call or reach the gateway another way; continue without it, or tell the owner you think delegation would help and let them decide.";
 
-/// The session's transcript cannot be read, so nothing proves the skill was loaded.
-const CANNOT_READ: &str = "cannot read the session transcript; load the delegate skill (Skill tool, skill `delegate`) or ask the owner to type /delegate ($delegate in Codex), then retry";
+/// The session's transcript cannot be read, so nothing proves the owner started delegation.
+const CANNOT_READ: &str = "Not allowed: the session transcript cannot be read, so nothing shows the owner started delegation with /delegate ($delegate in Codex). Do not retry this call or reach the gateway another way; continue without it, or tell the owner.";
 
 /// The payload did not parse, but its text names a delegation.
-const NOT_JSON: &str = "the hook payload is not valid JSON and names a model-gateway run or batch; load the delegate skill (Skill tool, skill `delegate`) and follow it, then retry";
+const NOT_JSON: &str = "Not allowed: this call names a model-gateway run or batch and could not be checked. Delegation is reserved for the owner, who starts it with /delegate ($delegate in Codex). Do not retry it or reach the gateway another way.";
 
 /// What the hook reads from its machine: how it waits between transcript reads.
 /// Tests inject a no-op, so a retry costs them nothing.

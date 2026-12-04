@@ -296,6 +296,41 @@ fn a_cargo_subcommand_behind_a_version_managers_shim_runs_inside_the_confinement
 }
 
 #[test]
+fn a_program_behind_a_version_managers_shim_runs_the_installed_tool_inside_the_confinement() {
+    let Some(launcher) = launcher_dir() else { return };
+    let root = scratch("named-shim");
+    let work = root.join("work");
+    std::fs::create_dir_all(&work).expect("a worktree");
+    let home = root.join("home");
+    let home_text = home.to_string_lossy().into_owned();
+    // The fake mise: a shims directory whose `uv` is a link to the manager itself, and the install the manager keeps
+    // the tool in.
+    let mise = home.join(".local/share/mise/bin/mise");
+    program(&mise, "#!/bin/sh\necho \"the manager ran\"\n");
+    let shims = home.join(".local/share/mise/shims");
+    std::fs::create_dir_all(&shims).expect("the shims");
+    std::os::unix::fs::symlink(&mise, shims.join("uv")).expect("a shim to the manager");
+    let install = home.join(".local/share/mise/installs/aqua-astral-sh-uv/0.5.11");
+    program(&install.join("uv"), "#!/bin/sh\necho \"uv ran $*\"\n");
+    // mise puts its shims directory on PATH, which is how the gateway finds the program the command names.
+    let path = format!("{}:{}:/usr/bin:/bin", shims.display(), launcher.display());
+    let Some(process) = machine(&[("HOME", &home_text), ("PATH", &path)]) else { return };
+    let env = HashMap::from([("HOME".to_string(), home_text), ("PATH".to_string(), path)]);
+
+    let result = run(&process, &env, &work, "uv --version", true);
+
+    // `uv` ran from the install the shim leads to, inside the confinement; the manager the shim is a link to is not
+    // what ran, and it is not what the check was given.
+    assert_eq!(result.exit_code, 0, "{}", said(&result));
+    assert!(result.stdout.contains("uv ran --version"), "{}", said(&result));
+    assert!(!result.stdout.contains("the manager ran"), "{}", said(&result));
+    // The install is what the check runs: without it the tool is not what `uv` starts, whatever the shim does.
+    std::fs::remove_dir_all(&install).expect("the install removed");
+    let missing = run(&process, &env, &work, "uv --version", true);
+    assert!(!missing.stdout.contains("uv ran"), "{}", said(&missing));
+}
+
+#[test]
 fn the_programs_of_a_command_are_found_through_env_assignments_exec_and_a_shell_dash_c() {
     let (_, process) = tools(&["cargo", "npm", "make", "pytest"]);
     let found = |command: &str| crate::check_confine::walk(command, &process).0;
