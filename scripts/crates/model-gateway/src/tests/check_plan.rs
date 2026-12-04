@@ -576,6 +576,39 @@ fn a_cargo_subcommand_behind_a_shim_is_granted_the_install_it_leads_to_and_leads
 }
 
 #[test]
+fn a_program_behind_a_shim_is_granted_the_install_it_leads_to_and_leads_the_path() {
+    let root = scratch("named-shim");
+    let work = root.join("work");
+    std::fs::create_dir_all(&work).expect("a worktree");
+    let (home, _) = managed_home(&root);
+    // Two programs the manager keeps in one install, and one shim it keeps no install for.
+    let uv = mise_shim(&home, "uv");
+    let uvx = mise_shim(&home, "uvx");
+    let install = home.join(".local/share/mise/installs/aqua-astral-sh-uv/0.5.11");
+    touch(&install.join("uv"));
+    touch(&install.join("uvx"));
+    let jq = mise_shim(&home, "jq");
+    let process = Named::of(&[("uv", &uv), ("uvx", &uvx), ("jq", &jq)]);
+
+    let planned = plan_with("uv --version && uvx --version && jq .", &home, &work, &process, &root).expect("a plan");
+
+    // The install the shims lead to leads the check's PATH, so `uv` is the tool and not the manager.
+    assert_eq!(planned.env.get("PATH"), Some(&format!("{}:/usr/bin:/bin", text(&install))), "{:?}", planned.env);
+    // One install for two names is granted once, and the shims directory is not granted at all: the manager a shim
+    // is a link to is not reachable through it.
+    let granted = planned.grants.windows(2).filter(|pair| pair[0] == "--run" && pair[1] == text(&install)).count();
+    assert_eq!(granted, 1, "{:?}", planned.grants);
+    assert!(!planned.grants.iter().any(|grant| grant.contains("mise/shims") || grant.contains("mise/bin")), "{:?}", planned.grants);
+    // A program that is no shim's is given its own file alone, as before.
+    let plain = home.join("tools/make");
+    touch(&plain);
+    let process = Named::of(&[("make", &plain)]);
+    let planned = plan_with("make test", &home, &work, &process, &root).expect("a plan");
+    assert!(holds(&planned.grants, "--run-from", "make"), "{:?}", planned.grants);
+    assert!(!holds(&planned.grants, "--run", &text(&home.join("tools"))), "{:?}", planned.grants);
+}
+
+#[test]
 fn a_cargo_subcommand_in_the_callers_cargo_bin_is_granted_once_where_cargo_installed_it() {
     let root = scratch("subcommand-cargo-bin");
     let work = root.join("work");

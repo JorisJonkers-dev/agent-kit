@@ -19,6 +19,10 @@
 //! (`~/.local/share/mise/installs/aqua-taiki-e-cargo-llvm-cov/<version>/cargo-llvm-cov`), looked up by name under
 //! the manager's `installs` without running anything, the install first on `PATH` so cargo runs the tool and never
 //! the manager.
+//!
+//! A program the command line names itself and the host keeps behind a shim (`uv`, `jq`, `actionlint`) is the same
+//! story without cargo: `shim_installs` follows the shim to the install the manager keeps the tool in, and that
+//! install leads the check's `PATH`, ahead of the `shims` directory the manager would have run from.
 
 use std::path::{Path, PathBuf};
 
@@ -55,6 +59,24 @@ pub(crate) fn subcommand_dirs(found: &[(String, String)]) -> Vec<String> {
             if !dirs.contains(&dir) {
                 dirs.push(dir);
             }
+        }
+    }
+    dirs
+}
+
+/// The install directories the programs a command line names (`uv`, `jq`, `actionlint`) are run from: for each
+/// `(name, at)` — a name and where the gateway's `PATH` finds it — the version directory a version manager keeps
+/// the tool in (`~/.local/share/mise/installs/aqua-astral-sh-uv/<version>`, see `version_holding`), and nothing for
+/// a program that is no shim's. Unlike `subcommand_dirs` the directory the program was found in is not among them:
+/// that directory is the `shims` one, which is a set of links to the manager, so granting it would let the check run
+/// the manager; the install the shims lead to is granted instead, and leads the check's `PATH`.
+pub(crate) fn shim_installs(found: &[(String, String)]) -> Vec<String> {
+    let mut dirs: Vec<String> = Vec::new();
+    for (name, at) in found {
+        let Some(dir) = installs_dir(at).and_then(|installs| version_holding(&installs, name)) else { continue };
+        let dir = dir.to_string_lossy().into_owned();
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
         }
     }
     dirs
