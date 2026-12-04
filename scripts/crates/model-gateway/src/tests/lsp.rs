@@ -69,7 +69,11 @@ fn a_repository_root_says_which_languages_it_holds() {
         (vec!["package.json"], vec![Language::TypeScript]),
         (vec!["pyproject.toml"], vec![Language::Python]),
         (vec!["go.mod"], vec![Language::Go]),
-        (vec!["go.mod", "Cargo.toml", "package.json", "pyproject.toml"], vec![Language::Rust, Language::TypeScript, Language::Python, Language::Go]),
+        (vec!["Gemfile"], vec![Language::Ruby]),
+        (vec!["a.gemspec"], vec![Language::Ruby]),
+        (vec!["build.gradle.kts"], vec![Language::Kotlin]),
+        (vec!["settings.gradle.kts"], vec![Language::Kotlin]),
+        (vec!["go.mod", "Cargo.toml", "package.json", "pyproject.toml", "Gemfile", "build.gradle.kts"], vec![Language::Rust, Language::TypeScript, Language::Python, Language::Go, Language::Ruby, Language::Kotlin]),
         (vec!["README.md"], vec![]),
     ] {
         let repo = repo(&markers, &[]);
@@ -78,11 +82,23 @@ fn a_repository_root_says_which_languages_it_holds() {
 }
 
 #[test]
+fn a_groovy_gradle_build_is_kotlins_only_with_kotlin_sources_beside_it() {
+    let java = repo(&["build.gradle"], &[]);
+    // A Java build: the Groovy build file says nothing about Kotlin.
+    assert_eq!(detect(&java.files, &java.dir()), Vec::<Language>::new());
+    std::fs::create_dir_all(format!("{}/src/main/kotlin", java.dir())).expect("a source directory");
+    assert_eq!(detect(&java.files, &java.dir()), [Language::Kotlin]);
+    // A Kotlin file at the root says the same.
+    let root_source = repo(&["build.gradle", "Main.kt"], &[]);
+    assert_eq!(detect(&root_source.files, &root_source.dir()), [Language::Kotlin]);
+}
+
+#[test]
 fn each_language_names_its_server_and_its_guide() {
     let servers: Vec<&str> = Language::ALL.iter().map(|language| language.binary()).collect();
-    assert_eq!(servers, ["rust-analyzer", "typescript-language-server", "pyright-langserver", "gopls"]);
+    assert_eq!(servers, ["rust-analyzer", "typescript-language-server", "pyright-langserver", "gopls", "ruby-lsp", "kotlin-lsp"]);
     let names: Vec<&str> = Language::ALL.iter().map(|language| language.name()).collect();
-    assert_eq!(names, ["Rust", "TypeScript", "Python", "Go"]);
+    assert_eq!(names, ["Rust", "TypeScript", "Python", "Go", "Ruby", "Kotlin"]);
     for language in Language::ALL {
         let guide = language.guide();
         assert!(guide.lines().count() <= 40, "{} guide has {} lines", language.name(), guide.lines().count());
@@ -190,12 +206,34 @@ fn the_toolchain_and_caches_a_server_reads_are_granted_where_they_are() {
 }
 
 #[test]
+fn a_ruby_and_a_kotlin_server_are_granted_their_caches_where_they_are() {
+    let repo = repo(&["Gemfile", "build.gradle.kts"], &["ruby-lsp", "kotlin-lsp"]);
+    let root = repo.sandbox.text();
+    // Nothing is granted that is not there.
+    assert_eq!(repo.plan("claude").expect("a plan").reads, Vec::<String>::new());
+    for dir in ["home/.gem", "home/.bundle", "home/.gradle/caches"] {
+        std::fs::create_dir_all(format!("{root}/{dir}")).expect("a directory");
+    }
+    assert_eq!(repo.plan("claude").expect("a plan").reads, [format!("{root}/home/.gem"), format!("{root}/home/.bundle"), format!("{root}/home/.gradle/caches")]);
+    // The variables that name them win over the home's defaults.
+    for dir in ["gems", "gradle/caches"] {
+        std::fs::create_dir_all(format!("{root}/{dir}")).expect("a directory");
+    }
+    let mut env = repo.env("host");
+    env.insert("GEM_HOME".to_string(), format!("{root}/gems"));
+    env.insert("BUNDLE_PATH".to_string(), format!("{root}/nowhere"));
+    env.insert("GRADLE_USER_HOME".to_string(), format!("{root}/gradle"));
+    let plan = plan(&repo.files, &repo.process, &env, &repo.dir(), ("claude", "claude")).expect("a plan");
+    assert_eq!(plan.reads, [format!("{root}/gems"), format!("{root}/gradle/caches")]);
+}
+
+#[test]
 fn opencode_declares_each_server_under_lsp_and_rust_analyzer_works_offline() {
     let config = json::parse(r#"{"autoupdate":false}"#).expect("JSON");
-    let changed = opencode_with_lsp(&config, &on(&[Language::Rust, Language::TypeScript, Language::Python, Language::Go])).expect("a config");
+    let changed = opencode_with_lsp(&config, &on(&Language::ALL)).expect("a config");
     let lsp = changed.as_object().expect("an object").get("lsp").expect("lsp").as_object().expect("an object").clone();
     let ids: Vec<&str> = lsp.entries().into_iter().map(|(id, _)| id).collect();
-    assert_eq!(ids, ["rust", "typescript", "pyright", "gopls"]);
+    assert_eq!(ids, ["rust", "typescript", "pyright", "gopls", "ruby-lsp", "kotlin-lsp"]);
     assert_eq!(
         json::compact(lsp.get("rust").expect("rust")),
         concat!(
@@ -208,6 +246,11 @@ fn opencode_declares_each_server_under_lsp_and_rust_analyzer_works_offline() {
         r#"{"command":["/usr/bin/typescript-language-server","--stdio"],"extensions":[".ts",".tsx",".js",".jsx",".mjs",".cjs"]}"#
     );
     assert_eq!(json::compact(lsp.get("gopls").expect("gopls")), r#"{"command":["/usr/bin/gopls"],"extensions":[".go"]}"#);
+    assert_eq!(
+        json::compact(lsp.get("ruby-lsp").expect("ruby-lsp")),
+        r#"{"command":["/usr/bin/ruby-lsp"],"extensions":[".rb",".rake",".gemspec","Gemfile"]}"#
+    );
+    assert_eq!(json::compact(lsp.get("kotlin-lsp").expect("kotlin-lsp")), r#"{"command":["/usr/bin/kotlin-lsp","--stdio"],"extensions":[".kt",".kts"]}"#);
     // What the config held before stays.
     assert_eq!(changed.as_object().expect("an object").get("autoupdate"), Some(&Value::Bool(false)));
     assert!(opencode_with_lsp(&Value::Null, &on(&[Language::Go])).is_err());
@@ -218,7 +261,7 @@ fn claude_gets_a_plugin_of_its_own_that_declares_each_server() {
     let sandbox = Sandbox::new();
     let files = SystemFiles { cwd: sandbox.text() };
     let home = format!("{}/home", sandbox.text());
-    let dir = write_claude_plugin(&files, &home, &on(&[Language::Rust, Language::Python])).expect("a plugin");
+    let dir = write_claude_plugin(&files, &home, &on(&[Language::Rust, Language::Python, Language::Kotlin])).expect("a plugin");
     assert_eq!(dir, format!("{home}/lsp-plugin"));
     let manifest = std::fs::read_to_string(format!("{dir}/.claude-plugin/plugin.json")).expect("the manifest");
     assert!(manifest.contains(r#""name": "gateway-lsp""#), "{manifest}");
@@ -234,6 +277,10 @@ fn claude_gets_a_plugin_of_its_own_that_declares_each_server() {
     assert_eq!(
         json::compact(servers.get("pyright-langserver").expect("pyright")),
         r#"{"command":"/usr/bin/pyright-langserver","args":["--stdio"],"extensionToLanguage":{".py":"python",".pyi":"python"}}"#
+    );
+    assert_eq!(
+        json::compact(servers.get("kotlin-lsp").expect("kotlin-lsp")),
+        r#"{"command":"/usr/bin/kotlin-lsp","args":["--stdio"],"extensionToLanguage":{".kt":"kotlin",".kts":"kotlin"}}"#
     );
     // A plugin that cannot be written is the file system's own words.
     std::fs::write(format!("{home}/blocker"), "").expect("a file");
@@ -267,6 +314,10 @@ fn a_brief_that_has_its_own_guide_overrides_the_shipped_one() {
     // Only a heading counts: a sentence that mentions the guide does not.
     let mention = brief("See the rust guide elsewhere.");
     assert!(with_guides(Some(mention), &[Language::Rust]).expect("a brief").text.contains("## Rust guide"));
+    // Each language's own heading is its own, at any level and in any case; the other's is added.
+    let kotlin = brief("#### kotlin GUIDEs\nUse gradlew.\n");
+    let guided = with_guides(Some(kotlin), &[Language::Kotlin, Language::Ruby]).expect("a brief");
+    assert!(guided.text.contains("Use gradlew.") && guided.text.contains("\n\n## Ruby guide\n"), "{}", guided.text);
     // Every guide overridden leaves the brief as it was.
     assert_eq!(with_guides(Some(own.clone()), &[Language::Rust]), Some(own));
 }

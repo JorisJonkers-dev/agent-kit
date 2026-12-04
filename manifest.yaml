@@ -326,16 +326,22 @@ model_gateway:
       sha256: d10088db403a5f837f058ed996f6fc52a124d71637e891f7ca4b39d2a41cd1b9
       mode: "0644"
     - path: skills/workstation/model-gateway/guide-go.md
-      sha256: a2fee1d0f3a87c554bc507715f63d0387bc7e44778064ae24fad6b08c87609d6
+      sha256: 9870e286e9a11a1e0d37a8fc926028ca2c905a9453aa2bf6d158e8e7f25458be
+      mode: "0644"
+    - path: skills/workstation/model-gateway/guide-kotlin.md
+      sha256: 9be5cb0addc67d0d7a683ef2aec06e13bce2df2792698815f7f8c9912e82f17e
       mode: "0644"
     - path: skills/workstation/model-gateway/guide-python.md
       sha256: ca12a6f1313e7afc21970c5e7a433ed64e905ea1ab8b5d0c0507bbe57a2a67dc
       mode: "0644"
+    - path: skills/workstation/model-gateway/guide-ruby.md
+      sha256: cea0ed95132f1ea57c0c163674996805f2c46a822fa08fd083587efe106afe63
+      mode: "0644"
     - path: skills/workstation/model-gateway/guide-rust.md
-      sha256: 055601805e9b3e5e875828b447641765ece058b80d49ae7a6105a6c85df3b821
+      sha256: 0aa121002e8377dd84c916314d52e57917d306a2d8a3a0e1053cc12f605c020f
       mode: "0644"
     - path: skills/workstation/model-gateway/guide-typescript.md
-      sha256: 0c37a390ca7377ca0b205966b98e4dda5f40f9a4b0e10d343ef93597db808460
+      sha256: 5401c1765b86d7f6e0a28c41d3b46846253d5831bb7686deca27cabd4d46f885
       mode: "0644"
     - path: skills/workstation/model-gateway/models.md
       sha256: f3a401fbedf1bbd43ff9fd2b5e405ff7acdbca7c121db88ae07015873fef26ec
@@ -356,7 +362,7 @@ model_gateway:
       sha256: 92b96fea2a31989e3f412d0913e7fcb5485bd6fff1924d3d29164191808ffb39
       mode: "0644"
     - path: skills/workstation/model-gateway/writing-runs.md
-      sha256: ad520960ac5d656306e2b1d91e8ea5fbcc9728babcb514c91e2a8ff0f24f2b68
+      sha256: 98dd971e6d9524e2258077d193cd2c35821d6311327f49f4e641033a21b6f808
       mode: "0644"
 agent_runner_runtime:
   supported_agents: [codex, claude, shell]
