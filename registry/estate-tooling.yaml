@@ -178,6 +178,12 @@ workstation_secrets:
     check: "https://litellm.jorisjonkers.dev/key/info"
     check_method: GET
     export: false
+  # The Omnigent fleet's Pi workers (JorisJonkers-dev/omnigent-fleet): the Mistral API groups only.
+  - env: LITELLM_OMNIGENT_KEY
+    mint: litellm
+    check: "https://litellm.jorisjonkers.dev/key/info"
+    check_method: GET
+    export: false
   - env: LITELLM_LOCAL_KEY
     mint: litellm
     check: "https://litellm.jorisjonkers.dev/key/info"
@@ -292,6 +298,18 @@ litellm:
       budget_duration: null
       data_scope: any
       models: ["vibe-api", "local"]
+      providers: []
+    # The Omnigent fleet's Pi workers (JorisJonkers-dev/omnigent-fleet, policy/routes.yaml route
+    # `vibe-api`): the Mistral API groups and nothing else, so nothing billable outside the API
+    # allowances is reachable. The host service reads it with `agent-kit-secret get` outside the
+    # sandbox; no harness provider is written for it. No `free` group: that group is public-only,
+    # and the fleet's free work runs on OpenCode Zen instead.
+    - agent: omnigent
+      key_env: LITELLM_OMNIGENT_KEY
+      budget_eur: null
+      budget_duration: null
+      data_scope: any
+      models: ["vibe-api"]
       providers: []
     # The auto key (litellm#204): `auto/<model>` tries the free copies and then `paid/<model>`,
     # and the fallback needs `paid` on the key. It can bill, so public work only.

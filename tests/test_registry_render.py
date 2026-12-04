@@ -1210,7 +1210,7 @@ def test_litellm_routes_carry_the_owner_caps_and_no_key() -> None:
     assert caps == {
         "local": None, "free": None, "auto": None,
         # The per-harness keys carry no budget: the account caps in LiteLLM are authoritative.
-        "vibe-cli": None, "opencode": None, "hermes": None,
+        "vibe-cli": None, "opencode": None, "hermes": None, "omnigent": None,
     }
     # A key holds access groups of canonical models, not a provider wildcard each. The free local
     # route alone adds its own wildcard, so local/<id> answers before the catalogue deploys it.
@@ -1224,6 +1224,8 @@ def test_litellm_routes_carry_the_owner_caps_and_no_key() -> None:
         "vibe-cli": ["vibe-cli"],
         "opencode": ["paid", "vibe-api", "opencode-go", "local"],
         "hermes": ["vibe-api", "local"],
+        # The Omnigent fleet's Pi workers: the Mistral API groups only.
+        "omnigent": ["vibe-api"],
     }
     for route in table["routes"]:
         wildcards = [model for model in route["models"] if "*" in model or "/" in model]
