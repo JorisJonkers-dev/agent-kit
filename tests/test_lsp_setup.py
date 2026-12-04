@@ -53,16 +53,32 @@ def _nix_helpers() -> str:
     return script[start : script.index("\n}\n", script.index("non_nix_copy() {")) + 3]
 
 
+def _lsp_helpers() -> str:
+    """The machine's language-server list and its helper, cut out of the rendered script."""
+    script = SETUP.read_text()
+    start = script.index('LSP_PLUGINS="')
+    return script[start : script.index("\n}\n", start) + 3]
+
+
+def _servers() -> list[dict]:
+    return render_registry.load_registry()["language_servers"]
+
+
 def _run(
     tmp_path: Path,
     plugin: str,
     *,
+    lsp_plugins: str | None = None,
     on_path: tuple[str, ...] = (),
     nixos: bool = False,
     in_store: tuple[str, ...] = (),
     after_store: tuple[str, ...] = (),
 ) -> list[str]:
     """Run one server's block with stub binaries.
+
+    `lsp_plugins` is the AGENT_KIT_LSP_PLUGINS value. The default names the
+    server under test, because a block only does its work for a server the
+    machine wants; pass "" for the owner's languages alone.
 
     `on_path` are plain copies, first on PATH. `in_store` are copies Nix
     provides: the stub sits in a fake store and PATH holds a symlink to it,
@@ -101,6 +117,7 @@ def _run(
     body = (
         PRELUDE
         + _nix_helpers()
+        + _lsp_helpers()
         + _block(plugin)
         + '\nprintf "missing %s\\n" "${missing_lsp_binaries[@]}" >> "$LOG"\n'
     )
@@ -112,6 +129,7 @@ def _run(
             "LOG": str(log),
             "AK_NIXOS_MARKER": str(marker),
             "AK_NIX_STORE": str(store),
+            "AGENT_KIT_LSP_PLUGINS": plugin if lsp_plugins is None else lsp_plugins,
         },
     )
     return log.read_text().splitlines()
@@ -191,14 +209,79 @@ def test_the_uv_step_is_guarded_by_nix_provides() -> None:
 
 
 def test_a_server_that_is_off_by_default_is_never_installed(tmp_path: Path) -> None:
-    lines = _run(tmp_path, "liquid-lsp")
+    """liquid-lsp is installable but never installed: setup only turns it on by hand."""
+    lines = _run(tmp_path, "liquid-lsp", lsp_plugins="liquid-lsp")
     assert not any(line.startswith("run_sh") for line in lines)
     assert "run claude plugin disable liquid-lsp@agent-kit-official" in lines
+    assert "log liquid-lsp: off by default; install shopify to enable it" in lines
 
 
 def test_a_server_that_is_off_by_default_turns_on_once_its_binary_is_installed(tmp_path: Path) -> None:
-    lines = _run(tmp_path, "liquid-lsp", on_path=("shopify",))
+    lines = _run(tmp_path, "liquid-lsp", lsp_plugins="liquid-lsp", on_path=("shopify",))
     assert "run claude plugin enable liquid-lsp@agent-kit-official" in lines
+
+
+def test_the_default_list_is_the_five_languages_the_owner_works_in() -> None:
+    """LSP_PLUGINS names the registry's default servers, plus what the environment adds."""
+    defaults = [server["plugin"] for server in _servers() if server.get("default_enabled", True)]
+    assert defaults == [
+        "typescript-lsp",
+        "kotlin-lsp",
+        "ruby-lsp",
+        "gopls-lsp",
+        "rust-analyzer-lsp",
+    ]
+    assert f'LSP_PLUGINS="{" ".join(defaults)} ${{AGENT_KIT_LSP_PLUGINS:-}}"' in SETUP.read_text()
+
+
+@pytest.mark.parametrize("server", _servers(), ids=lambda server: server["plugin"])
+def test_only_a_server_in_the_list_is_enabled(tmp_path: Path, server: dict) -> None:
+    """Every block is gated: a server outside the list is disabled with its binary present."""
+    plugin = server["plugin"]
+    on_path = tuple(binary for binary in (server["binary"], server.get("runtime")) if binary)
+    lines = _run(tmp_path, plugin, lsp_plugins="", on_path=on_path)
+    enabled = f"run claude plugin enable {plugin}@agent-kit-official"
+    if server.get("default_enabled", True):
+        assert enabled in lines
+        return
+    assert enabled not in lines
+    assert f"run claude plugin disable {plugin}@agent-kit-official" in lines
+    assert f"log {plugin}: not in AGENT_KIT_LSP_PLUGINS; plugin disabled" in lines
+
+
+def test_a_server_outside_the_list_ends_disabled_and_installs_nothing(tmp_path: Path) -> None:
+    """pyright-lsp is not one of the owner's languages, so setup never runs its install."""
+    lines = _run(tmp_path, "pyright-lsp", lsp_plugins="")
+    assert "run claude plugin disable pyright-lsp@agent-kit-official" in lines
+    assert "log pyright-lsp: not in AGENT_KIT_LSP_PLUGINS; plugin disabled" in lines
+    assert not any(line.startswith("run_sh") for line in lines)
+    assert "missing pyright-lsp: install with: npm install -g pyright" not in lines
+
+
+def test_the_variable_adds_a_server(tmp_path: Path) -> None:
+    """AGENT_KIT_LSP_PLUGINS adds a server the owner does not work in by default."""
+    lines = _run(tmp_path, "pyright-lsp", lsp_plugins="pyright-lsp", on_path=("pyright-langserver",))
+    assert "run claude plugin enable pyright-lsp@agent-kit-official" in lines
+
+
+def test_the_variable_keeps_the_owner_languages(tmp_path: Path) -> None:
+    """It adds to the five, it does not replace them."""
+    lines = _run(
+        tmp_path,
+        "typescript-lsp",
+        lsp_plugins="pyright-lsp",
+        on_path=("typescript-language-server",),
+    )
+    assert "run claude plugin enable typescript-lsp@agent-kit-official" in lines
+
+
+def test_default_enabled_must_be_a_boolean() -> None:
+    """A string here would quietly turn on a language nobody works in."""
+    data = copy.deepcopy(render_registry.load_registry())
+    server = next(s for s in data["language_servers"] if s["plugin"] == "pyright-lsp")
+    server["default_enabled"] = "false"
+    with pytest.raises(render_registry.RegistryError, match="default_enabled"):
+        render_registry.validate(data)
 
 
 def test_kotlin_lsp_downloads_from_the_host_that_signs_the_cdn_link() -> None:

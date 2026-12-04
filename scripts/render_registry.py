@@ -603,6 +603,12 @@ def validate(data: dict[str, Any], reach_path: Path = REACH_PATH) -> None:
                 f"language server {server.get('plugin')} install_linux must be a command, "
                 "beside an install for the other platforms",
             )
+        # The list setup turns on by default is built from this flag, so a
+        # string here would quietly enable a language nobody works in.
+        if not isinstance(server.get("default_enabled", True), bool):
+            raise RegistryError(
+                f"language server {server.get('plugin')} default_enabled: must be true or false",
+            )
 
     # The NixOS package list is what a NixOS workstation installs from, so a
     # bad attribute path or group breaks a machine, not a check.
@@ -3927,6 +3933,13 @@ def render_setup_script(data: dict[str, Any]) -> str:
     # What a NixOS workstation gets from Nix: setup reports those instead of
     # installing them, and names a copy outside the store that shadows one.
     nix_listed = nix_listed_binaries(data)
+    # The language servers a run turns on unless AGENT_KIT_LSP_PLUGINS names
+    # more: the registry's own defaults, in registry order.
+    lsp_defaults = [
+        server["plugin"]
+        for server in _entries(data, "language_servers")
+        if server.get("default_enabled", True)
+    ]
 
     w("#!/usr/bin/env bash")
     w(f"# {GENERATED_BANNER}")
@@ -3958,6 +3971,7 @@ def render_setup_script(data: dict[str, Any]) -> str:
     w("# Run outside an agent-kit checkout (`curl | bash`), it fetches the kit")
     w("# bundle attached to its own GitHub release and re-runs the copy inside it.")
     w("# AGENT_KIT_SKILLS_BUNDLE_URL overrides where that bundle comes from.")
+    w("# AGENT_KIT_LSP_PLUGINS adds language servers to the five setup turns on.")
     w("#")
     w("# The Rust tools are that release's prebuilt ones, checked against its SHA256SUMS, when the")
     w("# kit is a release bundle or a checkout whose build inputs equal a release tag's; otherwise")
@@ -4049,6 +4063,17 @@ def render_setup_script(data: dict[str, Any]) -> str:
     w("    printf '%s\\n' \"${path}\"")
     w("    return 0")
     w('  done < <(type -aP "$1" 2>/dev/null)')
+    w("  return 1")
+    w("}")
+    w("")
+    # How many language servers a session carries is the owner's call: an
+    # enabled plugin is a server that can start and a line of tool surface.
+    w("# The language-server plugins this machine turns on; AGENT_KIT_LSP_PLUGINS adds more.")
+    w(f'LSP_PLUGINS="{" ".join(lsp_defaults)} ${{AGENT_KIT_LSP_PLUGINS:-}}"')
+    w("lsp_wanted() {")
+    w('  case " ${LSP_PLUGINS} " in')
+    w('    *" $1 "*) return 0 ;;')
+    w("  esac")
     w("  return 1")
     w("}")
     w("")
@@ -5660,6 +5685,10 @@ def render_setup_script(data: dict[str, Any]) -> str:
     w("  # nothing about it. Install the plugin, but leave it disabled until")
     w("  # the binary is on PATH. This enables it on a second run once the")
     w("  # binary is installed.")
+    w("  #")
+    w("  # Only the servers LSP_PLUGINS names -- the owner's languages, plus")
+    w("  # AGENT_KIT_LSP_PLUGINS -- get that far. The rest stay installed and")
+    w("  # disabled: enabled, each one is a server that can start in a session.")
     w("  # ---------------------------------------------------------------")
     w('  if [ "${DO_LSP}" = 1 ]; then')
     w('    log "language servers"')
@@ -5675,7 +5704,12 @@ def render_setup_script(data: dict[str, Any]) -> str:
         w(f'    # {plugin} -> {binary} ({", ".join(server.get("languages") or [])})')
         block = _unalias(data, plugin, "claude-plugins-official", "    ")
         b = block.append
-        b(f'    if run claude plugin install {ref} --yes --scope user; then')
+        # A server this machine does not want is disabled before anything is
+        # installed, so a binary already on PATH leaves it off too.
+        b(f"    if ! lsp_wanted {plugin}; then")
+        b(f"      run claude plugin disable {ref} >/dev/null 2>&1 || true")
+        b(f'      log "{plugin}: not in AGENT_KIT_LSP_PLUGINS; plugin disabled"')
+        b(f"    elif run claude plugin install {ref} --yes --scope user; then")
         runtime = server.get("runtime")
         nixos_pkg = server.get("nixos")
         # A server that needs a runtime (jdtls runs `java`) is usable only
