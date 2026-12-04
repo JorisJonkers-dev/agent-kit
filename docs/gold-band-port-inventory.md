@@ -66,6 +66,7 @@ is `stays outside` in the `direct` lane.
 | critique-pr-gate | `manifest.yaml` (`hooks:`), `skills/workstation/critique/hooks/critique-pr-gate.sh` | Blocks `gh pr create` or a push outside the feature branch patterns unless `/review-pr` passed. | stays outside | direct | PR gate stays GitHub-side; a gate-report node adds visibility only (decision 4). |
 | critique-session-start | `manifest.yaml` (`hooks:`), `skills/workstation/critique/hooks/critique-session-start.sh` | Prints one line suggesting `/flow setup` in an opted-in repository whose machine setup is missing or failing. | stays outside | direct | |
 | projects-layout-guard | `manifest.yaml` (`hooks:`) | Denies a clone or worktree outside the `~/Projects` layout. | stays outside | direct | Recorded in ADR-0009. |
+| delegate-gate | `manifest.yaml` (`hooks:`) | Refuses a model-gateway delegation in a session where the owner did not start /delegate. | stays outside | direct | Recorded in ADR-0023. |
 | hindsight recall hooks | `registry/estate-tooling.yaml` (`coding_agents:`), wired by `installer/setup-workstation.sh` | The Hindsight coding-agent plugin's hooks, locked to recall-once at session start. | stays outside | direct | The `hindsight` server ports read-only; its hooks stay outside (decision 5). |
 | security-guidance plugin hooks | `registry/estate-tooling.yaml` (`plugins: security-guidance`) | The plugin's own PreToolUse and Stop hooks for security review of generated code. | stays outside | direct | Come with the plugin. |
 
