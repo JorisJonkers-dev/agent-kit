@@ -1024,7 +1024,7 @@ marketplaces:
   - name: drawio
     repo: jgraph/drawio-mcp
     ref: main
-    commit: b7941af5541ba45edb72d6db164302294bf6cb40
+    commit: fe1245e9bfd3c6ee05e0b480e5eebe3deaa226ac
   - name: kubernetes-skill
     repo: LukasNiessen/kubernetes-skill
     ref: main
@@ -2211,7 +2211,7 @@ skill_sources:
   - name: drawio
     repo: https://github.com/jgraph/drawio-mcp
     ref: main
-    commit: b7941af5541ba45edb72d6db164302294bf6cb40
+    commit: fe1245e9bfd3c6ee05e0b480e5eebe3deaa226ac
     license: Apache-2.0
     # Published three times, once per host CLI. The explicit path is what
     # keeps the duplicate-name refusal from rejecting two of them.
