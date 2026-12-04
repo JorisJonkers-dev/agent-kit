@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.9.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.8.0...v7.9.0) (2026-12-04)
+
+
+### Features
+
+* **litellm:** a per-machine gateway key for the Omnigent fleet ([#1186](https://github.com/JorisJonkers-dev/agent-kit/issues/1186)) ([2008aad](https://github.com/JorisJonkers-dev/agent-kit/commit/2008aad5991e99950ae868b62498b2a72195b6de))
+
 ## [7.8.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.7.0...v7.8.0) (2026-12-04)
 
 
