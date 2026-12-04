@@ -26,6 +26,7 @@ second time.
 | `vibe-cli` | `LITELLM_VIBE_CLI_KEY` | `vibe-cli` | the Vibe CLI's home `vibe-litellm` only, which reaches `vibe/<model>` (the Vibe plan accounts) |
 | `opencode` | `LITELLM_OPENCODE_KEY` | `paid`, `vibe-api`, `opencode-go`, `local` | OpenCode: `litellm-opencode-go` (`opencode-go/<model>`), `litellm-vibe-api` (`vibe-api/<model>`), `litellm-paid` (`paid/<model>`, a provider named by its access group rather than a gateway step); never a plan account |
 | `hermes` | `LITELLM_HERMES_KEY` | `vibe-api`, `local` | Hermes, named explicitly only; no provider is written for it yet, and it holds no `free` group because that group is public-only |
+| `omnigent` | `OMNIGENT_GATEWAY_KEY` | `vibe-api` | the Omnigent fleet's Pi workers (`vibe-api/<model>`), read by the host service; no provider is written for it, and it holds no `free` group because that group is public-only |
 | `free`, `auto`, `local` | unchanged | unchanged | `litellm-free`, `litellm-auto`, `litellm-local` |
 
 ### Retired keys
