@@ -20,9 +20,10 @@
 //! reported as unavailable, never a failed run.
 //!
 //! The languages come from the repository's root (`Cargo.toml`, `tsconfig.json` or `package.json`,
-//! `pyproject.toml`, `go.mod`). The guides are `guide-<language>.md` of the model-gateway skill folder, appended to
-//! the repository's own brief within the brief's size limit; a brief that carries its own `<Language> guide`
-//! heading overrides the shipped one.
+//! `pyproject.toml`, `go.mod`, `Gemfile` or a `*.gemspec`, `build.gradle.kts` or `settings.gradle.kts`, and a Groovy
+//! `build.gradle` only with Kotlin sources beside it). The guides are `guide-<language>.md` of the model-gateway
+//! skill folder, appended to the repository's own brief within the brief's size limit; a brief that carries its own
+//! `<Language> guide` heading overrides the shipped one.
 
 use crate::json::{self, Value};
 use crate::ports::{Files, Process};
@@ -37,6 +38,8 @@ const GUIDE_RUST: &str = include_str!("../../../../skills/workstation/model-gate
 const GUIDE_TYPESCRIPT: &str = include_str!("../../../../skills/workstation/model-gateway/guide-typescript.md");
 const GUIDE_PYTHON: &str = include_str!("../../../../skills/workstation/model-gateway/guide-python.md");
 const GUIDE_GO: &str = include_str!("../../../../skills/workstation/model-gateway/guide-go.md");
+const GUIDE_RUBY: &str = include_str!("../../../../skills/workstation/model-gateway/guide-ruby.md");
+const GUIDE_KOTLIN: &str = include_str!("../../../../skills/workstation/model-gateway/guide-kotlin.md");
 
 /// The file a brief made of the guides alone is reported under.
 pub const GUIDES_FILE: &str = "language-guides";
@@ -51,10 +54,12 @@ pub enum Language {
     TypeScript,
     Python,
     Go,
+    Ruby,
+    Kotlin,
 }
 
 impl Language {
-    pub const ALL: [Language; 4] = [Language::Rust, Language::TypeScript, Language::Python, Language::Go];
+    pub const ALL: [Language; 6] = [Language::Rust, Language::TypeScript, Language::Python, Language::Go, Language::Ruby, Language::Kotlin];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -62,6 +67,8 @@ impl Language {
             Language::TypeScript => "TypeScript",
             Language::Python => "Python",
             Language::Go => "Go",
+            Language::Ruby => "Ruby",
+            Language::Kotlin => "Kotlin",
         }
     }
 
@@ -72,6 +79,23 @@ impl Language {
             Language::TypeScript => &["tsconfig.json", "package.json"],
             Language::Python => &["pyproject.toml"],
             Language::Go => &["go.mod"],
+            Language::Ruby => &["Gemfile"],
+            Language::Kotlin => &["build.gradle.kts", "settings.gradle.kts"],
+        }
+    }
+
+    /// Whether a repository at `dir` says it holds this language: one of its markers at the root, a marker whose
+    /// name the repository chooses (`*.gemspec`), or a build file that is only this language's with its sources.
+    fn holds(self, files: &dyn Files, dir: &str) -> bool {
+        let there = |path: &str| files.exists(&join(&[dir, path])).unwrap_or(false);
+        let named = || self.markers().iter().any(|marker| there(marker));
+        let named_like = |suffix: &str| files.list_dir(dir).unwrap_or_default().iter().any(|name| name.ends_with(suffix));
+        match self {
+            // A gem names itself in its `.gemspec`, whatever it calls it.
+            Language::Ruby => named() || named_like(".gemspec"),
+            // A Groovy `build.gradle` is a Java build too: it is Kotlin's only when Kotlin sources sit beside it.
+            Language::Kotlin => named() || (there("build.gradle") && holds_kotlin_sources(files, dir)),
+            _ => named(),
         }
     }
 
@@ -82,23 +106,28 @@ impl Language {
             Language::TypeScript => "typescript-language-server",
             Language::Python => "pyright-langserver",
             Language::Go => "gopls",
+            Language::Ruby => "ruby-lsp",
+            Language::Kotlin => "kotlin-lsp",
         }
     }
 
     fn args(self) -> &'static [&'static str] {
         match self {
-            Language::Rust | Language::Go => &[],
-            Language::TypeScript | Language::Python => &["--stdio"],
+            Language::Rust | Language::Go | Language::Ruby => &[],
+            Language::TypeScript | Language::Python | Language::Kotlin => &["--stdio"],
         }
     }
 
-    /// The extensions the server serves, with the LSP language id of each.
+    /// The extensions the server serves, with the LSP language id of each; a file a language names without an
+    /// extension (`Gemfile`) stands with them.
     fn extensions(self) -> &'static [(&'static str, &'static str)] {
         match self {
             Language::Rust => &[(".rs", "rust")],
             Language::TypeScript => &[(".ts", "typescript"), (".tsx", "typescriptreact"), (".js", "javascript"), (".jsx", "javascriptreact"), (".mjs", "javascript"), (".cjs", "javascript")],
             Language::Python => &[(".py", "python"), (".pyi", "python")],
             Language::Go => &[(".go", "go")],
+            Language::Ruby => &[(".rb", "ruby"), (".rake", "ruby"), (".gemspec", "ruby"), ("Gemfile", "ruby")],
+            Language::Kotlin => &[(".kt", "kotlin"), (".kts", "kotlin")],
         }
     }
 
@@ -109,6 +138,8 @@ impl Language {
             Language::TypeScript => "typescript",
             Language::Python => "pyright",
             Language::Go => "gopls",
+            Language::Ruby => "ruby-lsp",
+            Language::Kotlin => "kotlin-lsp",
         }
     }
 
@@ -119,6 +150,8 @@ impl Language {
             Language::TypeScript => GUIDE_TYPESCRIPT,
             Language::Python => GUIDE_PYTHON,
             Language::Go => GUIDE_GO,
+            Language::Ruby => GUIDE_RUBY,
+            Language::Kotlin => GUIDE_KOTLIN,
         }
     }
 
@@ -152,15 +185,23 @@ impl Language {
         let candidates = match self {
             Language::Rust => vec![named("RUSTUP_HOME", &[".rustup"]), join(&[&named("CARGO_HOME", &[".cargo"]), "registry"])],
             Language::Go => vec![named("GOMODCACHE", &["go", "pkg", "mod"])],
+            Language::Ruby => vec![named("GEM_HOME", &[".gem"]), named("BUNDLE_PATH", &[".bundle"])],
+            Language::Kotlin => vec![join(&[&named("GRADLE_USER_HOME", &[".gradle"]), "caches"])],
             Language::TypeScript | Language::Python => Vec::new(),
         };
         candidates.into_iter().filter(|path| files.exists(path).unwrap_or(false)).collect()
     }
 }
 
+/// Whether Kotlin sources sit in the repository at `dir`: a Kotlin source directory, or a Kotlin file at its root.
+fn holds_kotlin_sources(files: &dyn Files, dir: &str) -> bool {
+    ["src/main/kotlin", "src/test/kotlin"].iter().any(|sources| files.exists(&join(&[dir, sources])).unwrap_or(false))
+        || files.list_dir(dir).unwrap_or_default().iter().any(|name| name.ends_with(".kt"))
+}
+
 /// The languages a repository's root says it holds, in the order of `Language::ALL`.
 pub fn detect(files: &dyn Files, dir: &str) -> Vec<Language> {
-    Language::ALL.into_iter().filter(|language| language.markers().iter().any(|marker| files.exists(&join(&[dir, marker])).unwrap_or(false))).collect()
+    Language::ALL.into_iter().filter(|language| language.holds(files, dir)).collect()
 }
 
 /// One language server a run turns on: the language, and where its program is.

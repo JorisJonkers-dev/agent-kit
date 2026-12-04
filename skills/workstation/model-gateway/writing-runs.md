@@ -97,11 +97,13 @@ a brief the result has no `brief` member. Keep the brief short: it is paid for
 on every run.
 
 **Language guides.** A writing run in a repository whose root holds `Cargo.toml`,
-`tsconfig.json` or `package.json`, `pyproject.toml` or `go.mod` also carries a short guide
-for that language (`guide-rust.md`, `guide-typescript.md`, `guide-python.md`,
-`guide-go.md` in this folder, at most 40 lines each): how to build, test and lint, the
-idioms that commonly break, and what not to touch. The guides follow the repository's own
-brief inside the same 20000-character limit: the repository's brief always comes first and
+`tsconfig.json` or `package.json`, `pyproject.toml`, `go.mod`, `Gemfile` or a `*.gemspec`,
+`build.gradle.kts` or `settings.gradle.kts` (or a Groovy `build.gradle` with Kotlin sources
+beside it) also carries a short guide for that language (`guide-rust.md`,
+`guide-typescript.md`, `guide-python.md`, `guide-go.md`, `guide-ruby.md`, `guide-kotlin.md`
+in this folder, at most 40 lines each): how to build, test and lint, the idioms that commonly
+break, and what not to touch. The guides follow the repository's own brief inside the same
+20000-character limit: the repository's brief always comes first and
 whole, and a guide is added only when all of it still fits. A brief that has its own
 heading naming the language's guide (`## Rust guide`, any level, any case) keeps its own
 and gets no shipped one for that language. With no brief of its own the guides are the
@@ -109,9 +111,9 @@ brief, and the result's `brief.file` says `language-guides`.
 
 **Language servers.** A run (writing or read-only) in such a repository turns on the
 language servers that are installed (`rust-analyzer`, `typescript-language-server`,
-`pyright-langserver`, `gopls`), so the worker sees diagnostics, definitions and references
-while it works. The result says what came of it, and a run that cannot have them goes on
-without:
+`pyright-langserver`, `gopls`, `ruby-lsp`, `kotlin-lsp`), so the worker sees diagnostics,
+definitions and references while it works. The result says what came of it, and a run that
+cannot have them goes on without:
 `"lsp": {"servers": ["rust-analyzer"], "status": "on"}` or
 `"lsp": {"servers": [], "status": "unavailable: <why>"}`. What each client has:
 
@@ -128,8 +130,9 @@ without:
   `unavailable: <client> has no language server support`.
 
 A server is a program of this machine that the sandbox runs from its grant, with its toolchain
-and caches (`~/.rustup`, the cargo registry, the Go module cache) read-only and no network. The
-sandbox runs Linux, so a server of a macOS machine cannot run in it
+and caches (`~/.rustup`, the cargo registry, the Go module cache, the gem home and bundle path,
+`~/.gradle/caches`) read-only and no network. The sandbox runs Linux, so a server of a macOS
+machine cannot run in it
 (`unavailable: the sandbox runs Linux and this machine is Darwin ...`), and one that is not
 installed is `unavailable: no language server is installed (...)`.
 
