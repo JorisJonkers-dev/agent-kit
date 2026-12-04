@@ -11,12 +11,14 @@
 //!   `~/.local/bin`, `~/bin` or `$HOME` is the file alone, because the launcher is told the real home with
 //!   `--home` while the check itself gets a private one);
 //!   the rustup home, the Xcode command line tools (a linker), and the caller's registry and git caches of cargo,
-//!   read only. A program behind a version manager's shim or a rustup proxy is run as the toolchain's own binary
-//!   (`check_toolchain`: its `bin` leads the check's `PATH`, inside the rustup home); a cargo subcommand the command
-//!   line runs (`cargo llvm-cov` is the program `cargo-llvm-cov`) is run from where the gateway's `PATH` finds it (a
-//!   version manager's shims, the caller's cargo `bin`) and from the install that leads to, both granted run and
-//!   leading the check's `PATH`; and the caller's cargo configuration is copied into the check's `CARGO_HOME` (lines
-//!   that set a `token` left out, never `credentials.toml`) so a source replacement finds its cached index offline.
+//!   read only. A program behind a version manager's shim is run from the install the shim leads to (`uv`, `jq`,
+//!   `actionlint`: that install leads the check's `PATH`, and the shims directory is not granted), and one behind a
+//!   rustup proxy as the toolchain's own binary (`check_toolchain`: its `bin` leads the check's `PATH`, inside the
+//!   rustup home); a cargo subcommand the command line runs (`cargo llvm-cov` is the program `cargo-llvm-cov`) is
+//!   run from where the gateway's `PATH` finds it (a version manager's shims, the caller's cargo `bin`) and from
+//!   the install that leads to, both granted run and leading the check's `PATH`; and the caller's cargo
+//!   configuration is copied into the check's `CARGO_HOME` (lines that set a `token` left out, never
+//!   `credentials.toml`) so a source replacement finds its cached index offline.
 //!   A caller adds more with `AGENT_KIT_CHECK_RUN` (programs' install directories) and
 //!   `AGENT_KIT_CHECK_READ`, each a `:`-separated list of paths that must exist.
 //! - **Write**: the worktree (a `target` directory of its own included), one private temporary directory, made for
@@ -248,25 +250,29 @@ pub(crate) fn plan(run: &CheckRun, private: &str, tools: &[&str], deny_pointer: 
         grant("--run", tools);
     }
     let (named, subcommands) = walk(run.command, run.process);
+    // Where the gateway's PATH finds each program the command names, and each program a cargo subcommand names.
+    let programs: Vec<(String, String)> = named.iter().filter_map(|name| Some((name.clone(), if name.starts_with('/') { name.clone() } else { run.process.resolve(name)? }))).collect();
+    let found: Vec<(String, String)> = subcommands.into_iter().filter_map(|name| run.process.resolve(&name).map(|at| (name, at))).collect();
     // The directories that lead the check's PATH, in order.
     let mut lead: Vec<String> = Vec::new();
     // A program reached through a shim or a rustup proxy is run as the toolchain's own binary (see `check_toolchain`):
     // its `bin` leads the check's PATH, inside the rustup home granted above, so neither the manager nor rustup is.
     if let Some(rustup) = &rustup_home {
-        let resolved: Vec<(String, String)> = named.iter().filter_map(|name| Some((name.clone(), if name.starts_with('/') { name.clone() } else { run.process.resolve(name)? }))).collect();
         let cargo_bin = real_cargo.as_deref().map(|cargo| join(&[cargo, "bin"]));
         let wanted = check_toolchain::wanted(run.env.get("RUSTUP_TOOLCHAIN").map(String::as_str), run.work_dir, rustup);
-        if let Some(bin) = check_toolchain::bin_dir(&resolved, rustup, cargo_bin.as_deref(), wanted.as_deref()) {
+        if let Some(bin) = check_toolchain::bin_dir(&programs, rustup, cargo_bin.as_deref(), wanted.as_deref()) {
             lead.push(bin);
         }
     }
-    // A cargo subcommand (`cargo llvm-cov`) is the program `cargo-llvm-cov`, which cargo looks up on PATH and no word
-    // of the command line names: the directory the gateway finds it in (a version manager's shims, cargo's own bin)
-    // leads the check's PATH and is granted run, and so is the install it leads to, which leads the shims (see
-    // `check_toolchain`), so the check runs the tool and never the manager the shim is. The directory is granted and
-    // not the shim itself: a grant is the path it resolves to, and a shim resolves to the manager.
-    let found: Vec<(String, String)> = subcommands.into_iter().filter_map(|name| run.process.resolve(&name).map(|at| (name, at))).collect();
-    for dir in check_toolchain::subcommand_dirs(&found) {
+    // A program the command line names behind a version manager's shim (`uv`, `jq`, `actionlint`) is run from the
+    // install the shim leads to (see `check_toolchain`): that directory leads the check's PATH and is granted run,
+    // and the `shims` directory is not, since the shim resolves to the manager and not to the tool. A cargo
+    // subcommand (`cargo llvm-cov`) is the same story one step out: its program (`cargo-llvm-cov`) is looked up by
+    // cargo and no word of the command line names it, so the directory the gateway finds it in (a version manager's
+    // shims, cargo's own bin) leads the check's PATH and is granted run, and so is the install it leads to, which
+    // leads the shims. In both, the directory is granted and not the shim itself: a grant is the path it resolves
+    // to, and a shim resolves to the manager.
+    for dir in check_toolchain::shim_installs(&programs).into_iter().chain(check_toolchain::subcommand_dirs(&found)) {
         lead.push(dir.clone());
         grant("--run", &dir);
     }
