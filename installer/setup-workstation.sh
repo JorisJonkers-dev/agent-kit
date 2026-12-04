@@ -28,7 +28,7 @@
 # Run outside an agent-kit checkout (`curl | bash`), it fetches the kit
 # bundle attached to its own GitHub release and re-runs the copy inside it.
 # AGENT_KIT_SKILLS_BUNDLE_URL overrides where that bundle comes from.
-# AGENT_KIT_LSP_PLUGINS adds language servers to the five setup turns on.
+# AGENT_KIT_LSP_PLUGINS adds language servers to the six setup turns on.
 #
 # The Rust tools are that release's prebuilt ones, checked against its SHA256SUMS, when the
 # kit is a release bundle or a checkout whose build inputs equal a release tag's; otherwise
@@ -117,7 +117,7 @@ non_nix_copy() {
 }
 
 # The language-server plugins this machine turns on; AGENT_KIT_LSP_PLUGINS adds more.
-LSP_PLUGINS="typescript-lsp kotlin-lsp ruby-lsp gopls-lsp rust-analyzer-lsp ${AGENT_KIT_LSP_PLUGINS:-}"
+LSP_PLUGINS="typescript-lsp pyright-lsp kotlin-lsp ruby-lsp gopls-lsp rust-analyzer-lsp ${AGENT_KIT_LSP_PLUGINS:-}"
 lsp_wanted() {
   case " ${LSP_PLUGINS} " in
     *" $1 "*) return 0 ;;

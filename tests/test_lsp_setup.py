@@ -221,11 +221,12 @@ def test_a_server_that_is_off_by_default_turns_on_once_its_binary_is_installed(t
     assert "run claude plugin enable liquid-lsp@agent-kit-official" in lines
 
 
-def test_the_default_list_is_the_five_languages_the_owner_works_in() -> None:
+def test_the_default_list_is_the_six_languages_the_owner_works_in() -> None:
     """LSP_PLUGINS names the registry's default servers, plus what the environment adds."""
     defaults = [server["plugin"] for server in _servers() if server.get("default_enabled", True)]
     assert defaults == [
         "typescript-lsp",
+        "pyright-lsp",
         "kotlin-lsp",
         "ruby-lsp",
         "gopls-lsp",
@@ -250,26 +251,26 @@ def test_only_a_server_in_the_list_is_enabled(tmp_path: Path, server: dict) -> N
 
 
 def test_a_server_outside_the_list_ends_disabled_and_installs_nothing(tmp_path: Path) -> None:
-    """pyright-lsp is not one of the owner's languages, so setup never runs its install."""
-    lines = _run(tmp_path, "pyright-lsp", lsp_plugins="")
-    assert "run claude plugin disable pyright-lsp@agent-kit-official" in lines
-    assert "log pyright-lsp: not in AGENT_KIT_LSP_PLUGINS; plugin disabled" in lines
+    """clangd-lsp is not one of the owner's languages, so setup never runs its install."""
+    lines = _run(tmp_path, "clangd-lsp", lsp_plugins="")
+    assert "run claude plugin disable clangd-lsp@agent-kit-official" in lines
+    assert "log clangd-lsp: not in AGENT_KIT_LSP_PLUGINS; plugin disabled" in lines
     assert not any(line.startswith("run_sh") for line in lines)
-    assert "missing pyright-lsp: install with: npm install -g pyright" not in lines
+    assert "missing clangd-lsp: install with: brew install llvm" not in lines
 
 
 def test_the_variable_adds_a_server(tmp_path: Path) -> None:
     """AGENT_KIT_LSP_PLUGINS adds a server the owner does not work in by default."""
-    lines = _run(tmp_path, "pyright-lsp", lsp_plugins="pyright-lsp", on_path=("pyright-langserver",))
-    assert "run claude plugin enable pyright-lsp@agent-kit-official" in lines
+    lines = _run(tmp_path, "clangd-lsp", lsp_plugins="clangd-lsp", on_path=("clangd",))
+    assert "run claude plugin enable clangd-lsp@agent-kit-official" in lines
 
 
 def test_the_variable_keeps_the_owner_languages(tmp_path: Path) -> None:
-    """It adds to the five, it does not replace them."""
+    """It adds to the six, it does not replace them."""
     lines = _run(
         tmp_path,
         "typescript-lsp",
-        lsp_plugins="pyright-lsp",
+        lsp_plugins="clangd-lsp",
         on_path=("typescript-language-server",),
     )
     assert "run claude plugin enable typescript-lsp@agent-kit-official" in lines
@@ -278,7 +279,7 @@ def test_the_variable_keeps_the_owner_languages(tmp_path: Path) -> None:
 def test_default_enabled_must_be_a_boolean() -> None:
     """A string here would quietly turn on a language nobody works in."""
     data = copy.deepcopy(render_registry.load_registry())
-    server = next(s for s in data["language_servers"] if s["plugin"] == "pyright-lsp")
+    server = next(s for s in data["language_servers"] if s["plugin"] == "clangd-lsp")
     server["default_enabled"] = "false"
     with pytest.raises(render_registry.RegistryError, match="default_enabled"):
         render_registry.validate(data)

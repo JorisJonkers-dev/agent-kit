@@ -1218,7 +1218,7 @@ naming one later only has to add the binary.
 separated:
 
 ```sh
-AGENT_KIT_LSP_PLUGINS="pyright-lsp clangd-lsp" ./installer/setup-workstation.sh
+AGENT_KIT_LSP_PLUGINS="clangd-lsp lua-lsp" ./installer/setup-workstation.sh
 ```
 
 Setup then installs those binaries too (on NixOS it names the nix-config

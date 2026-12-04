@@ -3971,7 +3971,7 @@ def render_setup_script(data: dict[str, Any]) -> str:
     w("# Run outside an agent-kit checkout (`curl | bash`), it fetches the kit")
     w("# bundle attached to its own GitHub release and re-runs the copy inside it.")
     w("# AGENT_KIT_SKILLS_BUNDLE_URL overrides where that bundle comes from.")
-    w("# AGENT_KIT_LSP_PLUGINS adds language servers to the five setup turns on.")
+    w("# AGENT_KIT_LSP_PLUGINS adds language servers to the six setup turns on.")
     w("#")
     w("# The Rust tools are that release's prebuilt ones, checked against its SHA256SUMS, when the")
     w("# kit is a release bundle or a checkout whose build inputs equal a release tag's; otherwise")
