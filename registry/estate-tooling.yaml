@@ -320,16 +320,16 @@ litellm:
       models: ["vibe-api", "local"]
       providers: []
     # The Omnigent fleet's Pi workers (JorisJonkers-dev/omnigent-fleet, policy/routes.yaml route
-    # `vibe-api`): the Mistral API groups and nothing else, so nothing billable outside the API
-    # allowances is reachable. The host service reads it with `agent-kit-secret get` outside the
-    # sandbox; no harness provider is written for it. No `free` group: that group is public-only,
-    # and the fleet's free work runs on OpenCode Zen instead.
+    # `free-pi`): the free group and nothing else, so Pi bills nothing and does public work only.
+    # Omnigent gives a harness one provider per host, so Pi holds one key; the metered Mistral API
+    # it held before is now the Vibe key's last fallback (owner, 2026-12-06). The host service
+    # reads it outside the sandbox; no harness provider is written for it.
     - agent: omnigent
       key_env: LITELLM_OMNIGENT_KEY
       budget_eur: null
       budget_duration: null
-      data_scope: any
-      models: ["vibe-api"]
+      data_scope: public
+      models: ["free"]
       providers: []
     # The fleet's other worker keys, one per harness as on a workstation, because a key cannot tell
     # which client calls: OpenCode reaches the Go plan, the Vibe CLI the plan accounts, and the free
@@ -342,12 +342,14 @@ litellm:
       data_scope: any
       models: ["opencode-go"]
       providers: []
+    # The Vibe CLI's key: the plan accounts, and the two general Mistral API keys (vibe-api) as
+    # the last fallback of every vibe/<model> (litellm#425).
     - agent: omnigent-vibe
       key_env: LITELLM_OMNIGENT_VIBE_KEY
       budget_eur: null
       budget_duration: null
       data_scope: any
-      models: ["vibe-cli"]
+      models: ["vibe-cli", "vibe-api"]
       providers: []
     - agent: omnigent-free
       key_env: LITELLM_OMNIGENT_FREE_KEY
