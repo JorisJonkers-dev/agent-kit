@@ -87,9 +87,9 @@
       "key_env": "LITELLM_OMNIGENT_KEY",
       "budget_eur": null,
       "budget_duration": null,
-      "data_scope": "any",
+      "data_scope": "public",
       "models": [
-        "vibe-api"
+        "free"
       ],
       "providers": []
     },
@@ -111,7 +111,8 @@
       "budget_duration": null,
       "data_scope": "any",
       "models": [
-        "vibe-cli"
+        "vibe-cli",
+        "vibe-api"
       ],
       "providers": []
     },

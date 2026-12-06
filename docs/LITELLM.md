@@ -26,9 +26,9 @@ second time.
 | `vibe-cli` | `LITELLM_VIBE_CLI_KEY` | `vibe-cli` | the Vibe CLI's home `vibe-litellm` only, which reaches `vibe/<model>` (the Vibe plan accounts) |
 | `opencode` | `LITELLM_OPENCODE_KEY` | `paid`, `vibe-api`, `opencode-go`, `local` | OpenCode: `litellm-opencode-go` (`opencode-go/<model>`), `litellm-vibe-api` (`vibe-api/<model>`), `litellm-paid` (`paid/<model>`, a provider named by its access group rather than a gateway step); never a plan account |
 | `hermes` | `LITELLM_HERMES_KEY` | `vibe-api`, `local` | Hermes, named explicitly only; no provider is written for it yet, and it holds no `free` group because that group is public-only |
-| `omnigent` | `LITELLM_OMNIGENT_KEY` | `vibe-api` | the Omnigent fleet's Pi workers (`vibe-api/<model>`), read by the host service; no provider is written for it, and it holds no `free` group because that group is public-only |
+| `omnigent` | `LITELLM_OMNIGENT_KEY` | `free` | the Omnigent fleet's Pi workers (`free/<model>`), read by the host service; public-only like `free`. Omnigent gives a harness one provider per host, so Pi holds this one key |
 | `omnigent-opencode` | `LITELLM_OMNIGENT_OPENCODE_KEY` | `opencode-go` | the Omnigent fleet's OpenCode workers (`opencode-go/<model>`), copied into the worker account by the fleet's `hosts/setup.sh` |
-| `omnigent-vibe` | `LITELLM_OMNIGENT_VIBE_KEY` | `vibe-cli` | the Omnigent fleet's Vibe workers, the Vibe CLI alone |
+| `omnigent-vibe` | `LITELLM_OMNIGENT_VIBE_KEY` | `vibe-cli`, `vibe-api` | the Omnigent fleet's Vibe workers, the Vibe CLI alone; `vibe-api` is the last fallback of every `vibe/<model>` (litellm#425) |
 | `omnigent-free` | `LITELLM_OMNIGENT_FREE_KEY` | `free` | the Omnigent fleet's free models on public repositories; public-only like `free` |
 | `free`, `auto`, `local` | unchanged | unchanged | `litellm-free`, `litellm-auto`, `litellm-local` |
 

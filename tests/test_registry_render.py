@@ -1225,12 +1225,13 @@ def test_litellm_routes_carry_the_owner_caps_and_no_key() -> None:
         "vibe-cli": ["vibe-cli"],
         "opencode": ["paid", "vibe-api", "opencode-go", "local"],
         "hermes": ["vibe-api", "local"],
-        # The Omnigent fleet's Pi workers: the Mistral API groups only.
-        "omnigent": ["vibe-api"],
+        # The Omnigent fleet's Pi workers: the public-only free group alone (owner, 2026-12-06).
+        "omnigent": ["free"],
         # The fleet's other worker keys, one per harness: OpenCode's Go plan, the Vibe CLI's plan
-        # accounts, and the public-only free group.
+        # accounts with the general Mistral API groups as their last fallback, and the public-only
+        # free group.
         "omnigent-opencode": ["opencode-go"],
-        "omnigent-vibe": ["vibe-cli"],
+        "omnigent-vibe": ["vibe-cli", "vibe-api"],
         "omnigent-free": ["free"],
     }
     for route in table["routes"]:
@@ -1265,16 +1266,16 @@ def test_only_public_keys_reach_the_free_groups_and_never_canonical() -> None:
     """A free/<model> deployment sits in the access group `free` alone; only public keys hold it."""
     routes = _litellm_table()["routes"]
     # auto/<model> holds a free/<model> copy first, so the auto key is a public key too. The
-    # Omnigent fleet's free key is public-only as well.
+    # Omnigent fleet's free keys (OpenCode's and Pi's) are public-only as well.
     reach_free = sorted(r["agent"] for r in routes if _can_reach(routes, r["agent"], {"free"}))
-    assert reach_free == ["auto", "free", "omnigent-free"]
+    assert reach_free == ["auto", "free", "omnigent", "omnigent-free"]
     assert not _can_reach(routes, "free", {"canonical"})
-    for agent in ("opencode", "vibe-cli", "hermes", "local", "omnigent", "omnigent-opencode", "omnigent-vibe"):
+    for agent in ("opencode", "vibe-cli", "hermes", "local", "omnigent-opencode", "omnigent-vibe"):
         assert not _can_reach(routes, agent, {"free"}), agent
     secrets = json.loads((KIT_ROOT / "registry" / "generated" / "workstation-secrets.json").read_text())
     teams = [e["litellm"]["team"] for e in secrets if e.get("mint") == "litellm"]
     free_teams = sorted(t["team_alias"] for t in teams if "free" in t["models"])
-    assert free_teams == ["auto", "free", "omnigent-free"]
+    assert free_teams == ["auto", "free", "omnigent", "omnigent-free"]
 
 
 def test_no_key_or_team_holds_a_retired_free_group() -> None:
@@ -1310,7 +1311,7 @@ def test_every_public_only_group_is_held_by_public_keys_only() -> None:
         holds_public = bool(set(route["models"]) & set(render_registry.LITELLM_PUBLIC_GROUPS))
         assert holds_public == (route["data_scope"] == "public"), route["agent"]
     public = sorted(r["agent"] for r in routes if r["data_scope"] == "public")
-    assert public == ["auto", "free", "omnigent-free"]
+    assert public == ["auto", "free", "omnigent", "omnigent-free"]
 
 
 @pytest.mark.parametrize(
