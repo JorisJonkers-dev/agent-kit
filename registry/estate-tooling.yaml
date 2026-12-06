@@ -178,8 +178,28 @@ workstation_secrets:
     check: "https://litellm.jorisjonkers.dev/key/info"
     check_method: GET
     export: false
-  # The Omnigent fleet's Pi workers (JorisJonkers-dev/omnigent-fleet): the Mistral API groups only.
+  # The Omnigent fleet's worker account (JorisJonkers-dev/omnigent-fleet): one key per harness,
+  # minted here and copied into the worker account by the fleet's hosts/setup.sh. Pi: the
+  # Mistral API groups only.
   - env: LITELLM_OMNIGENT_KEY
+    mint: litellm
+    check: "https://litellm.jorisjonkers.dev/key/info"
+    check_method: GET
+    export: false
+  # The fleet's OpenCode workers: the OpenCode Go group only.
+  - env: LITELLM_OMNIGENT_OPENCODE_KEY
+    mint: litellm
+    check: "https://litellm.jorisjonkers.dev/key/info"
+    check_method: GET
+    export: false
+  # The fleet's Vibe workers: the Vibe plan accounts, for the Vibe CLI alone.
+  - env: LITELLM_OMNIGENT_VIBE_KEY
+    mint: litellm
+    check: "https://litellm.jorisjonkers.dev/key/info"
+    check_method: GET
+    export: false
+  # The fleet's public-only free models, for OpenCode on public repositories.
+  - env: LITELLM_OMNIGENT_FREE_KEY
     mint: litellm
     check: "https://litellm.jorisjonkers.dev/key/info"
     check_method: GET
@@ -310,6 +330,31 @@ litellm:
       budget_duration: null
       data_scope: any
       models: ["vibe-api"]
+      providers: []
+    # The fleet's other worker keys, one per harness as on a workstation, because a key cannot tell
+    # which client calls: OpenCode reaches the Go plan, the Vibe CLI the plan accounts, and the free
+    # key the public-only free group. The fleet's hosts/setup.sh copies each into the worker account
+    # and writes the harness providers there; none is written for this account.
+    - agent: omnigent-opencode
+      key_env: LITELLM_OMNIGENT_OPENCODE_KEY
+      budget_eur: null
+      budget_duration: null
+      data_scope: any
+      models: ["opencode-go"]
+      providers: []
+    - agent: omnigent-vibe
+      key_env: LITELLM_OMNIGENT_VIBE_KEY
+      budget_eur: null
+      budget_duration: null
+      data_scope: any
+      models: ["vibe-cli"]
+      providers: []
+    - agent: omnigent-free
+      key_env: LITELLM_OMNIGENT_FREE_KEY
+      budget_eur: null
+      budget_duration: null
+      data_scope: public
+      models: ["free"]
       providers: []
     # The auto key (litellm#204): `auto/<model>` tries the free copies and then `paid/<model>`,
     # and the fallback needs `paid` on the key. It can bill, so public work only.

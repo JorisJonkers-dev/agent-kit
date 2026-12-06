@@ -94,6 +94,39 @@
       "providers": []
     },
     {
+      "agent": "omnigent-opencode",
+      "key_env": "LITELLM_OMNIGENT_OPENCODE_KEY",
+      "budget_eur": null,
+      "budget_duration": null,
+      "data_scope": "any",
+      "models": [
+        "opencode-go"
+      ],
+      "providers": []
+    },
+    {
+      "agent": "omnigent-vibe",
+      "key_env": "LITELLM_OMNIGENT_VIBE_KEY",
+      "budget_eur": null,
+      "budget_duration": null,
+      "data_scope": "any",
+      "models": [
+        "vibe-cli"
+      ],
+      "providers": []
+    },
+    {
+      "agent": "omnigent-free",
+      "key_env": "LITELLM_OMNIGENT_FREE_KEY",
+      "budget_eur": null,
+      "budget_duration": null,
+      "data_scope": "public",
+      "models": [
+        "free"
+      ],
+      "providers": []
+    },
+    {
       "agent": "auto",
       "key_env": "LITELLM_AUTO_KEY",
       "budget_eur": null,
