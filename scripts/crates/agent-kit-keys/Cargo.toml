@@ -6,4 +6,4 @@ publish = false
 description = "Get the workstation's tokens and keys, store them in the secret store and wire them into the shell."
 
 [dependencies]
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"

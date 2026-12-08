@@ -10,5 +10,5 @@ description = "Refuses a Gold Band workflow definition that breaks the model and
 # transitive registry versions into scripts/Cargo.lock (itoa, memchr,
 # proc-macro2, quote, ryu, serde, serde_core, serde_derive, syn, unicode-ident).
 [dependencies]
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 model-family = { path = "../model-family" }

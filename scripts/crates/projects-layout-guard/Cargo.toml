@@ -8,4 +8,4 @@ description = "The projects-layout-guard PreToolUse hook (ADR-0009): denies a cl
 # serde_json is pinned to the version the other members share (docs/RUST.md), so
 # the lockfile gains only this member.
 [dependencies]
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
