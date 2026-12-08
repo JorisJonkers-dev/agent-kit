@@ -8,8 +8,8 @@ it, on the Mac and on the Linux workstation.
 
 * **Resolution.** A registry dependency is pinned exactly. Cargo resolves
   through the packages proxy every workstation and CI job uses
-  (`packages.jorisjonkers.dev/cargo`). There is no crate cooldown check in this
-  repository (see "Resolving crates" below).
+  (`packages.jorisjonkers.dev/cargo`). Cargo itself ignores crates published less
+  than 7 days ago (see "Resolving crates" below).
 * **The workspace.** Thirty-one members. `crates/agent-kit-setup` is the canary: a
   std-only crate whose
   `--version` proves the build and whose `validate <PATH>` checks a path.
@@ -859,11 +859,15 @@ without it.
 
 Cargo resolves through the packages proxy (`packages.jorisjonkers.dev/cargo`)
 wherever setup or `setup-package-proxy` configured `~/.cargo/config.toml`, with
-the token in `~/.cargo/credentials.toml`. The proxy's own release cooldown is
-the proxy's concern and is unchanged. The repository itself sets no cargo
-cooldown, runs no crate-age check, and has no pre-commit hook or waiver file for
-one: the crate cooldown (standards ADR-0014) was removed from agent-kit by owner
-decision.
+the token in `~/.cargo/credentials.toml`. The proxy serves every release at once,
+so the 7-day wait is cargo's: `.cargo/config.toml` at the repository root sets
+`[registry] global-min-publish-age = "7 days"`, which cargo applies from
+`scripts/` too, as it searches parent directories. A crate already in
+`Cargo.lock` stays allowed. Renovate reads the same value and waits as long. A
+vulnerability fix younger than 7 days opens at once, but its lockfile update
+fails; refresh it by hand with
+`CARGO_REGISTRY_GLOBAL_MIN_PUBLISH_AGE=0 cargo update -p <crate> --precise <version>`.
+The setting needs Cargo 1.100; Cargo 1.99 warns that it ignores it.
 
 The loopback crate-gate (`127.0.0.1:17342`) that once replaced crates.io here is
 long retired. Stop a gate a machine still runs with
