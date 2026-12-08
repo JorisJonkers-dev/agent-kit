@@ -17,5 +17,5 @@ path = "src/main.rs"
 regex = "=1.13.2"
 serde_yaml = "=0.9.34"
 toml_edit = "=0.25.21"
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 workflow-lint = { path = "../workflow-lint" }

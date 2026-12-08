@@ -9,5 +9,5 @@ description = "The CI helpers (#813, parent #802): the AGENTS.md lint, the marke
 # versions already, so the lockfile gains only this member.
 [dependencies]
 serde = "=1.0.229"
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 serde_yaml = "=0.9.34"

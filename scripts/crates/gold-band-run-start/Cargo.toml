@@ -10,5 +10,5 @@ description = "The run-start shim every Gold Band workflow opens with: repositor
 [dependencies]
 gold-band-report = { path = "../gold-band-report" }
 workflow-lint = { path = "../workflow-lint" }
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 model-family = { path = "../model-family" }

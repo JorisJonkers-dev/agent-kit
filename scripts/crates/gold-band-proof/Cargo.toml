@@ -14,7 +14,7 @@ description = "The headless proof harness for Gold Band workflows: a stub ACP ag
 # Clock the wrapper's Host needs. Both are workspace members, so the lockfile
 # gains no registry crate for them.
 [dependencies]
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 gold-band-gate = { path = "../gold-band-gate" }
 gold-band-report = { path = "../gold-band-report" }
 
