@@ -22,6 +22,11 @@ dev = [
 package = false
 # uv resolves nothing published in the last 7 days. The relative value rolls forward
 # on every `uv lock`; the lock records it as exclude-newer-span = "P7D".
+# A vulnerability fix younger than that fails Renovate's lockfile update. Let it through by name, with
+# any dependency released alongside it, run `uv lock --upgrade-package <pkg>`, and remove the entry and
+# run `uv lock` again once the release is 7 days old (renovate-config: Release Age And Vulnerability
+# Fixes):
+#   exclude-newer-package = { <pkg> = false }
 exclude-newer = "7 days"
 # 0.9.17 is the oldest uv that applies the window; older uv ignores exclude-newer
 # silently, and this key makes every run refuse a uv below the floor.
