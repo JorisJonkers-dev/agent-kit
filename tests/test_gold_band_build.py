@@ -108,17 +108,10 @@ class Host:
 def make_host(
     tmp_path: Path,
     *,
-    proxy_token: bool = True,
     patch: str | None = NOTE_PATCH,
 ) -> Host:
     root = tmp_path
     (root / "home").mkdir()
-    if proxy_token:
-        # What setup writes for the packages proxy; the value is never read here.
-        (root / "home" / ".cargo").mkdir()
-        (root / "home" / ".cargo" / "credentials.toml").write_text(
-            '[registries.jorisjonkers-packages]\ntoken = "Bearer test"\n'
-        )
     clone = root / "clone"
     clone.mkdir()
     git(clone, "init", "-q")
@@ -196,18 +189,13 @@ def test_it_builds_both_binaries_from_the_pin_and_reports_version_and_commit(tmp
     ]
 
 
-def test_cargo_resolves_through_the_packages_proxy_not_gold_bands_mirror(tmp_path: Path) -> None:
+def test_cargo_resolves_from_crates_io_not_gold_bands_mirror(tmp_path: Path) -> None:
     host = make_host(tmp_path)
     assert host.run().returncode == 0
-    config = tomllib.loads((tmp_path / "build-cargo-config.toml").read_text())
-    proxy = "sparse+https://packages.jorisjonkers.dev/cargo/"
-    assert config["source"]["crates-io"]["replace-with"] == "jorisjonkers-packages"
-    assert config["source"]["jorisjonkers-packages"]["registry"] == proxy
-    assert config["registries"]["jorisjonkers-packages"]["index"] == proxy
-    assert "global-min-publish-age" not in config["registry"]
-    assert "127.0.0.1" not in str(config)
-    config = str(config)
-    assert "rsproxy" not in config
+    text = (tmp_path / "build-cargo-config.toml").read_text()
+    # No source replacement and no registry: cargo uses crates.io.
+    assert tomllib.loads(text) == {}
+    assert "rsproxy" not in text
     # The clone itself is untouched.
     assert (host.clone / ".cargo" / "config.toml").read_text() == RSPROXY
     assert git(host.clone, "status", "--porcelain") == ""
@@ -230,14 +218,6 @@ def test_check_builds_nothing(tmp_path: Path) -> None:
     assert "would build" in done.stdout
     assert calls_of(host) == []
     assert not host.bin_dir.exists()
-
-
-def test_no_packages_proxy_token_stops_the_build_before_anything_is_fetched(tmp_path: Path) -> None:
-    host = make_host(tmp_path, proxy_token=False)
-    done = host.run()
-    assert done.returncode == 1
-    assert "no packages proxy token" in done.stderr
-    assert [c for c in calls_of(host) if c.startswith(("cargo", "npm"))] == []
 
 
 def test_a_missing_commit_is_reported(tmp_path: Path) -> None:

@@ -7,9 +7,7 @@ outside the workspace. The rule comes from the standards repo
 it, on the Mac and on the Linux workstation.
 
 * **Resolution.** A registry dependency is pinned exactly. Cargo resolves
-  through the packages proxy every workstation and CI job uses
-  (`packages.jorisjonkers.dev/cargo`). Cargo itself ignores crates published less
-  than 7 days ago (see "Resolving crates" below).
+  from crates.io and ignores crates published less than 7 days ago (see "Resolving crates" below).
 * **The workspace.** Thirty-one members. `crates/agent-kit-setup` is the canary: a
   std-only crate whose
   `--version` proves the build and whose `validate <PATH>` checks a path.
@@ -811,7 +809,7 @@ Callers: the `rust-workspace` job in `.github/workflows/ci.yml` runs
 `skill-sources --sync-issue`; `scripts/publish-installer-artifacts.sh` runs
 `verify-release-asset` through `$CI_HELPERS` (a built binary, which the
 publish workflow builds) or, without it, `cargo run -p ci-helpers`. Cargo
-resolves through the packages proxy in every one of them.
+resolves from crates.io in every one of them.
 
 ## Measuring line coverage
 
@@ -857,10 +855,7 @@ without it.
 
 ## Resolving crates
 
-Cargo resolves through the packages proxy (`packages.jorisjonkers.dev/cargo`)
-wherever setup or `setup-package-proxy` configured `~/.cargo/config.toml`, with
-the token in `~/.cargo/credentials.toml`. The proxy serves every release at once,
-so the 7-day wait is cargo's: `.cargo/config.toml` at the repository root sets
+Cargo resolves from crates.io. The 7-day wait is cargo's: `.cargo/config.toml` at the repository root sets
 `[registry] global-min-publish-age = "7 days"`, which cargo applies from
 `scripts/` too, as it searches parent directories. A crate already in
 `Cargo.lock` stays allowed. Renovate reads the same value and waits as long. A
@@ -877,8 +872,7 @@ long retired. Stop a gate a machine still runs with
 ## The pull-request workflow
 
 The `Rust Workspace` job in `.github/workflows/ci.yml` runs on every pull
-request and push to `main`, and `Pipeline Complete` needs it. With cargo
-resolving through the packages proxy it builds the workspace, tests it, runs the
+request and push to `main`, and `Pipeline Complete` needs it. It builds the workspace, tests it, runs the
 Gold Band port inventory check, validates the reach-level record and runs
 `scripts/coverage.sh`, the 100 percent line-coverage gate.
 
@@ -1203,8 +1197,7 @@ is a later child of #802, and the tarball will carry it when it exists.
   `grep ' agent-kit-tools-<tag>-<target>.tar.gz$' SHA256SUMS | sha256sum -c -`
   (`shasum -a 256 -c -` on macOS).
 * **The trigger.** The `Release` workflow builds only after release-please
-  creates a release. The builds are `--locked`, from the repository and through
-  the packages proxy.
+  creates a release. The builds are `--locked`, from the repository and crates.io.
 * **The smoke test.** After the assets are attached, a job per target on a
   runner of that target downloads them from the release, verifies them against
   `SHA256SUMS`, and runs every binary with `--help`. The tools have no common
@@ -1220,7 +1213,7 @@ is a later child of #802, and the tarball will carry it when it exists.
 * **Limits.** The workflow cannot be proven on a real release without cutting
   one; the dry run covers everything except the `gh release upload` and
   `gh release download` steps. The aarch64 Linux build assumes the
-  `setup-package-proxy` action works on the arm runner.
+  Rust toolchain setup works on the arm runner.
 
 ## Bootstrap
 
@@ -1326,6 +1319,6 @@ wrote changes nothing; the Hermes YAML merge keeps the same keys and values but
 strings, a `yes` key stays a string). Setup runs the tool through the shell
 function `agent_kit_merge`: `AGENT_KIT_MERGE` when set, else
 `agent-kit-merge` in the setup bin directory or `~/.local/bin`, else the kit's
-own release build, made once on first use (the package proxy step runs before
+own release build, made once on first use (the packages proxy cleanup runs before
 the workspace tools are installed). The Python tests build it into
 `scripts/target` through `tests/setup_harness.py`.

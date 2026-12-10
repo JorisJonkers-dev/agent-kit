@@ -68,9 +68,6 @@ impl Fake {
         self.calls.lock().expect("calls").clone()
     }
 
-    fn stdins(&self) -> Vec<String> {
-        self.stdins.lock().expect("stdins").clone()
-    }
 
     fn attached(&self) -> Vec<String> {
         self.attached.lock().expect("attached").clone()
@@ -533,7 +530,6 @@ const CODEX_REFRESHED: &str = r#"{"tokens":{"access_token":"new-token"},"last_re
 fn a_claude_session_creates_its_sandbox_allows_its_hosts_and_attaches_to_the_terminal() {
     let disk = at_work();
     let mut env = env();
-    env.insert("PACKAGES_PROXY_TOKEN".to_string(), "proxy-key".to_string());
     env.insert("TERM".to_string(), "xterm-256color".to_string());
     env.insert("COLORTERM".to_string(), String::new());
     let fake = Fake::new(with_work_login);
@@ -547,12 +543,11 @@ fn a_claude_session_creates_its_sandbox_allows_its_hosts_and_attaches_to_the_ter
         fake.call_with("sbx create "),
         format!("sbx create --name {name} --no-input --pull missing -t {} shell {WS} {seed}:ro {WS}/.git/hooks:ro {WS}/.git/config:ro", image("claude-image"))
     );
-    // The proxy key is the sandbox's own secret, on stdin, and no argument holds it.
-    assert!(calls.iter().any(|call| call.starts_with(&format!("sbx secret set-custom --sandbox {name} --host packages.jorisjonkers.dev --placeholder "))), "{calls:?}");
-    assert!(fake.stdins().contains(&"proxy-key".to_string()));
-    assert!(calls.iter().all(|call| !call.contains("proxy-key") && !call.contains("work-secret")), "{calls:?}");
-    // Its reach is the client's own host and the package proxy.
-    assert!(calls.iter().any(|call| call.starts_with(&format!("sbx policy allow network --sandbox {name} api.anthropic.com:443,packages.jorisjonkers.dev:443,"))), "{calls:?}");
+    // No secret is stored for the sandbox, and no argument holds the login.
+    assert!(!calls.iter().any(|call| call.starts_with("sbx secret set-custom")), "{calls:?}");
+    assert!(calls.iter().all(|call| !call.contains("work-secret")), "{calls:?}");
+    // Its reach is the client's own host and the package registries.
+    assert!(calls.iter().any(|call| call.starts_with(&format!("sbx policy allow network --sandbox {name} api.anthropic.com:443,registry.npmjs.org:443,pypi.org:443,files.pythonhosted.org:443,index.crates.io:443,static.crates.io:443,proxy.golang.org:443,sum.golang.org:443,repo.maven.apache.org:443,repo1.maven.org:443,plugins.gradle.org:443,services.gradle.org:443,rubygems.org:443,index.rubygems.org:443,"))), "{calls:?}");
     // The seed is copied onto the sandbox's own disk by the sandbox itself.
     assert!(calls.iter().any(|call| call == &format!("sbx exec {name} sh -c mkdir -p {SANDBOX_HOME} && cp -R \"$1\"/. {SANDBOX_HOME}/ sh {seed}")), "{calls:?}");
     // The session is the client's own, on this terminal, with the bypass its sandbox makes safe.
@@ -562,7 +557,7 @@ fn a_claude_session_creates_its_sandbox_allows_its_hosts_and_attaches_to_the_ter
     assert!(written.lines().any(|line| line == "CLAUDE_CODE_OAUTH_TOKEN=work-secret"), "{written}");
     assert!(written.lines().any(|line| line == "TERM=xterm-256color"), "{written}");
     assert!(!written.contains("COLORTERM"), "{written}");
-    assert!(written.contains("GOPROXY=https://packages:mgpk-"), "{written}");
+    assert!(!written.contains("GOPROXY"), "{written}");
     assert!(calls.iter().any(|call| call.starts_with("/usr/bin/security find-generic-password -s Claude Code-credentials -a me -w")), "{calls:?}");
     // The env file goes after the session, and the sandbox stays for the next one.
     assert!(disk.removed.lock().expect("removed").contains(&env_file(&name)), "the env file is removed");
@@ -584,8 +579,7 @@ fn a_second_session_reuses_the_sandbox_and_a_changed_reach_is_refused_until_it_i
         }
         with_work_login(command, args)
     });
-    let mut env = env();
-    env.insert("PACKAGES_PROXY_TOKEN".to_string(), "proxy-key".to_string());
+    let env = env();
     let machine = runtime_with(env, &fake, &disk, FakeGit::at(WS, &[]));
     let narrow = ["claude", "--net", "proxy-only"];
     assert_eq!(shell(&narrow, &machine).0, 0, "the first session makes it");
@@ -595,9 +589,8 @@ fn a_second_session_reuses_the_sandbox_and_a_changed_reach_is_refused_until_it_i
     let again = fake.calls()[before..].to_vec();
     assert!(!again.iter().any(|call| call.starts_with("sbx create")), "{again:?}");
     // A sandbox keeps its rules across sessions, so they are put back for each one.
-    assert!(again.iter().any(|call| call.ends_with("api.anthropic.com:443,packages.jorisjonkers.dev:443")), "{again:?}");
+    assert!(again.iter().any(|call| call.ends_with("api.anthropic.com:443,registry.npmjs.org:443,pypi.org:443,files.pythonhosted.org:443,index.crates.io:443,static.crates.io:443,proxy.golang.org:443,sum.golang.org:443,repo.maven.apache.org:443,repo1.maven.org:443,plugins.gradle.org:443,services.gradle.org:443,rubygems.org:443,index.rubygems.org:443")), "{again:?}");
     assert!(again.iter().any(|call| call.starts_with(&format!("sbx policy deny network --sandbox {name} "))), "{again:?}");
-    assert!(again.iter().any(|call| call.starts_with(&format!("sbx secret set-custom --sandbox {name} "))), "{again:?}");
     assert_eq!(fake.attached().len(), 2);
     // A reach that is not the one it was made with is refused rather than run under the old rules.
     let (code, said) = shell(&["claude", "--net", "packages"], &machine);
@@ -614,12 +607,12 @@ fn a_second_session_reuses_the_sandbox_and_a_changed_reach_is_refused_until_it_i
 }
 
 #[test]
-fn a_second_session_of_a_machine_with_no_global_allow_to_deny_and_no_key_to_store_puts_back_the_reach_alone() {
+fn a_second_session_of_a_machine_with_no_global_allow_to_deny_puts_back_the_reach_alone() {
     let disk = at_work();
     let name = sandbox_name(ShellClient::Claude, WS);
     let there: Arc<Mutex<Vec<String>>> = Arc::default();
     let listing = there.clone();
-    // A machine whose global policy allows nothing, and whose package proxy holds no key.
+    // A machine whose global policy allows nothing.
     let fake = Fake::new(move |command: &str, args: &[&str]| {
         if command == "sbx" && args.starts_with(&["ls"]) {
             return answer(&format!("{}\n", listing.lock().expect("the listing").join("\n")), "", 0);
@@ -636,7 +629,7 @@ fn a_second_session_of_a_machine_with_no_global_allow_to_deny_and_no_key_to_stor
     assert_eq!(shell(&["claude"], &machine).0, 0, "the second reuses it");
     let again = fake.calls()[before..].to_vec();
     assert!(!again.iter().any(|call| call.starts_with("sbx create")), "it is not made again: {again:?}");
-    // Its reach is allowed again, and nothing else: there is no global allow to deny and no key to store.
+    // Its reach is allowed again, and nothing else: there is no global allow to deny.
     assert!(again.iter().any(|call| call.starts_with(&format!("sbx policy allow network --sandbox {name} "))), "{again:?}");
     assert!(!again.iter().any(|call| call.starts_with("sbx policy deny network")), "{again:?}");
     assert!(!again.iter().any(|call| call.starts_with("sbx secret set-custom")), "{again:?}");

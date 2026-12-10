@@ -14,8 +14,6 @@
 #   GOLD_BAND_CACHE    build area (default ~/.cache/agent-kit/gold-band).
 #   GOLD_BAND_STATE    the build record (default
 #                      ~/.local/state/agent-kit/gold-band/build.json).
-#   PACKAGES_CARGO_INDEX  the packages proxy's cargo index (default
-#                      sparse+https://packages.jorisjonkers.dev/cargo/).
 #   GOLD_BAND_PATCHES  the directory of *.patch files applied to the build copy
 #                      (default patches/ beside this file).
 #   GOLD_BAND_FORCE=1  rebuild even when the record already matches the pin.
@@ -35,7 +33,7 @@
 #
 # The clone is read with `git archive`, never touched. The build copy has
 # Gold Band's own `.cargo/config.toml` replaced (it points crates.io at a
-# third-party mirror) by one that resolves only through the packages proxy.
+# third-party mirror) by an empty one, so crates resolve from crates.io.
 # The patches in patches/ are applied to the build copy of the source, in file
 # name order, before `npm run web:build` (today: the workflow editor's entry
 # rule, 0001-entry-rule-failure-targets.patch). A patch that does not apply
@@ -43,7 +41,7 @@
 # sha256 of the patches is recorded in build.json as "patches_sha256"; a
 # record with another (or no) value is not "built", so a rebuild happens.
 # The desktop binary is built with tauri/custom-protocol so it embeds web/dist instead of loading a dev server.
-# The web UI is built with npm through the packages proxy. On NixOS the system
+# The web UI is built with npm from the npm registry. On NixOS the system
 # libraries a Tauri app links against come from `shell.nix` beside this file.
 # docs/GOLD-BAND.md has the details.
 set -eu
@@ -56,8 +54,6 @@ REF=${GOLD_BAND_REF:-$PIN}
 BIN_DIR=${GOLD_BAND_BIN_DIR:-$HOME/.local/bin}
 CACHE=${GOLD_BAND_CACHE:-$HOME/.cache/agent-kit/gold-band}
 STATE=${GOLD_BAND_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/agent-kit/gold-band/build.json}
-INDEX=${PACKAGES_CARGO_INDEX:-sparse+https://packages.jorisjonkers.dev/cargo/}
-CREDENTIALS=${CARGO_HOME:-$HOME/.cargo}/credentials.toml
 SHARE=${GOLD_BAND_SHARE:-${XDG_DATA_HOME:-$HOME/.local/share}}
 PATCHES=${GOLD_BAND_PATCHES:-$HERE/patches}
 CHECK=0
@@ -214,13 +210,10 @@ if [ "${GOLD_BAND_FORCE:-0}" != 1 ] && recorded; then
   exit 0
 fi
 if [ "$CHECK" = 1 ]; then
-  say "would build $commit ($PIN_TAG) from $CLONE with patches $PATCHES_SHA: the desktop app and gold-band through the packages proxy, into $BIN_DIR"
+  say "would build $commit ($PIN_TAG) from $CLONE with patches $PATCHES_SHA: the desktop app and gold-band from the public registries, into $BIN_DIR"
   desktop_integration
   exit 0
 fi
-
-grep -q '^\[registries\.jorisjonkers-packages\]' "$CREDENTIALS" 2>/dev/null \
-  || die "no packages proxy token in $CREDENTIALS; run setup, which writes it"
 
 work="$CACHE/$commit"
 src="$work/src"
@@ -243,22 +236,10 @@ done
 version=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' "$src/Cargo.toml" | head -1)
 say "building Gold Band $version at $commit"
 
-# 1. The packages proxy replaces Gold Band's mirror config in the build copy
-# only. The token comes from the credentials setup wrote.
+# 1. Gold Band's mirror config is replaced in the build copy only, so crates
+# resolve from crates.io.
 mkdir -p "$src/.cargo"
-cat > "$src/.cargo/config.toml" <<TOML
-[source.crates-io]
-replace-with = "jorisjonkers-packages"
-
-[source.jorisjonkers-packages]
-registry = "$INDEX"
-
-[registries.jorisjonkers-packages]
-index = "$INDEX"
-
-[registry]
-global-credential-providers = ["cargo:token"]
-TOML
+printf '# Gold Band builds here resolve crates from crates.io.\n' > "$src/.cargo/config.toml"
 
 # 2. Build inside the system-library shell on NixOS; plain PATH elsewhere.
 build_script="$work/build.sh"

@@ -34,7 +34,7 @@ const SRC_CI: &str = "workspace docs/decisions/ADR-0018-repository-templates.md"
 const SRC_RENOVATE: &str = "renovate-config README.md";
 const SRC_DEPLOY: &str = "workspace CLAUDE.md (Flux reads deploy/production)";
 const SRC_NONE: &str = "none (unverified)";
-const SRC_PROXY: &str = "github-workflows README.md (packages-proxy-token is a deprecated alias)";
+const SRC_PROXY: &str = "the packages proxy is removed (github-workflows ignores packages-proxy-token)";
 const SRC_ORG: &str = "workspace CLAUDE.md (old-org references are guarded)";
 
 const PROXY_TOKEN: (&str, &str) = ("packages-proxy-token", SRC_PROXY);

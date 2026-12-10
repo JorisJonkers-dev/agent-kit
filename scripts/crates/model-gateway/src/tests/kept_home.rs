@@ -562,7 +562,7 @@ fn more_sign_in_files_are_credentials_and_scrubbing_one_is_a_warning() {
 #[test]
 fn the_sandbox_copies_never_follow_a_link_and_drop_what_is_not_a_file_or_a_directory() {
     for into in [true, false] {
-        let sbx = crate::sbx_launch::SbxLaunch { name: "n".into(), program: "claude", image: String::new(), env_file: String::new(), plan: Default::default(), args: Vec::new(), env: Default::default(), allow: Vec::new(), deny: Vec::new(), credential: None, reach: String::new(), state: Some("/run/claude-state".to_string()) };
+        let sbx = crate::sbx_launch::SbxLaunch { name: "n".into(), program: "claude", image: String::new(), env_file: String::new(), plan: Default::default(), args: Vec::new(), env: Default::default(), allow: Vec::new(), deny: Vec::new(), reach: String::new(), state: Some("/run/claude-state".to_string()) };
         let args = sbx.state_args("/run/claude-state", into);
         let script = &args[4];
         assert!(script.contains("cp -RP") && !script.contains("cp -R ") && script.contains("find") && script.contains("! -type f ! -type d -delete"), "{script}");

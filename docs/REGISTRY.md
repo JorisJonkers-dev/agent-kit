@@ -86,15 +86,6 @@ keep the personal root only.
 
 The personal instance never takes a work root.
 
-## The package proxy
-
-The top-level `package_proxy:` key declares the estate's packages proxy
-itself: the URL of each ecosystem's registry, the first-party destinations
-that stay direct, the Vault path and the token file the key comes from, and
-the URL a key is verified against. The proxy step of
-`installer/setup-workstation.sh` renders from it, and those URLs live there
-only — never in code (see [SETUP.md](SETUP.md#package-proxy)).
-
 ## Plugins and their marketplaces
 
 A Claude Code plugin is pinned through its **marketplace**, never on its
@@ -316,8 +307,7 @@ absolute path setup prints at the end of the step:
 - Each pin must also publish a `sha512` tarball digest (`npm view <pkg>@<version>
   dist.integrity`); npm verifies every download against it, and a pin with none
   fails the step. The digest is not copied into the registry, so Renovate can
-  bump a pin without leaving a stale checksum behind. npm goes through the
-  package proxy when `agent-kit-merge package-proxy` has written the npmrc.
+  bump a pin without leaving a stale checksum behind.
 - `datasource: npm` on each pin lets the registry's Renovate manager bump it
   (npm tags are bare versions, so no `extractVersion` rule is needed).
 - After the install, setup resolves the entry's `binary` to its absolute

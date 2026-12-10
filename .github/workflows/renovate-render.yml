@@ -30,10 +30,6 @@
         'with':
           'ref': '${{ github.event.pull_request.head.ref }}'
           'token': '${{ steps.app-token.outputs.token }}'
-      - 'uses': 'JorisJonkers-dev/github-workflows/actions/setup-package-proxy@v1'
-        'with':
-          'token': '${{ secrets.PACKAGES_PROXY_TOKEN }}'
-          'require-package-proxy': 'true'
       - 'uses': 'astral-sh/setup-uv@v8.2.0'
       - 'run': 'uv sync --frozen'
       - 'run': 'uv run python scripts/render_registry.py --write'

@@ -3,8 +3,8 @@
 #
 # agent-kit-setup is the std-only canary: nothing in the lockfile comes from a
 # registry. A member that takes a registry dependency pins it exactly. No member
-# has a git or path dependency outside this workspace. cargo resolves through
-# the packages proxy.
+# has a git or path dependency outside this workspace. cargo resolves from
+# crates.io.
 
 [workspace]
 resolver = "2"

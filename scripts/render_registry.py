@@ -451,60 +451,6 @@ def validate(data: dict[str, Any], reach_path: Path = REACH_PATH) -> None:
 
     _validate_litellm(data)
 
-    if proxy := data.get("package_proxy"):
-        base = str(proxy.get("base") or "")
-        if not base.startswith("https://") or base.endswith("/"):
-            raise RegistryError("package_proxy.base must be an https URL with no trailing slash")
-        if not base.removeprefix("https://").replace(".", "").replace("-", "").isalnum():
-            raise RegistryError("package_proxy.base must be a plain host https URL")
-        # GOPROXY takes a bare URL (no trailing slash); the directory-style
-        # registries (npm, pypi, cargo) are roots and must end in /.
-        endpoints = {name: proxy.get(name) for name in ("go", "npm", "pypi", "cargo")}
-        if any(value is None for value in endpoints.values()):
-            raise RegistryError("package_proxy needs a go, npm, pypi and cargo endpoint")
-        for name, value in endpoints.items():
-            url = str(value).removeprefix("sparse+")
-            if not url.startswith(base + "/"):
-                raise RegistryError(f"package_proxy endpoint {url!r} must sit under package_proxy.base")
-            if name != "go" and not url.endswith("/"):
-                raise RegistryError(f"package_proxy endpoint {url!r} must end in / (registry roots are directories)")
-        maven = dict(proxy.get("maven") or {})
-        if set(maven) != {"main", "spring_milestone", "sonatype_snapshots", "google_maven"}:
-            raise RegistryError(
-                "package_proxy.maven takes main, spring_milestone, sonatype_snapshots and google_maven, all of them",
-            )
-        for field, url in maven.items():
-            if not str(url).startswith(base + "/maven/"):
-                raise RegistryError(f"package_proxy.maven.{field} ({url}) must sit under base/maven/")
-            if not str(url).endswith("/"):
-                raise RegistryError(f"package_proxy.maven.{field} ({url}) must end in /")
-        first_party = dict(proxy.get("first_party") or {})
-        if set(first_party) != {"npm_scope", "npm_registry", "maven_github", "go_private"}:
-            raise RegistryError(
-                "package_proxy.first_party takes npm_scope, npm_registry, maven_github and go_private, all of them",
-            )
-        for field, value in first_party.items():
-            if not str(value).strip():
-                raise RegistryError(f"package_proxy.first_party.{field} must be set")
-        if not first_party["npm_scope"].startswith("@"):
-            raise RegistryError("package_proxy.first_party.npm_scope must be an npm scope like @owner")
-        for field in ("vault_path", "vault_field", "token_file", "verify_url"):
-            if not str(proxy.get(field) or "").strip():
-                raise RegistryError(f"package_proxy.{field} must be set")
-        token_file = str(proxy["token_file"])
-        if token_file.startswith(("/", "~")) or ".." in token_file.split("/"):
-            raise RegistryError("package_proxy.token_file must be relative to XDG_CONFIG_HOME")
-        if not str(proxy["verify_url"]).startswith(base + "/"):
-            raise RegistryError("package_proxy.verify_url must sit under package_proxy.base")
-        cluster = dict(proxy.get("cluster_secret") or {})
-        if set(cluster) != {"namespace", "key", "context_suffix"}:
-            raise RegistryError("package_proxy.cluster_secret takes namespace, key and context_suffix, all of them")
-        if not re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?", str(cluster["namespace"])):
-            raise RegistryError("package_proxy.cluster_secret.namespace must be a DNS label")
-        if not re.fullmatch(r"[A-Za-z0-9._-]+", str(cluster["key"])):
-            raise RegistryError("package_proxy.cluster_secret.key must be a plain data key name")
-        if not re.fullmatch(r"-[A-Za-z0-9._-]+", str(cluster["context_suffix"])):
-            raise RegistryError("package_proxy.cluster_secret.context_suffix must start with - and name no more")
 
     gold_band = data.get("gold_band")
     if gold_band is not None:
@@ -1816,7 +1762,7 @@ def _leaked_runner_workspace_trust_fn(w: Any) -> None:
 # The Rust merge tool (scripts/crates/agent-kit-merge) does every marked-block edit and every
 # MCP config merge in setup. This shell function finds it: AGENT_KIT_MERGE when set, else the
 # workspace tool on PATH or in ~/.local/bin, else the kit's own release build, made once on
-# first use (the package proxy step runs before the workspace tools are installed).
+# first use (the packages proxy cleanup runs before the workspace tools are installed).
 _AGENT_KIT_MERGE_FN = (
     "agent_kit_merge() {",
     '  local bin="${AGENT_KIT_MERGE:-}" candidate target="${CARGO_TARGET_DIR:-${KIT_ROOT}/scripts/target}"',
@@ -2931,648 +2877,153 @@ def _attribution_rule_step(w: Any) -> None:
     w("fi")
 
 
-# The mirror Maven gets: every external repository, but not the first-party
-# `github` one (the mirror exclusion Gradle's isAllowed() also grants).
-MAVEN_MIRROR_OF = "external:*,!github"
-
-# The Gradle init script, copied from the estate's setup-java-gradle action
-# (github-workflows, actions/setup-java-gradle/action.yml): every third-party
-# Maven repository URL is rewritten in place to the proxy, nothing is added
-# or removed. The one change: the action read the token from the environment,
-# this script reads
-# it through packagesProxyToken() -- the Gradle property `packagesProxyToken`
-# (-PpackagesProxyToken on the command line, else the gradle.properties in
-# the Gradle user home, read with java.util.Properties), else the
-# PACKAGES_PROXY_TOKEN environment variable, else an empty string. The init
-# script never holds the key itself, so it is written world-readable. The
-# four maven URLs and the two allowed hosts are %(...)s placeholders filled
-# from the registry (package_proxy.maven, and the base/first-party hosts),
-# so the registry stays the one place the URLs live.
-GRADLE_INIT_KTS = """\
-// Route dependency resolution through the packages proxy. First-party GitHub
-// Packages and local (file) repositories stay as they are; every other Maven
-// repository keeps its place but has its URL rewritten to the proxy's
-// equivalent, with the proxy's credentials. Nothing is added or removed, so
-// repository order, the settings-versus-project choice and
-// FAIL_ON_PROJECT_REPOS all behave as the build declared them.
-fun proxyUrlFor(url: java.net.URI): String? {
-    val host = url.host ?: return null
-    if (url.scheme == "file" || host == "%(github_host)s" || host == "%(proxy_host)s") return null
-    val path = url.path ?: ""
-    return when {
-        host == "repo.spring.io" && path.startsWith("/milestone") -> "%(spring_milestone)s"
-        host.endsWith("sonatype.org") ||
-            host == "central.sonatype.com" && path.contains("snapshots") -> "%(sonatype_snapshots)s"
-        host == "maven.google.com" || host == "dl.google.com" -> "%(google_maven)s"
-        else -> "%(main)s" // Maven Central, the Gradle Plugin Portal, and any other mirror of Central
-    }
-}
-
-fun RepositoryHandler.usePackagesProxy() {
-    all {
-        val repo = this as? MavenArtifactRepository ?: return@all
-        val target = runCatching { proxyUrlFor(repo.url) }.getOrNull() ?: return@all
-        repo.setUrl(target)
-        repo.packagesProxyAuthentication()
-    }
-}
-
-// The token is never in this file (it is world-readable): Gradle takes it
-// from the property `packagesProxyToken` -- the -PpackagesProxyToken of the
-// command line, else the gradle.properties of the Gradle user home -- or
-// from the environment, and a build without any of them runs keyless.
-fun packagesProxyToken(): String {
-    (gradle.startParameter.projectProperties["packagesProxyToken"] as? String)
-        ?.takeIf { it.isNotEmpty() }?.let { return it }
-    val userHomeProperties = java.io.File(gradle.gradleUserHomeDir, "gradle.properties")
-    if (userHomeProperties.isFile) {
-        val properties = java.util.Properties()
-        userHomeProperties.inputStream().use { properties.load(it) }
-        val fromUserHome = properties.getProperty("packagesProxyToken")
-        if (!fromUserHome.isNullOrEmpty()) return fromUserHome
-    }
-    return System.getenv("PACKAGES_PROXY_TOKEN") ?: ""
-}
-
-fun MavenArtifactRepository.packagesProxyAuthentication() {
-    credentials(HttpHeaderCredentials::class) {
-        name = "Authorization"
-        value = "Bearer " + packagesProxyToken()
-    }
-    authentication {
-        create<HttpHeaderAuthentication>("header")
-    }
-}
-
-settingsEvaluated {
-    pluginManagement.repositories.usePackagesProxy()
-    dependencyResolutionManagement.repositories.usePackagesProxy()
-}
-
-beforeProject {
-    buildscript.repositories.usePackagesProxy()
-    repositories.usePackagesProxy()
-}
-"""
+# The host and token file earlier versions of setup configured. The proxy is gone;
+# setup only removes what it wrote.
+OLD_PROXY_HOST = "packages.jorisjonkers.dev"
+OLD_PROXY_TOKEN_FILE = "jorisjonkers/packages-token"
 
 
-def _package_proxy_step(w: Any, data: dict[str, Any]) -> None:
-    """The packages proxy setup step: resolve the key, verify it, store it,
-    then write the files that point the tools at the proxy.
+def _package_proxy_cleanup_step(w: Any) -> None:
+    """Remove what earlier versions of setup wrote for the packages proxy.
 
-    The step runs right after ``tokens_and_keys``: everything after it reads
-    the proxy through the config files this step writes. The key is resolved
-    from PACKAGES_PROXY_TOKEN, the vault secret or the stored token file (in
-    that order); the token file is written only once the key verifies. The
-    writers own the netrc's proxy machine entry, go's env file, one marked
-    block each of the npmrc, the uv and pip configs and the gradle
-    properties, two files of the cargo home, the Gradle init script and
-    Maven's settings.xml (create-only) -- nothing else in those files.
-    Everything runs under the calling shell's own ``log``/``warn`` helpers,
-    and the key never reaches argv or a log line.
+    The proxy is gone. Earlier versions pointed every package manager at it:
+    a machine entry in .netrc, go env, one marked ``packages-proxy`` block in
+    .npmrc, uv.toml, pip.conf, Cargo's config.toml and credentials.toml and
+    Gradle's gradle.properties, a Gradle init script, a Maven settings.xml and
+    the stored key. This removes each of them and nothing else. uv's block
+    also carried the workstation's 7-day release age, which now has a
+    ``release-age`` block of its own, written on every workstation.
     """
-    proxy = data.get("package_proxy") or {}
-    verify_url = str(proxy.get("verify_url") or "")
-    token_file = str(proxy.get("token_file") or "")
-    vault_path = str(proxy.get("vault_path") or "")
-    vault_field = str(proxy.get("vault_field") or "")
-    base = str(proxy.get("base") or "")
-    npm_url = str(proxy.get("npm") or "")
-    go_url = str(proxy.get("go") or "")
-    go_private = str((proxy.get("first_party") or {}).get("go_private") or "")
-    pypi_url = str(proxy.get("pypi") or "")
-    cargo_url = str(proxy.get("cargo") or "")
-    maven = {name: str(url) for name, url in (proxy.get("maven") or {}).items()}
-    cluster = {name: str(value) for name, value in (proxy.get("cluster_secret") or {}).items()}
-    if not (
-        verify_url and token_file and vault_path and vault_field
-        and base and npm_url and go_url and pypi_url and cargo_url and go_private
-        and maven.get("main") and maven.get("spring_milestone")
-        and maven.get("sonatype_snapshots") and maven.get("google_maven")
-        and cluster.get("namespace") and cluster.get("key") and cluster.get("context_suffix")
-    ):
-        return
-    # netrc keys on the bare host; npm's token line is the registry URL with
-    # the scheme taken off, in npmrc's //host/path/ form.
-    host = base.removeprefix("https://")
-    npm_auth = "//" + npm_url.removeprefix("https://")
-    # The Gradle init script's two allowed maven hosts: the first-party
-    # GitHub Packages host, and the proxy's own (a repository a build script
-    # already points at the proxy is not re-routed through it twice).
-    github_maven_host = str((proxy.get("first_party") or {}).get("maven_github") or "")
-    github_maven_host = github_maven_host.removeprefix("https://").split("/")[0]
-    init_kts = GRADLE_INIT_KTS % {
-        **maven,
-        "github_host": github_maven_host,
-        "proxy_host": host,
-    }
+    host = OLD_PROXY_HOST
     w("# -----------------------------------------------------------------")
-    w("# The packages proxy")
+    w("# The packages proxy is gone: remove what earlier setups wrote for it")
     w("# -----------------------------------------------------------------")
     w("")
-    # pp_cluster_key: the key the cluster holds, from the data item of the
-    # first secret that has it in the namespace, read through the first
-    # admin-suffixed kube context that can read it. The python reads the
-    # kubectl JSON on stdin and prints only the decoded value; a value that is
-    # not UTF-8 or not base64 prints nothing, which counts as no key.
-    cluster_python = (
-        "import base64, json, sys\n"
-        "try:\n"
-        "    for item in json.load(sys.stdin).get('items') or []:\n"
-        "        value = (item.get('data') or {}).get(sys.argv[1])\n"
-        "        if value:\n"
-        "            sys.stdout.write(base64.b64decode(value).decode('utf-8'))\n"
-        "            break\n"
-        "except Exception:\n"
-        "    pass\n"
-    )
-    w("# pp_cluster_key prints the key the cluster holds for the workstation, or")
-    w("# nothing. The first kube context ending in the admin suffix that can read")
-    w("# the secret's data item supplies it; a context that fails is skipped. Only")
-    w("# a run that may prompt looks: kubectl may ask for a password. The key is")
-    w("# captured, never printed or logged, and a failed read returns 1.")
-    w("pp_cluster_key() {")
-    w('  local ctx="" key="" secrets=""')
-    w('  if [ "${PROMPT}" != 1 ] || [ "${CHECK_ONLY}" = 1 ] || [ "${CLOUD}" = 1 ]; then')
-    w("    return 1")
-    w("  fi")
-    w('  command -v kubectl >/dev/null 2>&1 || return 1')
-    w('  command -v python3 >/dev/null 2>&1 || return 1')
-    w('  while IFS= read -r ctx; do')
-    w(f'    case "${{ctx}}" in *{cluster["context_suffix"]}) ;; *) continue ;; esac')
-    namespace, data_key = cluster["namespace"], cluster["key"]
-    w(f'    secrets="$(kubectl --context "${{ctx}}" -n {namespace} get secrets -o json 2>/dev/null)" || continue')
-    picker = _q(cluster_python)
-    w(f"    key=\"$(printf '%s' \"${{secrets}}\" | python3 -c {picker} {data_key} 2>/dev/null)\" || continue")
-    w('    if [ -n "${key}" ]; then')
-    w("      printf '%s' \"${key}\"")
-    w("      return 0")
-    w("    fi")
-    w("  done < <(kubectl config get-contexts -o name 2>/dev/null)")
-    w("  return 1")
+    w("# ppc_remove_block FILE drops setup's packages-proxy block from FILE and")
+    w("# keeps every other line; a file without the block is left as it is.")
+    w("ppc_remove_block() {")
+    w('  agent_kit_merge package-proxy "$1" packages-proxy --remove >/dev/null \\')
+    w('    || warn "packages proxy cleanup: could not remove the block from $1"')
     w("}")
     w("")
-    w("# pp_resolve_key prints the proxy key (always captured, never logged),")
-    w("# in order: PACKAGES_PROXY_TOKEN, the vault secret, the cluster secret, the")
-    w("# stored token file.")
-    w("# The last resort is a prompt, and only in an interactive run.")
-    w("pp_resolve_key() {")
+    w("# ppc_netrc drops the proxy's machine entry (and its login/password lines)")
+    w("# from ROOT/.netrc; every other line keeps as the user wrote it.")
+    w("ppc_netrc() {")
     w('  local root="$1"')
-    w(f'  local token="${{XDG_CONFIG_HOME:-${{root}}/.config}}/{token_file}"')
-    w('  local key=""')
-    w('  if [ -n "${PACKAGES_PROXY_TOKEN:-}" ]; then')
-    w('    printf \'%s\' "${PACKAGES_PROXY_TOKEN}"')
-    w("    return 0")
-    w("  fi")
-    w('  if command -v vault >/dev/null 2>&1 && vault token lookup >/dev/null 2>&1; then')
-    w(f'    key="$(vault kv get -mount=secret -field={vault_field} {vault_path} 2>/dev/null)"')
-    w('    if [ -n "${key}" ]; then')
-    w("      printf '%s' \"${key}\"")
-    w("      return 0")
-    w("    fi")
-    w("  fi")
-    w('  if key="$(pp_cluster_key)" && [ -n "${key}" ]; then')
-    w("    printf '%s' \"${key}\"")
-    w("    return 0")
-    w("  fi")
-    w('  if [ -s "${token}" ]; then')
-    w('    printf \'%s\' "$(cat "${token}" 2>/dev/null)"')
-    w("    return 0")
-    w("  fi")
-    w("  if interactive; then")
-    w("    printf 'packages proxy key: ' >&2")
-    w('    read -rs key <"${PROMPT_TTY}"')
-    w("    printf '\\n' >&2")
-    w('    if [ -n "${key}" ]; then')
-    w("      printf '%s' \"${key}\"")
-    w("      return 0")
-    w("    fi")
-    w("  fi")
-    w("  return 1")
-    w("}")
-    w("")
-    w("# pp_store_key writes the key to the token file, atomically and 0600: a")
-    w("# temp file under umask 077 in the same directory, then a rename. A file")
-    w("# that already holds the key is only chmodded back to 0600.")
-    w("pp_store_key() {")
-    w('  local root="$1" key="$2"')
-    w('  local config_root="${XDG_CONFIG_HOME:-${root}/.config}"')
-    w(f'  local dest="${{config_root}}/{token_file}"')
-    w('  case "${config_root}" in')
-    w('    "${root}"|"${root}"/*) ;;')
-    w("    *)")
-    w('      warn "packages proxy: the config root is not under ${root}, so the key is not stored"')
-    w("      return 1 ;;")
-    w("  esac")
-    w('  if [ -f "${dest}" ] && [ "$(cat "${dest}" 2>/dev/null)" = "${key}" ]; then')
-    w('    chmod 600 "${dest}" 2>/dev/null || true')
-    w("    return 0")
-    w("  fi")
-    w("  (")
-    w("    umask 077")
-    w('    mkdir -p "$(dirname "${dest}")"')
-    w('    local tmp')
-    w('    tmp="$(mktemp "${dest}.tmp.XXXXXX")"')
-    w('    printf \'%s\' "${key}" >"${tmp}"')
-    w('    mv -f "${tmp}" "${dest}"')
-    w("  )")
-    w('  chmod 600 "${dest}"')
-    w("}")
-    w("")
-    w("# pp_write_netrc owns exactly the proxy machine entry of ROOT/.netrc.")
-    w("# netrc has no comment markers, so there is no marked block to own:")
-    w("# an existing proxy entry, single- or multi-line, is replaced where it")
-    w("# stands (the entry runs to the next machine/default/token line) and")
-    w("# every other line keeps as the user wrote it. The first change is")
-    w("# backed up once to .netrc.bak-agent-kit, the file ends up 0600, and")
-    w("# the key travels in shell memory only, never on argv.")
-    w("pp_write_netrc() {")
-    w('  local root="$1" key="$2"')
     w(f'  local netrc="${{root}}/.netrc" host="{host}"')
-    w('  local entry="machine ${host} login packages password ${key}"')
-    w('  local text="" line="" first="" second="" skip=0 found=0 tmp')
+    w('  local text="" line="" first="" second="" rest="" skip=0 found=0 tmp')
     w("  local nl=$'\\n'")
-    w('  if [ "${CHECK_ONLY}" = 1 ]; then')
-    w('    log "would set up the ${host} machine entry in ${netrc}"')
-    w("    return 0")
-    w("  fi")
-    w('  if [ -f "${netrc}" ]; then')
-    w('    while IFS= read -r line || [ -n "${line}" ]; do')
-    w('      read -r first second rest <<< "${line}"')
-    w('      if [ "${skip}" = 1 ]; then')
-    w('        case "${first}" in')
-    w("          login|password|account|force) continue ;;")
-    w("        esac")
-    w('        skip=0')
-    w("      fi")
-    w('      if [ "${first}" = machine ] && [ "${second}" = "${host}" ]; then')
-    w('        text="${text}${entry}${nl}"')
-    w('        skip=1')
-    w('        found=1')
-    w("        continue")
-    w("      fi")
-    w('      text="${text}${line}${nl}"')
-    w('    done < "${netrc}"')
-    w("  fi")
-    w('  if [ "${found}" = 0 ]; then')
-    w('    text="${text}${entry}${nl}"')
-    w("  fi")
-    w('  if [ -f "${netrc}" ] && [ "$(cat "${netrc}")" = "${text%"${nl}"}" ]; then')
-    w('    chmod 600 "${netrc}" 2>/dev/null || true')
-    w('    log "packages proxy: ${netrc} is already set up"')
-    w("    return 0")
-    w("  fi")
-    w('  if [ -f "${netrc}" ] && [ ! -f "${netrc}.bak-agent-kit" ]; then')
-    w('    cp "${netrc}" "${netrc}.bak-agent-kit"')
-    w("  fi")
+    w('  [ -f "${netrc}" ] || return 0')
+    w('  while IFS= read -r line || [ -n "${line}" ]; do')
+    w('    read -r first second rest <<< "${line}"')
+    w('    if [ "${skip}" = 1 ]; then')
+    w('      case "${first}" in')
+    w("        login|password|account|force) continue ;;")
+    w("      esac")
+    w("      skip=0")
+    w("    fi")
+    w('    if [ "${first}" = machine ] && [ "${second}" = "${host}" ]; then')
+    w("      skip=1")
+    w("      found=1")
+    w("      continue")
+    w("    fi")
+    w('    text="${text}${line}${nl}"')
+    w('  done < "${netrc}"')
+    w('  [ "${found}" = 1 ] || return 0')
     w("  (")
     w("    umask 077")
     w('    tmp="$(mktemp "${netrc}.tmp.XXXXXX")"')
-    w("    printf '%s\\n' \"${text%\"${nl}\"}\" > \"${tmp}\"")
+    w("    printf '%s' \"${text}\" > \"${tmp}\"")
     w('    mv -f "${tmp}" "${netrc}"')
     w("  )")
     w('  chmod 600 "${netrc}"')
-    w('  log "packages proxy: ${netrc} is set up"')
+    w('  ok "packages proxy cleanup: ${netrc} no longer names the proxy"')
     w("}")
     w("")
-    w("# pp_write_go points go at the proxy -- but only when go is on PATH,")
-    w("# and only into this root's env file: GOENV names it (ROOT/.config/go/env")
-    w("# by default), and a GOENV outside the root is refused outright. No")
-    w("# GOSUMDB and no ,direct: the proxy is the only source. CHECK_ONLY")
-    w("# never calls go.")
-    w("pp_write_go() {")
+    w("# ppc_go unsets GOPROXY and GOPRIVATE in this root's go env file when")
+    w("# GOPROXY still points at the proxy; any other value is the user's own.")
+    w("ppc_go() {")
     w('  local root="$1"')
     w('  local goenv="${GOENV:-${root}/.config/go/env}"')
-    w('  if [ "${CHECK_ONLY}" = 1 ]; then')
-    w('    log "would point go at the packages proxy through ${goenv}"')
-    w("    return 0")
-    w("  fi")
-    w('  if ! command -v go >/dev/null 2>&1; then')
-    w('    log "packages proxy: go is not on PATH, its env stays as it is"')
-    w("    return 0")
-    w("  fi")
+    w('  command -v go >/dev/null 2>&1 || return 0')
     w('  case "${goenv}" in')
     w('    "${root}"|"${root}"/*) ;;')
-    w("    *)")
-    w('      warn "packages proxy: GOENV is not under ${root}, go env left alone"')
-    w("      return 0 ;;")
+    w("    *) return 0 ;;")
     w("  esac")
-    w('  mkdir -p "$(dirname "${goenv}")"')
-    w(f'  if ! GOENV="${{goenv}}" go env -w "GOPROXY={go_url}" "GOPRIVATE={go_private}"; then')
-    w("    return 1")
-    w("  fi")
-    w('  ok "packages proxy: go env points at the proxy (${goenv})"')
+    w('  case "$(GOENV="${goenv}" go env GOPROXY 2>/dev/null)" in')
+    w(f"    *{host}*) ;;")
+    w("    *) return 0 ;;")
+    w("  esac")
+    w('  GOENV="${goenv}" go env -u GOPROXY GOPRIVATE \\')
+    w('    && ok "packages proxy cleanup: go env no longer points at the proxy"')
     w("}")
     w("")
-    w("# pp_write_npmrc sets the proxy registry and its token in ONE marked")
-    w("# block of ROOT/.npmrc, through the merge helper: everything outside the")
-    w("# block keeps as the user wrote it (the first-party scope and its GitHub")
-    w("# token line included), a registry= line outside the block refuses the")
-    w("# merge outright, and the file ends up 0600. The token rides stdin,")
-    w("# never argv or a log line.")
-    w("pp_write_npmrc() {")
-    w('  local root="$1" key="$2"')
-    w('  local npmrc="${root}/.npmrc"')
-    w('  if [ "${CHECK_ONLY}" = 1 ]; then')
-    w('    log "would set up the packages registry and token in ${npmrc}"')
-    w("    return 0")
-    w("  fi")
-    w(f"  printf 'registry={npm_url}\\n{npm_auth}:_authToken=%s\\n' \"${{key}}\" \\")
-    w("    | agent_kit_merge package-proxy \"${npmrc}\" packages-proxy --mode 600 --refuse '^registry=' >/dev/null")
-    w("  case $? in")
-    w('    0) ok "packages proxy: ${npmrc} is set up" ;;')
-    w('    3) warn "packages proxy: ${npmrc} has its own registry= line, nothing written" ;;')
-    w("    *) return 1 ;;")
-    w("  esac")
-    w("}")
-    w("")
-    w("# pp_write_uv points uv at the proxy through ONE marked block of the uv")
-    w("# config: a default index served by the proxy, capped at a week of")
-    w("# package age. A user exclude-newer outside the block refuses the")
-    w("# merge, and everything else in the file keeps as the user wrote it.")
-    w("# The config root is XDG_CONFIG_HOME when it sits under the root, else")
-    w("# ROOT/.config -- a config root outside the root is never written.")
-    w("pp_write_uv() {")
+    w("# ppc_maven removes ROOT/.m2/settings.xml only when it is the one earlier")
+    w("# setups created: nothing in it but the packages-proxy mirror and server.")
+    w("# A settings.xml with anything else is the user's, and is only reported.")
+    w("ppc_maven() {")
     w('  local root="$1"')
-    w('  local config_root="${XDG_CONFIG_HOME:-${root}/.config}"')
-    w('  local uv_toml="${config_root}/uv/uv.toml"')
-    w('  if [ "${CHECK_ONLY}" = 1 ]; then')
-    w('    log "would set up the packages pypi index in ${uv_toml}"')
-    w("    return 0")
+    w('  local settings="${root}/.m2/settings.xml"')
+    w('  [ -f "${settings}" ] || return 0')
+    w('  grep -q "<id>packages-proxy</id>" "${settings}" || return 0')
+    w("  if [ \"$(grep -cE '<(mirror|server)>' \"${settings}\")\" = 2 ]; then")
+    w('    rm -f "${settings}"')
+    w('    ok "packages proxy cleanup: removed ${settings}"')
+    w("  else")
+    w('    warn "packages proxy cleanup: ${settings} still has the packages-proxy mirror and server;" \\')
+    w('      "remove them by hand"')
     w("  fi")
-    w('  case "${config_root}" in')
-    w('    "${root}"|"${root}"/*) ;;')
-    w("    *)")
-    w('      warn "packages proxy: the config root is not under ${root}, uv is left alone"')
-    w("      return 0 ;;")
-    w("  esac")
-    w(f'  printf \'[[index]]\\nurl = "{pypi_url}"\\ndefault = true\\nexclude-newer = "7 days"\\n\' \\')
-    w("    | agent_kit_merge package-proxy \"${uv_toml}\" packages-proxy --validate toml \\")
+    w("}")
+    w("")
+    w("# uv_release_age keeps uv to packages at least 7 days old: one marked")
+    w("# release-age block in the uv config holding exclude-newer. A user")
+    w("# exclude-newer outside the block refuses the merge, and everything else")
+    w("# in the file keeps as the user wrote it.")
+    w("uv_release_age() {")
+    w('  local uv_toml="$1/uv/uv.toml"')
+    w("  printf 'exclude-newer = \"7 days\"\\n' \\")
+    w("    | agent_kit_merge package-proxy \"${uv_toml}\" release-age --validate toml \\")
     w("      --refuse '^exclude-newer' >/dev/null")
     w("  case $? in")
-    w('    0) ok "packages proxy: ${uv_toml} is set up" ;;')
-    w('    3) warn "packages proxy: ${uv_toml} has its own exclude-newer, nothing written" ;;')
+    w('    0) ok "uv: ${uv_toml} keeps packages at least 7 days old" ;;')
+    w('    3) warn "uv: ${uv_toml} has its own exclude-newer, nothing written" ;;')
     w("    *) return 1 ;;")
     w("  esac")
     w("}")
     w("")
-    w("# pp_write_pip points pip at the proxy through ONE marked block of")
-    w("# pip.conf: index-url under [global]. A [global] section the user")
-    w("# already wrote must not come through twice, so the helper is asked on")
-    w("# a throwaway copy (its --refuse reads the copy without this block)")
-    w("# whether one stands outside the block; when it does the merged block")
-    w("# carries the bare line, which [global] above already owns. A user")
-    w("# index-url outside the block refuses the merge outright.")
-    w("pp_write_pip() {")
-    w('  local root="$1"')
-    w('  local config_root="${XDG_CONFIG_HOME:-${root}/.config}"')
-    w('  local pip_conf="${config_root}/pip/pip.conf" body probe')
-    w('  if [ "${CHECK_ONLY}" = 1 ]; then')
-    w('    log "would set up the packages pypi index in ${pip_conf}"')
+    w("# package_proxy_cleanup: skip a cloud session, report only under --check,")
+    w("# then undo each piece earlier setups wrote, and keep uv's 7-day release age.")
+    w("package_proxy_cleanup() {")
+    w('  local root="${1:-}"')
+    w('  if [ -z "${root}" ] || [ "${root}" = "/" ] || [ "${CLOUD}" = 1 ]; then')
     w("    return 0")
     w("  fi")
+    w('  if [ "${CHECK_ONLY}" = 1 ]; then')
+    w('    log "would remove what earlier setups wrote for the packages proxy, and keep uv to packages 7 days old"')
+    w("    return 0")
+    w("  fi")
+    w('  local config_root="${XDG_CONFIG_HOME:-${root}/.config}"')
     w('  case "${config_root}" in')
     w('    "${root}"|"${root}"/*) ;;')
-    w("    *)")
-    w('      warn "packages proxy: the config root is not under ${root}, pip is left alone"')
-    w("      return 0 ;;")
+    w('    *) config_root="${root}/.config" ;;')
     w("  esac")
-    w(f"  body=$'[global]\\nindex-url = {pypi_url}'")
-    w('  if [ -f "${pip_conf}" ]; then')
-    w('    probe="$(mktemp "${pip_conf}.probe.XXXXXX")"')
-    w('    cp "${pip_conf}" "${probe}"')
-    w('    agent_kit_merge package-proxy "${probe}" packages-proxy --remove \\')
-    w("      --refuse '^\\[global\\]' >/dev/null 2>&1 </dev/null")
-    w("    case $? in")
-    w(f"      3) body=$'index-url = {pypi_url}' ;;")
-    w("    esac")
-    w('    rm -f "${probe}" "${probe}.bak-agent-kit"')
-    w("  fi")
-    w('  printf \'%s\\n\' "${body}" \\')
-    w("    | agent_kit_merge package-proxy \"${pip_conf}\" packages-proxy --validate ini \\")
-    w("      --refuse '^index-url' >/dev/null")
-    w("  case $? in")
-    w('    0) ok "packages proxy: ${pip_conf} is set up" ;;')
-    w('    3) warn "packages proxy: ${pip_conf} has its own index-url, nothing written" ;;')
-    w("    *) return 1 ;;")
-    w("  esac")
+    w('  local cargo_home="${root}/.cargo" gradle_home="${root}/.gradle"')
+    w('  case "${CARGO_HOME:-}" in "${root}"|"${root}"/*) cargo_home="${CARGO_HOME}" ;; esac')
+    w('  case "${GRADLE_USER_HOME:-}" in "${root}"|"${root}"/*) gradle_home="${GRADLE_USER_HOME}" ;; esac')
+    w('  ppc_netrc "${root}" || warn "packages proxy cleanup: the netrc step failed, the run continues"')
+    w('  ppc_go "${root}" || warn "packages proxy cleanup: the go env step failed, the run continues"')
+    w('  ppc_remove_block "${root}/.npmrc"')
+    w('  ppc_remove_block "${config_root}/pip/pip.conf"')
+    w('  ppc_remove_block "${cargo_home}/config.toml"')
+    w('  ppc_remove_block "${cargo_home}/credentials.toml"')
+    w('  ppc_remove_block "${gradle_home}/gradle.properties"')
+    w('  ppc_remove_block "${config_root}/uv/uv.toml"')
+    w('  rm -f "${gradle_home}/init.d/packages-proxy.init.gradle.kts"')
+    w('  ppc_maven "${root}" || true')
+    w(f'  rm -f "${{config_root}}/{OLD_PROXY_TOKEN_FILE}"')
+    w('  uv_release_age "${config_root}" || warn "uv: the release age was not written, the run continues"')
     w("}")
     w("")
-    w("# pp_write_cargo points cargo at the proxy through TWO marked blocks of")
-    w("# the cargo home: the registry replacement in config.toml (no key in")
-    w("# it, so no --mode) and the login token in credentials.toml (written")
-    w("# 0600, its key riding stdin). CARGO_HOME counts only when it is set")
-    w("# AND under the root; anything else falls back to ROOT/.cargo, so a")
-    w("# writer never writes outside its root. A table this step must own")
-    w("# that already stands outside the block refuses that file's merge --")
-    w("# and the other file still gets its block.")
-    w("pp_write_cargo() {")
-    w('  local root="$1" key="$2"')
-    w('  local cargo_home="${root}/.cargo"')
-    w('  case "${CARGO_HOME:-}" in')
-    w('    "") ;;')
-    w('    "${root}"|"${root}"/*) cargo_home="${CARGO_HOME}" ;;')
-    w('    *) log "packages proxy: CARGO_HOME is not under ${root}, cargo is configured in ${cargo_home}" ;;')
-    w("  esac")
-    w('  local cargo_config="${cargo_home}/config.toml"')
-    w('  local credentials="${cargo_home}/credentials.toml"')
-    w("  local guard='^\\[(source\\.(crates-io|jorisjonkers-packages)|'\\")
-    w("$'registries\\.jorisjonkers-packages|registry)\\]'")
-    w('  if [ "${CHECK_ONLY}" = 1 ]; then')
-    w('    log "would set up the cargo registry in ${cargo_config} and its token in ${credentials}"')
-    w("    return 0")
-    w("  fi")
-    w("  {")
-    w("    printf '[source.crates-io]\\nreplace-with = \"jorisjonkers-packages\"\\n\\n'")
-    w(f"    printf '[source.jorisjonkers-packages]\\nregistry = \"{cargo_url}\"\\n\\n'")
-    w(f"    printf '[registries.jorisjonkers-packages]\\nindex = \"{cargo_url}\"\\n\\n'")
-    w("    printf '[registry]\\nglobal-credential-providers = [\"cargo:token\"]\\n'")
-    w("  } | agent_kit_merge package-proxy \"${cargo_config}\" packages-proxy --validate toml \\")
-    w('    --refuse "${guard}" >/dev/null')
-    w("  case $? in")
-    w('    0) ok "packages proxy: ${cargo_config} is set up" ;;')
-    w('    3) warn "packages proxy: ${cargo_config} has its own cargo registry tables, nothing written" ;;')
-    w("    *) return 1 ;;")
-    w("  esac")
-    w("  printf '[registries.jorisjonkers-packages]\\ntoken = \"Bearer %s\"\\n' \"${key}\" \\")
-    w("    | agent_kit_merge package-proxy \"${credentials}\" packages-proxy --validate toml --mode 600 \\")
-    w("      --refuse '^\\[registries\\.jorisjonkers-packages\\]' >/dev/null")
-    w("  case $? in")
-    w('    0) ok "packages proxy: ${credentials} is set up" ;;')
-    w('    3) warn "packages proxy: ${credentials} has its own registry token, nothing written" ;;')
-    w("    *) return 1 ;;")
-    w("  esac")
-    w("}")
-    w("")
-    w("# pp_write_gradle writes Gradle's packages-proxy init script -- copied")
-    w("# from the estate's setup-java-gradle action, with only the token")
-    w("# source changed -- plus the packagesProxyToken Gradle property and the")
-    w("# wrapper proxy credentials that carry the key. The init script holds no")
-    w("# key (its Kotlin reads the token from the property or the environment at")
-    w("# build time), so it is written 0644 through a quoted heredoc (no shell")
-    w("# expansion inside it); gradle.properties holds the key and is written 0600")
-    w("# through the merge helper, its key riding stdin -- a packagesProxyToken=,")
-    w("# systemProp.gradle.wrapperUser= or systemProp.gradle.wrapperPassword= line")
-    w("# outside the block refusing the merge outright. GRADLE_USER_HOME counts only")
-    w("# when it is set AND under the root; anything else falls back to ROOT/.gradle,")
-    w("# so the writer never writes outside its root.")
-    w("pp_write_gradle() {")
-    w('  local root="$1" key="$2"')
-    w('  local gradle_home="${root}/.gradle"')
-    w('  case "${GRADLE_USER_HOME:-}" in')
-    w('    "") ;;')
-    w('    "${root}"|"${root}"/*) gradle_home="${GRADLE_USER_HOME}" ;;')
-    w('    *) log "packages proxy: GRADLE_USER_HOME is not under ${root}, gradle is configured in ${gradle_home}" ;;')
-    w("  esac")
-    w('  local init_script="${gradle_home}/init.d/packages-proxy.init.gradle.kts"')
-    w('  local gradle_props="${gradle_home}/gradle.properties"')
-    w("  local tmp")
-    w('  if [ "${CHECK_ONLY}" = 1 ]; then')
-    w('    log "would write the gradle init script ${init_script}"')
-    w('    log "would set up the gradle token in ${gradle_props}"')
-    w("    return 0")
-    w("  fi")
-    w('  mkdir -p "$(dirname "${init_script}")"')
-    w("  (")
-    w("    umask 077")
-    w('    tmp="$(mktemp "${init_script}.tmp.XXXXXX")"')
-    w("    cat >\"${tmp}\" <<'KTS'")
-    for line in init_kts.splitlines():
-        w(line)
-    w("KTS")
-    w('    mv -f "${tmp}" "${init_script}"')
-    w("  )")
-    w('  chmod 644 "${init_script}"')
-    w('  ok "packages proxy: ${init_script} is set up"')
-    w(
-        "  printf 'packagesProxyToken=%s\\nsystemProp.gradle.wrapperUser=packages\\n"
-        "systemProp.gradle.wrapperPassword=%s\\n' \"${key}\" \"${key}\" \\"
-    )
-    w("    | agent_kit_merge package-proxy \"${gradle_props}\" packages-proxy --mode 600 \\")
-    w("      --refuse '^(packagesProxyToken=|systemProp\\.gradle\\.wrapper(User|Password)=)' >/dev/null")
-    w("  case $? in")
-    w('    0) ok "packages proxy: ${gradle_props} is set up" ;;')
-    w('    3) warn "packages proxy: ${gradle_props} has its own proxy line, nothing written" ;;')
-    w("    *) return 1 ;;")
-    w("  esac")
-    w("}")
-    w("")
-    w("# pp_write_maven: Maven's settings.xml, create-only. A root with no")
-    w("# .m2/settings.xml gets one -- written through a temp file under umask")
-    w("# 077 and renamed, so the key is never on disk world-readable -- with")
-    w("# the proxy mirror (everything external but github) and its server; a")
-    w("# root with its own settings.xml is never edited: the snippet to add")
-    w("# is logged with the password as the PACKAGES_PROXY_KEY placeholder,")
-    w("# so the run's output never carries the key either.")
-    w("pp_write_maven() {")
-    w('  local root="$1" key="$2"')
-    w('  local settings="${root}/.m2/settings.xml"')
-    w("  local tmp")
-    w('  if [ "${CHECK_ONLY}" = 1 ]; then')
-    w('    log "would set up the packages proxy mirror and server in ${settings}"')
-    w("    return 0")
-    w("  fi")
-    w('  if [ -f "${settings}" ]; then')
-    w('    log "packages proxy: ${settings} already exists, add this to it (PACKAGES_PROXY_KEY stands for the key):"')
-    w("    cat <<'XML'")
-    w("  <mirrors>")
-    w("    <mirror>")
-    w("      <id>packages-proxy</id>")
-    w(f"      <url>{maven['main']}</url>")
-    w(f"      <mirrorOf>{MAVEN_MIRROR_OF}</mirrorOf>")
-    w("    </mirror>")
-    w("  </mirrors>")
-    w("  <servers>")
-    w("    <server>")
-    w("      <id>packages-proxy</id>")
-    w("      <username>packages</username>")
-    w("      <password>PACKAGES_PROXY_KEY</password>")
-    w("    </server>")
-    w("  </servers>")
-    w("XML")
-    w("    return 0")
-    w("  fi")
-    w('  mkdir -p "$(dirname "${settings}")"')
-    w("  (")
-    w("    umask 077")
-    w('    tmp="$(mktemp "${settings}.tmp.XXXXXX")"')
-    w('    cat >"${tmp}" <<XML')
-    w('<?xml version="1.0" encoding="UTF-8"?>')
-    w("<settings>")
-    w("  <mirrors>")
-    w("    <mirror>")
-    w("      <id>packages-proxy</id>")
-    w(f"      <url>{maven['main']}</url>")
-    w(f"      <mirrorOf>{MAVEN_MIRROR_OF}</mirrorOf>")
-    w("    </mirror>")
-    w("  </mirrors>")
-    w("  <servers>")
-    w("    <server>")
-    w("      <id>packages-proxy</id>")
-    w("      <username>packages</username>")
-    w("      <password>${key}</password>")
-    w("    </server>")
-    w("  </servers>")
-    w("</settings>")
-    w("XML")
-    w('    mv -f "${tmp}" "${settings}"')
-    w("  )")
-    w('  chmod 600 "${settings}"')
-    w('  ok "packages proxy: ${settings} is set up"')
-    w("}")
-    w("")
-    w("# package_proxy_setup: refuse without a home to write into, skip a cloud")
-    w("# session, report only under --check; then resolve the key, verify it,")
-    w("# store it and call the eight writers -- netrc, go env, npmrc, uv, pip,")
-    w("# cargo, gradle and maven -- each guarded, so a writer that fails warns")
-    w("# without stopping the run; a missing or refused key warns and skips --")
-    w("# no other step depends on it. The verify call carries the key in a")
-    w('# stdin ("-K -"), never on argv or in a log line.')
-    w("package_proxy_setup() {")
-    w('  local root="${1:-}" key')
-    w('  if [ -z "${root}" ] || [ "${root}" = "/" ]; then')
-    w('    warn "packages proxy: no home directory to configure for the packages proxy, skipped"')
-    w("    return 1")
-    w("  fi")
-    w('  if [ "${CLOUD}" = 1 ]; then')
-    w('    log "packages proxy: the cloud session brings its own"')
-    w("    return 0")
-    w("  fi")
-    w('  if [ "${CHECK_ONLY}" = 1 ]; then')
-    w(f'    log "would look up the packages proxy key and verify it against {verify_url}"')
-    w(f'    log "would store it under {token_file} and write .netrc, go env, .npmrc, uv, pip, cargo, gradle and maven"')
-    w("    return 0")
-    w("  fi")
-    w('  if ! key="$(pp_resolve_key "${root}")"; then')
-    w('    warn "packages proxy: no key found (PACKAGES_PROXY_TOKEN, vault, the cluster or the prompt), skipped"')
-    w("    return 0")
-    w("  fi")
-    w('  if ! printf \'header = "Authorization: Bearer %s"\\n\' "${key}" \\')
-    w(f'    | curl -sf -o /dev/null -K - {verify_url}; then')
-    w(f'    warn "packages proxy: the key was refused by {verify_url}, nothing was written"')
-    w("    return 0")
-    w("  fi")
-    w('  pp_store_key "${root}" "${key}" || return 1')
-    w('  pp_write_netrc "${root}" "${key}" \\')
-    w('    || warn "packages proxy: the netrc writer failed, the run continues"')
-    w('  pp_write_go "${root}" \\')
-    w('    || warn "packages proxy: the go env writer failed, the run continues"')
-    w('  pp_write_npmrc "${root}" "${key}" \\')
-    w('    || warn "packages proxy: the npmrc writer failed, the run continues"')
-    w('  pp_write_uv "${root}" \\')
-    w('    || warn "packages proxy: the uv writer failed, the run continues"')
-    w('  pp_write_pip "${root}" \\')
-    w('    || warn "packages proxy: the pip writer failed, the run continues"')
-    w('  pp_write_cargo "${root}" "${key}" \\')
-    w('    || warn "packages proxy: the cargo writer failed, the run continues"')
-    w('  pp_write_gradle "${root}" "${key}" \\')
-    w('    || warn "packages proxy: the gradle writer failed, the run continues"')
-    w('  pp_write_maven "${root}" "${key}" \\')
-    w('    || warn "packages proxy: the maven writer failed, the run continues"')
-    w('  ok "packages proxy: the key is verified and stored"')
-    w("}")
-    w("")
-
 
 def _gold_band_step(w: Any, data: dict[str, Any]) -> None:
     """The Gold Band step: on Linux, build the pinned commit from an existing
@@ -4188,7 +3639,7 @@ def render_setup_script(data: dict[str, Any]) -> str:
     w("  fi")
     w("}")
     w("")
-    _package_proxy_step(w, data)
+    _package_proxy_cleanup_step(w)
     w("run() {")
     w('  if [ "${CHECK_ONLY}" = 1 ]; then')
     w('    log "would run: $*"')
@@ -5268,11 +4719,8 @@ def render_setup_script(data: dict[str, Any]) -> str:
     w("# 1. Command-line tools.")
     w("# -----------------------------------------------------------------")
     w("tokens_and_keys")
-    if data.get("package_proxy"):
-        # ${HOME:-} so the step, not set -u, reports a missing HOME: the
-        # guard inside warns and returns; nothing else in this step is read.
-        w("")
-        w('package_proxy_setup "${HOME:-}"')
+    w("")
+    w('package_proxy_cleanup "${HOME:-}"')
     w("")
     w('log "command-line tools"')
     for cli in _entries(data, "clis"):

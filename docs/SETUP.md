@@ -648,7 +648,7 @@ local Hermes**. Codex gets each server via `codex mcp add`; local Hermes reads
 ### The kubernetes server runs locally
 
 `kubernetes` is `kubernetes-mcp-server` (an npm package, pinned, installed
-through the package proxy's 7-day cooldown) run on the workstation over stdio.
+with npm's 7-day release age) run on the workstation over stdio.
 The in-cluster server and the port-forward to it are retired (estate#316).
 Each agent starts [`installer/kubernetes-mcp-readonly`](../installer/kubernetes-mcp-readonly)
 (setup puts it on `PATH`), which:
@@ -735,65 +735,38 @@ entry names the bare `playwright-mcp`, and setup installs the pin before it
 writes any client's config. The work Mac has not been checked; run the same
 commands there and record the result here.
 
-## Package proxy
+## Package registries and release age
 
-One step of the run then points every package manager on the machine at the
-estate's packages proxy, `https://packages.jorisjonkers.dev`, so third-party
-dependencies all arrive through one host with one key. First-party packages
-stay direct: the `@jorisjonkers-dev` scope on npm.pkg.github.com, Maven
-artifacts from `maven.pkg.github.com/JorisJonkers-dev/*`, and Go modules
-from `github.com/JorisJonkers-dev/*`.
+Package managers on a workstation use their public registries (npm, PyPI,
+crates.io, the Go module proxy, Maven Central and the Gradle plugin portal)
+directly. First-party packages stay where they are: the `@jorisjonkers-dev`
+scope on npm.pkg.github.com, Maven artifacts from
+`maven.pkg.github.com/JorisJonkers-dev/*`, and Go modules from
+`github.com/JorisJonkers-dev/*`.
 
-The key is fetched in a fixed order: a `PACKAGES_PROXY_TOKEN` already in
-the environment; else
-`vault kv get -mount=secret -field=workstation packages-system/keys`, only
-when `vault token lookup` succeeds; else the stored token file; else a
-no-echo prompt, which only a run in a terminal asks. Whatever answers, the
-key is checked against `https://packages.jorisjonkers.dev/npm/typescript`
-before anything is written, and a refused key writes nothing at all — not
-the token file, not one package manager. A working key is stored at
-`${XDG_CONFIG_HOME:-~/.config}/jorisjonkers/packages-token`, mode 0600, so
-a later run finds it there and never asks again while it still works.
+Setup keeps uv to packages at least 7 days old: one marked `release-age` block
+in `${XDG_CONFIG_HOME:-~/.config}/uv/uv.toml` holds `exclude-newer = "7 days"`.
+An `exclude-newer` of your own outside the block makes setup warn and leave the
+file as it is. Each repository's own package manager config keeps its 7-day
+release age as well.
 
-What the step writes — each writer owns one marked block or one file:
+Earlier versions of setup pointed every package manager at the estate's
+packages proxy, which is gone. Setup removes what they wrote and leaves the
+rest of each file as you wrote it:
 
-| Target | What setup puts there |
+| Target | What setup removes |
 |---|---|
-| `~/.netrc` | the proxy machine line (`machine packages.jorisjonkers.dev login packages`) |
-| `go env` | `GOPROXY` and `GOPRIVATE` |
-| `~/.npmrc` | the proxy registry and `_authToken` |
-| `~/.config/uv/uv.toml` | the default index, and `exclude-newer = "7 days"` so a build never depends on a package newer than its lock |
-| `~/.config/pip/pip.conf` | the proxy `index-url` under `[global]` |
-| `~/.cargo/config.toml` and `~/.cargo/credentials.toml` | the sparse registry, and the token |
-| `~/.gradle/init.d/packages-proxy.init.gradle.kts` | the init script, with no key inside it |
-| `~/.gradle/gradle.properties` | the key (`packagesProxyToken`), 0600 |
-| `~/.m2/settings.xml` | the mirror and its server — written only when the file does not exist, 0600; a `settings.xml` you already have is never edited, and the snippet to add by hand is printed with `PACKAGES_PROXY_KEY` standing in for the key |
+| `~/.netrc` | the `machine packages.jorisjonkers.dev` entry |
+| `go env` | `GOPROXY` and `GOPRIVATE`, only while `GOPROXY` still names the proxy |
+| `~/.npmrc`, `~/.config/pip/pip.conf`, `~/.config/uv/uv.toml` | the `packages-proxy` block |
+| `~/.cargo/config.toml` and `~/.cargo/credentials.toml` | the `packages-proxy` block |
+| `~/.gradle/gradle.properties` | the `packages-proxy` block |
+| `~/.gradle/init.d/packages-proxy.init.gradle.kts` | the file |
+| `~/.m2/settings.xml` | the file, only when it holds nothing but the proxy mirror and server; otherwise setup warns and you remove them by hand |
+| `${XDG_CONFIG_HOME:-~/.config}/jorisjonkers/packages-token` | the file |
 
-`~/.config` is `$XDG_CONFIG_HOME` when that is set. The Gradle init script
-filters third-party repositories at the settings level and adds the proxy
-there; at project level it only filters, and it adds the proxy to a project
-only when that project declares its own third-party repository — so a build
-with `FAIL_ON_PROJECT_REPOS` still works.
-
-A setting outside the block that would clash with it (your own `registry=`
-line in `.npmrc`, your own `exclude-newer`, your own `index-url`) makes that
-one writer refuse with a warning and leave the file exactly as it was; the
-other writers still get their blocks. The first write of each file is backed
-up once to `<file>.bak-agent-kit`. Re-running setup just re-applies the same
-blocks, so it is the way back after a refused or partial write.
-
-The step is skipped under `--check` (report only), in a `--cloud` session
-(the cloud environment brings its own), and when `HOME` is unset or `/`.
-With no key at all it warns and skips — no other step depends on it, so a
-machine without the proxy still gets its full setup.
-
-Known limits:
-
-- The Gradle init script is tested by static assertions only, never under a
-  real Gradle build.
-- The Vault path needs a Vault login first: without one the order falls
-  through to the stored token file or the prompt.
-- Personal Tokens (identity#174/#175) will replace the key source later.
+The step reports only under `--check`, and is skipped in a `--cloud` session
+and when `HOME` is unset or `/`.
 
 ## What the exit code means
 

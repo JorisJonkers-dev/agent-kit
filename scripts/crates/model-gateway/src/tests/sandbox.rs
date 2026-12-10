@@ -233,9 +233,6 @@ impl Sbx {
         self.calls.lock().expect("calls").clone()
     }
 
-    fn stdins(&self) -> Vec<String> {
-        self.stdins.lock().expect("stdins").clone()
-    }
 }
 
 impl Process for Sbx {
@@ -494,7 +491,7 @@ fn a_read_only_opencode_run_creates_allows_execs_and_removes_its_sandbox_in_that
     assert_eq!(calls[5], "agent-kit-secret get LITELLM_OPENCODE_KEY");
     assert_eq!(calls[6], "sbx policy ls --json");
     assert!(calls[7].starts_with(&format!("sbx create --name {name} --no-input --pull missing -t {OPENCODE_IMAGE} shell /run/export /run/export.client-home /run/work:ro")), "{}", calls[7]);
-    assert_eq!(calls[8], format!("sbx policy allow network --sandbox {name} host.docker.internal:4000,localhost:4000,packages.jorisjonkers.dev:443"));
+    assert_eq!(calls[8], format!("sbx policy allow network --sandbox {name} host.docker.internal:4000,localhost:4000,registry.npmjs.org:443,pypi.org:443,files.pythonhosted.org:443,index.crates.io:443,static.crates.io:443,proxy.golang.org:443,sum.golang.org:443,repo.maven.apache.org:443,repo1.maven.org:443,plugins.gradle.org:443,services.gradle.org:443,rubygems.org:443,index.rubygems.org:443"));
     assert!(calls[9].starts_with(&format!("sbx policy deny network --sandbox {name} ")), "{}", calls[9]);
     // The client runs with its stdin open (the prompt), in the workdir; its variables come from the env file, never the arguments.
     let exec = format!("sbx exec -i -w /run/work --env-file /run/export.client-home/sbx.env {name} opencode ");
@@ -503,7 +500,7 @@ fn a_read_only_opencode_run_creates_allows_execs_and_removes_its_sandbox_in_that
     assert!(!calls[10].contains("HOME") && !calls[10].contains("PATH=") && !calls[10].contains("value"), "{}", calls[10]);
     assert_eq!(calls[11], format!("sbx rm --force {name}"));
     let env_file = disk.files.lock().expect("files").get("/run/export.client-home/sbx.env").cloned().expect("the env file was written");
-    assert!(env_file.contains("=value\n") && env_file.contains("GOPROXY=https://packages.jorisjonkers.dev/go\n"), "{env_file}");
+    assert!(env_file.contains("=value\n") && env_file.contains("NPM_CONFIG_USERCONFIG=") && !env_file.contains("GOPROXY"), "{env_file}");
     assert!(disk.removed.lock().expect("removed").contains(&"/run/export.client-home/sbx.env".to_string()), "the env file is removed after the run");
     // The loopback proxy is rewritten to the name the sandbox sees, in the launch's own file.
     let files = disk.files.lock().expect("files");
@@ -787,7 +784,7 @@ fn a_remote_route_is_allowed_by_its_own_host_and_its_config_is_left_as_it_is() {
     let outcome = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&opencode_request(Some(RunMode::ReadOnly))).expect("a run");
     assert_eq!(outcome.result.stdout, "ok\n");
     let calls = sbx.calls();
-    assert!(calls[8].ends_with(" litellm.example.com:443,packages.jorisjonkers.dev:443"), "{calls:?}");
+    assert!(calls[8].ends_with(" litellm.example.com:443,registry.npmjs.org:443,pypi.org:443,files.pythonhosted.org:443,index.crates.io:443,static.crates.io:443,proxy.golang.org:443,sum.golang.org:443,repo.maven.apache.org:443,repo1.maven.org:443,plugins.gradle.org:443,services.gradle.org:443,rubygems.org:443,index.rubygems.org:443"), "{calls:?}");
     assert!(disk.files.lock().expect("files").values().any(|text| text.contains("https://litellm.example.com/v1")));
 }
 
@@ -818,7 +815,7 @@ fn an_opencode_keyed_run_reads_its_key_from_the_secret_store_and_allows_the_remo
     assert_eq!(outcome.result.stdout, "ok\n");
     let calls = sbx.calls();
     assert!(calls.contains(&"agent-kit-secret get LITELLM_OPENCODE_KEY".to_string()), "{calls:?}");
-    assert!(calls.iter().any(|call| call.starts_with("sbx policy allow network ") && call.ends_with(" litellm.example.com:443,packages.jorisjonkers.dev:443")), "{calls:?}");
+    assert!(calls.iter().any(|call| call.starts_with("sbx policy allow network ") && call.ends_with(" litellm.example.com:443,registry.npmjs.org:443,pypi.org:443,files.pythonhosted.org:443,index.crates.io:443,static.crates.io:443,proxy.golang.org:443,sum.golang.org:443,repo.maven.apache.org:443,repo1.maven.org:443,plugins.gradle.org:443,services.gradle.org:443,rubygems.org:443,index.rubygems.org:443")), "{calls:?}");
 }
 
 /// The opencode launch whose key is read from the store, translated with its sbx env file in the launch's own directory.
@@ -1026,7 +1023,7 @@ fn a_vibe_login_only_in_the_keychain_is_refused_naming_the_keychain_and_a_key_re
     assert_eq!(outcome.result.stdout, "ok\n");
     let calls = keyed.calls();
     assert!(calls.iter().any(|call| call.starts_with("sbx create ") && call.contains(&format!("-t {VIBE_IMAGE} "))), "{calls:?}");
-    assert!(calls.iter().any(|call| call.starts_with("sbx policy allow network ") && call.ends_with(" api.mistral.ai:443,packages.jorisjonkers.dev:443")), "{calls:?}");
+    assert!(calls.iter().any(|call| call.starts_with("sbx policy allow network ") && call.ends_with(" api.mistral.ai:443,registry.npmjs.org:443,pypi.org:443,files.pythonhosted.org:443,index.crates.io:443,static.crates.io:443,proxy.golang.org:443,sum.golang.org:443,repo.maven.apache.org:443,repo1.maven.org:443,plugins.gradle.org:443,services.gradle.org:443,rubygems.org:443,index.rubygems.org:443")), "{calls:?}");
     assert!(calls.iter().any(|call| call.starts_with("sbx exec ") && call.contains(" vibe ") && !call.contains("mistral-secret")), "{calls:?}");
     assert!(calls.last().is_some_and(|call| call.starts_with("sbx rm --force mg-")), "{calls:?}");
 }
@@ -1166,7 +1163,7 @@ fn readiness_asks_sbx_only_when_sbx_is_the_backend() {
 }
 
 #[test]
-fn a_litellm_routed_vibe_launch_gets_the_proxy_and_the_package_proxy_in_one_rule() {
+fn a_litellm_routed_vibe_launch_gets_the_proxy_and_the_registries_in_one_rule() {
     let mut request = launch_request(RunClient::Vibe, Some(RunMode::ReadOnly));
     request.launch.model = "litellm-opencode-go/glm-5.3".to_string();
     request.launch.provider = Some("litellm-opencode-go".to_string());
@@ -1177,7 +1174,7 @@ fn a_litellm_routed_vibe_launch_gets_the_proxy_and_the_package_proxy_in_one_rule
     let env = sbx_env();
     ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &env }.launch(&request).expect("a run");
     let calls = sbx.calls();
-    assert!(calls.iter().any(|call| call.starts_with("sbx policy allow network ") && call.ends_with(" host.docker.internal:4000,localhost:4000,packages.jorisjonkers.dev:443")), "{calls:?}");
+    assert!(calls.iter().any(|call| call.starts_with("sbx policy allow network ") && call.ends_with(" host.docker.internal:4000,localhost:4000,registry.npmjs.org:443,pypi.org:443,files.pythonhosted.org:443,index.crates.io:443,static.crates.io:443,proxy.golang.org:443,sum.golang.org:443,repo.maven.apache.org:443,repo1.maven.org:443,plugins.gradle.org:443,services.gradle.org:443,rubygems.org:443,index.rubygems.org:443")), "{calls:?}");
     assert!(calls.iter().any(|call| call.starts_with("sbx policy deny network ")), "{calls:?}");
     let ls = calls.iter().position(|call| call == "sbx ls -q").expect("orphans pruned");
     let create = calls.iter().position(|call| call.starts_with("sbx create ")).expect("created");

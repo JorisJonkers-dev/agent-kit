@@ -27,10 +27,6 @@
     'runs-on': 'ubuntu-latest'
     'steps':
       - 'uses': 'actions/checkout@v6'
-      - 'uses': 'JorisJonkers-dev/github-workflows/actions/setup-package-proxy@v1'
-        'with':
-          'token': '${{ secrets.PACKAGES_PROXY_TOKEN }}'
-          'require-package-proxy': 'true'
       - 'uses': 'astral-sh/setup-uv@v8.2.0'
       - 'run': 'uv sync --frozen'
       - 'run': 'uv run ruff check .'
@@ -51,17 +47,10 @@
     # A shard takes about three minutes; a hung test fails it instead of
     # holding the merge for the six-hour default.
     'timeout-minutes': 20
-    # A few tests build the ci-helpers binary (cargo resolves through the
-    # authenticated packages proxy, as in the Rust jobs).
-    'env':
-      'CARGO_REGISTRIES_JORISJONKERS_PACKAGES_INDEX': 'sparse+https://packages.jorisjonkers.dev/cargo/'
-      'CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS': 'cargo:token'
+    # A few tests build the ci-helpers binary (cargo resolves from crates.io,
+    # as in the Rust jobs).
     'steps':
       - 'uses': 'actions/checkout@v6'
-      - 'uses': 'JorisJonkers-dev/github-workflows/actions/setup-package-proxy@v1'
-        'with':
-          'token': '${{ secrets.PACKAGES_PROXY_TOKEN }}'
-          'require-package-proxy': 'true'
       - 'uses': 'astral-sh/setup-uv@v8.2.0'
       - 'run': 'uv sync --frozen'
       # faulthandler_timeout prints every thread's stack when one test runs
@@ -90,10 +79,6 @@
     'runs-on': 'ubuntu-latest'
     'steps':
       - 'uses': 'actions/checkout@v6'
-      - 'uses': 'JorisJonkers-dev/github-workflows/actions/setup-package-proxy@v1'
-        'with':
-          'token': '${{ secrets.PACKAGES_PROXY_TOKEN }}'
-          'require-package-proxy': 'true'
       - 'uses': 'astral-sh/setup-uv@v8.2.0'
       - 'run': 'uv sync --frozen'
       - 'run': 'uv run python scripts/render_agent_kit.py --check'
@@ -138,16 +123,10 @@
     'runs-on': 'ubuntu-latest'
     'steps':
       - 'uses': 'actions/checkout@v6'
-      - 'uses': 'JorisJonkers-dev/github-workflows/actions/setup-package-proxy@v1'
-        'with':
-          'token': '${{ secrets.PACKAGES_PROXY_TOKEN }}'
-          'require-package-proxy': 'true'
       - 'name': 'Build workflow-lint'
         'working-directory': '${{ runner.temp }}'
         'env':
           'CARGO_TARGET_DIR': '${{ runner.temp }}/shape-target'
-          'CARGO_REGISTRIES_JORISJONKERS_PACKAGES_INDEX': 'sparse+https://packages.jorisjonkers.dev/cargo/'
-          'CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS': 'cargo:token'
         'run': 'cargo build --locked --manifest-path "$GITHUB_WORKSPACE/scripts/Cargo.toml" -p workflow-lint'
       - 'name': 'Lint every template against the editor shape rules'
         'run': 'scripts/check-workflow-shape.sh "$RUNNER_TEMP/shape-target/debug/workflow-lint"'
@@ -163,16 +142,10 @@
       - 'uses': 'actions/checkout@v6'
         'with':
           'fetch-depth': 0
-      - 'uses': 'JorisJonkers-dev/github-workflows/actions/setup-package-proxy@v1'
-        'with':
-          'token': '${{ secrets.PACKAGES_PROXY_TOKEN }}'
-          'require-package-proxy': 'true'
       - 'name': 'Build rust-migration-guard'
         'working-directory': '${{ runner.temp }}'
         'env':
           'CARGO_TARGET_DIR': '${{ runner.temp }}/guard-target'
-          'CARGO_REGISTRIES_JORISJONKERS_PACKAGES_INDEX': 'sparse+https://packages.jorisjonkers.dev/cargo/'
-          'CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS': 'cargo:token'
         'run': 'cargo build --locked --manifest-path "$GITHUB_WORKSPACE/scripts/Cargo.toml" -p rust-migration-guard'
       - 'name': 'No new or changed Python or TypeScript outside the allowlist'
         'run': '"$RUNNER_TEMP/guard-target/debug/rust-migration-guard" --event-path "$GITHUB_EVENT_PATH"'
@@ -256,18 +229,11 @@
       'GOLD_BAND_COMMIT': '${{ vars.GOLD_BAND_COMMIT }}'
     'steps':
       - 'uses': 'actions/checkout@v6'
-      - 'uses': 'JorisJonkers-dev/github-workflows/actions/setup-package-proxy@v1'
-        'with':
-          'token': '${{ secrets.PACKAGES_PROXY_TOKEN }}'
-          'require-package-proxy': 'true'
-      # The build runs from the runner's temp directory and resolves through
-      # the packages proxy that setup-package-proxy configured.
+      # The build runs from the runner's temp directory.
       - 'name': 'Build the harness'
         'working-directory': '${{ runner.temp }}'
         'env':
           'CARGO_TARGET_DIR': '${{ runner.temp }}/proof-target'
-          'CARGO_REGISTRIES_JORISJONKERS_PACKAGES_INDEX': 'sparse+https://packages.jorisjonkers.dev/cargo/'
-          'CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS': 'cargo:token'
         'run': 'cargo build --locked --manifest-path "$GITHUB_WORKSPACE/scripts/Cargo.toml" -p gold-band-proof'
       - 'name': 'Fetch the supplied Gold Band binary'
         'env':
@@ -321,16 +287,10 @@
     'runs-on': 'macos-latest'
     'steps':
       - 'uses': 'actions/checkout@v6'
-      - 'uses': 'JorisJonkers-dev/github-workflows/actions/setup-package-proxy@v1'
-        'with':
-          'token': '${{ secrets.PACKAGES_PROXY_TOKEN }}'
-          'require-package-proxy': 'true'
       - 'name': 'Test the launcher and the code-nav read-reach proof on macOS'
         'working-directory': '${{ runner.temp }}'
         'env':
           'CARGO_TARGET_DIR': '${{ runner.temp }}/rust-target'
-          'CARGO_REGISTRIES_JORISJONKERS_PACKAGES_INDEX': 'sparse+https://packages.jorisjonkers.dev/cargo/'
-          'CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS': 'cargo:token'
         'run': 'cargo test --locked --manifest-path "$GITHUB_WORKSPACE/scripts/Cargo.toml" -p agent-launcher && cargo test --locked --manifest-path "$GITHUB_WORKSPACE/scripts/Cargo.toml" -p code-nav --test read_reach'
 
   # Holds a marketplace pin bump that adds code to run. Not in Pipeline
@@ -343,15 +303,8 @@
       'BASE_SHA': '${{ github.event.pull_request.base.sha }}'
     'steps':
       - 'uses': 'actions/checkout@v6'
-      - 'uses': 'JorisJonkers-dev/github-workflows/actions/setup-package-proxy@v1'
-        'with':
-          'token': '${{ secrets.PACKAGES_PROXY_TOKEN }}'
-          'require-package-proxy': 'true'
       - 'run': 'git fetch --quiet --depth 1 origin "${BASE_SHA}"'
       - 'name': 'Review the marketplace pin bump'
-        'env':
-          'CARGO_REGISTRIES_JORISJONKERS_PACKAGES_INDEX': 'sparse+https://packages.jorisjonkers.dev/cargo/'
-          'CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS': 'cargo:token'
         'run': 'cargo run --locked --manifest-path scripts/Cargo.toml -p ci-helpers -- marketplace-bump --base-ref "${BASE_SHA}"'
 
   # The registry's NixOS package list names nixpkgs attributes by path. This
@@ -397,22 +350,12 @@
           echo "All $(jq -r '.checked' nixos-packages.json) nixpkgs attributes resolve and evaluate."
 
   # The Rust workspace: build, tests, the port inventory, the reach-level
-  # record and the 100 percent line-coverage gate (docs/RUST.md). Cargo resolves
-  # through the packages proxy, whose registry is authenticated: setup-package-proxy
-  # writes the source replacement and exports the token; cargo also needs the
-  # registry declared by name and told to read tokens from the environment.
+  # record and the 100 percent line-coverage gate (docs/RUST.md).
   'rust-workspace':
     'name': 'Rust Workspace'
     'runs-on': 'ubuntu-latest'
-    'env':
-      'CARGO_REGISTRIES_JORISJONKERS_PACKAGES_INDEX': 'sparse+https://packages.jorisjonkers.dev/cargo/'
-      'CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS': 'cargo:token'
     'steps':
       - 'uses': 'actions/checkout@v6'
-      - 'uses': 'JorisJonkers-dev/github-workflows/actions/setup-package-proxy@v1'
-        'with':
-          'token': '${{ secrets.PACKAGES_PROXY_TOKEN }}'
-          'require-package-proxy': 'true'
       - 'name': 'Current stable Rust'
         'run': |
           rustup update stable --no-self-update

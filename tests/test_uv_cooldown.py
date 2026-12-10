@@ -202,7 +202,7 @@ class _Index:
 
 
 def _uv(args: list[str], cwd: Path, home: Path, index: _Index) -> subprocess.CompletedProcess[str]:
-    # XDG_CONFIG_HOME moves the workstation's uv.toml (the packages proxy) out of
+    # XDG_CONFIG_HOME moves the workstation's uv.toml (its release-age block) out of
     # the way, and UV_DEFAULT_INDEX points the resolver at the local index.
     env = {
         **os.environ,

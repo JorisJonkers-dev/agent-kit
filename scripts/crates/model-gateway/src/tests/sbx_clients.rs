@@ -51,10 +51,10 @@ fn a_claude_launch_passes_its_one_token_by_name_reaches_only_the_anthropic_api_a
     let create = call_with(&calls, "sbx create ");
     assert!(create.contains(&format!("-t {} shell ", image("claude-image"))) && create.contains(&format!(" {HOME} ")), "{create}");
     assert!(create.contains(" /run/work:ro"), "{create}");
-    assert!(call_with(&calls, "sbx policy allow").ends_with(" api.anthropic.com:443,packages.jorisjonkers.dev:443"), "{calls:?}");
-    assert!(call_with(&calls, "sbx policy deny").contains("registry.npmjs.org:443"), "unneeded global allows are denied: {calls:?}");
+    assert!(call_with(&calls, "sbx policy allow").ends_with(" api.anthropic.com:443,registry.npmjs.org:443,pypi.org:443,files.pythonhosted.org:443,index.crates.io:443,static.crates.io:443,proxy.golang.org:443,sum.golang.org:443,repo.maven.apache.org:443,repo1.maven.org:443,plugins.gradle.org:443,services.gradle.org:443,rubygems.org:443,index.rubygems.org:443"), "{calls:?}");
+    assert!(call_with(&calls, "sbx policy deny").contains("**.github.com:443"), "unneeded global allows are denied: {calls:?}");
     let reach = notes.0.lock().expect("notes").iter().find(|note| note.starts_with("network reach proxy-only")).cloned().expect("the reach is recorded");
-    assert!(reach.contains("packages.jorisjonkers.dev:443"), "{reach}");
+    assert!(reach.contains("registry.npmjs.org:443,pypi.org:443,files.pythonhosted.org:443,index.crates.io:443,static.crates.io:443,proxy.golang.org:443,sum.golang.org:443,repo.maven.apache.org:443,repo1.maven.org:443,plugins.gradle.org:443,services.gradle.org:443,rubygems.org:443,index.rubygems.org:443"), "{reach}");
     let exec = call_with(&calls, "sbx exec ");
     assert!(exec.contains(&format!("--env-file {HOME}/sbx.env")) && exec.contains(" claude -p --model glm-5.3 "), "{exec}");
     assert!(exec.contains("--permission-mode plan --allowedTools Read,Grep,Glob"), "{exec}");
@@ -366,10 +366,10 @@ fn a_codex_launch_writes_its_own_copy_of_the_login_reaches_openai_and_hands_the_
     let create = call_with(&calls, "sbx create ");
     assert!(create.contains(&format!("-t {} shell ", image("codex-image"))) && create.contains(&format!(" {HOME}")), "{create}");
     assert!(!create.contains("/home/me/.codex"), "the owner's login is never mounted: {create}");
-    assert!(call_with(&calls, "sbx policy allow").ends_with(" chatgpt.com:443,api.openai.com:443,auth.openai.com:443,packages.jorisjonkers.dev:443"), "{calls:?}");
-    assert!(call_with(&calls, "sbx policy deny").contains("registry.npmjs.org:443"), "unneeded global allows are denied: {calls:?}");
+    assert!(call_with(&calls, "sbx policy allow").ends_with(" chatgpt.com:443,api.openai.com:443,auth.openai.com:443,registry.npmjs.org:443,pypi.org:443,files.pythonhosted.org:443,index.crates.io:443,static.crates.io:443,proxy.golang.org:443,sum.golang.org:443,repo.maven.apache.org:443,repo1.maven.org:443,plugins.gradle.org:443,services.gradle.org:443,rubygems.org:443,index.rubygems.org:443"), "{calls:?}");
+    assert!(call_with(&calls, "sbx policy deny").contains("**.github.com:443"), "unneeded global allows are denied: {calls:?}");
     let reach = notes.0.lock().expect("notes").iter().find(|note| note.starts_with("network reach proxy-only")).cloned().expect("the reach is recorded");
-    assert!(reach.contains("packages.jorisjonkers.dev:443"), "{reach}");
+    assert!(reach.contains("registry.npmjs.org:443,pypi.org:443,files.pythonhosted.org:443,index.crates.io:443,static.crates.io:443,proxy.golang.org:443,sum.golang.org:443,repo.maven.apache.org:443,repo1.maven.org:443,plugins.gradle.org:443,services.gradle.org:443,rubygems.org:443,index.rubygems.org:443"), "{reach}");
     // The microVM is the sandbox: Codex's own is off, as for the confined recipe (ADR-0019).
     let exec = call_with(&calls, "sbx exec ");
     assert!(exec.contains(" codex exec --json ") && exec.contains(" -s danger-full-access "), "{exec}");
@@ -414,10 +414,10 @@ fn a_hermes_launch_on_a_litellm_route_passes_the_key_by_name_and_reaches_the_pro
     let calls = sbx.calls();
     let create = call_with(&calls, "sbx create ");
     assert!(create.contains(&format!("-t {} shell", image("hermes-agent-image"))), "{create}");
-    assert!(call_with(&calls, "sbx policy allow").ends_with(" host.docker.internal:4000,localhost:4000,packages.jorisjonkers.dev:443"), "{calls:?}");
-    assert!(call_with(&calls, "sbx policy deny").contains("registry.npmjs.org:443"), "unneeded global allows are denied: {calls:?}");
+    assert!(call_with(&calls, "sbx policy allow").ends_with(" host.docker.internal:4000,localhost:4000,registry.npmjs.org:443,pypi.org:443,files.pythonhosted.org:443,index.crates.io:443,static.crates.io:443,proxy.golang.org:443,sum.golang.org:443,repo.maven.apache.org:443,repo1.maven.org:443,plugins.gradle.org:443,services.gradle.org:443,rubygems.org:443,index.rubygems.org:443"), "{calls:?}");
+    assert!(call_with(&calls, "sbx policy deny").contains("**.github.com:443"), "unneeded global allows are denied: {calls:?}");
     let reach = notes.0.lock().expect("notes").iter().find(|note| note.starts_with("network reach proxy-only")).cloned().expect("the reach is recorded");
-    assert!(reach.contains("packages.jorisjonkers.dev:443"), "{reach}");
+    assert!(reach.contains("registry.npmjs.org:443,pypi.org:443,files.pythonhosted.org:443,index.crates.io:443,static.crates.io:443,proxy.golang.org:443,sum.golang.org:443,repo.maven.apache.org:443,repo1.maven.org:443,plugins.gradle.org:443,services.gradle.org:443,rubygems.org:443,index.rubygems.org:443"), "{reach}");
     let exec = call_with(&calls, "sbx exec ");
     assert!(exec.contains(" sh -c ") && exec.contains("exec hermes \"$@\" hermes --usage-file ") && exec.contains("--provider litellm-opencode-go"), "{exec}");
     assert!(!calls.iter().any(|call| call.starts_with("sbx") && call.contains("proxy-secret")), "{calls:?}");
