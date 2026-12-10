@@ -45,7 +45,7 @@
       'CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS': 'cargo:token'
     'steps':
       - 'uses': 'actions/checkout@v6'
-      - 'uses': 'JorisJonkers-dev/github-workflows/actions/setup-package-proxy@48fcba8b143567e12716f4b77b9a3ab211719ffd' # v0.50.1
+      - 'uses': 'JorisJonkers-dev/github-workflows/actions/setup-package-proxy@v1'
         'with':
           'token': '${{ secrets.PACKAGES_PROXY_TOKEN }}'
           'require-package-proxy': 'true'
@@ -83,7 +83,7 @@
       'CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS': 'cargo:token'
     'steps':
       - 'uses': 'actions/checkout@v6'
-      - 'uses': 'JorisJonkers-dev/github-workflows/actions/setup-package-proxy@48fcba8b143567e12716f4b77b9a3ab211719ffd' # v0.50.1
+      - 'uses': 'JorisJonkers-dev/github-workflows/actions/setup-package-proxy@v1'
         'with':
           'token': '${{ secrets.PACKAGES_PROXY_TOKEN }}'
           'require-package-proxy': 'true'
