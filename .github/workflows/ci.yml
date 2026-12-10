@@ -47,8 +47,8 @@
     # A shard takes about three minutes; a hung test fails it instead of
     # holding the merge for the six-hour default.
     'timeout-minutes': 20
-    # A few tests build the ci-helpers binary (cargo resolves through the
-    # authenticated packages proxy, as in the Rust jobs).
+    # A few tests build the ci-helpers binary (cargo resolves from crates.io,
+    # as in the Rust jobs).
     'steps':
       - 'uses': 'actions/checkout@v6'
       - 'uses': 'astral-sh/setup-uv@v8.2.0'

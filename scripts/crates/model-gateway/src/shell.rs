@@ -792,7 +792,7 @@ fn launch(parsed: &ShellArgs, runtime: &Runtime) -> Result<Outcome, String> {
     let (reference, mut warnings) = sbx_images::ensure(process, files, runtime.clock.as_ref(), env, client.run_client().as_str()).map_err(|error| error.message)?;
     sbx.image = reference;
     sbx.env_file = join(&[&dir, &format!("env-{}", std::process::id())]);
-    sbx_launch::apply_network(&mut sbx, process, files, env, &scope, &parsed.allow, &join(&[&seed, "packages.npmrc"])).map_err(|error| error.message)?;
+    sbx_launch::apply_network(&mut sbx, process, files, &scope, &parsed.allow, &join(&[&seed, "packages.npmrc"])).map_err(|error| error.message)?;
     rewrite_route(files, client, &seed, &route_text)?;
     // `--new` remakes the sandbox: whatever holds its name goes first, and the record with it.
     if parsed.new {
@@ -808,14 +808,10 @@ fn launch(parsed: &ShellArgs, runtime: &Runtime) -> Result<Outcome, String> {
         if let Some(args) = sbx.deny_args() {
             sbx_launch::sbx_call(process, &args)?;
         }
-        if let Some(args) = sbx.secret_args() {
-            sbx_launch::store_key(process, &sbx, &args)?;
-        }
     } else {
         let made = sbx_launch::sbx_call(process, &sbx.create_args())
             .and_then(|()| sbx_launch::sbx_call(process, &sbx.policy_args()))
-            .and_then(|()| sbx.deny_args().map_or(Ok(()), |args| sbx_launch::sbx_call(process, &args)))
-            .and_then(|()| sbx.secret_args().map_or(Ok(()), |args| sbx_launch::store_key(process, &sbx, &args)));
+            .and_then(|()| sbx.deny_args().map_or(Ok(()), |args| sbx_launch::sbx_call(process, &args)));
         if let Err(reason) = made {
             // A sandbox that did not come up whole is removed rather than left holding part of its rules.
             let _ = process.exec(SBX, &["rm", "--force", &name], Some(SBX_TIMEOUT_MS));

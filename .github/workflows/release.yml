@@ -97,7 +97,7 @@
   # Static binaries per target: musl on Linux (x86_64 on the hosted runner,
   # aarch64 on the native arm runner, so neither needs a cross toolchain) and
   # native arm64 on macOS. scripts/release-binaries.sh builds with --locked
-  # from the repository, through the packages proxy; it fails a Linux binary that is not statically linked.
+  # from the repository and crates.io; it fails a Linux binary that is not statically linked.
   'binaries':
     'name': 'Build ${{ matrix.target }}'
     'needs': 'plan'

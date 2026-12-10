@@ -389,11 +389,11 @@ _Avoid_: whitelist, human authorship (a human other than the owner is not allowe
 
 ## Packages
 
-**Package proxy**:
-The estate's gateway for third-party dependencies,
-packages.jorisjonkers.dev, that setup points every package manager at;
-first-party packages stay direct.
-_Avoid_: registry (that is the tooling registry), mirror
+**Package registries**:
+The public registries each package manager uses by default (npm, PyPI,
+crates.io, the Go module proxy, Maven Central); setup keeps uv to packages
+at least 7 days old. First-party packages come from GitHub.
+_Avoid_: registry alone (that is the tooling registry), mirror
 
 ## Gold Band
 

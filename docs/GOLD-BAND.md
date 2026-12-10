@@ -20,14 +20,12 @@ ticket.
 2. **Read the pin without touching the clone.** The tree at the pinned commit
    is extracted with `git archive` into
    `~/.cache/agent-kit/gold-band/<commit>/src`.
-3. **Through the packages proxy.** Gold Band ships a `.cargo/config.toml` that
+3. **From the public registries.** Gold Band ships a `.cargo/config.toml` that
    points crates.io at a third-party mirror (rsproxy.cn). In the build copy
-   only, it is replaced by a config that resolves through the packages proxy,
-   using the token setup wrote to `~/.cargo/credentials.toml`. Gold Band's
-   `[patch.crates-io] tao` is a git dependency at rev `c704261c`, which cargo
-   fetches from github.com directly (the proxy only serves crates.io). The web
-   UI's npm packages come through the packages proxy that setup already
-   configures.
+   only, it is replaced by an empty config, so crates resolve from crates.io.
+   Gold Band's `[patch.crates-io] tao` is a git dependency at rev `c704261c`,
+   which cargo fetches from github.com. The web UI's npm packages come from the
+   npm registry.
 4. **Build** `npm ci`, `npm run web:build` (the UI the desktop app embeds),
    then `cargo build --release -p gold-band --bin gold-band` and
    `cargo build --release -p gold-band-desktop`. The lockfile at the pin is

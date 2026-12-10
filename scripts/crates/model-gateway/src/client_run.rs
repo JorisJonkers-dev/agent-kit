@@ -309,7 +309,7 @@ impl ClientRun<'_> {
         let mut sandboxed = sbx_launch::translate(client, &sbx_launch::sandbox_name(), command, &text, &|key| sbx_launch::read_key(self.process, key))?;
         sandboxed.image = reference;
         sandboxed.env_file = join(&[dir, "sbx.env"]);
-        sbx_launch::apply_network(&mut sandboxed, self.process, self.files, self.env, network, network_allow, &join(&[dir, "packages.npmrc"]))?;
+        sbx_launch::apply_network(&mut sandboxed, self.process, self.files, network, network_allow, &join(&[dir, "packages.npmrc"]))?;
         let config = crate::sbx_clients::with_model(client, &text, &sandboxed.args);
         let config = sbx_launch::rewritten_config(client, &config).unwrap_or(config);
         if config != text {

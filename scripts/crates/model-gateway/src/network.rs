@@ -1,33 +1,35 @@
-//! The network reach of one sandboxed run, and how the package proxy reaches it.
+//! The network reach of one sandboxed run.
 //!
 //! A delegation profile names a reach (`open-web`, `packages` or `proxy-only`); this module turns it, with the
 //! hosts the route and the task name, into the per-sandbox rules `sbx` can enforce. What sbx enforces was measured
 //! on 0.54.1 (ADR-0019): a per-sandbox allow adds a host, a per-sandbox deny beats every allow in any scope and a
 //! pattern deny (`**`) beats the sandbox's own allows, so a reach narrower than the machine's global allowlist is
-//! made by denying, one by one, the global allows it does not need. Every sandbox also gets the estate package
-//! proxy, with the package managers pointed at it; its key reaches the sandbox only as an sbx custom secret that
-//! the host proxy injects into requests to that host, and the sandbox holds only the placeholder.
+//! made by denying, one by one, the global allows it does not need. Every sandbox also reaches the public package
+//! registries, so a run can install its dependencies whatever its reach.
 
 use crate::config::DelegationProfile;
 use crate::error::GatewayError;
 use crate::json::{self, Value};
-use crate::ports::Files;
-use crate::sha256::sha256_hex;
-use std::collections::HashMap;
 
-/// The estate package proxy every sandbox reaches, whatever its reach.
-pub const PROXY_HOST: &str = "packages.jorisjonkers.dev";
+/// The public package registries every sandbox reaches, whatever its reach: npm, PyPI, crates.io, Go, Maven Central,
+/// the Gradle plugin portal and distributions, and RubyGems.
+pub const REGISTRY_HOSTS: [&str; 13] = [
+    "registry.npmjs.org:443",
+    "pypi.org:443",
+    "files.pythonhosted.org:443",
+    "index.crates.io:443",
+    "static.crates.io:443",
+    "proxy.golang.org:443",
+    "sum.golang.org:443",
+    "repo.maven.apache.org:443",
+    "repo1.maven.org:443",
+    "plugins.gradle.org:443",
+    "services.gradle.org:443",
+    "rubygems.org:443",
+    "index.rubygems.org:443",
+];
 
-/// The rule that allows the package proxy.
-pub const PROXY_RULE: &str = "packages.jorisjonkers.dev:443";
-
-/// The environment variable the workstation's proxy key is read from first, as setup reads it.
-pub const KEY_VARIABLE: &str = "PACKAGES_PROXY_TOKEN";
-
-/// The key's file under `XDG_CONFIG_HOME` (or `~/.config`) that setup stores a working key in.
-pub const KEY_FILE: &str = "jorisjonkers/packages-token";
-
-/// What a `packages` run reaches besides the route and the package proxy: the registries a build resolves from
+/// What a `packages` run reaches besides the route and the registries: the registries a build resolves from
 /// (npm, PyPI, crates.io, Go), Docker Hub and ghcr for Docker inside the sandbox, and GitHub for reading.
 pub const PACKAGE_HOSTS: [&str; 17] = [
     "registry.npmjs.org:443",
@@ -152,7 +154,7 @@ pub fn global_allows(listing: &str) -> Result<Vec<String>, GatewayError> {
     Ok(hosts)
 }
 
-/// The sandbox's rules for a reach: the route, the package proxy, the reach's own hosts and the task's extras are
+/// The sandbox's rules for a reach: the route, the package registries, the reach's own hosts and the task's extras are
 /// allowed; every global allow that none of them needs is denied. A narrower reach cannot be made when the global
 /// policy allows every host (a deny of everything would take the sandbox's own allows with it), and that refuses.
 pub fn plan(reach: Reach, route: &[String], extras: &[String], global: &[String]) -> Result<Egress, GatewayError> {
@@ -163,7 +165,7 @@ pub fn plan(reach: Reach, route: &[String], extras: &[String], global: &[String]
         }
     };
     route.iter().for_each(|rule| add(rule));
-    add(PROXY_RULE);
+    REGISTRY_HOSTS.iter().for_each(|rule| add(rule));
     if reach == Reach::OpenWeb {
         add("**");
     }
@@ -243,55 +245,13 @@ pub fn require_no_service_secrets(listing: &str, named: &[String]) -> Result<(),
     ))
 }
 
-/// The placeholder one sandbox carries for the proxy key: derived from the sandbox's name, so it is useless beyond
-/// that sandbox's own secret.
-pub fn placeholder(sandbox: &str) -> String {
-    format!("mgpk-{}", &sha256_hex(sandbox.as_bytes())[..24])
-}
-
-/// The workstation's proxy key, as setup reads it: the environment variable, else the key file setup stores.
-/// `None` where this machine has none: the run then gets no credential, and anonymous paths may still work.
-pub fn proxy_key(files: &dyn Files, env: &HashMap<String, String>) -> Option<String> {
-    let from_env = env.get(KEY_VARIABLE).map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
-    from_env.or_else(|| {
-        let config = env.get("XDG_CONFIG_HOME").filter(|dir| !dir.is_empty()).cloned().or_else(|| env.get("HOME").map(|home| format!("{home}/.config")))?;
-        files.read_text(&format!("{config}/{KEY_FILE}")).ok().map(|text| text.trim().to_string()).filter(|key| !key.is_empty())
-    })
-}
-
-/// The package managers' settings that point them at the proxy, as `NAME=value` for the sandbox's env file. With a
-/// placeholder the managers send it as their credential and the host proxy swaps in the key on the way out; without
-/// one they go anonymously. `npmrc` is the path of the run's own npm user config (see [`npmrc_text`]).
-pub fn package_env(placeholder: Option<&str>, npmrc: &str) -> Vec<String> {
-    let auth = placeholder.map(|token| format!("packages:{token}@")).unwrap_or_default();
-    let mut env = vec![
-        format!("GOPROXY=https://{auth}{PROXY_HOST}/go"),
-        "GOPRIVATE=github.com/JorisJonkers-dev/*".to_string(),
-        format!("PIP_INDEX_URL=https://{auth}{PROXY_HOST}/pypi/simple/"),
-        format!("UV_DEFAULT_INDEX=https://{auth}{PROXY_HOST}/pypi/simple/"),
-        format!("NPM_CONFIG_REGISTRY=https://{PROXY_HOST}/npm/"),
-        format!("NPM_CONFIG_USERCONFIG={npmrc}"),
-        format!("CARGO_REGISTRIES_JORISJONKERS_PACKAGES_INDEX=sparse+https://{PROXY_HOST}/cargo/"),
-        "CARGO_SOURCE_CRATES_IO_REPLACE_WITH=jorisjonkers-packages".to_string(),
-    ];
-    if let Some(token) = placeholder {
-        env.push(format!("CARGO_REGISTRIES_JORISJONKERS_PACKAGES_TOKEN={token}"));
-        env.push("CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS=cargo:token".to_string());
-    }
-    env
-}
-
-/// The run's own npm user config: the proxy registry, and the placeholder as its token. Never the owner's `.npmrc`.
-pub fn npmrc_text(placeholder: Option<&str>) -> String {
-    let mut text = format!("registry=https://{PROXY_HOST}/npm/\n");
-    if let Some(token) = placeholder {
-        text.push_str(&format!("//{PROXY_HOST}/npm/:_authToken={token}\n"));
-    }
-    text
+/// The run's own npm user config, so the owner's `.npmrc` never reaches the sandbox: the public npm registry.
+pub fn npmrc_text() -> String {
+    "registry=https://registry.npmjs.org/\n".to_string()
 }
 
 /// What the run records of the reach it got, in words that never claim more than the rules enforce.
-pub fn describe(scope: &NetworkScope, egress: &Egress, credential: &str) -> String {
+pub fn describe(scope: &NetworkScope, egress: &Egress) -> String {
     let mut text = format!("network reach {}: allow {}", scope.reach.as_str(), egress.allow.join(","));
     if let Some(asked) = scope.cut_from {
         text.push_str(&format!("; cut from {} because the repository is not public", asked.as_str()));
@@ -304,6 +264,5 @@ pub fn describe(scope: &NetworkScope, egress: &Egress, credential: &str) -> Stri
             text.push_str(&format!("; kept wider global allows {} because a host the run needs sits under them", egress.kept.join(",")));
         }
     }
-    text.push_str(&format!("; package proxy {PROXY_HOST}: {credential}"));
     text
 }

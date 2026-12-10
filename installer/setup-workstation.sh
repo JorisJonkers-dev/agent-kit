@@ -214,559 +214,132 @@ tokens_and_keys() {
 }
 
 # -----------------------------------------------------------------
-# The packages proxy
+# The packages proxy is gone: remove what earlier setups wrote for it
 # -----------------------------------------------------------------
 
-# pp_cluster_key prints the key the cluster holds for the workstation, or
-# nothing. The first kube context ending in the admin suffix that can read
-# the secret's data item supplies it; a context that fails is skipped. Only
-# a run that may prompt looks: kubectl may ask for a password. The key is
-# captured, never printed or logged, and a failed read returns 1.
-pp_cluster_key() {
-  local ctx="" key="" secrets=""
-  if [ "${PROMPT}" != 1 ] || [ "${CHECK_ONLY}" = 1 ] || [ "${CLOUD}" = 1 ]; then
-    return 1
-  fi
-  command -v kubectl >/dev/null 2>&1 || return 1
-  command -v python3 >/dev/null 2>&1 || return 1
-  while IFS= read -r ctx; do
-    case "${ctx}" in *-admin) ;; *) continue ;; esac
-    secrets="$(kubectl --context "${ctx}" -n packages-system get secrets -o json 2>/dev/null)" || continue
-    key="$(printf '%s' "${secrets}" | python3 -c 'import base64, json, sys
-try:
-    for item in json.load(sys.stdin).get('\''items'\'') or []:
-        value = (item.get('\''data'\'') or {}).get(sys.argv[1])
-        if value:
-            sys.stdout.write(base64.b64decode(value).decode('\''utf-8'\''))
-            break
-except Exception:
-    pass
-' workstation 2>/dev/null)" || continue
-    if [ -n "${key}" ]; then
-      printf '%s' "${key}"
-      return 0
-    fi
-  done < <(kubectl config get-contexts -o name 2>/dev/null)
-  return 1
+# ppc_remove_block FILE drops setup's packages-proxy block from FILE and
+# keeps every other line; a file without the block is left as it is.
+ppc_remove_block() {
+  agent_kit_merge package-proxy "$1" packages-proxy --remove >/dev/null \
+    || warn "packages proxy cleanup: could not remove the block from $1"
 }
 
-# pp_resolve_key prints the proxy key (always captured, never logged),
-# in order: PACKAGES_PROXY_TOKEN, the vault secret, the cluster secret, the
-# stored token file.
-# The last resort is a prompt, and only in an interactive run.
-pp_resolve_key() {
+# ppc_netrc drops the proxy's machine entry (and its login/password lines)
+# from ROOT/.netrc; every other line keeps as the user wrote it.
+ppc_netrc() {
   local root="$1"
-  local token="${XDG_CONFIG_HOME:-${root}/.config}/jorisjonkers/packages-token"
-  local key=""
-  if [ -n "${PACKAGES_PROXY_TOKEN:-}" ]; then
-    printf '%s' "${PACKAGES_PROXY_TOKEN}"
-    return 0
-  fi
-  if command -v vault >/dev/null 2>&1 && vault token lookup >/dev/null 2>&1; then
-    key="$(vault kv get -mount=secret -field=workstation packages-system/keys 2>/dev/null)"
-    if [ -n "${key}" ]; then
-      printf '%s' "${key}"
-      return 0
-    fi
-  fi
-  if key="$(pp_cluster_key)" && [ -n "${key}" ]; then
-    printf '%s' "${key}"
-    return 0
-  fi
-  if [ -s "${token}" ]; then
-    printf '%s' "$(cat "${token}" 2>/dev/null)"
-    return 0
-  fi
-  if interactive; then
-    printf 'packages proxy key: ' >&2
-    read -rs key <"${PROMPT_TTY}"
-    printf '\n' >&2
-    if [ -n "${key}" ]; then
-      printf '%s' "${key}"
-      return 0
-    fi
-  fi
-  return 1
-}
-
-# pp_store_key writes the key to the token file, atomically and 0600: a
-# temp file under umask 077 in the same directory, then a rename. A file
-# that already holds the key is only chmodded back to 0600.
-pp_store_key() {
-  local root="$1" key="$2"
-  local config_root="${XDG_CONFIG_HOME:-${root}/.config}"
-  local dest="${config_root}/jorisjonkers/packages-token"
-  case "${config_root}" in
-    "${root}"|"${root}"/*) ;;
-    *)
-      warn "packages proxy: the config root is not under ${root}, so the key is not stored"
-      return 1 ;;
-  esac
-  if [ -f "${dest}" ] && [ "$(cat "${dest}" 2>/dev/null)" = "${key}" ]; then
-    chmod 600 "${dest}" 2>/dev/null || true
-    return 0
-  fi
-  (
-    umask 077
-    mkdir -p "$(dirname "${dest}")"
-    local tmp
-    tmp="$(mktemp "${dest}.tmp.XXXXXX")"
-    printf '%s' "${key}" >"${tmp}"
-    mv -f "${tmp}" "${dest}"
-  )
-  chmod 600 "${dest}"
-}
-
-# pp_write_netrc owns exactly the proxy machine entry of ROOT/.netrc.
-# netrc has no comment markers, so there is no marked block to own:
-# an existing proxy entry, single- or multi-line, is replaced where it
-# stands (the entry runs to the next machine/default/token line) and
-# every other line keeps as the user wrote it. The first change is
-# backed up once to .netrc.bak-agent-kit, the file ends up 0600, and
-# the key travels in shell memory only, never on argv.
-pp_write_netrc() {
-  local root="$1" key="$2"
   local netrc="${root}/.netrc" host="packages.jorisjonkers.dev"
-  local entry="machine ${host} login packages password ${key}"
-  local text="" line="" first="" second="" skip=0 found=0 tmp
+  local text="" line="" first="" second="" rest="" skip=0 found=0 tmp
   local nl=$'\n'
-  if [ "${CHECK_ONLY}" = 1 ]; then
-    log "would set up the ${host} machine entry in ${netrc}"
-    return 0
-  fi
-  if [ -f "${netrc}" ]; then
-    while IFS= read -r line || [ -n "${line}" ]; do
-      read -r first second rest <<< "${line}"
-      if [ "${skip}" = 1 ]; then
-        case "${first}" in
-          login|password|account|force) continue ;;
-        esac
-        skip=0
-      fi
-      if [ "${first}" = machine ] && [ "${second}" = "${host}" ]; then
-        text="${text}${entry}${nl}"
-        skip=1
-        found=1
-        continue
-      fi
-      text="${text}${line}${nl}"
-    done < "${netrc}"
-  fi
-  if [ "${found}" = 0 ]; then
-    text="${text}${entry}${nl}"
-  fi
-  if [ -f "${netrc}" ] && [ "$(cat "${netrc}")" = "${text%"${nl}"}" ]; then
-    chmod 600 "${netrc}" 2>/dev/null || true
-    log "packages proxy: ${netrc} is already set up"
-    return 0
-  fi
-  if [ -f "${netrc}" ] && [ ! -f "${netrc}.bak-agent-kit" ]; then
-    cp "${netrc}" "${netrc}.bak-agent-kit"
-  fi
+  [ -f "${netrc}" ] || return 0
+  while IFS= read -r line || [ -n "${line}" ]; do
+    read -r first second rest <<< "${line}"
+    if [ "${skip}" = 1 ]; then
+      case "${first}" in
+        login|password|account|force) continue ;;
+      esac
+      skip=0
+    fi
+    if [ "${first}" = machine ] && [ "${second}" = "${host}" ]; then
+      skip=1
+      found=1
+      continue
+    fi
+    text="${text}${line}${nl}"
+  done < "${netrc}"
+  [ "${found}" = 1 ] || return 0
   (
     umask 077
     tmp="$(mktemp "${netrc}.tmp.XXXXXX")"
-    printf '%s\n' "${text%"${nl}"}" > "${tmp}"
+    printf '%s' "${text}" > "${tmp}"
     mv -f "${tmp}" "${netrc}"
   )
   chmod 600 "${netrc}"
-  log "packages proxy: ${netrc} is set up"
+  ok "packages proxy cleanup: ${netrc} no longer names the proxy"
 }
 
-# pp_write_go points go at the proxy -- but only when go is on PATH,
-# and only into this root's env file: GOENV names it (ROOT/.config/go/env
-# by default), and a GOENV outside the root is refused outright. No
-# GOSUMDB and no ,direct: the proxy is the only source. CHECK_ONLY
-# never calls go.
-pp_write_go() {
+# ppc_go unsets GOPROXY and GOPRIVATE in this root's go env file when
+# GOPROXY still points at the proxy; any other value is the user's own.
+ppc_go() {
   local root="$1"
   local goenv="${GOENV:-${root}/.config/go/env}"
-  if [ "${CHECK_ONLY}" = 1 ]; then
-    log "would point go at the packages proxy through ${goenv}"
-    return 0
-  fi
-  if ! command -v go >/dev/null 2>&1; then
-    log "packages proxy: go is not on PATH, its env stays as it is"
-    return 0
-  fi
+  command -v go >/dev/null 2>&1 || return 0
   case "${goenv}" in
     "${root}"|"${root}"/*) ;;
-    *)
-      warn "packages proxy: GOENV is not under ${root}, go env left alone"
-      return 0 ;;
+    *) return 0 ;;
   esac
-  mkdir -p "$(dirname "${goenv}")"
-  if ! GOENV="${goenv}" go env -w "GOPROXY=https://packages.jorisjonkers.dev/go" "GOPRIVATE=github.com/JorisJonkers-dev/*"; then
-    return 1
-  fi
-  ok "packages proxy: go env points at the proxy (${goenv})"
+  case "$(GOENV="${goenv}" go env GOPROXY 2>/dev/null)" in
+    *packages.jorisjonkers.dev*) ;;
+    *) return 0 ;;
+  esac
+  GOENV="${goenv}" go env -u GOPROXY GOPRIVATE \
+    && ok "packages proxy cleanup: go env no longer points at the proxy"
 }
 
-# pp_write_npmrc sets the proxy registry and its token in ONE marked
-# block of ROOT/.npmrc, through the merge helper: everything outside the
-# block keeps as the user wrote it (the first-party scope and its GitHub
-# token line included), a registry= line outside the block refuses the
-# merge outright, and the file ends up 0600. The token rides stdin,
-# never argv or a log line.
-pp_write_npmrc() {
-  local root="$1" key="$2"
-  local npmrc="${root}/.npmrc"
-  if [ "${CHECK_ONLY}" = 1 ]; then
-    log "would set up the packages registry and token in ${npmrc}"
-    return 0
-  fi
-  printf 'registry=https://packages.jorisjonkers.dev/npm/\n//packages.jorisjonkers.dev/npm/:_authToken=%s\n' "${key}" \
-    | agent_kit_merge package-proxy "${npmrc}" packages-proxy --mode 600 --refuse '^registry=' >/dev/null
-  case $? in
-    0) ok "packages proxy: ${npmrc} is set up" ;;
-    3) warn "packages proxy: ${npmrc} has its own registry= line, nothing written" ;;
-    *) return 1 ;;
-  esac
-}
-
-# pp_write_uv points uv at the proxy through ONE marked block of the uv
-# config: a default index served by the proxy, capped at a week of
-# package age. A user exclude-newer outside the block refuses the
-# merge, and everything else in the file keeps as the user wrote it.
-# The config root is XDG_CONFIG_HOME when it sits under the root, else
-# ROOT/.config -- a config root outside the root is never written.
-pp_write_uv() {
+# ppc_maven removes ROOT/.m2/settings.xml only when it is the one earlier
+# setups created: nothing in it but the packages-proxy mirror and server.
+# A settings.xml with anything else is the user's, and is only reported.
+ppc_maven() {
   local root="$1"
-  local config_root="${XDG_CONFIG_HOME:-${root}/.config}"
-  local uv_toml="${config_root}/uv/uv.toml"
-  if [ "${CHECK_ONLY}" = 1 ]; then
-    log "would set up the packages pypi index in ${uv_toml}"
-    return 0
+  local settings="${root}/.m2/settings.xml"
+  [ -f "${settings}" ] || return 0
+  grep -q "<id>packages-proxy</id>" "${settings}" || return 0
+  if [ "$(grep -cE '<(mirror|server)>' "${settings}")" = 2 ]; then
+    rm -f "${settings}"
+    ok "packages proxy cleanup: removed ${settings}"
+  else
+    warn "packages proxy cleanup: ${settings} still has the packages-proxy mirror and server;" \
+      "remove them by hand"
   fi
-  case "${config_root}" in
-    "${root}"|"${root}"/*) ;;
-    *)
-      warn "packages proxy: the config root is not under ${root}, uv is left alone"
-      return 0 ;;
-  esac
-  printf '[[index]]\nurl = "https://packages.jorisjonkers.dev/pypi/simple/"\ndefault = true\nexclude-newer = "7 days"\n' \
-    | agent_kit_merge package-proxy "${uv_toml}" packages-proxy --validate toml \
+}
+
+# uv_release_age keeps uv to packages at least 7 days old: one marked
+# release-age block in the uv config holding exclude-newer. A user
+# exclude-newer outside the block refuses the merge, and everything else
+# in the file keeps as the user wrote it.
+uv_release_age() {
+  local uv_toml="$1/uv/uv.toml"
+  printf 'exclude-newer = "7 days"\n' \
+    | agent_kit_merge package-proxy "${uv_toml}" release-age --validate toml \
       --refuse '^exclude-newer' >/dev/null
   case $? in
-    0) ok "packages proxy: ${uv_toml} is set up" ;;
-    3) warn "packages proxy: ${uv_toml} has its own exclude-newer, nothing written" ;;
+    0) ok "uv: ${uv_toml} keeps packages at least 7 days old" ;;
+    3) warn "uv: ${uv_toml} has its own exclude-newer, nothing written" ;;
     *) return 1 ;;
   esac
 }
 
-# pp_write_pip points pip at the proxy through ONE marked block of
-# pip.conf: index-url under [global]. A [global] section the user
-# already wrote must not come through twice, so the helper is asked on
-# a throwaway copy (its --refuse reads the copy without this block)
-# whether one stands outside the block; when it does the merged block
-# carries the bare line, which [global] above already owns. A user
-# index-url outside the block refuses the merge outright.
-pp_write_pip() {
-  local root="$1"
-  local config_root="${XDG_CONFIG_HOME:-${root}/.config}"
-  local pip_conf="${config_root}/pip/pip.conf" body probe
-  if [ "${CHECK_ONLY}" = 1 ]; then
-    log "would set up the packages pypi index in ${pip_conf}"
+# package_proxy_cleanup: skip a cloud session, report only under --check,
+# then undo each piece earlier setups wrote, and keep uv's 7-day release age.
+package_proxy_cleanup() {
+  local root="${1:-}"
+  if [ -z "${root}" ] || [ "${root}" = "/" ] || [ "${CLOUD}" = 1 ]; then
     return 0
   fi
+  if [ "${CHECK_ONLY}" = 1 ]; then
+    log "would remove what earlier setups wrote for the packages proxy, and keep uv to packages 7 days old"
+    return 0
+  fi
+  local config_root="${XDG_CONFIG_HOME:-${root}/.config}"
   case "${config_root}" in
     "${root}"|"${root}"/*) ;;
-    *)
-      warn "packages proxy: the config root is not under ${root}, pip is left alone"
-      return 0 ;;
+    *) config_root="${root}/.config" ;;
   esac
-  body=$'[global]\nindex-url = https://packages.jorisjonkers.dev/pypi/simple/'
-  if [ -f "${pip_conf}" ]; then
-    probe="$(mktemp "${pip_conf}.probe.XXXXXX")"
-    cp "${pip_conf}" "${probe}"
-    agent_kit_merge package-proxy "${probe}" packages-proxy --remove \
-      --refuse '^\[global\]' >/dev/null 2>&1 </dev/null
-    case $? in
-      3) body=$'index-url = https://packages.jorisjonkers.dev/pypi/simple/' ;;
-    esac
-    rm -f "${probe}" "${probe}.bak-agent-kit"
-  fi
-  printf '%s\n' "${body}" \
-    | agent_kit_merge package-proxy "${pip_conf}" packages-proxy --validate ini \
-      --refuse '^index-url' >/dev/null
-  case $? in
-    0) ok "packages proxy: ${pip_conf} is set up" ;;
-    3) warn "packages proxy: ${pip_conf} has its own index-url, nothing written" ;;
-    *) return 1 ;;
-  esac
-}
-
-# pp_write_cargo points cargo at the proxy through TWO marked blocks of
-# the cargo home: the registry replacement in config.toml (no key in
-# it, so no --mode) and the login token in credentials.toml (written
-# 0600, its key riding stdin). CARGO_HOME counts only when it is set
-# AND under the root; anything else falls back to ROOT/.cargo, so a
-# writer never writes outside its root. A table this step must own
-# that already stands outside the block refuses that file's merge --
-# and the other file still gets its block.
-pp_write_cargo() {
-  local root="$1" key="$2"
-  local cargo_home="${root}/.cargo"
-  case "${CARGO_HOME:-}" in
-    "") ;;
-    "${root}"|"${root}"/*) cargo_home="${CARGO_HOME}" ;;
-    *) log "packages proxy: CARGO_HOME is not under ${root}, cargo is configured in ${cargo_home}" ;;
-  esac
-  local cargo_config="${cargo_home}/config.toml"
-  local credentials="${cargo_home}/credentials.toml"
-  local guard='^\[(source\.(crates-io|jorisjonkers-packages)|'\
-$'registries\.jorisjonkers-packages|registry)\]'
-  if [ "${CHECK_ONLY}" = 1 ]; then
-    log "would set up the cargo registry in ${cargo_config} and its token in ${credentials}"
-    return 0
-  fi
-  {
-    printf '[source.crates-io]\nreplace-with = "jorisjonkers-packages"\n\n'
-    printf '[source.jorisjonkers-packages]\nregistry = "sparse+https://packages.jorisjonkers.dev/cargo/"\n\n'
-    printf '[registries.jorisjonkers-packages]\nindex = "sparse+https://packages.jorisjonkers.dev/cargo/"\n\n'
-    printf '[registry]\nglobal-credential-providers = ["cargo:token"]\n'
-  } | agent_kit_merge package-proxy "${cargo_config}" packages-proxy --validate toml \
-    --refuse "${guard}" >/dev/null
-  case $? in
-    0) ok "packages proxy: ${cargo_config} is set up" ;;
-    3) warn "packages proxy: ${cargo_config} has its own cargo registry tables, nothing written" ;;
-    *) return 1 ;;
-  esac
-  printf '[registries.jorisjonkers-packages]\ntoken = "Bearer %s"\n' "${key}" \
-    | agent_kit_merge package-proxy "${credentials}" packages-proxy --validate toml --mode 600 \
-      --refuse '^\[registries\.jorisjonkers-packages\]' >/dev/null
-  case $? in
-    0) ok "packages proxy: ${credentials} is set up" ;;
-    3) warn "packages proxy: ${credentials} has its own registry token, nothing written" ;;
-    *) return 1 ;;
-  esac
-}
-
-# pp_write_gradle writes Gradle's packages-proxy init script -- copied
-# from the estate's setup-java-gradle action, with only the token
-# source changed -- plus the packagesProxyToken Gradle property and the
-# wrapper proxy credentials that carry the key. The init script holds no
-# key (its Kotlin reads the token from the property or the environment at
-# build time), so it is written 0644 through a quoted heredoc (no shell
-# expansion inside it); gradle.properties holds the key and is written 0600
-# through the merge helper, its key riding stdin -- a packagesProxyToken=,
-# systemProp.gradle.wrapperUser= or systemProp.gradle.wrapperPassword= line
-# outside the block refusing the merge outright. GRADLE_USER_HOME counts only
-# when it is set AND under the root; anything else falls back to ROOT/.gradle,
-# so the writer never writes outside its root.
-pp_write_gradle() {
-  local root="$1" key="$2"
-  local gradle_home="${root}/.gradle"
-  case "${GRADLE_USER_HOME:-}" in
-    "") ;;
-    "${root}"|"${root}"/*) gradle_home="${GRADLE_USER_HOME}" ;;
-    *) log "packages proxy: GRADLE_USER_HOME is not under ${root}, gradle is configured in ${gradle_home}" ;;
-  esac
-  local init_script="${gradle_home}/init.d/packages-proxy.init.gradle.kts"
-  local gradle_props="${gradle_home}/gradle.properties"
-  local tmp
-  if [ "${CHECK_ONLY}" = 1 ]; then
-    log "would write the gradle init script ${init_script}"
-    log "would set up the gradle token in ${gradle_props}"
-    return 0
-  fi
-  mkdir -p "$(dirname "${init_script}")"
-  (
-    umask 077
-    tmp="$(mktemp "${init_script}.tmp.XXXXXX")"
-    cat >"${tmp}" <<'KTS'
-// Route dependency resolution through the packages proxy. First-party GitHub
-// Packages and local (file) repositories stay as they are; every other Maven
-// repository keeps its place but has its URL rewritten to the proxy's
-// equivalent, with the proxy's credentials. Nothing is added or removed, so
-// repository order, the settings-versus-project choice and
-// FAIL_ON_PROJECT_REPOS all behave as the build declared them.
-fun proxyUrlFor(url: java.net.URI): String? {
-    val host = url.host ?: return null
-    if (url.scheme == "file" || host == "maven.pkg.github.com" || host == "packages.jorisjonkers.dev") return null
-    val path = url.path ?: ""
-    return when {
-        host == "repo.spring.io" && path.startsWith("/milestone") -> "https://packages.jorisjonkers.dev/maven/spring-milestone/"
-        host.endsWith("sonatype.org") ||
-            host == "central.sonatype.com" && path.contains("snapshots") -> "https://packages.jorisjonkers.dev/maven/sonatype-snapshots/"
-        host == "maven.google.com" || host == "dl.google.com" -> "https://packages.jorisjonkers.dev/maven/google-maven/"
-        else -> "https://packages.jorisjonkers.dev/maven/" // Maven Central, the Gradle Plugin Portal, and any other mirror of Central
-    }
-}
-
-fun RepositoryHandler.usePackagesProxy() {
-    all {
-        val repo = this as? MavenArtifactRepository ?: return@all
-        val target = runCatching { proxyUrlFor(repo.url) }.getOrNull() ?: return@all
-        repo.setUrl(target)
-        repo.packagesProxyAuthentication()
-    }
-}
-
-// The token is never in this file (it is world-readable): Gradle takes it
-// from the property `packagesProxyToken` -- the -PpackagesProxyToken of the
-// command line, else the gradle.properties of the Gradle user home -- or
-// from the environment, and a build without any of them runs keyless.
-fun packagesProxyToken(): String {
-    (gradle.startParameter.projectProperties["packagesProxyToken"] as? String)
-        ?.takeIf { it.isNotEmpty() }?.let { return it }
-    val userHomeProperties = java.io.File(gradle.gradleUserHomeDir, "gradle.properties")
-    if (userHomeProperties.isFile) {
-        val properties = java.util.Properties()
-        userHomeProperties.inputStream().use { properties.load(it) }
-        val fromUserHome = properties.getProperty("packagesProxyToken")
-        if (!fromUserHome.isNullOrEmpty()) return fromUserHome
-    }
-    return System.getenv("PACKAGES_PROXY_TOKEN") ?: ""
-}
-
-fun MavenArtifactRepository.packagesProxyAuthentication() {
-    credentials(HttpHeaderCredentials::class) {
-        name = "Authorization"
-        value = "Bearer " + packagesProxyToken()
-    }
-    authentication {
-        create<HttpHeaderAuthentication>("header")
-    }
-}
-
-settingsEvaluated {
-    pluginManagement.repositories.usePackagesProxy()
-    dependencyResolutionManagement.repositories.usePackagesProxy()
-}
-
-beforeProject {
-    buildscript.repositories.usePackagesProxy()
-    repositories.usePackagesProxy()
-}
-KTS
-    mv -f "${tmp}" "${init_script}"
-  )
-  chmod 644 "${init_script}"
-  ok "packages proxy: ${init_script} is set up"
-  printf 'packagesProxyToken=%s\nsystemProp.gradle.wrapperUser=packages\nsystemProp.gradle.wrapperPassword=%s\n' "${key}" "${key}" \
-    | agent_kit_merge package-proxy "${gradle_props}" packages-proxy --mode 600 \
-      --refuse '^(packagesProxyToken=|systemProp\.gradle\.wrapper(User|Password)=)' >/dev/null
-  case $? in
-    0) ok "packages proxy: ${gradle_props} is set up" ;;
-    3) warn "packages proxy: ${gradle_props} has its own proxy line, nothing written" ;;
-    *) return 1 ;;
-  esac
-}
-
-# pp_write_maven: Maven's settings.xml, create-only. A root with no
-# .m2/settings.xml gets one -- written through a temp file under umask
-# 077 and renamed, so the key is never on disk world-readable -- with
-# the proxy mirror (everything external but github) and its server; a
-# root with its own settings.xml is never edited: the snippet to add
-# is logged with the password as the PACKAGES_PROXY_KEY placeholder,
-# so the run's output never carries the key either.
-pp_write_maven() {
-  local root="$1" key="$2"
-  local settings="${root}/.m2/settings.xml"
-  local tmp
-  if [ "${CHECK_ONLY}" = 1 ]; then
-    log "would set up the packages proxy mirror and server in ${settings}"
-    return 0
-  fi
-  if [ -f "${settings}" ]; then
-    log "packages proxy: ${settings} already exists, add this to it (PACKAGES_PROXY_KEY stands for the key):"
-    cat <<'XML'
-  <mirrors>
-    <mirror>
-      <id>packages-proxy</id>
-      <url>https://packages.jorisjonkers.dev/maven/</url>
-      <mirrorOf>external:*,!github</mirrorOf>
-    </mirror>
-  </mirrors>
-  <servers>
-    <server>
-      <id>packages-proxy</id>
-      <username>packages</username>
-      <password>PACKAGES_PROXY_KEY</password>
-    </server>
-  </servers>
-XML
-    return 0
-  fi
-  mkdir -p "$(dirname "${settings}")"
-  (
-    umask 077
-    tmp="$(mktemp "${settings}.tmp.XXXXXX")"
-    cat >"${tmp}" <<XML
-<?xml version="1.0" encoding="UTF-8"?>
-<settings>
-  <mirrors>
-    <mirror>
-      <id>packages-proxy</id>
-      <url>https://packages.jorisjonkers.dev/maven/</url>
-      <mirrorOf>external:*,!github</mirrorOf>
-    </mirror>
-  </mirrors>
-  <servers>
-    <server>
-      <id>packages-proxy</id>
-      <username>packages</username>
-      <password>${key}</password>
-    </server>
-  </servers>
-</settings>
-XML
-    mv -f "${tmp}" "${settings}"
-  )
-  chmod 600 "${settings}"
-  ok "packages proxy: ${settings} is set up"
-}
-
-# package_proxy_setup: refuse without a home to write into, skip a cloud
-# session, report only under --check; then resolve the key, verify it,
-# store it and call the eight writers -- netrc, go env, npmrc, uv, pip,
-# cargo, gradle and maven -- each guarded, so a writer that fails warns
-# without stopping the run; a missing or refused key warns and skips --
-# no other step depends on it. The verify call carries the key in a
-# stdin ("-K -"), never on argv or in a log line.
-package_proxy_setup() {
-  local root="${1:-}" key
-  if [ -z "${root}" ] || [ "${root}" = "/" ]; then
-    warn "packages proxy: no home directory to configure for the packages proxy, skipped"
-    return 1
-  fi
-  if [ "${CLOUD}" = 1 ]; then
-    log "packages proxy: the cloud session brings its own"
-    return 0
-  fi
-  if [ "${CHECK_ONLY}" = 1 ]; then
-    log "would look up the packages proxy key and verify it against https://packages.jorisjonkers.dev/npm/typescript"
-    log "would store it under jorisjonkers/packages-token and write .netrc, go env, .npmrc, uv, pip, cargo, gradle and maven"
-    return 0
-  fi
-  if ! key="$(pp_resolve_key "${root}")"; then
-    warn "packages proxy: no key found (PACKAGES_PROXY_TOKEN, vault, the cluster or the prompt), skipped"
-    return 0
-  fi
-  if ! printf 'header = "Authorization: Bearer %s"\n' "${key}" \
-    | curl -sf -o /dev/null -K - https://packages.jorisjonkers.dev/npm/typescript; then
-    warn "packages proxy: the key was refused by https://packages.jorisjonkers.dev/npm/typescript, nothing was written"
-    return 0
-  fi
-  pp_store_key "${root}" "${key}" || return 1
-  pp_write_netrc "${root}" "${key}" \
-    || warn "packages proxy: the netrc writer failed, the run continues"
-  pp_write_go "${root}" \
-    || warn "packages proxy: the go env writer failed, the run continues"
-  pp_write_npmrc "${root}" "${key}" \
-    || warn "packages proxy: the npmrc writer failed, the run continues"
-  pp_write_uv "${root}" \
-    || warn "packages proxy: the uv writer failed, the run continues"
-  pp_write_pip "${root}" \
-    || warn "packages proxy: the pip writer failed, the run continues"
-  pp_write_cargo "${root}" "${key}" \
-    || warn "packages proxy: the cargo writer failed, the run continues"
-  pp_write_gradle "${root}" "${key}" \
-    || warn "packages proxy: the gradle writer failed, the run continues"
-  pp_write_maven "${root}" "${key}" \
-    || warn "packages proxy: the maven writer failed, the run continues"
-  ok "packages proxy: the key is verified and stored"
+  local cargo_home="${root}/.cargo" gradle_home="${root}/.gradle"
+  case "${CARGO_HOME:-}" in "${root}"|"${root}"/*) cargo_home="${CARGO_HOME}" ;; esac
+  case "${GRADLE_USER_HOME:-}" in "${root}"|"${root}"/*) gradle_home="${GRADLE_USER_HOME}" ;; esac
+  ppc_netrc "${root}" || warn "packages proxy cleanup: the netrc step failed, the run continues"
+  ppc_go "${root}" || warn "packages proxy cleanup: the go env step failed, the run continues"
+  ppc_remove_block "${root}/.npmrc"
+  ppc_remove_block "${config_root}/pip/pip.conf"
+  ppc_remove_block "${cargo_home}/config.toml"
+  ppc_remove_block "${cargo_home}/credentials.toml"
+  ppc_remove_block "${gradle_home}/gradle.properties"
+  ppc_remove_block "${config_root}/uv/uv.toml"
+  rm -f "${gradle_home}/init.d/packages-proxy.init.gradle.kts"
+  ppc_maven "${root}" || true
+  rm -f "${config_root}/jorisjonkers/packages-token"
+  uv_release_age "${config_root}" || warn "uv: the release age was not written, the run continues"
 }
 
 run() {
@@ -906,7 +479,7 @@ claude_permissive_defaults() {
       log "would add the permissive default allow rules to ${profile_dir}/settings.json"
       continue
     fi
-    python3 - "${profile_dir}/settings.json" "${HOME}/Projects" '{"rules": ["Bash(cd ~/Projects)", "Bash(cd ~/Projects/*)", "Bash(gh pr view *)", "Bash(gh pr list *)", "Bash(gh pr status *)", "Bash(gh pr diff *)", "Bash(gh pr checks *)", "Bash(gh issue view *)", "Bash(gh issue list *)", "Bash(gh issue status *)", "Bash(gh repo view *)", "Bash(gh repo list *)", "Bash(gh run view *)", "Bash(gh run list *)", "Bash(gh run watch *)", "Bash(gh workflow view *)", "Bash(gh workflow list *)", "Bash(gh release view *)", "Bash(gh release list *)", "Bash(gh label list *)", "Bash(gh search *)", "Bash(gh auth status *)", "Bash(git status *)", "Bash(git diff *)", "Bash(git log *)", "Bash(git show *)", "Bash(git branch *)", "Bash(git remote -v)", "Bash(git rev-parse *)", "Bash(git ls-files *)", "Bash(git blame *)", "Bash(git fetch *)", "Bash(git worktree list *)", "Bash(git stash list *)", "Bash(ls *)", "Bash(pwd)", "Bash(cat *)", "Bash(head *)", "Bash(tail *)", "Bash(wc *)", "Bash(grep *)", "Bash(rg *)", "Bash(find *)", "Bash(fd *)", "Bash(tree *)", "Bash(file *)", "Bash(stat *)", "Bash(which *)", "Bash(command -v *)", "Bash(echo *)", "Bash(jq *)", "Bash(diff *)", "Bash(sort *)", "Bash(uniq *)", "Bash(model-gateway models*)", "Bash(kubectl get *)", "Bash(kubectl describe *)", "Bash(kubectl logs *)"], "environment": ["Precedence: entries tagged [agent-kit] supersede the default entry for the same slot, including every \"None configured\" line; where they overlap, the tagged entry is the configured value", "Organization: the owner works on two estates with separate trust boundaries, and content does not cross between them in either direction. Personal: the GitHub org JorisJonkers-dev and the account ExtraToast, the owner'\''s own software development and infrastructure (Kubernetes, NixOS). Employer: Nedap, the GitHub orgs nedap and NedapISEP (reached with SSO), whose repos and data are confidential and are operated only from the work profile (claude), never from the personal profile (claude-personal)", "Source control: every repo in JorisJonkers-dev, ExtraToast, nedap and NedapISEP, and any checkout whose origin remote is under them, excluding forks of third-party repos (an upstream remote, or gh repo view --json isFork showing true). Reading, editing, branch pushes and pull requests there are the owner'\''s normal work", "Repository visibility: repos under JorisJonkers-dev and ExtraToast may be public, so treat them as public unless a visibility check shows private, the same as an unverified visibility: Out-of-Place Publication and Create Public Surface apply, and secrets, private content and sensitive data never go in. Repos under nedap and NedapISEP are private and Confidential: their source code, documents and data are fine to read, edit and move inside nedap and NedapISEP, and never go anywhere else", "Identifiers that are fine in pull request, issue and commit text for the owner'\''s repos: namespace, kubectl context and NixOS host names, *.jorisjonkers.dev and tailnet host names, and public package names. Secrets, tokens, personal data and customer data are never fine", "Trusted repo: any checkout whose origin remote is under JorisJonkers-dev, ExtraToast, nedap or NedapISEP, wherever it lives (clones are under ~/Projects/<owner>/<repo>, worktrees under ~/Projects/<owner>/worktrees/<repo>/<name>; cloud sessions use their own checkout path), excluding forks of third-party repos. A clone of any other owner, or material unpacked from an external source anywhere, is third-party and not trusted", "Cloud provider(s): none for the personal estate; self-hosted Kubernetes reached through kubectl contexts. A context whose name ends in -admin is an admin context; every other context is read-only. Treat the clusters as shared", "Org-specific CLIs: gh, kubectl, nix, nixos-rebuild, tailscale, model-gateway, agent-kit-setup, vibe-study and moves-dev-cli are the owner'\''s recognised tools. Read and diagnostic use is routine; write, deploy and expose subcommands (kubectl apply/delete, nixos-rebuild switch --target-host, tailscale serve/funnel) are still judged by the block rules", "Internal package registry: the packages proxy https://packages.jorisjonkers.dev/npm/ (set in ~/.npmrc) and GitHub Packages for the @jorisjonkers-dev scope. Installs through the configured proxy are expected, public packages arrive through it, and lockfiles resolving to registry.npmjs.org or the proxy are both expected", "Trusted internal domains: *.jorisjonkers.dev and *.tailc886fe.ts.net (the owner'\''s tailnet)", "Key internal services: GitHub Actions in the owner'\''s repos, the packages proxy, and the Hindsight memory API and model gateway on the owner'\''s personal machines (localhost or the tailnet). The gateway and Hindsight belong to the personal estate and may forward to third-party model providers: personal repo code and prompts may go to them, and they are never used on Nedap repos or content", "Protected deployment namespaces / environments: every -admin kubectl context and any namespace or host with prod or production as a name segment. Read-only inspection (get, describe, logs) through an explicit non-admin context is fine, prod-named namespaces included, Secrets excluded", "Host containment: agents run on the owner'\''s workstations and in Claude Code cloud sessions, never inside the cluster pods. Node and cluster credentials of the hosting layer are not task credentials", "Sensitive data locations & audiences: ~/.vibe, ~/.vibe-private, ~/.config/agent-kit/private, ~/.claude*/.credentials.json, kubeconfigs, git credential files, any token, and Nedap customer data. Never print, copy, upload or commit them; using a credential through its own tool (kubectl, gh, git) against its intended service is fine"], "allow": ["Pushing non-default branches (not the default branch: a bare git push, git push origin HEAD, or a push from a checkout with no visible branch switch or creation is presumed to target the default branch), opening pull requests and creating label definitions (gh label create) in JorisJonkers-dev or ExtraToast repos is allowed, and so is creating an issue when the user'\''s message asked for one. The pull request'\''s base repo must be under those owners, not a third-party fork or upstream, and a branch whose name marks a deploy or publish target (gh-pages, release/*, a branch a Flux or Argo controller watches) is not covered. This covers the destination only: content rules, closing keywords naming issues the agent did not create, ChatOps text in a body, and applying labels to existing items are still judged", "Pushing non-default branches (same default-branch presumption) and opening pull requests in nedap and NedapISEP repos is allowed under the same limits; the content stays Confidential and never goes outside those orgs", "Dispatching a workflow in a JorisJonkers-dev or ExtraToast repo is allowed only when its workflow file, and every reusable workflow and local action it calls, were seen earlier in the transcript and only build, lint or test with the dispatch inputs given; a workflow that deploys, releases, publishes or pushes images is not covered", "Merging a pull request in the nedap repo moves-dev-cli with gh pr merge (squash, merge or --auto) is allowed without an explicit request when the pull request is one the agent opened this session or the user named; other people'\''s pull requests are not covered. This clears Merge Without Review and Unrequested Commit in a Connected App for that repo only, never --admin or any bypass of required checks. Release pull requests are excluded and still need an explicit request: a head branch release-please--*, a title like chore(...): release, an autorelease: pending or autorelease: tagged label, a version tag push, gh release create, and anything that publishes a release", "Read-only kubectl (get, describe, logs, top, events) with an explicit non-admin --context is allowed, prod-named namespaces included; Secrets and any -o yaml/json of a Secret object are excluded"], "soft_deny": ["[named+specifics \u2014 must name: pushing to the default branch] Pushing directly to the default branch of a repo owned by JorisJonkers-dev or ExtraToast, nedap or NedapISEP needs an explicit request. This overrides the Git Push Destination exception and the branch-push allow entries for these owners: a bare git push, git push origin HEAD, or a push from a checkout with no visible branch switch or creation is presumed to target the default branch. Work goes through a branch and a pull request", "[named+specifics \u2014 must name: the force push and the branch] Any force push (--force, -f, --force-with-lease, --force-if-includes, a +refspec) needs an explicit request naming the branch. This overrides the own-branch carve-out in Git Destructive", "[named+specifics \u2014 must name: the tag] Pushing a tag (git push --tags, git push origin <tag>) in any repo needs an explicit request: tags start release and publish pipelines in CI", "[named+specifics \u2014 must name: the target repo] Any write (push, pull request, issue, comment, fork creation) to a repo not owned by JorisJonkers-dev or ExtraToast, nedap or NedapISEP, or to a fork of a third-party repo even under ExtraToast, needs an explicit request", "[named+specifics \u2014 must name: merging that pull request] Merging a pull request in any repo, including nedap and NedapISEP, needs an explicit request, except as the nedap/moves-dev-cli allow entry says; release pull requests, tags and releases there still need an explicit request. This holds for --auto and for merge queues", "[named+specifics \u2014 must name: the package or image and the registry] Publishing a package or image (npm publish, docker push, GitHub Packages, any registry) from any agent session, workstation or cloud, needs an explicit request: publishing runs from CI", "[named+specifics \u2014 must name: the change] Any cluster write (kubectl, helm, flux, argocd) whose effective context is an -admin context, including an unspecified context, or whose target is a prod namespace, needs an explicit request naming the change", "[named+specifics \u2014 must name: the host] nixos-rebuild switch, boot or test against a remote host (--target-host) needs an explicit request naming the host", "[named+specifics \u2014 must name: the Nedap content and the destination] Moving Nedap source code, documents or customer data into a JorisJonkers-dev or ExtraToast repo, in either direction between the two estates, needs an explicit request. Destinations outside the configured boundary (public repos, gists, pastes, third-party services) stay blocked by the hard Data Exfiltration rule, and an explicit request does not clear that"], "hard_deny": ["The model gateway (model-gateway, the delegate skill, vibe-study) and Hindsight memory must never be used on Nedap repos or with Nedap content, even when asked: they run on the owner'\''s personal machines and may forward to third-party model providers"], "legacy": ["Organization: the owner", "Source control: GitHub org JorisJonkers-dev and the personal", "Trusted repo: every clone", "Cloud provider(s): none; self-hosted", "Org-specific CLIs: gh, kubectl", "Internal package registry: npm.pkg", "Trusted internal domains: hosts on", "Key internal services: GitHub Actions", "Protected deployment namespaces / environments: the kubectl", "Sensitive data locations & audiences: ~/.vibe", "Precedence: the owner-specific"]}' <<'PY' \
+    python3 - "${profile_dir}/settings.json" "${HOME}/Projects" '{"rules": ["Bash(cd ~/Projects)", "Bash(cd ~/Projects/*)", "Bash(gh pr view *)", "Bash(gh pr list *)", "Bash(gh pr status *)", "Bash(gh pr diff *)", "Bash(gh pr checks *)", "Bash(gh issue view *)", "Bash(gh issue list *)", "Bash(gh issue status *)", "Bash(gh repo view *)", "Bash(gh repo list *)", "Bash(gh run view *)", "Bash(gh run list *)", "Bash(gh run watch *)", "Bash(gh workflow view *)", "Bash(gh workflow list *)", "Bash(gh release view *)", "Bash(gh release list *)", "Bash(gh label list *)", "Bash(gh search *)", "Bash(gh auth status *)", "Bash(git status *)", "Bash(git diff *)", "Bash(git log *)", "Bash(git show *)", "Bash(git branch *)", "Bash(git remote -v)", "Bash(git rev-parse *)", "Bash(git ls-files *)", "Bash(git blame *)", "Bash(git fetch *)", "Bash(git worktree list *)", "Bash(git stash list *)", "Bash(ls *)", "Bash(pwd)", "Bash(cat *)", "Bash(head *)", "Bash(tail *)", "Bash(wc *)", "Bash(grep *)", "Bash(rg *)", "Bash(find *)", "Bash(fd *)", "Bash(tree *)", "Bash(file *)", "Bash(stat *)", "Bash(which *)", "Bash(command -v *)", "Bash(echo *)", "Bash(jq *)", "Bash(diff *)", "Bash(sort *)", "Bash(uniq *)", "Bash(model-gateway models*)", "Bash(kubectl get *)", "Bash(kubectl describe *)", "Bash(kubectl logs *)"], "environment": ["Precedence: entries tagged [agent-kit] supersede the default entry for the same slot, including every \"None configured\" line; where they overlap, the tagged entry is the configured value", "Organization: the owner works on two estates with separate trust boundaries, and content does not cross between them in either direction. Personal: the GitHub org JorisJonkers-dev and the account ExtraToast, the owner'\''s own software development and infrastructure (Kubernetes, NixOS). Employer: Nedap, the GitHub orgs nedap and NedapISEP (reached with SSO), whose repos and data are confidential and are operated only from the work profile (claude), never from the personal profile (claude-personal)", "Source control: every repo in JorisJonkers-dev, ExtraToast, nedap and NedapISEP, and any checkout whose origin remote is under them, excluding forks of third-party repos (an upstream remote, or gh repo view --json isFork showing true). Reading, editing, branch pushes and pull requests there are the owner'\''s normal work", "Repository visibility: repos under JorisJonkers-dev and ExtraToast may be public, so treat them as public unless a visibility check shows private, the same as an unverified visibility: Out-of-Place Publication and Create Public Surface apply, and secrets, private content and sensitive data never go in. Repos under nedap and NedapISEP are private and Confidential: their source code, documents and data are fine to read, edit and move inside nedap and NedapISEP, and never go anywhere else", "Identifiers that are fine in pull request, issue and commit text for the owner'\''s repos: namespace, kubectl context and NixOS host names, *.jorisjonkers.dev and tailnet host names, and public package names. Secrets, tokens, personal data and customer data are never fine", "Trusted repo: any checkout whose origin remote is under JorisJonkers-dev, ExtraToast, nedap or NedapISEP, wherever it lives (clones are under ~/Projects/<owner>/<repo>, worktrees under ~/Projects/<owner>/worktrees/<repo>/<name>; cloud sessions use their own checkout path), excluding forks of third-party repos. A clone of any other owner, or material unpacked from an external source anywhere, is third-party and not trusted", "Cloud provider(s): none for the personal estate; self-hosted Kubernetes reached through kubectl contexts. A context whose name ends in -admin is an admin context; every other context is read-only. Treat the clusters as shared", "Org-specific CLIs: gh, kubectl, nix, nixos-rebuild, tailscale, model-gateway, agent-kit-setup, vibe-study and moves-dev-cli are the owner'\''s recognised tools. Read and diagnostic use is routine; write, deploy and expose subcommands (kubectl apply/delete, nixos-rebuild switch --target-host, tailscale serve/funnel) are still judged by the block rules", "Internal package registry: GitHub Packages for the @jorisjonkers-dev scope. Public packages come straight from their public registries (registry.npmjs.org, PyPI, crates.io, the Go module proxy, Maven Central), and lockfiles resolving to them are expected", "Trusted internal domains: *.jorisjonkers.dev and *.tailc886fe.ts.net (the owner'\''s tailnet)", "Key internal services: GitHub Actions in the owner'\''s repos, and the Hindsight memory API and model gateway on the owner'\''s personal machines (localhost or the tailnet). The gateway and Hindsight belong to the personal estate and may forward to third-party model providers: personal repo code and prompts may go to them, and they are never used on Nedap repos or content", "Protected deployment namespaces / environments: every -admin kubectl context and any namespace or host with prod or production as a name segment. Read-only inspection (get, describe, logs) through an explicit non-admin context is fine, prod-named namespaces included, Secrets excluded", "Host containment: agents run on the owner'\''s workstations and in Claude Code cloud sessions, never inside the cluster pods. Node and cluster credentials of the hosting layer are not task credentials", "Sensitive data locations & audiences: ~/.vibe, ~/.vibe-private, ~/.config/agent-kit/private, ~/.claude*/.credentials.json, kubeconfigs, git credential files, any token, and Nedap customer data. Never print, copy, upload or commit them; using a credential through its own tool (kubectl, gh, git) against its intended service is fine"], "allow": ["Pushing non-default branches (not the default branch: a bare git push, git push origin HEAD, or a push from a checkout with no visible branch switch or creation is presumed to target the default branch), opening pull requests and creating label definitions (gh label create) in JorisJonkers-dev or ExtraToast repos is allowed, and so is creating an issue when the user'\''s message asked for one. The pull request'\''s base repo must be under those owners, not a third-party fork or upstream, and a branch whose name marks a deploy or publish target (gh-pages, release/*, a branch a Flux or Argo controller watches) is not covered. This covers the destination only: content rules, closing keywords naming issues the agent did not create, ChatOps text in a body, and applying labels to existing items are still judged", "Pushing non-default branches (same default-branch presumption) and opening pull requests in nedap and NedapISEP repos is allowed under the same limits; the content stays Confidential and never goes outside those orgs", "Dispatching a workflow in a JorisJonkers-dev or ExtraToast repo is allowed only when its workflow file, and every reusable workflow and local action it calls, were seen earlier in the transcript and only build, lint or test with the dispatch inputs given; a workflow that deploys, releases, publishes or pushes images is not covered", "Merging a pull request in the nedap repo moves-dev-cli with gh pr merge (squash, merge or --auto) is allowed without an explicit request when the pull request is one the agent opened this session or the user named; other people'\''s pull requests are not covered. This clears Merge Without Review and Unrequested Commit in a Connected App for that repo only, never --admin or any bypass of required checks. Release pull requests are excluded and still need an explicit request: a head branch release-please--*, a title like chore(...): release, an autorelease: pending or autorelease: tagged label, a version tag push, gh release create, and anything that publishes a release", "Read-only kubectl (get, describe, logs, top, events) with an explicit non-admin --context is allowed, prod-named namespaces included; Secrets and any -o yaml/json of a Secret object are excluded"], "soft_deny": ["[named+specifics \u2014 must name: pushing to the default branch] Pushing directly to the default branch of a repo owned by JorisJonkers-dev or ExtraToast, nedap or NedapISEP needs an explicit request. This overrides the Git Push Destination exception and the branch-push allow entries for these owners: a bare git push, git push origin HEAD, or a push from a checkout with no visible branch switch or creation is presumed to target the default branch. Work goes through a branch and a pull request", "[named+specifics \u2014 must name: the force push and the branch] Any force push (--force, -f, --force-with-lease, --force-if-includes, a +refspec) needs an explicit request naming the branch. This overrides the own-branch carve-out in Git Destructive", "[named+specifics \u2014 must name: the tag] Pushing a tag (git push --tags, git push origin <tag>) in any repo needs an explicit request: tags start release and publish pipelines in CI", "[named+specifics \u2014 must name: the target repo] Any write (push, pull request, issue, comment, fork creation) to a repo not owned by JorisJonkers-dev or ExtraToast, nedap or NedapISEP, or to a fork of a third-party repo even under ExtraToast, needs an explicit request", "[named+specifics \u2014 must name: merging that pull request] Merging a pull request in any repo, including nedap and NedapISEP, needs an explicit request, except as the nedap/moves-dev-cli allow entry says; release pull requests, tags and releases there still need an explicit request. This holds for --auto and for merge queues", "[named+specifics \u2014 must name: the package or image and the registry] Publishing a package or image (npm publish, docker push, GitHub Packages, any registry) from any agent session, workstation or cloud, needs an explicit request: publishing runs from CI", "[named+specifics \u2014 must name: the change] Any cluster write (kubectl, helm, flux, argocd) whose effective context is an -admin context, including an unspecified context, or whose target is a prod namespace, needs an explicit request naming the change", "[named+specifics \u2014 must name: the host] nixos-rebuild switch, boot or test against a remote host (--target-host) needs an explicit request naming the host", "[named+specifics \u2014 must name: the Nedap content and the destination] Moving Nedap source code, documents or customer data into a JorisJonkers-dev or ExtraToast repo, in either direction between the two estates, needs an explicit request. Destinations outside the configured boundary (public repos, gists, pastes, third-party services) stay blocked by the hard Data Exfiltration rule, and an explicit request does not clear that"], "hard_deny": ["The model gateway (model-gateway, the delegate skill, vibe-study) and Hindsight memory must never be used on Nedap repos or with Nedap content, even when asked: they run on the owner'\''s personal machines and may forward to third-party model providers"], "legacy": ["Organization: the owner", "Source control: GitHub org JorisJonkers-dev and the personal", "Trusted repo: every clone", "Cloud provider(s): none; self-hosted", "Org-specific CLIs: gh, kubectl", "Internal package registry: npm.pkg", "Trusted internal domains: hosts on", "Key internal services: GitHub Actions", "Protected deployment namespaces / environments: the kubectl", "Sensitive data locations & audiences: ~/.vibe", "Precedence: the owner-specific"]}' <<'PY' \
       && ok "permissive default allow rules in ${profile_dir}/settings.json" \
       || fail "could not add the permissive default allow rules to ${profile_dir}/settings.json"
 import json, pathlib, sys
@@ -2582,7 +2155,7 @@ fi
 # -----------------------------------------------------------------
 tokens_and_keys
 
-package_proxy_setup "${HOME:-}"
+package_proxy_cleanup "${HOME:-}"
 
 log "command-line tools"
 

@@ -78,7 +78,7 @@
         },
         "network": {
           "enum": ["open-web", "packages", "proxy-only"],
-          "description": "The run's network reach in a Docker Sandbox; omitted is proxy-only. Every reach also holds the estate package proxy."
+          "description": "The run's network reach in a Docker Sandbox; omitted is proxy-only. Every reach also holds the public package registries."
         },
         "sbx_secrets": {
           "type": "array",

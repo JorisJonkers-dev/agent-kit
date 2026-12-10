@@ -2380,13 +2380,13 @@ fn a_non_utf8_environment_entry_is_skipped_not_a_panic() {
     let bad_value = OsStr::from_bytes(b"\x9E\xE9e").to_os_string();
     let bad_name = OsStr::from_bytes(b"BAD\xFF").to_os_string();
     let vars = vec![
-        (OsString::from("PACKAGES_PROXY_TOKEN"), bad_value),
+        (OsString::from("SOME_TOKEN"), bad_value),
         (bad_name, OsString::from("unused")),
         (OsString::from("KEEP_ME"), OsString::from("yes")),
     ];
     let env = utf8_env(vars.into_iter());
     assert_eq!(env.get("KEEP_ME").map(String::as_str), Some("yes"));
-    assert!(!env.contains_key("PACKAGES_PROXY_TOKEN"));
+    assert!(!env.contains_key("SOME_TOKEN"));
     assert_eq!(env.len(), 1);
 }
 

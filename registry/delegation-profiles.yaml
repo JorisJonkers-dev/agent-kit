@@ -37,9 +37,9 @@
 #                          registries, Docker Hub and ghcr, GitHub read and the
 #                          hosts the task names) or `proxy-only` (the LiteLLM
 #                          route alone). Omitted is `proxy-only`. Every reach
-#                          adds the estate package proxy,
-#                          packages.jorisjonkers.dev, with the package managers
-#                          pointed at it. A private repository never gets
+#                          adds the public package registries (npm, PyPI,
+#                          crates.io, Go, Maven Central, Gradle, RubyGems).
+#                          A private repository never gets
 #                          `open-web`: it is cut to `packages`. See
 #                          docs/adr/0019-gateway-workers-run-in-docker-sandboxes.md.
 #   sbx_secrets            optional: the sbx service secrets (sbx secret ls) the

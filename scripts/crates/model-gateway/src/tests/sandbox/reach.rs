@@ -1,5 +1,5 @@
-//! The network reach of a sandboxed run: the profile table, the rules each reach becomes, the package proxy's
-//! settings and credential, the task's own hosts and the refusal while an sbx service secret is stored.
+//! The network reach of a sandboxed run: the profile table, the rules each reach becomes, the run's own npm
+//! config, the task's own hosts and the refusal while an sbx service secret is stored.
 
 use super::*;
 use crate::config::GatewayConfig;
@@ -36,12 +36,6 @@ fn run_with(sbx: &Sbx, env: &HashMap<String, String>, extras: RunExtras, disk: &
     ClientRun { process: sbx, files: disk, clock: &Fixed, env }.launch_watched(&request, notes)
 }
 
-fn env_with_key(key: &str) -> HashMap<String, String> {
-    let mut env = sbx_env();
-    env.insert(network::KEY_VARIABLE.to_string(), key.to_string());
-    env
-}
-
 fn env_file(disk: &Disk) -> String {
     disk.files.lock().expect("files").get("/run/export.client-home/sbx.env").cloned().expect("the env file was written")
 }
@@ -74,28 +68,30 @@ fn the_open_web_is_cut_to_the_packages_for_a_run_whose_repository_is_not_public(
     assert_eq!((cut.reach, cut.cut_from), (Reach::Packages, Some(Reach::OpenWeb)));
     // Only the open web is cut; the narrower reaches are the same for a private repository.
     assert_eq!(NetworkScope::of(config.profiles.get("implement"), false).reach, Reach::Packages);
-    let text = network::describe(&cut, &Egress::default(), "anonymous");
+    let text = network::describe(&cut, &Egress::default());
     assert!(text.contains("cut from open-web because the repository is not public"), "{text}");
 }
 
 #[test]
-fn a_proxy_only_reach_allows_the_route_and_the_proxy_and_denies_every_other_global_allow() {
+fn a_proxy_only_reach_allows_the_route_and_the_registries_and_denies_every_other_global_allow() {
     let egress = network::plan(Reach::ProxyOnly, &route(), &[], &global()).expect("a plan");
-    assert_eq!(egress.allow, ["host.docker.internal:4000", "localhost:4000", "packages.jorisjonkers.dev:443"]);
-    assert_eq!(egress.deny, global());
+    let mut allow = strs(&["host.docker.internal:4000", "localhost:4000"]);
+    allow.extend(strs(&network::REGISTRY_HOSTS));
+    assert_eq!(egress.allow, allow);
+    assert_eq!(egress.deny, ["api.anthropic.com:443", "**.github.com:443"]);
     assert!(egress.kept.is_empty());
 }
 
 #[test]
 fn a_packages_reach_adds_the_registries_and_github_keeps_the_wider_global_it_sits_under_and_denies_the_rest() {
     let egress = network::plan(Reach::Packages, &route(), &[], &global()).expect("a plan");
-    for host in ["registry.npmjs.org:443", "pypi.org:443", "crates.io:443", "proxy.golang.org:443", "ghcr.io:443", "api.github.com:443", "registry-1.docker.io:443", "packages.jorisjonkers.dev:443"] {
+    for host in ["registry.npmjs.org:443", "pypi.org:443", "crates.io:443", "proxy.golang.org:443", "ghcr.io:443", "api.github.com:443", "registry-1.docker.io:443", "repo1.maven.org:443", "rubygems.org:443"] {
         assert!(egress.allow.iter().any(|rule| rule == host), "{host}");
     }
     // An exact global allow is not denied; a wildcard that covers a needed host is kept and said; a provider is denied.
     assert_eq!(egress.deny, ["api.anthropic.com:443"]);
     assert_eq!(egress.kept, ["**.github.com:443"]);
-    let text = network::describe(&NetworkScope { reach: Reach::Packages, ..NetworkScope::default() }, &egress, "anonymous");
+    let text = network::describe(&NetworkScope { reach: Reach::Packages, ..NetworkScope::default() }, &egress);
     assert!(text.contains("denied 1 global allows") && text.contains("kept wider global allows **.github.com:443"), "{text}");
 }
 
@@ -104,7 +100,7 @@ fn the_open_web_allows_every_host_and_denies_nothing() {
     let egress = network::plan(Reach::OpenWeb, &route(), &[], &global()).expect("a plan");
     assert!(egress.allow.iter().any(|rule| rule == "**"));
     assert!(egress.deny.is_empty() && egress.kept.is_empty());
-    assert!(network::describe(&NetworkScope { reach: Reach::OpenWeb, ..NetworkScope::default() }, &egress, "key injected").contains("nothing of the machine's global policy is denied"));
+    assert!(network::describe(&NetworkScope { reach: Reach::OpenWeb, ..NetworkScope::default() }, &egress).contains("nothing of the machine's global policy is denied"));
 }
 
 #[test]
@@ -174,51 +170,12 @@ fn a_stored_global_service_secret_refuses_unless_the_profile_names_it() {
 }
 
 #[test]
-fn the_package_managers_are_pointed_at_the_proxy_with_only_a_placeholder_for_a_credential() {
-    let placeholder = network::placeholder("mg-1-abc");
-    assert!(placeholder.starts_with("mgpk-") && placeholder.len() == 29, "{placeholder}");
-    assert_ne!(placeholder, network::placeholder("mg-2-abc"));
-    let env = network::package_env(Some(&placeholder), "/run/packages.npmrc");
-    for expected in [
-        format!("GOPROXY=https://packages:{placeholder}@packages.jorisjonkers.dev/go"),
-        format!("PIP_INDEX_URL=https://packages:{placeholder}@packages.jorisjonkers.dev/pypi/simple/"),
-        format!("UV_DEFAULT_INDEX=https://packages:{placeholder}@packages.jorisjonkers.dev/pypi/simple/"),
-        "NPM_CONFIG_REGISTRY=https://packages.jorisjonkers.dev/npm/".to_string(),
-        "NPM_CONFIG_USERCONFIG=/run/packages.npmrc".to_string(),
-        "CARGO_REGISTRIES_JORISJONKERS_PACKAGES_INDEX=sparse+https://packages.jorisjonkers.dev/cargo/".to_string(),
-        format!("CARGO_REGISTRIES_JORISJONKERS_PACKAGES_TOKEN={placeholder}"),
-    ] {
-        assert!(env.contains(&expected), "{expected} in {env:?}");
-    }
-    assert_eq!(network::npmrc_text(Some(&placeholder)), format!("registry=https://packages.jorisjonkers.dev/npm/\n//packages.jorisjonkers.dev/npm/:_authToken={placeholder}\n"));
-    // Without a key every manager goes anonymously: no credential in any setting.
-    let anonymous = network::package_env(None, "/run/packages.npmrc");
-    assert!(anonymous.iter().all(|line| !line.contains("packages:") && !line.contains("TOKEN")), "{anonymous:?}");
-    assert!(anonymous.contains(&"GOPROXY=https://packages.jorisjonkers.dev/go".to_string()));
-    assert_eq!(network::npmrc_text(None), "registry=https://packages.jorisjonkers.dev/npm/\n");
+fn the_runs_own_npm_config_names_the_public_registry() {
+    assert_eq!(network::npmrc_text(), "registry=https://registry.npmjs.org/\n");
 }
 
 #[test]
-fn the_proxy_key_is_the_variable_then_the_stored_file_and_otherwise_none() {
-    let disk = Disk::default();
-    let mut env = sbx_env();
-    assert_eq!(network::proxy_key(&disk, &env), None);
-    disk.files.lock().expect("files").insert("/home/me/.config/jorisjonkers/packages-token".to_string(), "from-home\n".to_string());
-    assert_eq!(network::proxy_key(&disk, &env).as_deref(), Some("from-home"));
-    disk.files.lock().expect("files").insert("/xdg/jorisjonkers/packages-token".to_string(), " from-xdg ".to_string());
-    env.insert("XDG_CONFIG_HOME".to_string(), "/xdg".to_string());
-    assert_eq!(network::proxy_key(&disk, &env).as_deref(), Some("from-xdg"));
-    env.insert(network::KEY_VARIABLE.to_string(), " from-env \n".to_string());
-    assert_eq!(network::proxy_key(&disk, &env).as_deref(), Some("from-env"));
-    // An empty variable and an empty file are no key.
-    env.insert(network::KEY_VARIABLE.to_string(), "  ".to_string());
-    disk.files.lock().expect("files").insert("/xdg/jorisjonkers/packages-token".to_string(), "\n".to_string());
-    assert_eq!(network::proxy_key(&disk, &env), None);
-    assert_eq!(network::proxy_key(&disk, &HashMap::new()), None);
-}
-
-#[test]
-fn a_run_with_no_profile_gets_the_proxy_alone_and_records_what_it_denied_with_no_credential_where_there_is_no_key() {
+fn a_run_with_no_profile_gets_the_route_and_the_registries_and_records_what_it_denied() {
     let disk = opencode_disk("http://localhost:4000/v1");
     let sbx = Sbx::new(healthy);
     let notes = Notes::default();
@@ -229,44 +186,19 @@ fn a_run_with_no_profile_gets_the_proxy_alone_and_records_what_it_denied_with_no
     assert_eq!(calls[1], "sbx secret ls -g --json");
     assert_eq!(calls[2], "sbx ls -q");
     assert_eq!(calls[6], "sbx policy ls --json");
-    assert_eq!(calls[8], format!("sbx policy allow network --sandbox {name} host.docker.internal:4000,localhost:4000,packages.jorisjonkers.dev:443"));
-    assert_eq!(calls[9], format!("sbx policy deny network --sandbox {name} api.anthropic.com:443,registry.npmjs.org:443,**.github.com:443,pypi.org:443"));
-    assert!(!calls.iter().any(|call| call.starts_with("sbx secret set-custom")), "no key, no secret: {calls:?}");
+    assert_eq!(calls[8], format!("sbx policy allow network --sandbox {name} host.docker.internal:4000,localhost:4000,registry.npmjs.org:443,pypi.org:443,files.pythonhosted.org:443,index.crates.io:443,static.crates.io:443,proxy.golang.org:443,sum.golang.org:443,repo.maven.apache.org:443,repo1.maven.org:443,plugins.gradle.org:443,services.gradle.org:443,rubygems.org:443,index.rubygems.org:443"));
+    assert_eq!(calls[9], format!("sbx policy deny network --sandbox {name} api.anthropic.com:443,**.github.com:443"));
+    assert!(!calls.iter().any(|call| call.starts_with("sbx secret set-custom")), "no secret: {calls:?}");
     let file = env_file(&disk);
-    assert!(file.contains("GOPROXY=https://packages.jorisjonkers.dev/go\n") && file.contains("NPM_CONFIG_USERCONFIG=/run/export.client-home/packages.npmrc\n"), "{file}");
-    assert_eq!(disk.files.lock().expect("files").get("/run/export.client-home/packages.npmrc").map(String::as_str), Some("registry=https://packages.jorisjonkers.dev/npm/\n"));
+    assert!(!file.contains("GOPROXY") && file.contains("NPM_CONFIG_USERCONFIG=/run/export.client-home/packages.npmrc\n"), "{file}");
+    assert_eq!(disk.files.lock().expect("files").get("/run/export.client-home/packages.npmrc").map(String::as_str), Some("registry=https://registry.npmjs.org/\n"));
     let notes = notes.0.lock().expect("notes");
     let reach = notes.iter().find(|note| note.starts_with("network reach proxy-only")).expect("the reach is recorded");
-    assert!(reach.contains("denied 4 global allows") && reach.contains("no key on this machine") && reach.contains("anonymously"), "{reach}");
+    assert!(reach.contains("denied 2 global allows") && !reach.contains("package proxy"), "{reach}");
 }
 
 #[test]
-fn the_proxy_key_reaches_the_sandbox_only_as_an_sbx_custom_secret_scoped_to_the_proxy_host() {
-    let disk = opencode_disk("http://localhost:4000/v1");
-    let sbx = Sbx::new(healthy);
-    let notes = Notes::default();
-    run_with(&sbx, &env_with_key("the-real-key"), scoped(Reach::Packages), &disk, &notes).expect("a run");
-    let calls = sbx.calls();
-    let name = sbx_name_in(&calls);
-    let placeholder = network::placeholder(&name);
-    let secret = calls.iter().position(|call| call.starts_with("sbx secret set-custom")).expect("the secret is stored");
-    assert_eq!(calls[secret], format!("sbx secret set-custom --sandbox {name} --host packages.jorisjonkers.dev --placeholder {placeholder} --value-stdin"));
-    // The secret is stored after the sandbox and its rules exist, and before the client runs.
-    assert!(calls[secret - 1].starts_with("sbx policy deny network") && calls[secret + 1].starts_with("sbx exec"), "{calls:?}");
-    assert_eq!(sbx.stdins()[0], "the-real-key", "the key is the stdin of the secret call");
-    // The key is in no argument, no env file and no npm config; the sandbox holds the placeholder.
-    assert!(calls.iter().all(|call| !call.contains("the-real-key")), "{calls:?}");
-    let file = env_file(&disk);
-    assert!(!file.contains("the-real-key") && file.contains(&format!("GOPROXY=https://packages:{placeholder}@packages.jorisjonkers.dev/go")), "{file}");
-    let files = disk.files.lock().expect("files");
-    assert!(files.values().all(|text| !text.contains("the-real-key")));
-    assert!(files.get("/run/export.client-home/packages.npmrc").expect("npmrc").contains(&format!("_authToken={placeholder}")));
-    let recorded = notes.0.lock().expect("notes").iter().find(|note| note.starts_with("network reach packages")).cloned().expect("the reach");
-    assert!(recorded.contains("key injected by the host proxy") && !recorded.contains("the-real-key"), "{recorded}");
-}
-
-#[test]
-fn a_research_run_gets_the_open_web_and_a_critique_run_gets_the_proxy_alone() {
+fn a_research_run_gets_the_open_web_and_a_critique_run_gets_the_route_and_the_registries() {
     let disk = opencode_disk("http://localhost:4000/v1");
     let research = Sbx::new(healthy);
     run_with(&research, &sbx_env(), scoped(Reach::OpenWeb), &disk, &Notes::default()).expect("a run");
@@ -279,7 +211,7 @@ fn a_research_run_gets_the_open_web_and_a_critique_run_gets_the_proxy_alone() {
     let critique = Sbx::new(healthy);
     run_with(&critique, &sbx_env(), scoped(Reach::ProxyOnly), &disk, &Notes::default()).expect("a run");
     let calls = critique.calls();
-    assert!(calls.iter().any(|call| call.starts_with("sbx policy deny network") && call.contains("registry.npmjs.org:443") && call.contains("**.github.com:443")), "{calls:?}");
+    assert!(calls.iter().any(|call| call.starts_with("sbx policy deny network") && call.contains("api.anthropic.com:443") && call.contains("**.github.com:443") && !call.contains("registry.npmjs.org:443")), "{calls:?}");
     assert!(!calls.iter().any(|call| call.contains("**,") || call.ends_with(",**")), "{calls:?}");
 }
 
@@ -353,21 +285,15 @@ fn a_global_policy_that_cannot_be_read_or_narrowed_stops_a_narrow_run_and_remove
 }
 
 #[test]
-fn a_rule_or_secret_sbx_refuses_is_the_runs_error_and_the_sandbox_is_removed() {
+fn a_rule_sbx_refuses_is_the_runs_error_and_the_sandbox_is_removed() {
     let disk = opencode_disk("http://localhost:4000/v1");
-    for (step, env) in [("deny", sbx_env()), ("set-custom", env_with_key("k"))] {
-        let sbx = Sbx { run: Box::new(move |args| if args.get(1) == Some(&"set-custom") { answer("", "refused", 1) } else { answer("ok\n", "", 0) }), ..Sbx::new(move |args| if args.get(1) == Some(&step) { answer("", "refused", 1) } else { healthy(args) }) };
-        let error = run_with(&sbx, &env, scoped(Reach::ProxyOnly), &disk, &Notes::default()).expect_err("the step failed");
-        let ClientRunError::Spawn(message) = error else { panic!("a spawn error") };
-        assert!(message.contains("refused"), "{message}");
-        let calls = sbx.calls();
-        assert!(calls.last().expect("calls").starts_with("sbx rm --force mg-"), "{calls:?}");
-        assert!(!calls.iter().any(|call| call.starts_with("sbx exec")), "{calls:?}");
-    }
-    // A secret call that cannot start, and an exit the process reports as an error, are the run's error too.
-    let unrun = Sbx { run: Box::new(|args| if args.get(1) == Some(&"set-custom") { Err("no sbx".to_string()) } else { answer("ok\n", "", 0) }), ..Sbx::new(healthy) };
-    let error = run_with(&unrun, &env_with_key("k"), scoped(Reach::ProxyOnly), &disk, &Notes::default()).expect_err("failed");
-    assert!(matches!(error, ClientRunError::Spawn(message) if message.contains("sbx secret did not run: no sbx")));
+    let sbx = Sbx::new(|args| if args.get(1) == Some(&"deny") { answer("", "refused", 1) } else { healthy(args) });
+    let error = run_with(&sbx, &sbx_env(), scoped(Reach::ProxyOnly), &disk, &Notes::default()).expect_err("the step failed");
+    let ClientRunError::Spawn(message) = error else { panic!("a spawn error") };
+    assert!(message.contains("refused"), "{message}");
+    let calls = sbx.calls();
+    assert!(calls.last().expect("calls").starts_with("sbx rm --force mg-"), "{calls:?}");
+    assert!(!calls.iter().any(|call| call.starts_with("sbx exec")), "{calls:?}");
 }
 
 #[test]
@@ -428,14 +354,6 @@ fn the_runs_npm_config_that_cannot_be_written_stops_the_launch() {
 }
 
 #[test]
-fn the_credential_never_prints_its_key() {
-    let mut launch = sbx_launch::translate(RunClient::Opencode, "mg-test", &ProcessCommand::new("sbx-plan", &["grants", "--write", "/run/export", "--", "opencode"]), ROUTE_REMOTE, &|_| Ok(String::new())).expect("a translation");
-    sbx_launch::apply_network(&mut launch, &Sbx::new(healthy), &Disk::default(), &env_with_key("the-real-key"), &NetworkScope::default(), &[], "/run/x.npmrc").expect("applied");
-    assert!(!format!("{launch:?}").contains("the-real-key"));
-    assert!(format!("{launch:?}").contains("<hidden>"));
-}
-
-#[test]
 fn a_profile_states_its_reach_and_secrets_in_the_defaults_and_a_malformed_one_is_refused() {
     let broken = |from: &str, to: &str| {
         let text = crate::SHIPPED_DEFAULTS.replacen(from, to, 1);
@@ -453,15 +371,16 @@ fn a_profile_states_its_reach_and_secrets_in_the_defaults_and_a_malformed_one_is
 
 #[test]
 fn a_rule_the_route_and_the_task_both_name_is_allowed_once() {
-    let route = strs(&["host.docker.internal:4000", network::PROXY_RULE]);
+    let route = strs(&["host.docker.internal:4000", "litellm.example.com:443"]);
     let extras = strs(&["host.docker.internal:4000"]);
     let egress = network::plan(Reach::ProxyOnly, &route, &extras, &[]).expect("a plan");
-    assert_eq!(egress.allow, ["host.docker.internal:4000", network::PROXY_RULE]);
+    assert_eq!(egress.allow[..2], ["host.docker.internal:4000", "litellm.example.com:443"]);
+    assert_eq!(egress.allow.len(), 2 + network::REGISTRY_HOSTS.len());
 }
 
 #[test]
 fn a_planned_launch_gets_the_same_network_reach_as_any_launch_and_the_same_refusal_while_a_secret_is_stored() {
-    // The caller's own plan command (a critique critic) takes the one path: secret check, reach rules, package proxy.
+    // The caller's own plan command (a critique critic) takes the one path: secret check, reach rules, npm config.
     let disk = planned_disk();
     let sbx = Sbx::new(healthy);
     let launched = ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &sbx_env() }.launch_planned(RunClient::Opencode, &plan_of_opencode(), "/run/export.client-home", &NetworkScope::default()).expect("a run");
@@ -470,9 +389,9 @@ fn a_planned_launch_gets_the_same_network_reach_as_any_launch_and_the_same_refus
     let name = sbx_name_in(&calls);
     assert_eq!(calls[1], "sbx secret ls -g --json");
     assert!(calls.contains(&"sbx policy ls --json".to_string()), "{calls:?}");
-    assert!(calls.contains(&format!("sbx policy allow network --sandbox {name} host.docker.internal:4000,localhost:4000,packages.jorisjonkers.dev:443")), "{calls:?}");
+    assert!(calls.contains(&format!("sbx policy allow network --sandbox {name} host.docker.internal:4000,localhost:4000,registry.npmjs.org:443,pypi.org:443,files.pythonhosted.org:443,index.crates.io:443,static.crates.io:443,proxy.golang.org:443,sum.golang.org:443,repo.maven.apache.org:443,repo1.maven.org:443,plugins.gradle.org:443,services.gradle.org:443,rubygems.org:443,index.rubygems.org:443")), "{calls:?}");
     assert!(calls.iter().any(|call| call.starts_with(&format!("sbx policy deny network --sandbox {name} "))), "{calls:?}");
-    assert!(file_text(&disk, "/run/export.client-home/packages.npmrc").contains("packages.jorisjonkers.dev/npm"));
+    assert!(file_text(&disk, "/run/export.client-home/packages.npmrc").contains("registry.npmjs.org"));
 
     let github = r#"{"secrets":[{"scope":"global","type":"service","name":"github","secret":"(stored)"}],"custom_secrets":[],"shadowed_services":[],"env_only_count":0}"#;
     let refused = Sbx::new(move |args| if args.starts_with(&["secret", "ls"]) { answer(github, "", 0) } else { healthy(args) });
@@ -493,5 +412,5 @@ fn a_planned_launch_may_name_hosts_the_sandbox_also_reaches() {
     ClientRun { process: &sbx, files: &disk, clock: &Fixed, env: &sbx_env() }.launch_planned_allowing(RunClient::Opencode, &plan_of_opencode(), "/run/export.client-home", &NetworkScope::default(), &allowed).expect("a run");
     let calls = sbx.calls();
     let name = sbx_name_in(&calls);
-    assert!(calls.contains(&format!("sbx policy allow network --sandbox {name} host.docker.internal:4000,localhost:4000,packages.jorisjonkers.dev:443,host.docker.internal:4711,localhost:4711")), "{calls:?}");
+    assert!(calls.contains(&format!("sbx policy allow network --sandbox {name} host.docker.internal:4000,localhost:4000,registry.npmjs.org:443,pypi.org:443,files.pythonhosted.org:443,index.crates.io:443,static.crates.io:443,proxy.golang.org:443,sum.golang.org:443,repo.maven.apache.org:443,repo1.maven.org:443,plugins.gradle.org:443,services.gradle.org:443,rubygems.org:443,index.rubygems.org:443,host.docker.internal:4711,localhost:4711")), "{calls:?}");
 }
