@@ -3,9 +3,9 @@
 # this value and waits as long (renovate-config: Release Age And Vulnerability Fixes). Cargo finds
 # this file from scripts/, the workspace root, as it searches parent directories.
 # A vulnerability fix younger than that fails Renovate's lockfile update: Renovate passes no age for
-# it, but Cargo applies this one, and `--precise` alone is refused. Lock it with the age off for that
-# command, and keep the raised requirement in Cargo.toml so a later `cargo update` cannot put the old
-# version back (renovate-config: Release Age And Vulnerability Fixes):
+# it, but Cargo applies this one. renovate-relock.yml locks the fix on Renovate's pull request with
+# the age off for that one update (renovate-config: Release Age And Vulnerability Fixes). By hand,
+# and keep the raised requirement in Cargo.toml so a later `cargo update` cannot put the old back:
 #   CARGO_REGISTRY_GLOBAL_MIN_PUBLISH_AGE=0 cargo update -p <crate> --precise <version>
 [registry]
 global-min-publish-age = "7 days"
