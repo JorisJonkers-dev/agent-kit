@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.10.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.9.0...v7.10.0) (2026-12-11)
+
+
+### Features
+
+* **setup:** remove the retired Gold Band instead of building it ([#1200](https://github.com/JorisJonkers-dev/agent-kit/issues/1200)) ([086eccc](https://github.com/JorisJonkers-dev/agent-kit/commit/086eccc827b24b423943fc0bf2dd159856673d0e))
+
 ## [7.9.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.8.0...v7.9.0) (2026-12-11)
 
 
