@@ -356,3 +356,28 @@ def test_bundle_carries_every_kit_file_setup_reads() -> None:
     assert used, "no ${KIT_ROOT} file references found in the setup script"
     missing = sorted(u for u in used if not any(u == p or u.startswith(p.rstrip("/") + "/") for p in kit_paths))
     assert not missing, f"setup reads these from the kit but the bundle does not ship them: {missing}"
+
+
+def test_bundle_carries_every_kit_file_the_rust_tools_read() -> None:
+    """The bundled Rust tools read some kit files by path from the kit root too
+    (the Gold Band roles' closing section did, and the bundle lacked it)."""
+    import re
+
+    text = SCRIPT.read_text()
+    kit_paths = text.split("KIT_PATHS=(")[1].split(")")[0].split()
+    used = set()
+    for source in (KIT_ROOT / "scripts" / "crates").rglob("*.rs"):
+        if "tests" in source.parts:
+            continue
+        used |= set(re.findall(r'\bkit(?:_root)?\.join\("([A-Za-z0-9_./-]+)"\)', source.read_text()))
+    used = {u for u in used if (KIT_ROOT / u).exists() and "/target/" not in f"/{u}/"}
+    assert "scripts/gold-band/roles-closing.md" in used
+
+    def shipped(u: str) -> bool:
+        if any(u == p or u.startswith(p.rstrip("/") + "/") for p in kit_paths):
+            return True
+        # A directory the tools only look into for named files: shipped when something in it is.
+        return (KIT_ROOT / u).is_dir() and any(p.startswith(u.rstrip("/") + "/") for p in kit_paths)
+
+    missing = sorted(u for u in used if not shipped(u))
+    assert not missing, f"the Rust tools read these from the kit but the bundle does not ship them: {missing}"

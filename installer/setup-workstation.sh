@@ -2153,9 +2153,9 @@ fi
 # -----------------------------------------------------------------
 # 1. Command-line tools.
 # -----------------------------------------------------------------
-tokens_and_keys
-
 package_proxy_cleanup "${HOME:-}"
+
+tokens_and_keys
 
 log "command-line tools"
 
@@ -2376,7 +2376,7 @@ report_antigravity_signin
 
 # -----------------------------------------------------------------
 # Gold Band v0.19.1 (987fc3e): built from an existing
-# clone through the packages proxy, Linux only. No clone: skipped, said so.
+# clone, Linux only. No clone: skipped, said so.
 # -----------------------------------------------------------------
 gold_band_setup() {
   local rc=0 mode=()
@@ -2943,6 +2943,12 @@ for install in installs:
     else
       run claude plugin update caveman@caveman >/dev/null 2>&1 || true
       installed_commit="$(installed_plugin_commit "${manifest}" "caveman@caveman")"
+      if [ "${installed_commit}" != "${expected_commit}" ] \
+        && run claude plugin uninstall caveman@caveman --scope user --keep-data >/dev/null 2>&1; then
+        run claude plugin install caveman@caveman --yes --scope user >/dev/null 2>&1 \
+          || warn "caveman: reinstalling at its pinned commit failed"
+        installed_commit="$(installed_plugin_commit "${manifest}" "caveman@caveman")"
+      fi
       if [ "${installed_commit}" = "${expected_commit}" ]; then
         ok "caveman: moved to its pinned commit ${expected_commit:0:12}"
       else
@@ -2961,6 +2967,12 @@ for install in installs:
     else
       run claude plugin update drawio@drawio >/dev/null 2>&1 || true
       installed_commit="$(installed_plugin_commit "${manifest}" "drawio@drawio")"
+      if [ "${installed_commit}" != "${expected_commit}" ] \
+        && run claude plugin uninstall drawio@drawio --scope user --keep-data >/dev/null 2>&1; then
+        run claude plugin install drawio@drawio --yes --scope user >/dev/null 2>&1 \
+          || warn "drawio: reinstalling at its pinned commit failed"
+        installed_commit="$(installed_plugin_commit "${manifest}" "drawio@drawio")"
+      fi
       if [ "${installed_commit}" = "${expected_commit}" ]; then
         ok "drawio: moved to its pinned commit ${expected_commit:0:12}"
       else
@@ -2979,6 +2991,12 @@ for install in installs:
     else
       run claude plugin update frontend-design@agent-kit-official >/dev/null 2>&1 || true
       installed_commit="$(installed_plugin_commit "${manifest}" "frontend-design@agent-kit-official")"
+      if [ "${installed_commit}" != "${expected_commit}" ] \
+        && run claude plugin uninstall frontend-design@agent-kit-official --scope user --keep-data >/dev/null 2>&1; then
+        run claude plugin install frontend-design@agent-kit-official --yes --scope user >/dev/null 2>&1 \
+          || warn "frontend-design: reinstalling at its pinned commit failed"
+        installed_commit="$(installed_plugin_commit "${manifest}" "frontend-design@agent-kit-official")"
+      fi
       if [ "${installed_commit}" = "${expected_commit}" ]; then
         ok "frontend-design: moved to its pinned commit ${expected_commit:0:12}"
       else
@@ -2997,6 +3015,12 @@ for install in installs:
     else
       run claude plugin update mattpocock-skills@agent-kit-official >/dev/null 2>&1 || true
       installed_commit="$(installed_plugin_commit "${manifest}" "mattpocock-skills@agent-kit-official")"
+      if [ "${installed_commit}" != "${expected_commit}" ] \
+        && run claude plugin uninstall mattpocock-skills@agent-kit-official --scope user --keep-data >/dev/null 2>&1; then
+        run claude plugin install mattpocock-skills@agent-kit-official --yes --scope user >/dev/null 2>&1 \
+          || warn "mattpocock-skills: reinstalling at its pinned commit failed"
+        installed_commit="$(installed_plugin_commit "${manifest}" "mattpocock-skills@agent-kit-official")"
+      fi
       if [ "${installed_commit}" = "${expected_commit}" ]; then
         ok "mattpocock-skills: moved to its pinned commit ${expected_commit:0:12}"
       else
@@ -3015,6 +3039,12 @@ for install in installs:
     else
       run claude plugin update security-guidance@agent-kit-official >/dev/null 2>&1 || true
       installed_commit="$(installed_plugin_commit "${manifest}" "security-guidance@agent-kit-official")"
+      if [ "${installed_commit}" != "${expected_commit}" ] \
+        && run claude plugin uninstall security-guidance@agent-kit-official --scope user --keep-data >/dev/null 2>&1; then
+        run claude plugin install security-guidance@agent-kit-official --yes --scope user >/dev/null 2>&1 \
+          || warn "security-guidance: reinstalling at its pinned commit failed"
+        installed_commit="$(installed_plugin_commit "${manifest}" "security-guidance@agent-kit-official")"
+      fi
       if [ "${installed_commit}" = "${expected_commit}" ]; then
         ok "security-guidance: moved to its pinned commit ${expected_commit:0:12}"
       else
@@ -3033,6 +3063,12 @@ for install in installs:
     else
       run claude plugin update kubernetes-skill@kubernetes-skill >/dev/null 2>&1 || true
       installed_commit="$(installed_plugin_commit "${manifest}" "kubernetes-skill@kubernetes-skill")"
+      if [ "${installed_commit}" != "${expected_commit}" ] \
+        && run claude plugin uninstall kubernetes-skill@kubernetes-skill --scope user --keep-data >/dev/null 2>&1; then
+        run claude plugin install kubernetes-skill@kubernetes-skill --yes --scope user >/dev/null 2>&1 \
+          || warn "kubernetes-skill: reinstalling at its pinned commit failed"
+        installed_commit="$(installed_plugin_commit "${manifest}" "kubernetes-skill@kubernetes-skill")"
+      fi
       if [ "${installed_commit}" = "${expected_commit}" ]; then
         ok "kubernetes-skill: moved to its pinned commit ${expected_commit:0:12}"
       else
@@ -3051,6 +3087,12 @@ for install in installs:
     else
       run claude plugin update github@agent-kit-official >/dev/null 2>&1 || true
       installed_commit="$(installed_plugin_commit "${manifest}" "github@agent-kit-official")"
+      if [ "${installed_commit}" != "${expected_commit}" ] \
+        && run claude plugin uninstall github@agent-kit-official --scope user --keep-data >/dev/null 2>&1; then
+        run claude plugin install github@agent-kit-official --yes --scope user >/dev/null 2>&1 \
+          || warn "github: reinstalling at its pinned commit failed"
+        installed_commit="$(installed_plugin_commit "${manifest}" "github@agent-kit-official")"
+      fi
       if [ "${installed_commit}" = "${expected_commit}" ]; then
         ok "github: moved to its pinned commit ${expected_commit:0:12}"
       else
@@ -3069,6 +3111,13 @@ for install in installs:
     else
       run claude plugin update ai-software-architect@ai-software-architect >/dev/null 2>&1 || true
       installed_commit="$(installed_plugin_commit "${manifest}" "ai-software-architect@ai-software-architect")"
+      if [ "${installed_commit}" != "${expected_commit}" ] \
+        && run claude plugin uninstall ai-software-architect@ai-software-architect --scope user --keep-data >/dev/null 2>&1; then
+        run claude plugin install ai-software-architect@ai-software-architect --yes --scope user >/dev/null 2>&1 \
+          || warn "ai-software-architect: reinstalling at its pinned commit failed"
+        run claude plugin disable ai-software-architect@ai-software-architect >/dev/null 2>&1 || true
+        installed_commit="$(installed_plugin_commit "${manifest}" "ai-software-architect@ai-software-architect")"
+      fi
       if [ "${installed_commit}" = "${expected_commit}" ]; then
         ok "ai-software-architect: moved to its pinned commit ${expected_commit:0:12}"
       else

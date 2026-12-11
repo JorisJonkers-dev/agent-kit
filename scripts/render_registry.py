@@ -3027,7 +3027,8 @@ def _package_proxy_cleanup_step(w: Any) -> None:
 
 def _gold_band_step(w: Any, data: dict[str, Any]) -> None:
     """The Gold Band step: on Linux, build the pinned commit from an existing
-    clone through the packages proxy and install it (scripts/gold-band/build-linux.sh).
+    clone, with its packages from the public registries, and install it
+    (scripts/gold-band/build-linux.sh).
 
     A machine without the clone skips the surface and says so; a skipped
     surface never fails setup. A too-young or unprovable crate stops the build
@@ -3046,7 +3047,7 @@ def _gold_band_step(w: Any, data: dict[str, Any]) -> None:
     clone = gold_band["clone"]
     w("# -----------------------------------------------------------------")
     w(f"# Gold Band {gold_band['tag']} ({gold_band['commit'][:7]}): built from an existing")
-    w("# clone through the packages proxy, Linux only. No clone: skipped, said so.")
+    w("# clone, Linux only. No clone: skipped, said so.")
     w("# -----------------------------------------------------------------")
     w("gold_band_setup() {")
     w("  local rc=0 mode=()")
@@ -4718,9 +4719,12 @@ def render_setup_script(data: dict[str, Any]) -> str:
     w("# -----------------------------------------------------------------")
     w("# 1. Command-line tools.")
     w("# -----------------------------------------------------------------")
-    w("tokens_and_keys")
-    w("")
+    # First, before anything installs: the packages proxy is gone, and on Linux the
+    # keys step itself resolves Python's keyring module through uv, which an earlier
+    # setup pointed at the proxy.
     w('package_proxy_cleanup "${HOME:-}"')
+    w("")
+    w("tokens_and_keys")
     w("")
     w('log "command-line tools"')
     for cli in _entries(data, "clis"):
@@ -5134,6 +5138,16 @@ def render_setup_script(data: dict[str, Any]) -> str:
             w("    else")
             w(f"      run claude plugin update {ref} >/dev/null 2>&1 || true")
             w(f'      installed_commit="$(installed_plugin_commit "${{manifest}}" "{ref}")"')
+            # A plugin loaded in place from its marketplace keeps the commit it was
+            # installed at through an update; a fresh install records the pinned one.
+            w('      if [ "${installed_commit}" != "${expected_commit}" ] \\')
+            w(f"        && run claude plugin uninstall {ref} --scope user --keep-data >/dev/null 2>&1; then")
+            w(f"        run claude plugin install {ref} --yes --scope user >/dev/null 2>&1 \\")
+            w(f'          || warn "{plugin["name"]}: reinstalling at its pinned commit failed"')
+            if not plugin.get("enabled", True):
+                w(f"        run claude plugin disable {ref} >/dev/null 2>&1 || true")
+            w(f'        installed_commit="$(installed_plugin_commit "${{manifest}}" "{ref}")"')
+            w("      fi")
             w('      if [ "${installed_commit}" = "${expected_commit}" ]; then')
             w(f'        ok "{plugin["name"]}: moved to its pinned commit ${{expected_commit:0:12}}"')
             w("      else")

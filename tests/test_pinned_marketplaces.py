@@ -222,6 +222,22 @@ def test_a_plugin_off_its_pin_is_updated_to_it() -> None:
     assert 'expected_plugin_commit "${AGENT_KIT_MARKETPLACES' in drift
 
 
+def test_a_plugin_an_update_does_not_move_is_reinstalled_at_its_pin() -> None:
+    """A plugin loaded in place keeps its commit through an update; a fresh install
+    records the pinned one. One left disabled on purpose stays disabled."""
+    script = _script()
+    drift = script[script.index('log "checking plugin commit drift"') :]
+    drawio = drift[drift.index("drawio@drawio") : drift.index("frontend-design@")]
+    update = drawio.index("run claude plugin update drawio@drawio")
+    uninstall = drawio.index("run claude plugin uninstall drawio@drawio --scope user --keep-data")
+    install = drawio.index("run claude plugin install drawio@drawio --yes --scope user")
+    assert update < uninstall < install
+    architect = drift[drift.index("ai-software-architect@") :]
+    assert architect.index("run claude plugin install ai-software-architect@") < architect.index(
+        "run claude plugin disable ai-software-architect@"
+    )
+
+
 # --- fail closed: an unpinned marketplace installs nothing ---
 
 
