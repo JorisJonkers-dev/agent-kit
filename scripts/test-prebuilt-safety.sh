@@ -61,10 +61,9 @@ EOF
   : > "$box/uv.log"
 }
 newbox() { new_box "$1"; extra_box; }
-# Make the Gold Band steps reachable on either OS: an installed gold-band (Linux) and a work overlay (macOS).
+# A work overlay, as on the work Mac, so steps that read it run (code-nav's overlay roots).
 gold_band_reachable() {
-  mkdir -p "$home/.local/bin" "$home/.config/agent-kit"
-  printf '#!/bin/sh\nexit 0\n' > "$home/.local/bin/gold-band"; chmod 0755 "$home/.local/bin/gold-band"
+  mkdir -p "$home/.config/agent-kit"
   printf 'gold_band_instances: {}\n' > "$home/.config/agent-kit/overlay.yaml"
 }
 few_hashes() { local t; for t in $few; do sha "$home/.local/bin/$t"; done; }
@@ -117,12 +116,12 @@ failed_setup() { # failed_setup NAME TAG DESCRIPTION
   grep -q 'Setup summary: [1-9][0-9]* failure' "$box/out" || fail "$3: the summary shows no failure: $(tail -5 "$box/out")"
   grep -A8 'Still to do' "$box/out" | grep -q FAIL || fail "$3: Still to do lacks the failure"
   no_cargo; no_github
-  grep -q 'converge.py gold-band .*' "$box/uv.log" || fail "$3: the gold-band step was not reached: $(cat "$box/uv.log")"
+  # Every uv run inherits the registry binary setup exports; gold_band_instances.py reads it.
   grep -q 'GOLD_BAND_REGISTRY_BIN=.*gold-band-registry.release-not-installed' "$box/uv.log" \
-    || fail "$3: the gold-band step may fall back to cargo: $(cat "$box/uv.log")"
+    || fail "$3: gold_band_instances.py may fall back to cargo: $(cat "$box/uv.log")"
   [ ! -e "$home/.local/bin/agent-launcher" ] || fail "$3: a tool was installed"
   grep -q "agent-kit-merge is not installed yet" "$box/out" || true
-  ok "$3: setup exits $rc, shows the failure, runs no cargo, and the gold-band step cannot reach it"
+  ok "$3: setup exits $rc, shows the failure, runs no cargo, and gold_band_instances.py cannot reach it"
 }
 failed_setup missing-asset v1.0.2 "a missing release asset"
 failed_setup bad-checksum v1.0.4 "a bad checksum"
@@ -145,7 +144,7 @@ setup_run v1.0.0 --check
 SETUP_ENV=()
 grep -qF "AGENT_KIT_MERGE=/override/merge from the environment is used instead of the release's agent-kit-merge" "$box/out" || fail "override not logged: $(grep -n 'override\|environment' "$box/out" | head)"
 grep -qF "GOLD_BAND_REGISTRY_BIN=/override/registry from the environment is used instead of the release's gold-band-registry" "$box/out" || fail "registry override not logged"
-grep -q 'converge.py gold-band .*GOLD_BAND_REGISTRY_BIN=/override/registry' "$box/uv.log" || fail "the override did not reach the gold-band step: $(cat "$box/uv.log")"
+grep -q 'GOLD_BAND_REGISTRY_BIN=/override/registry' "$box/uv.log" || fail "the override did not reach uv: $(cat "$box/uv.log")"
 no_cargo
 ok "a caller's own merge and registry binaries are used only as logged overrides"
 
@@ -164,7 +163,10 @@ for l in "0 release 0" "1 failed 0" "10 source 1"; do
   SETUP_ENV=()
   grep -qF "would install the prebuilt tools of release v1.0.0 (bundle)" "$box/out" || fail "setup believed a leaked RC=$1: $(grep -n 'prebuilt\|source' "$box/out" | head)"
   ! grep -q "building the tools from source\|would build the tools from source" "$box/out" || fail "leaked RC=$1 changed the result"
-  [ "$(grep -c 'agent-kit-merge is not available${MERGE_WHY:-}' "$ROOT/installer/setup-workstation.sh")" = 4 ] || fail "a merge-unavailable warning does not carry the reason"
+  [ "$(grep -c 'agent-kit-merge is not available${MERGE_WHY:-}' "$ROOT/installer/setup-workstation.sh")" -ge 2 ] \
+    && [ "$(grep -c 'agent-kit-merge is not available' "$ROOT/installer/setup-workstation.sh")" \
+      = "$(grep -c 'agent-kit-merge is not available${MERGE_WHY:-}' "$ROOT/installer/setup-workstation.sh")" ] \
+    || fail "a merge-unavailable warning does not carry the reason"
   grep -qF 'MERGE_WHY=" (the release'"'"'s agent-kit-merge is not installed yet)"' "$ROOT/installer/setup-workstation.sh" || fail "the reason is not set"
   no_cargo
   ok "setup ignores a leaked result of $1 (and says why --check cannot merge)"
