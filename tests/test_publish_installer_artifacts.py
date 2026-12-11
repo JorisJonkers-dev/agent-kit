@@ -78,6 +78,7 @@ KIT_FILES = (
     "scripts/gold-band/build-linux.sh",
     "scripts/gold-band/shell.nix",
     "scripts/gold-band/runtime.nix",
+    "scripts/gold-band/roles-closing.md",
     "registry/generated/antigravity/mcp_config.json",
     "scripts/opencode-plugin-skills.py",
     "registry/generated/opencode/opencode.json",
