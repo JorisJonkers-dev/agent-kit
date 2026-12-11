@@ -1,5 +1,22 @@
 # Changelog
 
+## [7.9.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.8.0...v7.9.0) (2026-12-11)
+
+
+### Features
+
+* **litellm:** a per-machine gateway key for the Omnigent fleet ([#1186](https://github.com/JorisJonkers-dev/agent-kit/issues/1186)) ([2008aad](https://github.com/JorisJonkers-dev/agent-kit/commit/2008aad5991e99950ae868b62498b2a72195b6de))
+* **litellm:** per-harness gateway keys for the Omnigent fleet's worker account ([#1188](https://github.com/JorisJonkers-dev/agent-kit/issues/1188)) ([98a8440](https://github.com/JorisJonkers-dev/agent-kit/commit/98a8440ac35bd4fa5a100341a5cadf828b01443e))
+* **litellm:** Pi in the Omnigent fleet runs on the free pool ([#1189](https://github.com/JorisJonkers-dev/agent-kit/issues/1189)) ([5766767](https://github.com/JorisJonkers-dev/agent-kit/commit/576676798ff259292465f5a0293958d82d350b2b))
+* **setup:** remove the packages proxy from workstations, sandboxes and CI ([#1198](https://github.com/JorisJonkers-dev/agent-kit/issues/1198)) ([a1550bf](https://github.com/JorisJonkers-dev/agent-kit/commit/a1550bf47545fb39dd2be1ad02ec195aadef6e94))
+
+
+### Bug Fixes
+
+* **deps:** update serde_json to 1.0.157 for RUSTSEC-2026-0649, -0650 and -0659 ([#1195](https://github.com/JorisJonkers-dev/agent-kit/issues/1195)) ([04fc029](https://github.com/JorisJonkers-dev/agent-kit/commit/04fc029dd16a4b27188e185dc74b92e898595f5b))
+* **plugins:** update codenamev/ai-software-architect digest to c5a22ec ([#1191](https://github.com/JorisJonkers-dev/agent-kit/issues/1191)) ([b9833a9](https://github.com/JorisJonkers-dev/agent-kit/commit/b9833a9978daabcec2ce9fb97ee1057a85d32b84))
+* **setup:** remove the packages proxy before anything installs, and ship the Gold Band roles' closing ([#1199](https://github.com/JorisJonkers-dev/agent-kit/issues/1199)) ([cdf5532](https://github.com/JorisJonkers-dev/agent-kit/commit/cdf553239584b773276ae3c8bc3017485d899135))
+
 ## [7.8.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.7.0...v7.8.0) (2026-12-04)
 
 
