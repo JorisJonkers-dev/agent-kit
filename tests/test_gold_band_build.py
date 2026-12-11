@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from setup_harness import setup_run, stub
+from setup_harness import stub
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "gold-band" / "build-linux.sh"
 SYSTEM_BIN = "/run/current-system/sw/bin" if Path("/run/current-system/sw/bin/bash").exists() else "/usr/bin"
@@ -225,27 +225,6 @@ def test_a_missing_commit_is_reported(tmp_path: Path) -> None:
     done = host.run(GOLD_BAND_REF="0" * 40)
     assert done.returncode == 1
     assert "is not in" in done.stderr
-
-
-def _path(root: Path) -> dict[str, str]:
-    # NixOS keeps bash and the rest in the system profile, not /usr/bin.
-    return {"PATH": f"{root / 'bin'}:{SYSTEM_BIN}:/usr/bin:/bin"}
-
-
-def test_setup_says_so_when_the_machine_has_no_gold_band_and_still_succeeds(tmp_path: Path) -> None:
-    run = setup_run(tmp_path, "Linux", args=("--check",), extra_env=_path(tmp_path))
-    assert "gold band: skipped, no clone at" in run.stdout
-    assert "gold band: " not in run.stderr
-    assert run.returncode == 0
-
-
-def test_setup_runs_the_builder_when_the_clone_exists(tmp_path: Path) -> None:
-    def clone(home: Path) -> None:
-        (home / "Projects" / "diodeme" / "Gold-Band" / ".git").mkdir(parents=True)
-
-    run = setup_run(tmp_path, "Linux", args=("--check",), prepare_home=clone, extra_env=_path(tmp_path))
-    # git is a recording stub, so the pin cannot resolve: the builder fails and setup reports it.
-    assert "gold band: the build failed" in run.stderr
 
 
 def share(host: Host, *parts: str) -> Path:

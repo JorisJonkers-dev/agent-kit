@@ -3025,8 +3025,94 @@ def _package_proxy_cleanup_step(w: Any) -> None:
     w("}")
     w("")
 
+def _gold_band_removal_step(w: Any, data: dict[str, Any]) -> None:
+    """Gold Band is retired: the Omnigent fleet took its place. Setup neither
+    builds nor installs nor converges it any more, so nothing of it is fetched
+    or compiled on a workstation. What an earlier setup installed is removed:
+    the binaries, the launcher, the desktop entry and icons, the build record
+    and build cache, and on a Mac the app bundle. Its data directory is moved
+    aside, not deleted. A running Gold Band is a failure that names the reason;
+    the next run removes it. The clone is left alone, and so is the code this
+    kit holds for Gold Band (the old step is ``_gold_band_step``, no longer
+    called).
+    """
+    clone = (data.get("gold_band") or {}).get("clone", "Projects/diodeme/Gold-Band")
+    running = "'(^|/)gold-band(-desktop)?( |$)|Gold Band\\.app/Contents/MacOS/'"
+    w("# -----------------------------------------------------------------")
+    w("# Gold Band is retired (the Omnigent fleet replaced it): remove what an")
+    w("# earlier setup installed, and move its data aside. Nothing builds it.")
+    w("# -----------------------------------------------------------------")
+    w("gold_band_remove() {")
+    w("  local bin_dir share data aside f icons=0 found=()")
+    w('  if [ "${CLOUD}" = 1 ]; then')
+    w("    return 0")
+    w("  fi")
+    w('  bin_dir="${GOLD_BAND_BIN_DIR:-${HOME}/.local/bin}"')
+    w('  share="${GOLD_BAND_SHARE:-${XDG_DATA_HOME:-${HOME}/.local/share}}"')
+    w('  data="${GOLD_BAND_HOME:-}"')
+    w('  [[ "${data}" =~ ^[[:space:]]*$ ]] && data="${HOME}"')
+    w('  data="${data}/.gold-band"')
+    w('  for f in "${bin_dir}/gold-band" "${bin_dir}/gold-band-desktop" "${bin_dir}/gold-band-launch" \\')
+    w('    "${share}/gold-band" "${share}/applications/gold-band.desktop" \\')
+    w('    "${share}"/icons/hicolor/*/apps/gold-band.png "${share}/icons/hicolor/scalable/apps/gold-band.svg" \\')
+    w('    "${XDG_STATE_HOME:-${HOME}/.local/state}/agent-kit/gold-band" \\')
+    w('    "${GOLD_BAND_CACHE:-${HOME}/.cache/agent-kit/gold-band}" \\')
+    w('    "/Applications/Gold Band.app" "${HOME}/Applications/Gold Band.app"; do')
+    w('    if [ -e "${f}" ] || [ -L "${f}" ]; then')
+    w('      found+=("${f}")')
+    w("    fi")
+    w("  done")
+    w(f'  if [ -d "${{HOME}}/{clone}" ]; then')
+    w(f'    log "gold band: the clone at ${{HOME}}/{clone} is left alone;"" delete it when you no longer want it"')
+    w("  fi")
+    w('  if [ "${#found[@]}" = 0 ] && [ ! -d "${data}" ]; then')
+    w('    ok "gold band: not installed"')
+    w("    return 0")
+    w("  fi")
+    w(f'  if pgrep -u "$(id -u)" -f {running} >/dev/null 2>&1; then')
+    w('    fail "gold band: it is running; quit it and re-run setup, which then removes it"')
+    w("    return 0")
+    w("  fi")
+    w('  aside="${data}.removed-$(date +%Y%m%d)"')
+    w('  if [ "${CHECK_ONLY}" = 1 ]; then')
+    w('    for f in "${found[@]}"; do log "gold band: would remove ${f}"; done')
+    w('    if [ -d "${data}" ]; then')
+    w('      log "gold band: would move its data ${data} to ${aside}"')
+    w("    fi")
+    w('    warn "gold band: still installed; setup-workstation.sh removes it"')
+    w("    return 0")
+    w("  fi")
+    w('  for f in "${found[@]}"; do')
+    w('    if rm -rf -- "${f}"; then')
+    w('      log "gold band: removed ${f}"')
+    w('      case "${f}" in */icons/hicolor/*) icons=1 ;; esac')
+    w("    else")
+    w('      fail "gold band: ${f} could not be removed; remove it yourself"')
+    w("    fi")
+    w("  done")
+    w('  if [ -d "${data}" ]; then')
+    w('    [ -e "${aside}" ] && aside="${aside}-$$"')
+    w('    if mv -- "${data}" "${aside}"; then')
+    w('      log "gold band: moved its data ${data} to ${aside}; delete that once nothing in it is needed"')
+    w("    else")
+    w('      fail "gold band: its data ${data} could not be moved aside"')
+    w("    fi")
+    w("  fi")
+    w('  if [ "${icons}" = 1 ] && [ -d "${share}/icons/hicolor" ]; then')
+    w('    gtk-update-icon-cache -f -t "${share}/icons/hicolor" >/dev/null 2>&1 \\')
+    w('      || rm -f "${share}/icons/hicolor/icon-theme.cache"')
+    w("  fi")
+    w('  ok "gold band: removed"')
+    w("}")
+    w("gold_band_remove")
+    w("")
+
+
 def _gold_band_step(w: Any, data: dict[str, Any]) -> None:
-    """The Gold Band step: on Linux, build the pinned commit from an existing
+    """Not called since Gold Band was retired (see _gold_band_removal_step); kept
+    with the code it drives until that is removed too.
+
+    The Gold Band step: on Linux, build the pinned commit from an existing
     clone, with its packages from the public registries, and install it
     (scripts/gold-band/build-linux.sh).
 
@@ -4889,7 +4975,7 @@ def render_setup_script(data: dict[str, Any]) -> str:
     w("")
     w("report_antigravity_signin")
     w("")
-    _gold_band_step(w, data)
+    _gold_band_removal_step(w, data)
 
     # --- Claude profiles ---
     #

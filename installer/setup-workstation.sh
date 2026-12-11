@@ -2375,238 +2375,72 @@ fi
 report_antigravity_signin
 
 # -----------------------------------------------------------------
-# Gold Band v0.19.1 (987fc3e): built from an existing
-# clone, Linux only. No clone: skipped, said so.
+# Gold Band is retired (the Omnigent fleet replaced it): remove what an
+# earlier setup installed, and move its data aside. Nothing builds it.
 # -----------------------------------------------------------------
-gold_band_setup() {
-  local rc=0 mode=()
-  if [ "$(uname -s)" != Linux ]; then
-    log "gold band: the Mac build is not part of this step, skipped on $(uname -s)"
-    return 0
-  fi
+gold_band_remove() {
+  local bin_dir share data aside f icons=0 found=()
   if [ "${CLOUD}" = 1 ]; then
-    log "gold band: not built in a cloud session"
     return 0
   fi
-  if [ ! -e "${HOME}/Projects/diodeme/Gold-Band/.git" ]; then
-    log "gold band: skipped, no clone at ${HOME}/Projects/diodeme/Gold-Band"
+  bin_dir="${GOLD_BAND_BIN_DIR:-${HOME}/.local/bin}"
+  share="${GOLD_BAND_SHARE:-${XDG_DATA_HOME:-${HOME}/.local/share}}"
+  data="${GOLD_BAND_HOME:-}"
+  [[ "${data}" =~ ^[[:space:]]*$ ]] && data="${HOME}"
+  data="${data}/.gold-band"
+  for f in "${bin_dir}/gold-band" "${bin_dir}/gold-band-desktop" "${bin_dir}/gold-band-launch" \
+    "${share}/gold-band" "${share}/applications/gold-band.desktop" \
+    "${share}"/icons/hicolor/*/apps/gold-band.png "${share}/icons/hicolor/scalable/apps/gold-band.svg" \
+    "${XDG_STATE_HOME:-${HOME}/.local/state}/agent-kit/gold-band" \
+    "${GOLD_BAND_CACHE:-${HOME}/.cache/agent-kit/gold-band}" \
+    "/Applications/Gold Band.app" "${HOME}/Applications/Gold Band.app"; do
+    if [ -e "${f}" ] || [ -L "${f}" ]; then
+      found+=("${f}")
+    fi
+  done
+  if [ -d "${HOME}/Projects/diodeme/Gold-Band" ]; then
+    log "gold band: the clone at ${HOME}/Projects/diodeme/Gold-Band is left alone;"" delete it when you no longer want it"
+  fi
+  if [ "${#found[@]}" = 0 ] && [ ! -d "${data}" ]; then
+    ok "gold band: not installed"
     return 0
   fi
-  [ "${CHECK_ONLY}" = 1 ] && mode=(--check)
-  GOLD_BAND_DIR="${HOME}/Projects/diodeme/Gold-Band" GOLD_BAND_REF="987fc3e298b15d725a7f0e9b609b0f77dba63a74" \
-    bash "${KIT_ROOT}/scripts/gold-band/build-linux.sh" "${mode[@]}" || rc=$?
-  if [ "${rc}" = 0 ]; then
-    ok "gold band: v0.19.1 (987fc3e) is handled, see the lines above"
-  elif [ "${rc}" = 3 ]; then
-    fail "gold band: a crate in its Cargo.lock is younger than 7 days or unprovable; the build was stopped"
-  else
-    fail "gold band: the build failed (exit ${rc})"
+  if pgrep -u "$(id -u)" -f '(^|/)gold-band(-desktop)?( |$)|Gold Band\.app/Contents/MacOS/' >/dev/null 2>&1; then
+    fail "gold band: it is running; quit it and re-run setup, which then removes it"
+    return 0
   fi
+  aside="${data}.removed-$(date +%Y%m%d)"
+  if [ "${CHECK_ONLY}" = 1 ]; then
+    for f in "${found[@]}"; do log "gold band: would remove ${f}"; done
+    if [ -d "${data}" ]; then
+      log "gold band: would move its data ${data} to ${aside}"
+    fi
+    warn "gold band: still installed; setup-workstation.sh removes it"
+    return 0
+  fi
+  for f in "${found[@]}"; do
+    if rm -rf -- "${f}"; then
+      log "gold band: removed ${f}"
+      case "${f}" in */icons/hicolor/*) icons=1 ;; esac
+    else
+      fail "gold band: ${f} could not be removed; remove it yourself"
+    fi
+  done
+  if [ -d "${data}" ]; then
+    [ -e "${aside}" ] && aside="${aside}-$$"
+    if mv -- "${data}" "${aside}"; then
+      log "gold band: moved its data ${data} to ${aside}; delete that once nothing in it is needed"
+    else
+      fail "gold band: its data ${data} could not be moved aside"
+    fi
+  fi
+  if [ "${icons}" = 1 ] && [ -d "${share}/icons/hicolor" ]; then
+    gtk-update-icon-cache -f -t "${share}/icons/hicolor" >/dev/null 2>&1 \
+      || rm -f "${share}/icons/hicolor/icon-theme.cache"
+  fi
+  ok "gold band: removed"
 }
-gold_band_setup
-
-# Converges the personal instance's agent map onto the registry's gold_band
-# agents plus the keep file. The map REPLACES the app's runtime list, so a
-# machine without Gold Band is left alone rather than given a settings file
-# it never asked for. Linux only: the Mac instance is not converged here.
-gold_band_converge() {
-  local out rc=0 line bin
-  if [ "$(uname -s)" != Linux ]; then
-    log "gold band agents: only the Linux personal instance is converged here, skipped"
-    return 0
-  fi
-  if [ "${CLOUD}" = 1 ]; then
-    log "gold band agents: not converged in a cloud session"
-    return 0
-  fi
-  bin="${GOLD_BAND_BIN_DIR:-${HOME}/.local/bin}/gold-band"
-  if [ ! -x "${bin}" ]; then
-    log "gold band agents: Gold Band is not installed, its agent map is left alone"
-    return 0
-  fi
-  if ! command -v uv >/dev/null 2>&1; then
-    warn "uv is not on PATH; the Gold Band agent map is not converged"
-    return 0
-  fi
-  local band_home="${GOLD_BAND_HOME:-}"
-  [[ "${band_home}" =~ ^[[:space:]]*$ ]] && band_home="${HOME}"
-  local args=(--keep "${HOME}/.config/agent-kit/keep.yaml"
-    --settings "${band_home}/.gold-band/settings.json")
-  [ "${CHECK_ONLY}" = 1 ] && args+=(--check)
-  out=$(uv run --no-project --exclude-newer "7 days" --with pyyaml --with tomlkit python "${KIT_ROOT}/scripts/converge.py" gold-band \
-    "${args[@]}" --registry "${KIT_ROOT}/registry/estate-tooling.yaml" 2>&1) || rc=$?
-  while IFS= read -r line; do [ -n "${line}" ] && log "${line}"; done <<< "${out}"
-  if [ "${rc}" = 4 ]; then
-    fail "Gold Band is running: setup stopped before its remaining write groups; quit it and re-run setup"
-    exit 1
-  fi
-  [ "${rc}" = 0 ] || fail "the Gold Band agent map did not converge (see above)"
-}
-gold_band_converge
-
-# The work Mac: where the per-machine overlay names the work instance
-# (gold-band), converge that instance's agent map onto the registry's work
-# agents (claude-work and codex) and apply the overlay's settings and MCP
-# servers. macOS only. The overlay is read from the machine, never from the
-# registry; no overlay, or one that names no work instance, is left alone.
-gold_band_work_converge() {
-  local out rc=0 line named overlay_file overlay_err
-  if [ "$(uname -s)" != Darwin ]; then
-    log "gold band work instance: only the work Mac is converged here, skipped"
-    return 0
-  fi
-  if [ "${CLOUD}" = 1 ]; then
-    log "gold band work instance: not converged in a cloud session"
-    return 0
-  fi
-  overlay_file="${HOME}/.config/agent-kit/overlay.yaml"
-  if [ ! -f "${overlay_file}" ]; then
-    log "gold band work instance: no overlay, the work instance is left alone"
-    return 0
-  fi
-  if ! command -v uv >/dev/null 2>&1; then
-    warn "uv is not on PATH; the Gold Band work instance is not converged"
-    return 0
-  fi
-  overlay_err="$(mktemp)"
-  if ! named=$(uv run --no-project --exclude-newer "7 days" --with pyyaml python "${KIT_ROOT}/scripts/gold_band_instances.py" names-work-instance \
-      --overlay "${overlay_file}" 2>"${overlay_err}"); then
-    fail "gold band work instance: the overlay cannot be read ($(cat "${overlay_err}"))"
-    rm -f "${overlay_err}"
-    return 0
-  fi
-  rm -f "${overlay_err}"
-  if [ "${named}" != yes ]; then
-    log "gold band work instance: the overlay does not name it, left alone"
-    return 0
-  fi
-  local band_home="${GOLD_BAND_HOME:-}"
-  [[ "${band_home}" =~ ^[[:space:]]*$ ]] && band_home="${HOME}"
-  local args=(--instance gold-band --keep "${HOME}/.config/agent-kit/keep.yaml"
-    --settings "${band_home}/.gold-band/settings.json" --overlay "${overlay_file}")
-  [ "${CHECK_ONLY}" = 1 ] && args+=(--check)
-  out=$(uv run --no-project --exclude-newer "7 days" --with pyyaml --with tomlkit python "${KIT_ROOT}/scripts/converge.py" gold-band \
-    "${args[@]}" --registry "${KIT_ROOT}/registry/estate-tooling.yaml" 2>&1) || rc=$?
-  while IFS= read -r line; do [ -n "${line}" ] && log "${line}"; done <<< "${out}"
-  if [ "${rc}" = 4 ]; then
-    fail "Gold Band is running: setup stopped before its remaining write groups; quit it and re-run setup"
-    exit 1
-  fi
-  [ "${rc}" = 0 ] || fail "the Gold Band work instance did not converge (see above)"
-}
-gold_band_work_converge
-
-# The work Mac: the personal instance may only be started where the launcher
-# can apply its operating-system read limit on the employer roots the overlay
-# declares (ADR-0013). The check is the launcher's own, so setup and a launch
-# agree. No overlay: not the work Mac, nothing to check. A failure fails the
-# run with the reason; the launcher also refuses each launch it cannot limit.
-gold_band_read_limit() {
-  local out rc=0 overlay_file line launcher
-  if [ "$(uname -s)" != Darwin ] || [ "${CLOUD}" = 1 ]; then
-    return 0
-  fi
-  overlay_file="${AGENT_KIT_OVERLAY:-${HOME}/.config/agent-kit/overlay.yaml}"
-  if [ ! -f "${overlay_file}" ]; then
-    log "gold band read limit: no overlay, not the work Mac"
-    return 0
-  fi
-  launcher="${AGENT_LAUNCHER_BIN:-$(command -v agent-launcher || true)}"
-  if [ -z "${launcher}" ]; then
-    fail "gold band read limit: agent-launcher is not installed, so the launcher cannot be asked; do not start the personal instance on this machine"
-    return 0
-  fi
-  out=$("${launcher}" read-limit-check 2>&1) || rc=$?
-  while IFS= read -r line; do [ -n "${line}" ] && log "${line}"; done <<< "${out}"
-  if [ "${rc}" != 0 ]; then
-    fail "gold band read limit: the personal instance must not be started on this machine (see above)"
-  fi
-}
-gold_band_read_limit
-
-# Renders the registry's declared roles from the critique skill's own role and
-# lens files into the instance's context/profiles directory (templating off),
-# removes a retired or undeclared one unless the keep file names it, and leaves
-# the app's own profiles alone. Where Gold Band is installed, Linux only.
-gold_band_roles() {
-  local out rc=0 line bin
-  if [ "$(uname -s)" != Linux ]; then
-    log "gold band roles: only the Linux personal instance is converged here, skipped"
-    return 0
-  fi
-  if [ "${CLOUD}" = 1 ]; then
-    log "gold band roles: not converged in a cloud session"
-    return 0
-  fi
-  bin="${GOLD_BAND_BIN_DIR:-${HOME}/.local/bin}/gold-band"
-  if [ ! -x "${bin}" ]; then
-    log "gold band roles: Gold Band is not installed, its profiles are left alone"
-    return 0
-  fi
-  local band_home="${GOLD_BAND_HOME:-}"
-  [[ "${band_home}" =~ ^[[:space:]]*$ ]] && band_home="${HOME}"
-  local args=(--keep "${HOME}/.config/agent-kit/keep.yaml"
-    --profiles "${band_home}/.gold-band/context/profiles")
-  [ "${CHECK_ONLY}" = 1 ] && args+=(--check)
-  out=$(agent_kit_merge_current converge gold-band-roles \
-    "${args[@]}" --registry "${KIT_ROOT}/registry/estate-tooling.yaml" 2>&1) || rc=$?
-  while IFS= read -r line; do [ -n "${line}" ] && log "${line}"; done <<< "${out}"
-  if [ "${rc}" = 127 ]; then
-    warn "agent-kit-merge is not available${MERGE_WHY:-}; the Gold Band roles are not converged"
-    return 0
-  fi
-  if [ "${rc}" = 4 ]; then
-    fail "Gold Band is running: setup stopped before its remaining write groups; quit it and re-run setup"
-    exit 1
-  fi
-  [ "${rc}" = 0 ] || fail "the Gold Band roles did not converge (see above)"
-}
-gold_band_roles
-
-# Installs the kit's workflow templates (installer/gold-band/workflows/*.json) into the
-# personal instance's context/workflows.json: a missing one is added, a drifted one is
-# replaced in place, one the keep file names is never touched, and one bound to a
-# work-instance agent is not installed. Where Gold Band is installed, Linux only.
-gold_band_workflows() {
-  local out rc=0 line bin
-  if [ "$(uname -s)" != Linux ]; then
-    log "gold band workflows: only the Linux personal instance is converged here, skipped"
-    return 0
-  fi
-  if [ "${CLOUD}" = 1 ]; then
-    log "gold band workflows: not converged in a cloud session"
-    return 0
-  fi
-  bin="${GOLD_BAND_BIN_DIR:-${HOME}/.local/bin}/gold-band"
-  if [ ! -x "${bin}" ]; then
-    log "gold band workflows: Gold Band is not installed, its workflow templates are left alone"
-    return 0
-  fi
-  local band_home="${GOLD_BAND_HOME:-}"
-  [[ "${band_home}" =~ ^[[:space:]]*$ ]] && band_home="${HOME}"
-  local args=(--keep "${HOME}/.config/agent-kit/keep.yaml"
-    --store "${band_home}/.gold-band/context/workflows.json"
-    --workflows "${KIT_ROOT}/installer/gold-band/workflows")
-  [ "${CHECK_ONLY}" = 1 ] && args+=(--check)
-  out=$(agent_kit_merge_current converge gold-band-workflows \
-    "${args[@]}" --registry "${KIT_ROOT}/registry/estate-tooling.yaml" 2>&1) || rc=$?
-  while IFS= read -r line; do [ -n "${line}" ] && log "${line}"; done <<< "${out}"
-  if [ "${rc}" = 127 ]; then
-    warn "agent-kit-merge is not available${MERGE_WHY:-};"" the Gold Band workflow templates are not converged"
-    return 0
-  fi
-  if [ "${rc}" = 4 ]; then
-    fail "Gold Band is running: setup stopped before its remaining write groups; quit it and re-run setup"
-    exit 1
-  fi
-  [ "${rc}" = 0 ] || fail "the Gold Band workflow templates did not converge (see above)"
-  # A drifted store is a failure under --check, not a log line: a machine whose
-  # templates are missing must not pass the check (it did, #768).
-  if [ "${CHECK_ONLY}" = 1 ] && [ "${rc}" = 0 ] && grep -Eq "^would (add|change) " <<< "${out}"; then
-    fail "Gold Band workflow templates are missing or out of date; quit Gold Band and run setup-workstation.sh"
-  fi
-}
-gold_band_workflows
+gold_band_remove
 
 # -----------------------------------------------------------------
 # 2. Claude Code profiles.

@@ -2,8 +2,9 @@
 
 Placeholder values only: every name, path and URL below is a fixture. The crate
 that checks the overlay is a stub whose exit status each test chooses; its own
-rules are tested in the crate. Setup runs against a temp HOME with a stubbed
-``uname`` reporting Darwin.
+rules are tested in the crate. Setup no longer runs this convergence (Gold Band
+is retired; tests/test_gold_band_setup_step.py), so only the converge code is
+tested here.
 """
 
 from __future__ import annotations
@@ -21,7 +22,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import converge  # noqa: E402
 import gold_band_instances as gbi  # noqa: E402
-from setup_harness import setup_run  # noqa: E402
 
 REGISTRY = KIT_ROOT / "registry" / "estate-tooling.yaml"
 
@@ -305,153 +305,3 @@ def test_the_helper_command_prints_yes_no_or_the_reason(tmp_path: Path, capsys: 
     path.write_text("stray: 1\n")
     assert gbi.main(["names-work-instance", "--overlay", str(path)]) == 1
     assert "unknown top-level keys" in capsys.readouterr().err
-
-
-# ---- setup, on a stubbed Mac -----------------------------------------------
-
-# Real helpers and a real converge under `uv run ... python SCRIPT args`; the
-# crate is the stub, since the setup PATH holds no cargo.
-_UV = (
-    'echo "uv $*" >> "$CALLS"\n'
-    'while [ $# -gt 0 ] && [ "${1%.py}" = "$1" ]; do shift; done\n'
-    f'[ $# -gt 0 ] && exec "{sys.executable}" "$@"\n'
-    "exit 0"
-)
-
-
-def _setup(
-    tmp_path: Path,
-    overlay: str | None,
-    platform: str = "Darwin",
-    crate: str = "exit 0",
-    env: dict[str, str] | None = None,
-    **kwargs,
-):
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    binary = tmp_path / "crate-stub"
-    binary.write_text(f"#!/bin/sh\n{crate}\n")
-    binary.chmod(0o755)
-    calls = tmp_path / "uv-calls.log"
-
-    def prepare(home: Path) -> None:
-        if overlay is not None:
-            path = home / ".config" / "agent-kit" / "overlay.yaml"
-            path.parent.mkdir(parents=True)
-            path.write_text(overlay)
-
-    run = setup_run(
-        tmp_path / "run",
-        platform,
-        prepare_home=prepare,
-        stubs={"uv": _UV.replace("$CALLS", str(calls))},
-        extra_env={
-            gbi.BIN_ENV: str(binary),
-            "PYTHONPATH": "",
-            "AGENT_KIT_GOLD_BAND_HOST": "mac",
-            "AGENT_KIT_GOLD_BAND_RUNNING": "0",
-            **(env or {}),
-        },
-        **kwargs,
-    )
-    return run, (calls.read_text().splitlines() if calls.exists() else [])
-
-
-def _work_calls(lines: list[str]) -> list[str]:
-    return [line for line in lines if "converge.py gold-band " in line and "--instance gold-band " in line]
-
-
-WORK_OVERLAY = yaml.safe_dump(OVERLAY)
-
-
-def test_setup_converges_the_work_instance_on_the_mac_when_the_overlay_names_it(tmp_path: Path) -> None:
-    run, uv = _setup(tmp_path, WORK_OVERLAY)
-
-    (call,) = _work_calls(uv)
-    assert f"--settings {run.home}/.gold-band/settings.json" in call
-    assert f"--overlay {run.home}/.config/agent-kit/overlay.yaml" in call
-    assert f"--keep {run.home}/.config/agent-kit/keep.yaml" in call
-    document = json.loads((run.home / ".gold-band" / "settings.json").read_text())
-    assert sorted(document["agents"]) == ["claude-work", "codex"]
-    assert document["fixtureFlag"] is True
-    assert {s["id"] for s in document["contextServers"]} == {"fixture-tracker", "fixture-wiki"}
-    assert "overlay: added mcp server fixture-wiki" in run.stdout
-
-
-def test_the_work_instance_follows_a_moved_data_directory(tmp_path: Path) -> None:
-    data = tmp_path / "instance"
-    run, _ = _setup(tmp_path, WORK_OVERLAY, env={"GOLD_BAND_HOME": str(data)})
-
-    assert (data / ".gold-band" / "settings.json").is_file()
-    assert not (run.home / ".gold-band").exists()
-
-
-def test_a_machine_without_an_overlay_leaves_the_work_instance_alone(tmp_path: Path) -> None:
-    run, uv = _setup(tmp_path, None)
-
-    assert _work_calls(uv) == []
-    assert "gold band work instance: no overlay, the work instance is left alone" in run.stdout
-    assert not (run.home / ".gold-band").exists()
-
-
-def test_an_overlay_that_does_not_name_the_work_instance_leaves_it_alone(tmp_path: Path) -> None:
-    run, uv = _setup(tmp_path, "instances:\n  gold-band-personal:\n    agents: [vibe]\n")
-
-    assert _work_calls(uv) == []
-    assert "the overlay does not name it, left alone" in run.stdout
-    assert not (run.home / ".gold-band").exists()
-
-
-def test_an_unreadable_overlay_fails_setup(tmp_path: Path) -> None:
-    run, uv = _setup(tmp_path, "- not\n- a mapping\n")
-
-    assert _work_calls(uv) == []
-    assert "the overlay cannot be read" in run.stdout + run.stderr
-    assert run.returncode != 0
-
-
-def test_a_refused_overlay_fails_setup_and_writes_nothing(tmp_path: Path) -> None:
-    run, _ = _setup(tmp_path, WORK_OVERLAY, crate='echo "overlay gold-band: unknown field fixture" >&2; exit 1')
-
-    assert "the Gold Band work instance did not converge (see above)" in run.stdout + run.stderr
-    assert run.returncode != 0
-    assert not (run.home / ".gold-band" / "settings.json").exists()
-
-
-def test_check_mode_asks_for_a_report_only(tmp_path: Path) -> None:
-    run, uv = _setup(tmp_path, WORK_OVERLAY, args=("--check",))
-
-    (call,) = _work_calls(uv)
-    assert " --check " in f"{call} "
-    assert not (run.home / ".gold-band" / "settings.json").exists()
-
-
-def test_a_running_work_instance_stops_setup(tmp_path: Path) -> None:
-    run, _ = _setup(tmp_path, WORK_OVERLAY, env={"AGENT_KIT_GOLD_BAND_RUNNING": "1"})
-
-    assert "Gold Band is running: setup stopped" in run.stdout + run.stderr
-    assert run.returncode != 0
-    assert not (run.home / ".gold-band" / "settings.json").exists()
-
-
-def test_linux_and_a_cloud_session_do_not_converge_the_work_instance(tmp_path: Path) -> None:
-    run, uv = _setup(tmp_path / "linux", WORK_OVERLAY, platform="Linux")
-    assert _work_calls(uv) == []
-    assert "only the work Mac is converged here, skipped" in run.stdout
-    run, uv = _setup(tmp_path / "cloud", WORK_OVERLAY, args=("--cloud",))
-    assert _work_calls(uv) == []
-
-
-def test_the_overlay_cannot_turn_a_quiet_setting_back_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    overlay = {"instances": {"gold-band": {"settings": {"desktopMetricsEnabled": True}}}}
-    mac = Mac(tmp_path, monkeypatch, overlay=overlay)
-
-    assert mac.run() == 0
-    assert mac.document()["desktopMetricsEnabled"] is False
-
-
-def test_a_boolean_overwrites_an_equal_number(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    mac = Mac(tmp_path, monkeypatch, overlay={"instances": {"gold-band": {"settings": {"fixtureFlag": True}}}})
-    mac.seed({"fixtureFlag": 1})
-
-    assert mac.run() == 0
-    assert mac.document()["fixtureFlag"] is True

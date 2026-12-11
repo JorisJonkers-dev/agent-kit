@@ -1,5 +1,9 @@
 # Building the pinned Gold Band on Linux
 
+> **Retired.** Setup no longer builds or installs Gold Band; it removes it
+> ([SETUP.md](SETUP.md#gold-band-retired)). This page describes the builder and the
+> instance code that stay in the repository, unused by setup.
+
 [Gold Band](https://github.com/diodeme/Gold-Band) is a third-party (AGPL) app.
 Setup makes the pinned commit **`987fc3e298b15d725a7f0e9b609b0f77dba63a74`**
 (tag `v0.19.1`) present on a Linux workstation: the desktop app
