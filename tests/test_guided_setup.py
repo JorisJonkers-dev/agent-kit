@@ -157,6 +157,14 @@ def test_the_tokens_step_runs_before_anything_that_needs_them() -> None:
     assert main.index("\ntokens_and_keys\n") < main.index('log "command-line tools"')
 
 
+def test_the_proxy_cleanup_runs_before_the_tokens_step() -> None:
+    """On Linux the keys step resolves Python's keyring module through uv, which an
+    earlier setup pointed at the packages proxy; the cleanup has to come first."""
+    script = _script()
+    main = script.split(_fn(script, "tokens_and_keys"))[1]
+    assert main.index('\npackage_proxy_cleanup "${HOME:-}"\n') < main.index("\ntokens_and_keys\n")
+
+
 def test_interactive_means_a_terminal_and_no_opt_out() -> None:
     fn = _fn(_script(), "interactive")
     for part in ('"${PROMPT}" = 1', '"${CHECK_ONLY}" != 1', '"${CLOUD}" != 1', "[ -t 1 ]", "/dev/tty"):

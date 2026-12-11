@@ -67,6 +67,7 @@ KIT_PATHS=(
   scripts/gold-band/build-linux.sh
   scripts/gold-band/shell.nix
   scripts/gold-band/runtime.nix
+  scripts/gold-band/roles-closing.md
   installer/agent-kit-secret
   installer/vibe-study
   installer/vibe-private
