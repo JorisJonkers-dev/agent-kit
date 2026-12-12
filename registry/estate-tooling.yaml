@@ -866,6 +866,39 @@ clis:
       install: 'npm install -g "@aloth/olcli@${VERSION}"'
       requires: [node]
 
+  - name: zword
+    binary: zword
+    purpose: >-
+      zword, a decompiler for agents: the zword command line and the zword-mcp
+      server, built from a pinned tag and commit. Its store and import root are
+      private folders setup creates.
+    surfaces: [workstation]
+    # Trust notes (docs/SETUP.md, "zword"): a very young project, first released
+    # 2026-12-09/10. The owner approved building v0.2.1 from source with --locked;
+    # its lockfile has no HTTP client or TLS crate (only axum/hyper for the MCP
+    # server's local listener). The script pins tag v0.2.1 AND commit
+    # f1623bdaf8a377e0be57e0c1f29943b287d13d5f, never "latest"; a bump moves both,
+    # to a release at least 7 days old, after reading the upstream change.
+    install: 'bash "${KIT_ROOT}/scripts/install-zword.sh"'
+    update: 'bash "${KIT_ROOT}/scripts/install-zword.sh"'
+    version_command: "zword --version"
+    provides_binaries: [zword, zword-mcp]
+    # A cloud session has no samples to analyse, and the build takes minutes.
+    cloud: false
+
+  - name: mbx
+    binary: mbx
+    purpose: >-
+      mbx (mr-boxington), the shared Rust build cache, installed with mise; its
+      Cargo shim and the environment file agents source (~/.config/mbx-agents.env).
+    surfaces: [workstation]
+    # Pinned in the script (MBX_VERSION). AGENT_KIT_MBX_PROFILE=many-worktrees adds
+    # the settings for a machine that builds many worktrees at once (docs/SETUP.md, "mbx").
+    install: 'bash "${KIT_ROOT}/scripts/install-mbx.sh"'
+    update: 'bash "${KIT_ROOT}/scripts/install-mbx.sh"'
+    version_command: "mbx --version"
+    cloud: false
+
   - name: uv
     binary: uv
     purpose: Python tool/venv manager; prerequisite for hermes-agent and the kit's own tooling.
@@ -1896,6 +1929,25 @@ local_skills:
       (scripts/install-build-tracker-rust.sh); there is no node bundle.
       The launcher is pinned in manifest.yaml's build_tracker.files.
 
+  - name: zword
+    path: skills/workstation/zword
+    purpose: >-
+      Decompile and inspect a local binary with zword (CLI or MCP): when to use
+      it, the import-root rule, and that proprietary binaries and decompiler
+      output stay on the machine.
+    # Every client gets the skill (the CLI works in each); the MCP server is Claude Code and Codex only.
+    agents: [claude, codex, vibe, antigravity, opencode]
+    surfaces: [workstation]
+
+  - name: mbx
+    path: skills/workstation/mbx
+    purpose: >-
+      Build Rust through mbx, the shared build cache: source the agents' env
+      file, never redirect the target directory, warm the cache before parallel
+      worktrees, and diagnose a miss with mbx explain --last.
+    agents: [claude, codex, vibe, antigravity, opencode]
+    surfaces: [workstation]
+
   - name: projects-layout
     path: skills/workstation/projects-layout
     purpose: >-
@@ -2430,6 +2482,31 @@ mcp_servers:
       belong in the work machine's overlay under
       instances.gold-band.mcp_servers.code-nav and never in this file;
       setup appends them to the Claude and Codex registrations there.
+
+  - name: zword
+    transport: stdio
+    purpose: The zword decompiler's MCP server over the owner's private store, importing only from the private samples folder.
+    command: zword-mcp
+    # Setup's shell expands each ~, so Claude Code and Codex get absolute paths. The
+    # debugger tools and patch_write stay off: neither --enable-debugger nor
+    # --patch-output-dir is passed.
+    # `--tools compact` is what `zword-mcp setup` writes: the common tools direct, the rest through
+    # discover_tools and invoke_tool, about 32 KB of tool definitions instead of 326 KB.
+    args: ["--store", "~/.cache/zword-store", "--import-root", "~/.local/share/zword-samples", "--jobs", "4", "--tools", "compact"]
+    # Claude Code and Codex only: no generated client file (Vibe, OpenCode,
+    # Antigravity, local Hermes) gets it, since those expand no ~ and reach other providers.
+    clients: [claude, codex]
+    timeout: 60
+    surfaces: [workstation]
+    cloud: false
+    trust: local
+    requires_binary: zword-mcp
+    # The clis: entry builds it first; this only covers a run that skipped it.
+    install: 'bash "${KIT_ROOT}/scripts/install-zword.sh"'
+    note: >-
+      Decompiler output of a proprietary binary stays on the machine: the zword
+      skill says what may leave it. The store is one trust domain, so every client
+      of it reads and changes every saved analysis.
 
   - name: model-gateway
     transport: stdio
