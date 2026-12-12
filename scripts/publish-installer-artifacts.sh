@@ -81,6 +81,8 @@ KIT_PATHS=(
   scripts/converge.py
   scripts/gold_band_instances.py
   scripts/install-workspace-tools.sh
+  scripts/install-zword.sh
+  scripts/install-mbx.sh
   scripts/prebuilt-tools.sh
   scripts/release-tools.list
   scripts/Cargo.toml

@@ -52,7 +52,7 @@ short=${ZWORD_COMMIT:0:12}
 # An existing folder is never changed: it may hold the owner's samples or analyses.
 private_dir() {
   if [ -d "$1" ]; then
-    mode=$(stat -f '%Lp' "$1" 2>/dev/null || stat -c '%a' "$1")
+    mode=$(stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1")
     case $mode in
       700) ;;
       *) say "warning: $1 has mode $mode; other accounts may read it (chmod 700 \"$1\")" ;;
@@ -60,7 +60,7 @@ private_dir() {
   elif [ "$CHECK" = 1 ]; then
     say "would create $1 (mode 700)"
   else
-    (umask 077 && mkdir -p "$1") && chmod 700 "$1" || { say "could not create $1"; return 1; }
+    if ! { (umask 077 && mkdir -p "$1") && chmod 700 "$1"; }; then say "could not create $1"; return 1; fi
     say "created $1 (mode 700)"
   fi
 }
@@ -121,7 +121,8 @@ mkdir -p "$BIN_DIR" || { say "could not create $BIN_DIR"; exit 1; }
 for name in zword zword-mcp; do
   # Through a temporary file in the same folder, so a running server keeps its old binary.
   tmp=$(mktemp "$BIN_DIR/.$name.XXXXXX")
-  cp "$SRC/target/release/$name" "$tmp" && chmod 755 "$tmp" && mv -f "$tmp" "$BIN_DIR/$name" \
-    || { rm -f "$tmp"; say "could not install $BIN_DIR/$name"; exit 1; }
+  if ! { cp "$SRC/target/release/$name" "$tmp" && chmod 755 "$tmp" && mv -f "$tmp" "$BIN_DIR/$name"; }; then
+    rm -f "$tmp"; say "could not install $BIN_DIR/$name"; exit 1
+  fi
 done
 say "installed $ZWORD_TAG ($short): $BIN_DIR/zword, $BIN_DIR/zword-mcp"

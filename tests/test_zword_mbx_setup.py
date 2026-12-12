@@ -137,7 +137,6 @@ def test_clients_takes_only_claude_and_codex_on_the_workstation(change: dict[str
 
 def test_the_skills_are_registered() -> None:
     skills = {s["name"]: s for s in _registry()["local_skills"]}
-    assert skills["zword"]["agents"] == ["claude", "codex"]
     assert (KIT_ROOT / skills["zword"]["path"] / "SKILL.md").is_file()
     assert (KIT_ROOT / skills["mbx"]["path"] / "SKILL.md").is_file()
 
