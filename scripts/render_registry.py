@@ -419,6 +419,17 @@ def validate(data: dict[str, Any], reach_path: Path = REACH_PATH) -> None:
                 f"opt-in mcp server {name} must name an upper-case opt_in_env and be stdio, with cloud: false, "
                 "no credential and not session-only",
             )
+        if "clients" in server and (
+            sorted(server.get("clients") or []) != CLAUDE_CODEX_CLIENTS
+            or session_only(server)
+            or opt_in_env(server)
+            or server.get("instances")
+            or server.get("surfaces") != ["workstation"]
+        ):
+            raise RegistryError(
+                f"mcp server {name}: clients may only be [claude, codex], on the workstation surface alone, "
+                "and not on a session-only, opt-in or Gold Band server",
+            )
         if session_only(server) and (
             transport != "http" or server.get("surfaces") != ["workstation"] or server.get("cloud") is not False
         ):
@@ -813,10 +824,20 @@ def _validate_workspace_tools(data: dict[str, Any], known_surfaces: set[str]) ->
 
 
 def on_surface(item: dict[str, Any], surface: str) -> bool:
-    """Whether the entry is on the surface; an opt-in server is on no generated surface, only on Claude and Codex."""
-    if surface == "workstation" and opt_in_env(item):
+    """Whether the entry is on the surface; an opt-in or Claude-and-Codex-only server is on no generated surface."""
+    if surface == "workstation" and (opt_in_env(item) or claude_codex_only(item)):
         return False
     return surface in (item.get("surfaces") or [])
+
+
+# The one `clients:` value an MCP server may name: registered with Claude Code and Codex by
+# setup, and on no generated client file (Vibe, OpenCode, Antigravity, local Hermes).
+CLAUDE_CODEX_CLIENTS = ["claude", "codex"]
+
+
+def claude_codex_only(server: dict[str, Any]) -> bool:
+    """Whether an MCP server is for Claude Code and Codex alone (`clients: [claude, codex]`)."""
+    return "clients" in server
 
 
 def opt_in_env(server: dict[str, Any]) -> str | None:
@@ -2174,7 +2195,9 @@ def declared_servers(data: dict[str, Any], surface: str) -> list[str]:
         if surface in ("claude", "codex"):
             # Declared always, so converge never prunes it; whether it is registered is the opt-in's business.
             names += [
-                str(s["name"]) for s in _entries(data, "mcp_servers") if opt_in_env(s) and s["name"] not in retired
+                str(s["name"])
+                for s in _entries(data, "mcp_servers")
+                if (opt_in_env(s) or claude_codex_only(s)) and s["name"] not in retired
             ]
     if data.get("coding_agents"):
         names.append("hindsight")
@@ -5413,7 +5436,9 @@ def render_setup_script(data: dict[str, Any]) -> str:
     # functioning run -- that guard exists as a defensive early-out, not a
     # gate that should decide codex's fate.)
     for server in _entries(data, "mcp_servers"):
-        opted_in = bool(opt_in_env(server)) and "workstation" in (server.get("surfaces") or [])
+        opted_in = bool(opt_in_env(server) or claude_codex_only(server)) and "workstation" in (
+            server.get("surfaces") or []
+        )
         if not (on_surface(server, "workstation") or opted_in):
             continue
         name = server["name"]
@@ -5726,7 +5751,7 @@ def render_setup_script(data: dict[str, Any]) -> str:
         server
         for server in _entries(data, "mcp_servers")
         if (
-            on_surface(server, "workstation")
+            (on_surface(server, "workstation") or claude_codex_only(server))
             and server.get("enabled") is not False
             and len(server.get("surfaces") or []) > 0
             and not session_only(server)

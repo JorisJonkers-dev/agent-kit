@@ -1199,8 +1199,8 @@ converge_mcp() {
   [ "${CHECK_ONLY}" = 1 ] && args+=(--check)
   out=$(agent_kit_merge_current converge mcp \
     "${args[@]}" \
-    --declared claude=memory-api,n8n,n8n-mcp,kubernetes,code-nav,model-gateway,grimoire,outline,playwright,drawio,overleaf,hindsight \
-    --declared codex=memory-api,n8n,n8n-mcp,kubernetes,code-nav,model-gateway,grimoire,outline,playwright,drawio,overleaf,hindsight \
+    --declared claude=memory-api,n8n,n8n-mcp,kubernetes,code-nav,model-gateway,grimoire,outline,playwright,drawio,overleaf,zword,hindsight \
+    --declared codex=memory-api,n8n,n8n-mcp,kubernetes,code-nav,model-gateway,grimoire,outline,playwright,drawio,overleaf,zword,hindsight \
     --declared vibe=memory-api,n8n,n8n-mcp,kubernetes,code-nav,model-gateway,grimoire,outline,playwright,drawio,overleaf,hindsight \
     --declared vibe-private=memory-api,memory-private,n8n,n8n-mcp,kubernetes,code-nav,model-gateway,grimoire,outline,playwright,drawio,overleaf,hindsight \
     --declared opencode=memory-api,n8n,n8n-mcp,kubernetes,code-nav,model-gateway,grimoire,outline,playwright,drawio,overleaf \
@@ -2345,6 +2345,51 @@ else
     new_binaries+=("git-remote-overleaf")
   else
     fail "olcli still not on PATH after install; open a new shell and re-run"
+  fi
+fi
+
+# zword, a decompiler for agents: the zword command line and the
+# zword-mcp server, built from a pinned tag and commit. Its store
+# and import root are private folders setup creates.
+if [ "${CLOUD}" = 1 ]; then
+  log "zword: not set up in cloud mode"
+else
+  if command -v zword >/dev/null 2>&1; then
+    run_sh 'bash "${KIT_ROOT}/scripts/install-zword.sh"'
+    ok "zword $(zword --version 2>/dev/null | head -1)"
+  else
+    run_sh 'bash "${KIT_ROOT}/scripts/install-zword.sh"'
+    if [ "${CHECK_ONLY}" = 1 ]; then
+      log "zword would be installed"
+    elif command -v zword >/dev/null 2>&1; then
+      ok "zword installed"
+      new_binaries+=("zword")
+      new_binaries+=("zword-mcp")
+    else
+      fail "zword still not on PATH after install; open a new shell and re-run"
+    fi
+  fi
+fi
+
+# mbx (mr-boxington), the shared Rust build cache, installed with
+# mise; its Cargo shim and the environment file agents source
+# (~/.config/mbx-agents.env).
+if [ "${CLOUD}" = 1 ]; then
+  log "mbx: not set up in cloud mode"
+else
+  if command -v mbx >/dev/null 2>&1; then
+    run_sh 'bash "${KIT_ROOT}/scripts/install-mbx.sh"'
+    ok "mbx $(mbx --version 2>/dev/null | head -1)"
+  else
+    run_sh 'bash "${KIT_ROOT}/scripts/install-mbx.sh"'
+    if [ "${CHECK_ONLY}" = 1 ]; then
+      log "mbx would be installed"
+    elif command -v mbx >/dev/null 2>&1; then
+      ok "mbx installed"
+      new_binaries+=("mbx")
+    else
+      fail "mbx still not on PATH after install; open a new shell and re-run"
+    fi
   fi
 fi
 
@@ -3752,6 +3797,34 @@ for install in installs:
       fi
     fi
 
+    # The zword decompiler's MCP server over the owner's private
+    # store, importing only from the private samples folder.
+    if [ "${CLOUD}" = 1 ]; then
+      log "zword: not set up in cloud mode"
+    else
+      if ! command -v zword-mcp >/dev/null 2>&1; then
+        run_sh 'bash "${KIT_ROOT}/scripts/install-zword.sh"' || true
+        command -v zword-mcp >/dev/null 2>&1 \
+          || warn "zword: zword-mcp is not on PATH; skipping"
+      fi
+      if command -v claude >/dev/null 2>&1; then
+        run claude_each_profile claude mcp remove --scope user zword >/dev/null 2>&1 || true
+        if run_redacted "claude mcp add zword" claude_each_profile claude mcp add --scope user zword -- "$(command -v zword-mcp || printf %s zword-mcp)" --store ~/.cache/zword-store --import-root ~/.local/share/zword-samples --jobs 4 --tools compact; then
+          ok "zword registered (claude)"
+        else
+          fail "zword registration failed (claude)"
+        fi
+      fi
+      if command -v codex >/dev/null 2>&1; then
+        run codex mcp remove zword >/dev/null 2>&1 || true
+        if run_redacted "codex mcp add zword" codex mcp add zword -- "$(command -v zword-mcp || printf %s zword-mcp)" --store ~/.cache/zword-store --import-root ~/.local/share/zword-samples --jobs 4 --tools compact; then
+          ok "zword registered (codex)"
+        else
+          fail "zword registration failed (codex)"
+        fi
+      fi
+    fi
+
     # The model gateway as tools (models, catalog, usage, run,
     # batch, result, answer, cancel, ps, status, logs, tail,
     # workflow, worktrees_clean); runs start asynchronously and
@@ -4069,7 +4142,7 @@ for install in installs:
       # Check all expected servers are registered
       expected_servers=(memory-api n8n-mcp playwright drawio overleaf)
       if [ "${CLOUD}" != 1 ]; then
-        expected_servers+=(n8n kubernetes code-nav model-gateway grimoire outline)
+        expected_servers+=(n8n kubernetes code-nav zword model-gateway grimoire outline)
       fi
       for want in "${expected_servers[@]}"; do
         case " ${skipped_mcp_names[*]-} " in *" ${want} "*) continue ;; esac
@@ -6538,6 +6611,179 @@ else
       ok "build-tracker -> ${dest}"
     else
       fail "build-tracker: ${dest} is incomplete after copy"
+    fi
+  fi
+fi
+
+# Decompile and inspect a local binary with zword (CLI or MCP):
+# when to use it, the import-root rule, and that proprietary
+# binaries and decompiler output stay on the machine.
+src="${KIT_ROOT}/skills/workstation/zword"
+if [ ! -f "${src}/SKILL.md" ]; then
+  fail "zword: ${src}/SKILL.md is missing; nothing to install"
+else
+  dest="${CLAUDE_HOME}/skills/zword"
+  if [ "${CHECK_ONLY}" = 1 ]; then
+    log "would replace ${dest}"
+  else
+    rm -rf "${dest}"
+    mkdir -p "$(dirname "${dest}")"
+    cp -R "${src}" "${dest}"
+    # Verify the value: the copy is only useful if SKILL.md and
+    # every script actually landed.
+    if [ -f "${dest}/SKILL.md" ] \
+       && [ "$(find "${src}" -type f | wc -l)" = "$(find "${dest}" -type f | wc -l)" ]; then
+      ok "zword -> ${dest}"
+    else
+      fail "zword: ${dest} is incomplete after copy"
+    fi
+  fi
+  dest="${CODEX_HOME}/skills/zword"
+  if [ "${CHECK_ONLY}" = 1 ]; then
+    log "would replace ${dest}"
+  else
+    rm -rf "${dest}"
+    mkdir -p "$(dirname "${dest}")"
+    cp -R "${src}" "${dest}"
+    # Verify the value: the copy is only useful if SKILL.md and
+    # every script actually landed.
+    if [ -f "${dest}/SKILL.md" ] \
+       && [ "$(find "${src}" -type f | wc -l)" = "$(find "${dest}" -type f | wc -l)" ]; then
+      ok "zword -> ${dest}"
+    else
+      fail "zword: ${dest} is incomplete after copy"
+    fi
+  fi
+fi
+
+# Build Rust through mbx, the shared build cache: source the
+# agents' env file, never redirect the target directory, warm the
+# cache before parallel worktrees, and diagnose a miss with mbx
+# explain --last.
+src="${KIT_ROOT}/skills/workstation/mbx"
+if [ ! -f "${src}/SKILL.md" ]; then
+  fail "mbx: ${src}/SKILL.md is missing; nothing to install"
+else
+  dest="${CLAUDE_HOME}/skills/mbx"
+  if [ "${CHECK_ONLY}" = 1 ]; then
+    log "would replace ${dest}"
+  else
+    rm -rf "${dest}"
+    mkdir -p "$(dirname "${dest}")"
+    cp -R "${src}" "${dest}"
+    # Verify the value: the copy is only useful if SKILL.md and
+    # every script actually landed.
+    if [ -f "${dest}/SKILL.md" ] \
+       && [ "$(find "${src}" -type f | wc -l)" = "$(find "${dest}" -type f | wc -l)" ]; then
+      ok "mbx -> ${dest}"
+    else
+      fail "mbx: ${dest} is incomplete after copy"
+    fi
+  fi
+  dest="${CODEX_HOME}/skills/mbx"
+  if [ "${CHECK_ONLY}" = 1 ]; then
+    log "would replace ${dest}"
+  else
+    rm -rf "${dest}"
+    mkdir -p "$(dirname "${dest}")"
+    cp -R "${src}" "${dest}"
+    # Verify the value: the copy is only useful if SKILL.md and
+    # every script actually landed.
+    if [ -f "${dest}/SKILL.md" ] \
+       && [ "$(find "${src}" -type f | wc -l)" = "$(find "${dest}" -type f | wc -l)" ]; then
+      ok "mbx -> ${dest}"
+    else
+      fail "mbx: ${dest} is incomplete after copy"
+    fi
+  fi
+  dest="${VIBE_HOME}/skills/mbx"
+  if [ "${VIBE_HOMES_READY}" != 1 ]; then
+    :
+  elif [ "${CHECK_ONLY}" = 1 ]; then
+    log "would replace ${dest}"
+  else
+    rm -rf "${dest}"
+    mkdir -p "$(dirname "${dest}")"
+    cp -R "${src}" "${dest}"
+    # Verify the value: the copy is only useful if SKILL.md and
+    # every script actually landed.
+    if [ -f "${dest}/SKILL.md" ] \
+       && [ "$(find "${src}" -type f | wc -l)" = "$(find "${dest}" -type f | wc -l)" ]; then
+      ok "mbx -> ${dest}"
+    else
+      fail "mbx: ${dest} is incomplete after copy"
+    fi
+  fi
+  dest="${VIBE_PRIVATE_HOME}/skills/mbx"
+  if [ "${CLOUD}" = 1 ] || [ "${VIBE_HOMES_READY}" != 1 ]; then
+    :
+  elif [ "${CHECK_ONLY}" = 1 ]; then
+    log "would replace ${dest}"
+  else
+    rm -rf "${dest}"
+    mkdir -p "$(dirname "${dest}")"
+    cp -R "${src}" "${dest}"
+    # Verify the value: the copy is only useful if SKILL.md and
+    # every script actually landed.
+    if [ -f "${dest}/SKILL.md" ] \
+       && [ "$(find "${src}" -type f | wc -l)" = "$(find "${dest}" -type f | wc -l)" ]; then
+      ok "mbx -> ${dest}"
+    else
+      fail "mbx: ${dest} is incomplete after copy"
+    fi
+  fi
+  dest="${ANTIGRAVITY_HOME}/skills/mbx"
+  if [ "${CLOUD}" = 1 ] || [ "${ANTIGRAVITY_READY}" != 1 ]; then
+    :
+  elif [ "${CHECK_ONLY}" = 1 ]; then
+    log "would replace ${dest}"
+  else
+    rm -rf "${dest}"
+    mkdir -p "$(dirname "${dest}")"
+    cp -R "${src}" "${dest}"
+    # Verify the value: the copy is only useful if SKILL.md and
+    # every script actually landed.
+    if [ -f "${dest}/SKILL.md" ] \
+       && [ "$(find "${src}" -type f | wc -l)" = "$(find "${dest}" -type f | wc -l)" ]; then
+      ok "mbx -> ${dest}"
+    else
+      fail "mbx: ${dest} is incomplete after copy"
+    fi
+  fi
+  dest="${ANTIGRAVITY_CLI_HOME}/skills/mbx"
+  if [ "${CLOUD}" = 1 ] || [ "${ANTIGRAVITY_READY}" != 1 ]; then
+    :
+  elif [ "${CHECK_ONLY}" = 1 ]; then
+    log "would replace ${dest}"
+  else
+    rm -rf "${dest}"
+    mkdir -p "$(dirname "${dest}")"
+    cp -R "${src}" "${dest}"
+    # Verify the value: the copy is only useful if SKILL.md and
+    # every script actually landed.
+    if [ -f "${dest}/SKILL.md" ] \
+       && [ "$(find "${src}" -type f | wc -l)" = "$(find "${dest}" -type f | wc -l)" ]; then
+      ok "mbx -> ${dest}"
+    else
+      fail "mbx: ${dest} is incomplete after copy"
+    fi
+  fi
+  dest="${OPENCODE_HOME}/skills/mbx"
+  if [ "${OPENCODE_READY}" != 1 ]; then
+    :
+  elif [ "${CHECK_ONLY}" = 1 ]; then
+    log "would replace ${dest}"
+  else
+    rm -rf "${dest}"
+    mkdir -p "$(dirname "${dest}")"
+    cp -R "${src}" "${dest}"
+    # Verify the value: the copy is only useful if SKILL.md and
+    # every script actually landed.
+    if [ -f "${dest}/SKILL.md" ] \
+       && [ "$(find "${src}" -type f | wc -l)" = "$(find "${dest}" -type f | wc -l)" ]; then
+      ok "mbx -> ${dest}"
+    else
+      fail "mbx: ${dest} is incomplete after copy"
     fi
   fi
 fi

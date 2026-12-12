@@ -768,6 +768,100 @@ rest of each file as you wrote it:
 The step reports only under `--check`, and is skipped in a `--cloud` session
 and when `HOME` is unset or `/`.
 
+## zword
+
+[zword](https://github.com/sai2fast/zword) is a decompiler built for agents:
+the `zword` command line and the `zword-mcp` MCP server. The `zword` skill says
+how agents use it and what never leaves the machine.
+
+`scripts/install-zword.sh` (the `zword` entry under `clis:`) builds it from
+source and installs both binaries into `~/.local/bin`:
+
+- **The pin is a tag and a commit:** `v0.2.1` at
+  `f1623bdaf8a377e0be57e0c1f29943b287d13d5f`, never "latest". The script fetches
+  the tag into its own checkout
+  (`${XDG_DATA_HOME:-~/.local/share}/agent-kit/src/zword`), refuses a tag that
+  no longer points at the commit, and builds with
+  `cargo build --release --locked --bin zword --bin zword-mcp` and the
+  checkout's own `rust-toolchain.toml` (Rust 1.98.1, which rustup installs on
+  first use). Both new binaries must report the pinned commit before either is
+  installed. A run with the pinned binaries in place builds nothing.
+- **Why source, not the release archive:** zword is a very young project (its
+  first releases are from 2026-12-09 and 2026-12-10), and the v0.2.1 archives
+  are younger than the estate's 7-day release age. The owner approved building
+  v0.2.1 from source with `--locked`. Its lockfile has no HTTP client or TLS
+  crate; axum and hyper are there only for the MCP server's loopback listener.
+  The archives upstream publishes do verify (`SHA256SUMS` and
+  `gh attestation verify ... --signer-workflow sai2fast/zword/.github/workflows/release.yml
+  --source-ref refs/tags/v0.2.1 --source-digest <commit> --deny-self-hosted-runners`
+  pass for the macOS arm64 and both Linux archives), and the Omnigent workers install them
+  that way through mise.
+- **A bump** changes the tag and the commit together, to a release at least 7
+  days old, after reading the upstream change. Take the commit from
+  `git ls-remote https://github.com/sai2fast/zword 'refs/tags/<tag>^{}'`.
+
+The same script creates the store, `~/.cache/zword-store`, and the import root,
+`~/.local/share/zword-samples`, both mode 700. An existing folder is never
+changed; one that other accounts can open is reported.
+
+The `zword` MCP server is registered for Claude Code (each profile, user scope)
+and Codex only (`clients: [claude, codex]`, [REGISTRY.md](REGISTRY.md#mcp-servers-for-claude-code-and-codex-only)):
+
+```sh
+claude mcp add --scope user zword -- ~/.local/bin/zword-mcp \
+  --store ~/.cache/zword-store --import-root ~/.local/share/zword-samples --jobs 4 --tools compact
+```
+
+with every path absolute. `--tools compact` is what `zword-mcp setup` writes:
+the common tools are direct and the rest are reached through `discover_tools`
+and `invoke_tool`, so a client loads about 32 KB of tool definitions instead of
+about 326 KB. The debugger tools and `patch_write` stay off: setup passes
+neither `--enable-debugger` nor `--patch-output-dir`.
+
+## mbx
+
+[mbx](https://mr-boxington.jdx.dev) (mr-boxington) is the shared Rust build
+cache: one cache of compilations, managed target directories and one compile
+scheduler for every Cargo command on the machine. `scripts/install-mbx.sh`
+(the `mbx` entry under `clis:`):
+
+1. installs the pinned version with `mise use -g mr-boxington@2.0.1` (mise
+   verifies the download; without mise the step is skipped and says so);
+2. runs `mbx setup --global`: the Cargo shim in mbx's data folder
+   (`~/Library/Application Support/mbx/bin` on macOS,
+   `~/.local/share/mbx/bin` on Linux) and a `[wrappers.cargo]` entry in mise's
+   global config. It edits no shell file;
+3. writes `~/.config/mbx-agents.env`, which agent sessions source before cargo:
+   the shim and mbx first on PATH, `MBX_CACHE_DIR=~/.cache/mbx`,
+   `MBX_SCHEDULER_TESTS=1`, `MBX_SHARE_WORKSPACE_ROOT=1`, and line-tables-only
+   debug info for dev and test builds. A file without agent-kit's first line is
+   the owner's, and setup leaves it as it is.
+
+### The many-worktrees profile
+
+A machine that builds many worktrees of the same repositories at once (parallel
+agents) runs setup with `AGENT_KIT_MBX_PROFILE=many-worktrees`, and setup
+applies, with `mbx settings set`:
+
+| Setting | Value | Why |
+|---|---|---|
+| `share_workspace_root` | `true` | crates that read `CARGO_MANIFEST_DIR` still let their dependents share across checkouts |
+| `scheduler.tests` | `true` | test binaries wait for the same scheduler as the compilers |
+| `scheduler.reserve_cpus` | `2` | two cores stay free for the agents and the desktop |
+| `cc_store_path_specific` | `false` | C objects built by build scripts are shared across checkouts |
+| `gc.max_total_size` | `80GiB` | everything mbx keeps stays within one budget |
+| `target.evict_first` | `worktrees` | worktrees' target directories go before the main checkouts' |
+| `target.keep` | `AGENT_KIT_MBX_KEEP` | the main checkouts whose targets stay longest, comma-separated; set only when the variable is |
+
+### Rules learnt
+
+- Never set `CARGO_TARGET_DIR`, `--target-dir` or `--config`: each turns mbx's
+  managed targets and lanes off.
+- No `cargo clean`; mbx collects its own cache.
+- Workspace crates do not dedupe concurrent compiles: warm the cache from one
+  checkout before starting parallel workers.
+- `mbx explain --last` says why the last build missed the cache.
+
 ## What the exit code means
 
 The script is `set -uo pipefail`, not `-e`, on purpose: one unavailable
