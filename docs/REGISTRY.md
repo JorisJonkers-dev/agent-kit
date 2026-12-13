@@ -498,9 +498,10 @@ The renderer refuses one without the other. Language servers have no
   `container.version_command` and `container.binary` override the entry's own.
 - Debian packages go in `container_base.apt_packages`. They follow the base
   image's release, so they carry no version of their own.
-- Renovate bumps only the registry. `renovate-render.yml` re-renders the script
-  on that PR and pushes the result with the release app's token, which
-  re-triggers CI.
+- Renovate bumps only the registry. `render-generated.yml` re-renders the
+  generated files on every same-repo pull request and pushes the result with
+  the release app's token, which re-triggers CI. On a merge conflict in a
+  generated file, take either side and push: CI re-renders it.
 
 Prove a change in a clean container before merging:
 
