@@ -747,8 +747,19 @@ scope on npm.pkg.github.com, Maven artifacts from
 Setup keeps uv to packages at least 7 days old: one marked `release-age` block
 in `${XDG_CONFIG_HOME:-~/.config}/uv/uv.toml` holds `exclude-newer = "7 days"`.
 An `exclude-newer` of your own outside the block makes setup warn and leave the
-file as it is. Each repository's own package manager config keeps its 7-day
-release age as well.
+file as it is.
+
+Cargo gets the same age account-wide: a `release-age` block in
+`${CARGO_HOME:-~/.cargo}/config.toml` sets `[registry] global-min-publish-age =
+"7 days"` (Cargo 1.100 or newer), so `cargo add`, `cargo update` and fresh
+resolves skip crate versions younger than a week unless `Cargo.lock` already
+holds them. A `[registry]` table or `registry.*` key of your own outside the
+block makes setup warn and leave the file as it is; add the setting to it
+yourself. To take a younger fix on purpose:
+`CARGO_REGISTRY_GLOBAL_MIN_PUBLISH_AGE=0 cargo update -p <crate> --precise <version>`.
+
+Each repository's own package manager config keeps its 7-day release age as
+well.
 
 Earlier versions of setup pointed every package manager at the estate's
 packages proxy, which is gone. Setup removes what they wrote and leaves the
