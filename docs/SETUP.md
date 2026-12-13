@@ -735,6 +735,29 @@ entry names the bare `playwright-mcp`, and setup installs the pin before it
 writes any client's config. The work Mac has not been checked; run the same
 commands there and record the result here.
 
+## mbx: the shared Rust build cache
+
+Setup installs mbx ([mr-boxington](https://mr-boxington.jdx.dev)) 2.0.1 through
+mise (`mise use -g mr-boxington@2.0.1`, checksum-verified by mise's GitHub
+backend) and runs `mbx setup --global`, which adds mise's `[wrappers.cargo]`
+entry. In any shell with mise active, plain `cargo` then runs through mbx: a
+crate compiles once per account and every other checkout or worktree of the
+same workspace restores it. Setup also sets mbx's global config (the same
+values the fleet's worker account uses):
+
+| Setting | Value | Why |
+|---|---|---|
+| `gc.max_total_size` | `60GiB` | the cache and managed `target/` directories stay within one budget |
+| `scheduler.tests` | `true` | test binaries wait for the same CPU and memory pool as the compilers |
+| `share_workspace_root` | `true` | crates that read `CARGO_MANIFEST_DIR` don't stop their dependents sharing |
+
+The cache is `~/.cache/mbx`, one per account: builds of the fleet's worker
+account and yours never share files. It needs mise 2026.8.16 or newer; with no
+mise, or an older one, setup warns and goes on. `mbx doctor` checks the
+installation and the cache, `mbx explain --last` names why the last build
+missed the cache, and `rustup which cargo` gives the toolchain's own Cargo,
+which runs without mbx.
+
 ## Package registries and release age
 
 Package managers on a workstation use their public registries (npm, PyPI,
