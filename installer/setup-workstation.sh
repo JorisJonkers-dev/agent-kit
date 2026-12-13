@@ -417,10 +417,10 @@ rustup_default_toolchain() {
 # workspace: a crate builds once per machine, not once per worktree.
 # It is installed through mise, not a curl'd installer: mise's own
 # registry entry (mr-boxington, a github backend) pins the version and
-# verifies its checksum, and mise's [wrappers.cargo] wrapper, which
-# `mbx setup --global` adds, reaches plain `cargo` without editing PATH
-# or a shell rc. The owner keeps mise active in every shell on every
-# workstation. The cache is per account: each account keeps its own
+# verifies its checksum. `mbx setup --global` adds mise's [wrappers.cargo]
+# wrapper, which reaches only a shell where mise is active, and makes
+# mbx's own cargo shim; ~/.config/agent-kit/env.sh puts that shim first
+# on PATH in every shell. The cache is per account: each account keeps its own
 # ~/.cache/mbx, so one user's builds never touch another's.
 mbx_setup() {
   [ "${CLOUD}" = 1 ] && return 0
