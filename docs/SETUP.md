@@ -740,7 +740,8 @@ commands there and record the result here.
 Setup installs mbx ([mr-boxington](https://mr-boxington.jdx.dev)) 2.0.1 through
 mise (`mise use -g mr-boxington@2.0.1`, checksum-verified by mise's GitHub
 backend) and runs `mbx setup --global`, which adds mise's `[wrappers.cargo]`
-entry and makes mbx's cargo shim in `~/.local/share/mbx/bin`. mise's wrapper
+entry and makes mbx's cargo shim in `~/.local/share/mbx/bin` (on macOS
+`~/Library/Application Support/mbx/bin`). mise's wrapper
 reaches only a shell where mise is active, so `~/.config/agent-kit/env.sh`,
 which every shell loads, puts the shim first on `PATH` and mbx itself last,
 once mbx is installed and the shim's mbx still exists. Plain `cargo` then runs
