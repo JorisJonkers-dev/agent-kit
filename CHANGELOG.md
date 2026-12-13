@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.11.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.10.0...v7.11.0) (2026-12-13)
+
+
+### Features
+
+* **setup:** build Rust through mbx's shared cache, installed with mise ([#1205](https://github.com/JorisJonkers-dev/agent-kit/issues/1205)) ([12c2dad](https://github.com/JorisJonkers-dev/agent-kit/commit/12c2dad661333465c634e86dd286c8857cb5dd1c))
+* **setup:** keep Cargo to crates at least 7 days old account-wide ([#1204](https://github.com/JorisJonkers-dev/agent-kit/issues/1204)) ([7d05d96](https://github.com/JorisJonkers-dev/agent-kit/commit/7d05d96233193ce20fafa8888393372c2fd63c6b))
+
 ## [7.10.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.9.0...v7.10.0) (2026-12-11)
 
 
