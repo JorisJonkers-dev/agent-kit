@@ -91,7 +91,7 @@ def test_a_branch_pin_has_no_release_age_to_wait_for() -> None:
 
 
 def test_the_render_commit_does_not_stop_the_automerge() -> None:
-    workflow = (KIT_ROOT / ".github" / "workflows" / "renovate-render.yml").read_text()
+    workflow = (KIT_ROOT / ".github" / "workflows" / "render-generated.yml").read_text()
     assert '"${APP_SLUG}[bot]@users.noreply.github.com"' in workflow
     assert "jorisjonkers-dev-agents[bot]@users.noreply.github.com" in RENOVATE["gitIgnoredAuthors"]
 

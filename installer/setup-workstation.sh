@@ -309,6 +309,24 @@ uv_release_age() {
   esac
 }
 
+# cargo_release_age keeps Cargo to crates at least 7 days old (Cargo 1.100,
+# registry.global-min-publish-age): one marked release-age block, appended
+# to the account's Cargo config under its own [registry] header. A user
+# [registry] table or registry.* key outside the block refuses the merge,
+# since a second [registry] table would not parse.
+cargo_release_age() {
+  local cargo_toml="$1/config.toml"
+  printf '[registry]\nglobal-min-publish-age = "7 days"\n' \
+    | agent_kit_merge package-proxy "${cargo_toml}" release-age --validate toml \
+      --refuse '^[[:space:]]*(\[[[:space:]]*registry[[:space:]]*\]|registry[[:space:]]*\.)' >/dev/null
+  case $? in
+    0) ok "cargo: ${cargo_toml} keeps crates at least 7 days old" ;;
+    3) warn "cargo: ${cargo_toml} has its own [registry] settings, nothing written;" \
+         "add global-min-publish-age = \"7 days\" to them" ;;
+    *) return 1 ;;
+  esac
+}
+
 # package_proxy_cleanup: skip a cloud session, report only under --check,
 # then undo each piece earlier setups wrote, and keep uv's 7-day release age.
 package_proxy_cleanup() {
@@ -317,7 +335,8 @@ package_proxy_cleanup() {
     return 0
   fi
   if [ "${CHECK_ONLY}" = 1 ]; then
-    log "would remove what earlier setups wrote for the packages proxy, and keep uv to packages 7 days old"
+    log "would remove what earlier setups wrote for the packages proxy, and keep uv and Cargo to" \
+      "packages 7 days old"
     return 0
   fi
   local config_root="${XDG_CONFIG_HOME:-${root}/.config}"
@@ -340,6 +359,7 @@ package_proxy_cleanup() {
   ppc_maven "${root}" || true
   rm -f "${config_root}/jorisjonkers/packages-token"
   uv_release_age "${config_root}" || warn "uv: the release age was not written, the run continues"
+  cargo_release_age "${cargo_home}" || warn "cargo: the release age was not written, the run continues"
 }
 
 run() {
