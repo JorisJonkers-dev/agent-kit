@@ -81,6 +81,10 @@ VIBE_THINKING_LEVELS = ("off", "low", "medium", "high", "xhigh", "max")
 ANTIGRAVITY_PROXY = "$HOME/.local/bin/antigravity-mcp-proxy"
 # Seconds Vibe waits for an MCP server to start, unless its entry sets startup_timeout.
 VIBE_STARTUP_TIMEOUT = 30
+# The mbx (mr-boxington) release the setup script installs through mise's
+# github backend: one pinned version on every workstation, its checksum
+# verified by mise, behind the `mbx_setup` step below.
+MBX_VERSION = "2.0.1"
 VIBE_HOOKS = Path("installer/vibe-hooks.toml")
 VIBE_NO_SIGNATURE = Path("scripts/vibe-no-commit-signature.py")
 # Removed from ${VIBE_HOME}/hooks.toml on every run.
@@ -3797,6 +3801,71 @@ def render_setup_script(data: dict[str, Any]) -> str:
     w("  return 0")
     w("}")
     w("")
+    # The shared Rust build cache. The install goes through mise, never a
+    # curl'd installer: mise's own registry entry pins the version and mise
+    # verifies its checksum, and the [wrappers.cargo] wrapper `mbx setup
+    # --global` adds reaches plain `cargo` without touching PATH or a shell
+    # rc. It runs beside rustup's default toolchain, outside the Claude gate
+    # below, so a fresh machine's first build already shares the cache.
+    w("# --- mbx")
+    w("# mbx (mr-boxington) shares compiled work across every checkout of a")
+    w("# workspace: a crate builds once per machine, not once per worktree.")
+    w("# It is installed through mise, not a curl'd installer: mise's own")
+    w("# registry entry (mr-boxington, a github backend) pins the version and")
+    w("# verifies its checksum, and mise's [wrappers.cargo] wrapper, which")
+    w("# `mbx setup --global` adds, reaches plain `cargo` without editing PATH")
+    w("# or a shell rc. The owner keeps mise active in every shell on every")
+    w("# workstation. The cache is per account: each account keeps its own")
+    w("# ~/.cache/mbx, so one user's builds never touch another's.")
+    w("mbx_setup() {")
+    w('  [ "${CLOUD}" = 1 ] && return 0')
+    w("  if ! command -v mise >/dev/null 2>&1; then")
+    w('    warn "mbx: mise is not on PATH; install mise to get the shared Rust build cache"')
+    w("    return 0")
+    w("  fi")
+    w("  # Adding or refreshing the cargo wrapper needs mise 2026.8.16 or newer.")
+    w("  local reported stamp version_re")
+    w("  version_re='^([0-9]+)\\.([0-9]+)\\.([0-9]+)$'")
+    w("  reported=$(env -u MISE_SHELL mise --version 2>/dev/null || true)")
+    w("  # First field only, in plain bash: mise prints its YYYY.M.D version first.")
+    w('  reported=${reported%% *}')
+    w('  if [[ "${reported}" =~ ${version_re} ]]; then')
+    w("    # YYYY.M.D as one number, so 2026.9.2 sorts below 2026.10.1.")
+    w("    stamp=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))")
+    w("  else")
+    w("    stamp=0")
+    w("  fi")
+    w('  if [ "${stamp}" -lt 20260816 ]; then')
+    w("    warn \"mbx: mise ${reported:-unknown} is too old for mbx's cargo wrapper; run mise self-update\"")
+    w("    return 0")
+    w("  fi")
+    w('  if [ "${CHECK_ONLY}" = 1 ]; then')
+    # `mise where` first: `mise exec` would install mbx, and --check changes nothing.
+    w(f'    if env -u MISE_SHELL mise where "mr-boxington@{MBX_VERSION}" >/dev/null 2>&1 &&')
+    w(f'      env -u MISE_SHELL mise exec "mr-boxington@{MBX_VERSION}" -- mbx setup --global --status \\')
+    w("        >/dev/null 2>&1; then")
+    w(f'      ok "mbx: cargo builds through mbx {MBX_VERSION}"')
+    w("    else")
+    w(f'      log "would run: mise use -g mr-boxington@{MBX_VERSION} && mbx setup --global"')
+    w("    fi")
+    w("    return 0")
+    w("  fi")
+    w("  # MISE_SHELL unset for every call: mbx setup behaves differently")
+    w("  # inside an activated mise shell.")
+    w("  local m")
+    w(f'  m=(env -u MISE_SHELL mise exec "mr-boxington@{MBX_VERSION}" --)')
+    w(f'  if run env -u MISE_SHELL mise use -g "mr-boxington@{MBX_VERSION}" &&')
+    w('    run "${m[@]}" mbx setup --global &&')
+    w('    run "${m[@]}" mbx settings set gc.max_total_size 60GiB &&')
+    w('    run "${m[@]}" mbx settings set scheduler.tests true &&')
+    w('    run "${m[@]}" mbx settings set share_workspace_root true; then')
+    w(f'    ok "mbx: cargo builds through mbx {MBX_VERSION}, one cache in ~/.cache/mbx"')
+    w("  else")
+    w('    warn "mbx: setup failed; run mbx doctor"')
+    w("  fi")
+    w("  return 0")
+    w("}")
+    w("")
     w("# Sets the given top-level keys in a JSON config under $HOME, keeping")
     w("# every other key. Used for plugins that read a user config file.")
     w("_merge_user_config() {")
@@ -5095,6 +5164,8 @@ def render_setup_script(data: dict[str, Any]) -> str:
     w("# On NixOS rustup arrives from Nix with no default toolchain: cargo fails")
     w("# until it is set, with or without Claude Code on this machine.")
     w("rustup_default_toolchain")
+    # Right after the toolchain: a shared cache is no use without a cargo to feed.
+    w("mbx_setup")
     w("")
     w("# Before anything touches a Vibe home (MCP merge, converge, skills), and")
     w("# whether or not vibe is on PATH yet.")

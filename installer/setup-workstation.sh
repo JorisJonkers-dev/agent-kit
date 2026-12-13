@@ -412,6 +412,64 @@ rustup_default_toolchain() {
   return 0
 }
 
+# --- mbx
+# mbx (mr-boxington) shares compiled work across every checkout of a
+# workspace: a crate builds once per machine, not once per worktree.
+# It is installed through mise, not a curl'd installer: mise's own
+# registry entry (mr-boxington, a github backend) pins the version and
+# verifies its checksum, and mise's [wrappers.cargo] wrapper, which
+# `mbx setup --global` adds, reaches plain `cargo` without editing PATH
+# or a shell rc. The owner keeps mise active in every shell on every
+# workstation. The cache is per account: each account keeps its own
+# ~/.cache/mbx, so one user's builds never touch another's.
+mbx_setup() {
+  [ "${CLOUD}" = 1 ] && return 0
+  if ! command -v mise >/dev/null 2>&1; then
+    warn "mbx: mise is not on PATH; install mise to get the shared Rust build cache"
+    return 0
+  fi
+  # Adding or refreshing the cargo wrapper needs mise 2026.8.16 or newer.
+  local reported stamp version_re
+  version_re='^([0-9]+)\.([0-9]+)\.([0-9]+)$'
+  reported=$(env -u MISE_SHELL mise --version 2>/dev/null || true)
+  # First field only, in plain bash: mise prints its YYYY.M.D version first.
+  reported=${reported%% *}
+  if [[ "${reported}" =~ ${version_re} ]]; then
+    # YYYY.M.D as one number, so 2026.9.2 sorts below 2026.10.1.
+    stamp=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))
+  else
+    stamp=0
+  fi
+  if [ "${stamp}" -lt 20260816 ]; then
+    warn "mbx: mise ${reported:-unknown} is too old for mbx's cargo wrapper; run mise self-update"
+    return 0
+  fi
+  if [ "${CHECK_ONLY}" = 1 ]; then
+    if env -u MISE_SHELL mise where "mr-boxington@2.0.1" >/dev/null 2>&1 &&
+      env -u MISE_SHELL mise exec "mr-boxington@2.0.1" -- mbx setup --global --status \
+        >/dev/null 2>&1; then
+      ok "mbx: cargo builds through mbx 2.0.1"
+    else
+      log "would run: mise use -g mr-boxington@2.0.1 && mbx setup --global"
+    fi
+    return 0
+  fi
+  # MISE_SHELL unset for every call: mbx setup behaves differently
+  # inside an activated mise shell.
+  local m
+  m=(env -u MISE_SHELL mise exec "mr-boxington@2.0.1" --)
+  if run env -u MISE_SHELL mise use -g "mr-boxington@2.0.1" &&
+    run "${m[@]}" mbx setup --global &&
+    run "${m[@]}" mbx settings set gc.max_total_size 60GiB &&
+    run "${m[@]}" mbx settings set scheduler.tests true &&
+    run "${m[@]}" mbx settings set share_workspace_root true; then
+    ok "mbx: cargo builds through mbx 2.0.1, one cache in ~/.cache/mbx"
+  else
+    warn "mbx: setup failed; run mbx doctor"
+  fi
+  return 0
+}
+
 # Sets the given top-level keys in a JSON config under $HOME, keeping
 # every other key. Used for plugins that read a user config file.
 _merge_user_config() {
@@ -2566,6 +2624,7 @@ claude_no_attribution
 # On NixOS rustup arrives from Nix with no default toolchain: cargo fails
 # until it is set, with or without Claude Code on this machine.
 rustup_default_toolchain
+mbx_setup
 
 # Before anything touches a Vibe home (MCP merge, converge, skills), and
 # whether or not vibe is on PATH yet.
