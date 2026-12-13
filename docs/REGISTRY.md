@@ -51,6 +51,16 @@ both agents, so converge never prunes it, and it is on no generated file (Vibe, 
 Hermes). The renderer accepts it only on a local stdio server with `cloud: false`, no credential and no
 `session_only`. No entry uses it today.
 
+## MCP servers for Claude Code and Codex only
+
+An `mcp_servers:` entry with `clients: [claude, codex]` is registered by setup with Claude Code and Codex on
+every run, like any workstation server, and is on no generated file (Vibe, OpenCode, Antigravity, local
+Hermes). Converge keeps it declared for both agents, and the end-of-run check expects it in Claude Code. The
+renderer accepts only that one value, on the `workstation` surface alone, and not together with `opt_in_env`,
+`session_only` or `instances:`. `zword` uses it: its arguments name folders under `~`, which setup's shell
+expands to absolute paths and a generated file would leave as `~`, and decompiler output of a proprietary
+binary is not for every client.
+
 ## The model-gateway server
 
 `model-gateway` is a plain `mcp_servers:` entry (`command: model-gateway`, `args: [mcp]`, workstation surface,

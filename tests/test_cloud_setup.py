@@ -157,7 +157,7 @@ def test_the_cloud_check_does_not_expect_a_server_it_skipped() -> None:
     assert "expected_servers=(memory-api n8n-mcp playwright drawio overleaf)" in script
     assert (
         'if [ "${CLOUD}" != 1 ]; then\n'
-        '        expected_servers+=(n8n kubernetes code-nav model-gateway grimoire outline)' in script
+        '        expected_servers+=(n8n kubernetes code-nav zword model-gateway grimoire outline)' in script
     )
 
 

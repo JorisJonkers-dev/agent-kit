@@ -140,3 +140,4 @@ tests/test_vibe_launchers.py
 tests/test_vibe_models.py
 tests/test_vibe_split_homes.py
 tests/test_work_claude_profile_setup.py
+tests/test_zword_mbx_setup.py
