@@ -1,0 +1,68 @@
+'name': 'Render Generated'
+
+# Re-renders every generated artifact on any pull request that touches the
+# renderers, their inputs or the generated files themselves; the app token's
+# push re-triggers CI.
+'on':
+  'pull_request':
+    'paths':
+      # Inputs the renderers read: the registry and everything rendered from it.
+      - 'registry/**'
+      - 'scripts/render_registry.py'
+      - 'scripts/render_agent_kit.py'
+      - 'scripts/delegation_profiles.py'
+      - 'scripts/gold_band_instances.py'
+      - 'scripts/litellm_catalogue.py'
+      - 'installer/vibe-hooks.toml'
+      - 'skills/workstation/model-gateway/defaults.json'
+      - 'runner/template/**'
+      # The generated files themselves, so a pull request that resolved a
+      # conflict in one by taking either side is re-rendered here.
+      - 'installer/setup-workstation.sh'
+      - 'installer/setup-container.sh'
+      - 'runner/manifests/runtime/**'
+
+'concurrency':
+  'group': '${{ github.workflow }}-${{ github.ref }}'
+  'cancel-in-progress': '${{ github.ref != ''refs/heads/main'' }}'
+
+'permissions':
+  'contents': 'read'
+
+'jobs':
+  'render':
+    'name': 'Render generated artifacts'
+    'if': >-
+      github.event.pull_request.head.repo.full_name == github.repository
+    'runs-on': 'ubuntu-latest'
+    'steps':
+      - 'uses': 'actions/create-github-app-token@v3'
+        'id': 'app-token'
+        'with':
+          'app-id': '${{ secrets.RELEASE_APP_ID }}'
+          'private-key': '${{ secrets.RELEASE_APP_PRIVATE_KEY }}'
+      - 'uses': 'actions/checkout@v6'
+        'with':
+          'ref': '${{ github.event.pull_request.head.ref }}'
+          'token': '${{ steps.app-token.outputs.token }}'
+      - 'uses': 'astral-sh/setup-uv@v8.2.0'
+      - 'run': 'uv sync --frozen'
+      - 'run': 'uv run python scripts/render_registry.py --write'
+      - 'run': 'uv run python scripts/render_agent_kit.py --write'
+      - 'name': 'Commit rendered artifacts'
+        'env':
+          'APP_SLUG': '${{ steps.app-token.outputs.app-slug }}'
+        'run': |
+          # `git add -A` catches a generated file the render created (a new
+          # critic or delegate agent file), which `commit -am` would skip.
+          git add -A
+          # The bot's own push re-triggers this workflow; that run renders to
+          # the same bytes, finds a clean staged diff and exits here.
+          if git diff --cached --quiet; then
+            echo "artifacts already current"
+            exit 0
+          fi
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${APP_SLUG}[bot]@users.noreply.github.com"
+          git commit -m "chore(registry): render generated artifacts"
+          git push
