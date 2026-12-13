@@ -1,4 +1,4 @@
-"""The rustup default-toolchain step, run on its own under bash.
+"""The rustup default-toolchain step and the mbx step after it, each run on its own under bash.
 
 On NixOS, Nix installs rustup system-wide, but rustup keeps its default
 toolchain per user in ~/.rustup: a fresh machine has rustup and no toolchain,
@@ -138,3 +138,102 @@ def test_check_mode_reports_and_changes_nothing(tmp_path: Path) -> None:
     assert lines == [
         "log would run: rustup default stable && rustup component add clippy rustfmt rust-src",
     ]
+
+
+# mbx: setup installs it through mise and adds mise's cargo wrapper. The mise
+# stub records each call with the MISE_SHELL it saw, prints MISE_VERSION for
+# --version, and answers `where` from whether `use` ran.
+MBX_MARKER = "# --- mbx"
+MBX_VERSION = render_registry.MBX_VERSION
+MISE_STUB = """#!/bin/sh
+echo "$* MISE_SHELL=${MISE_SHELL-unset}" >> "${MISE_CALLS}"
+case "$1" in
+  --version) echo "${MISE_VERSION} linux-x64 (2026-12-04)" ;;
+  where) [ -f "${MISE_INSTALLED}" ]; exit $? ;;
+  use) : > "${MISE_INSTALLED}" ;;
+esac
+exit 0
+"""
+
+
+def _mbx_function() -> str:
+    script = render_registry.render_setup_script(render_registry.load_registry())
+    start = script.index(MBX_MARKER)
+    return script[start : script.index("\n}\n", start) + 3]
+
+
+def _run_mbx(
+    tmp_path: Path, *, mise: bool = True, version: str = "2026.12.3", check_only: int = 0, cloud: int = 0
+) -> tuple[list[str], list[str]]:
+    """Run mbx_setup once; return what it logged and the mise calls it made."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    if mise:
+        stub = bin_dir / "mise"
+        stub.write_text(MISE_STUB)
+        stub.chmod(0o755)
+    log = tmp_path / "log"
+    calls = tmp_path / "mise-calls"
+    calls.write_text("")
+    body = PRELUDE + _mbx_function() + "\nmbx_setup\n"
+    subprocess.run(
+        [BASH, "-c", body],
+        check=True,
+        env={
+            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "LOG": str(log),
+            "MISE_CALLS": str(calls),
+            "MISE_VERSION": version,
+            "MISE_INSTALLED": str(tmp_path / "installed"),
+            "MISE_SHELL": "zsh",
+            "CHECK_ONLY": str(check_only),
+            "CLOUD": str(cloud),
+        },
+    )
+    return (
+        log.read_text().splitlines() if log.exists() else [],
+        calls.read_text().splitlines(),
+    )
+
+
+def test_mbx_is_installed_with_mise_and_wraps_cargo(tmp_path: Path) -> None:
+    lines, calls = _run_mbx(tmp_path)
+    tool = f"mr-boxington@{MBX_VERSION}"
+    assert f"use -g {tool} MISE_SHELL=unset" in calls
+    for args in (
+        "mbx setup --global",
+        "mbx settings set gc.max_total_size 60GiB",
+        "mbx settings set scheduler.tests true",
+        "mbx settings set share_workspace_root true",
+    ):
+        assert f"exec {tool} -- {args} MISE_SHELL=unset" in calls, args
+    assert lines[-1] == f"ok mbx: cargo builds through mbx {MBX_VERSION}, one cache in ~/.cache/mbx"
+
+
+def test_every_mise_call_runs_outside_an_activated_mise_shell(tmp_path: Path) -> None:
+    _, calls = _run_mbx(tmp_path)
+    assert calls
+    assert all(call.endswith("MISE_SHELL=unset") for call in calls)
+
+
+def test_mbx_check_mode_installs_nothing(tmp_path: Path) -> None:
+    lines, calls = _run_mbx(tmp_path, check_only=1)
+    assert not any(call.startswith(("use ", "exec ")) for call in calls)
+    assert lines == [f"log would run: mise use -g mr-boxington@{MBX_VERSION} && mbx setup --global"]
+
+
+def test_without_mise_mbx_is_skipped_with_a_warning(tmp_path: Path) -> None:
+    lines, calls = _run_mbx(tmp_path, mise=False)
+    assert calls == []
+    assert lines == ["warn mbx: mise is not on PATH; install mise to get the shared Rust build cache"]
+
+
+def test_a_mise_too_old_for_the_cargo_wrapper_is_reported(tmp_path: Path) -> None:
+    lines, calls = _run_mbx(tmp_path, version="2026.8.15")
+    assert not any(call.startswith("use ") for call in calls)
+    assert lines == ["warn mbx: mise 2026.8.15 is too old for mbx's cargo wrapper; run mise self-update"]
+
+
+def test_a_cloud_session_skips_mbx(tmp_path: Path) -> None:
+    lines, calls = _run_mbx(tmp_path, cloud=1)
+    assert (lines, calls) == ([], [])
