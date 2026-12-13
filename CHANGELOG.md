@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.11.1](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.11.0...v7.11.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **setup:** put mbx's cargo shim on PATH in every shell ([#1207](https://github.com/JorisJonkers-dev/agent-kit/issues/1207)) ([4e39f11](https://github.com/JorisJonkers-dev/agent-kit/commit/4e39f11225788e533181488295e3b14a73f4b039))
+
 ## [7.11.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.10.0...v7.11.0) (2026-12-13)
 
 
