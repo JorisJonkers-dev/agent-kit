@@ -238,6 +238,26 @@ fn replaced(
 
 // --- env.sh
 
+/// mbx's cargo shim goes first on `PATH`, and mbx itself after everything else, once
+/// `mbx setup` has made the shim (in `~/.local/share/mbx/bin`, on macOS in
+/// `~/Library/Application Support/mbx/bin`) and the mbx it names still exists (a shim without its mbx
+/// would fail every `cargo`). Plain `cargo` then builds through mbx's shared cache in
+/// every shell. mbx edits no shell file, and its mise `[wrappers.cargo]` entry reaches only a
+/// shell where mise is active; the shim needs neither, it reads mbx's path from `mbx-target`.
+const MBX_PATH: &[&str] = &[
+    "_agent_kit_m=",
+    "for _agent_kit_v in \"${XDG_DATA_HOME:-$HOME/.local/share}/mbx/bin\" \"$HOME/Library/Application Support/mbx/bin\"; do",
+    "if [ -x \"$_agent_kit_v/cargo\" ] && [ -r \"$_agent_kit_v/mbx-target\" ]; then IFS= read -r _agent_kit_m <\"$_agent_kit_v/mbx-target\" || :; break; fi",
+    "done",
+    "if [ -n \"$_agent_kit_m\" ] && [ -x \"$_agent_kit_m\" ]; then",
+    "case \":$PATH:\" in *\":$_agent_kit_v:\"*) ;; *) PATH=\"$_agent_kit_v:$PATH\" ;; esac",
+    "_agent_kit_m=\"${_agent_kit_m%/*}\"",
+    "case \":$PATH:\" in *\":$_agent_kit_m:\"*) ;; *) PATH=\"$PATH:$_agent_kit_m\" ;; esac",
+    "export PATH",
+    "fi",
+    "unset _agent_kit_m",
+];
+
 fn write_env(ctx: &mut Ctx, table: &[Value], keys: &Store) -> R<PathBuf> {
     let mut lines: Vec<String> = vec![
         "# managed by agent-kit setup-workstation.sh; rewritten on every run.".into(),
@@ -265,6 +285,7 @@ fn write_env(ctx: &mut Ctx, table: &[Value], keys: &Store) -> R<PathBuf> {
             ));
         }
     }
+    lines.extend(MBX_PATH.iter().map(|line| (*line).into()));
     lines.push("unset _agent_kit_v".into());
     // A shell that sourced an older env.sh still has its vibe wrapper; drop that
     // one only, never a vibe function of your own.

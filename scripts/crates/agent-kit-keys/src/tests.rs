@@ -980,7 +980,7 @@ fn env_sh_exports_the_shared_values_and_scopes_the_private_token() {
 }
 
 #[test]
-fn env_sh_is_byte_for_byte_what_the_python_wrote() {
+fn env_sh_is_byte_for_byte_what_it_should_be() {
     let (w, _) = world();
     assert_eq!(w.keys(&["write-env"], "").code, 0);
     let text = std::fs::read_to_string(env_sh(&w)).unwrap();
@@ -995,9 +995,100 @@ _agent_kit_secret() { \"$HOME/.local/bin/agent-kit-secret\" get \"$1\" 2>/dev/nu
 if [ -z \"${HINDSIGHT_API_TOKEN:-}\" ]; then _agent_kit_v=\"$(_agent_kit_secret HINDSIGHT_API_TOKEN)\"; if [ -n \"$_agent_kit_v\" ]; then export HINDSIGHT_API_TOKEN=\"$_agent_kit_v\"; fi; fi\n\
 if [ -z \"${MEMORY_MCP_TOKEN:-}\" ]; then _agent_kit_v=\"$(_agent_kit_secret MEMORY_MCP_TOKEN)\"; if [ -n \"$_agent_kit_v\" ]; then export MEMORY_MCP_TOKEN=\"$_agent_kit_v\"; fi; fi\n\
 if [ -z \"${MISTRAL_API_KEY:-}\" ]; then _agent_kit_v=\"$(_agent_kit_secret MISTRAL_API_KEY)\"; if [ -n \"$_agent_kit_v\" ]; then export MISTRAL_API_KEY=\"$_agent_kit_v\"; fi; fi\n\
+_agent_kit_m=\n\
+for _agent_kit_v in \"${XDG_DATA_HOME:-$HOME/.local/share}/mbx/bin\" \"$HOME/Library/Application Support/mbx/bin\"; do\n\
+if [ -x \"$_agent_kit_v/cargo\" ] && [ -r \"$_agent_kit_v/mbx-target\" ]; then IFS= read -r _agent_kit_m <\"$_agent_kit_v/mbx-target\" || :; break; fi\n\
+done\n\
+if [ -n \"$_agent_kit_m\" ] && [ -x \"$_agent_kit_m\" ]; then\n\
+case \":$PATH:\" in *\":$_agent_kit_v:\"*) ;; *) PATH=\"$_agent_kit_v:$PATH\" ;; esac\n\
+_agent_kit_m=\"${_agent_kit_m%/*}\"\n\
+case \":$PATH:\" in *\":$_agent_kit_m:\"*) ;; *) PATH=\"$PATH:$_agent_kit_m\" ;; esac\n\
+export PATH\n\
+fi\n\
+unset _agent_kit_m\n\
 unset _agent_kit_v\n\
 case \"$(typeset -f vibe 2>/dev/null)\" in *\"agent-kit-private exec vibe\"*) unset -f vibe ;; esac\n";
     assert_eq!(text, want);
+}
+
+/// An mbx install the way `mbx setup` leaves it: the shim and `mbx-target` in
+/// `~/.local/share/mbx/bin`, naming an mbx elsewhere. Returns the shim directory and mbx's.
+fn mbx_install(w: &World, with_mbx: bool) -> (PathBuf, PathBuf) {
+    mbx_install_at(w, ".local/share/mbx/bin", with_mbx)
+}
+
+fn mbx_install_at(w: &World, shim: &str, with_mbx: bool) -> (PathBuf, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let shim = w.home(shim);
+    let tool = w.home(".local/share/mise/installs/mr-boxington/2.0.1/.mise-bins");
+    std::fs::create_dir_all(&shim).unwrap();
+    std::fs::create_dir_all(&tool).unwrap();
+    let exe = |path: &PathBuf| {
+        std::fs::write(path, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    exe(&shim.join("cargo"));
+    if with_mbx {
+        exe(&tool.join("mbx"));
+    }
+    std::fs::write(shim.join("mbx-target"), format!("{}\n", tool.join("mbx").display())).unwrap();
+    (shim, tool)
+}
+
+#[test]
+fn env_sh_puts_mbx_s_cargo_shim_first_and_mbx_on_path_once() {
+    let (w, _) = world();
+    w.keys(&["write-env"], "");
+    let (shim, tool) = mbx_install(&w, true);
+    let probe = format!(
+        "set -eu; PATH=/usr/bin:/bin; . \"{0}\"; . \"{0}\"; printf '%s' \"$PATH\"",
+        env_sh(&w).display()
+    );
+    let want = format!("{}:/usr/bin:/bin:{}", shim.display(), tool.display());
+    for program in ["bash", "zsh", "sh"] {
+        if let Some(got) = shell(&w, program, &probe, &[]).filter(|g| !g.is_empty()) {
+            assert_eq!(got, want, "{program}");
+        }
+    }
+}
+
+#[test]
+fn env_sh_finds_mbx_s_shim_where_macos_keeps_it() {
+    let (w, _) = world();
+    w.keys(&["write-env"], "");
+    let (shim, tool) = mbx_install_at(&w, "Library/Application Support/mbx/bin", true);
+    let probe = format!(
+        "set -eu; PATH=/usr/bin:/bin; . \"{0}\"; . \"{0}\"; printf '%s' \"$PATH\"",
+        env_sh(&w).display()
+    );
+    let want = format!("{}:/usr/bin:/bin:{}", shim.display(), tool.display());
+    for program in ["bash", "zsh", "sh"] {
+        if let Some(got) = shell(&w, program, &probe, &[]).filter(|g| !g.is_empty()) {
+            assert_eq!(got, want, "{program}");
+        }
+    }
+}
+
+#[test]
+fn env_sh_leaves_path_alone_without_mbx() {
+    let (w, _) = world();
+    w.keys(&["write-env"], "");
+    let probe = format!(
+        "set -eu; PATH=/usr/bin:/bin; . \"{}\"; printf '%s' \"$PATH\"",
+        env_sh(&w).display()
+    );
+    for program in ["bash", "zsh", "sh"] {
+        if let Some(got) = shell(&w, program, &probe, &[]).filter(|g| !g.is_empty()) {
+            assert_eq!(got, "/usr/bin:/bin", "{program}: no shim");
+        }
+    }
+    // A shim whose mbx is gone would fail every cargo: it stays off PATH.
+    mbx_install(&w, false);
+    for program in ["bash", "zsh", "sh"] {
+        if let Some(got) = shell(&w, program, &probe, &[]).filter(|g| !g.is_empty()) {
+            assert_eq!(got, "/usr/bin:/bin", "{program}: shim without mbx");
+        }
+    }
 }
 
 #[test]
