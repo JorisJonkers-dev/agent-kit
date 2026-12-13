@@ -3,7 +3,7 @@
 Every test runs the checked-in setup script end to end against a scratch HOME
 (tests/setup_harness.py) holding the files an earlier setup left behind, then
 checks that the proxy's pieces are gone, everything else in those files is
-kept, uv keeps its 7-day release age, and a second run changes nothing.
+kept, uv and Cargo keep a 7-day release age, and a second run changes nothing.
 """
 
 from __future__ import annotations
@@ -99,7 +99,10 @@ def test_cleanup_removes_every_proxy_piece_and_keeps_the_rest(tmp_path: Path) ->
     assert HOST not in pip and "timeout = 30" in pip
     cargo = home / ".cargo"
     assert "packages-proxy" not in (cargo / "config.toml").read_text()
-    assert tomllib.loads((cargo / "config.toml").read_text()) == {"net": {"git-fetch-with-cli": True}}
+    assert tomllib.loads((cargo / "config.toml").read_text()) == {
+        "net": {"git-fetch-with-cli": True},
+        "registry": {"global-min-publish-age": "7 days"},
+    }
     assert "jorisjonkers-packages" not in (cargo / "credentials.toml").read_text()
     gradle = home / ".gradle"
     assert not (gradle / "init.d" / "packages-proxy.init.gradle.kts").exists()
@@ -178,3 +181,51 @@ def test_a_users_own_exclude_newer_is_kept(tmp_path: Path) -> None:
     run, home = _run(tmp_path, prepare=seed)
     assert (home / ".config" / "uv" / "uv.toml").read_text() == 'exclude-newer = "14 days"\n'
     assert "has its own exclude-newer" in run.stderr
+
+
+def test_a_fresh_workstation_keeps_cargo_to_crates_seven_days_old(tmp_path: Path) -> None:
+    run, home = _run(tmp_path, prepare=lambda home: None)
+    text = (home / ".cargo" / "config.toml").read_text()
+    assert "# agent-kit release-age begin" in text
+    assert tomllib.loads(text) == {"registry": {"global-min-publish-age": "7 days"}}
+    assert "keeps crates at least 7 days old" in run.stdout + run.stderr
+
+
+def test_the_cargo_release_age_follows_the_users_last_table(tmp_path: Path) -> None:
+    def seed(home: Path) -> None:
+        cargo = home / ".cargo"
+        cargo.mkdir(parents=True)
+        (cargo / "config.toml").write_text('[build]\njobs = 4\n\n[profile.dev]\ndebug = "line-tables-only"\n')
+
+    _, home = _run(tmp_path, prepare=seed)
+    assert tomllib.loads((home / ".cargo" / "config.toml").read_text()) == {
+        "build": {"jobs": 4},
+        "profile": {"dev": {"debug": "line-tables-only"}},
+        "registry": {"global-min-publish-age": "7 days"},
+    }
+
+
+def test_a_users_own_registry_table_is_kept(tmp_path: Path) -> None:
+    mine = '[registry]\ndefault = "crates-io"\n'
+
+    def seed(home: Path) -> None:
+        cargo = home / ".cargo"
+        cargo.mkdir(parents=True)
+        (cargo / "config.toml").write_text(mine)
+
+    run, home = _run(tmp_path, prepare=seed)
+    assert (home / ".cargo" / "config.toml").read_text() == mine
+    assert "has its own [registry] settings" in run.stderr
+
+
+def test_the_cargo_release_age_goes_to_cargo_home(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    cargo_home = home / ".local" / "share" / "cargo"
+    env = {
+        "XDG_CONFIG_HOME": str(home / ".config"),
+        "CARGO_HOME": str(cargo_home),
+        "PATH": f"{tmp_path}/bin:/usr/bin:/bin:{SYSTEM_BIN}",
+    }
+    setup_run(tmp_path, "Linux", stubs={"go": _go_stub(tmp_path)}, extra_env=env)
+    assert tomllib.loads((cargo_home / "config.toml").read_text()) == {"registry": {"global-min-publish-age": "7 days"}}
+    assert not (home / ".cargo" / "config.toml").exists()
