@@ -3780,8 +3780,8 @@ for install in installs:
     fi
 
     # n8n node docs and schemas, docs-only, no API key.
-    if ! npm ls -g --depth=0 "n8n-mcp@2.104.0" >/dev/null 2>&1; then
-      run_sh 'npm install -g "n8n-mcp@2.104.0"' || true
+    if ! npm ls -g --depth=0 "n8n-mcp@2.106.0" >/dev/null 2>&1; then
+      run_sh 'npm install -g "n8n-mcp@2.106.0"' || true
     fi
     command -v n8n-mcp >/dev/null 2>&1 \
       || warn "n8n-mcp: n8n-mcp is not on PATH; skipping"
@@ -3807,8 +3807,8 @@ for install in installs:
     if [ "${CLOUD}" = 1 ]; then
       log "kubernetes: not set up in cloud mode"
     else
-      if ! npm ls -g --depth=0 "kubernetes-mcp-server@0.1.3" >/dev/null 2>&1; then
-        run_sh 'npm install -g "kubernetes-mcp-server@0.1.3"' || true
+      if ! npm ls -g --depth=0 "kubernetes-mcp-server@0.2.0" >/dev/null 2>&1; then
+        run_sh 'npm install -g "kubernetes-mcp-server@0.2.0"' || true
       fi
       command -v kubernetes-mcp-server >/dev/null 2>&1 \
         || warn "kubernetes: kubernetes-mcp-server is not on PATH; skipping"
