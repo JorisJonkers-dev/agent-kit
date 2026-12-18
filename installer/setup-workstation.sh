@@ -2693,7 +2693,7 @@ else
   if [ "${CLOUD}" = 1 ]; then
     log "ai-software-architect: not set up in cloud mode"
   else
-    ensure_marketplace ai-software-architect codenamev/ai-software-architect e8d630dbe152535f0ef0aff4361c974e6458c242
+    ensure_marketplace ai-software-architect codenamev/ai-software-architect be77c4727f434dc9fc2f9d2f4eed9b14dd696131
   fi
 
   log "plugins"
@@ -3058,7 +3058,7 @@ for install in installs:
         plugin_drift+=("github: ${installed_commit:0:12} vs ${expected_commit:0:12}")
       fi
     fi
-    expected_commit="$(expected_plugin_commit "${AGENT_KIT_MARKETPLACES:-${HOME}/.local/share/agent-kit/marketplaces}/ai-software-architect" ai-software-architect e8d630dbe152535f0ef0aff4361c974e6458c242)"
+    expected_commit="$(expected_plugin_commit "${AGENT_KIT_MARKETPLACES:-${HOME}/.local/share/agent-kit/marketplaces}/ai-software-architect" ai-software-architect be77c4727f434dc9fc2f9d2f4eed9b14dd696131)"
     installed_commit="$(installed_plugin_commit "${manifest}" "ai-software-architect@ai-software-architect")"
     if [ -z "${expected_commit}" ]; then
       warn "ai-software-architect: its marketplace entry pins no commit, so it cannot be pinned"
