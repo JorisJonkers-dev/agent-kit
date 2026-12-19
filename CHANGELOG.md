@@ -1,5 +1,20 @@
 # Changelog
 
+## [7.12.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.11.1...v7.12.0) (2026-12-19)
+
+
+### Features
+
+* **setup:** install zword and mbx, register zword for Claude Code and Codex ([#1202](https://github.com/JorisJonkers-dev/agent-kit/issues/1202)) ([db76e66](https://github.com/JorisJonkers-dev/agent-kit/commit/db76e66de9048604431295aa4eb979dfe58902cb))
+
+
+### Bug Fixes
+
+* **deps:** update minor and patch dependencies ([#1216](https://github.com/JorisJonkers-dev/agent-kit/issues/1216)) ([bcc4b86](https://github.com/JorisJonkers-dev/agent-kit/commit/bcc4b86223b1d906cc2c61c5c13ca2dbc2f97680))
+* **plugins:** update codenamev/ai-software-architect digest to e8d630d ([#1211](https://github.com/JorisJonkers-dev/agent-kit/issues/1211)) ([c2b116d](https://github.com/JorisJonkers-dev/agent-kit/commit/c2b116dd2ae2b32e8b3b2a533b4abe939cc037da))
+* **plugins:** update jgraph/drawio-mcp digest to 528fc8f ([#1219](https://github.com/JorisJonkers-dev/agent-kit/issues/1219)) ([ccb98c1](https://github.com/JorisJonkers-dev/agent-kit/commit/ccb98c1c30184010c5065addf89ebed166273434))
+* **plugins:** update jgraph/drawio-mcp digest to 8b465de ([#1212](https://github.com/JorisJonkers-dev/agent-kit/issues/1212)) ([3f4b986](https://github.com/JorisJonkers-dev/agent-kit/commit/3f4b9868736794ce039b2668ea46a17b5b1b5713))
+
 ## [7.11.1](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.11.0...v7.11.1) (2026-12-13)
 
 
