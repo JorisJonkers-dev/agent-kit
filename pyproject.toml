@@ -15,7 +15,7 @@ dev = [
   "pytest==9.2.0",
   "pytest-xdist==3.9.0",
   "ruff==0.17.7",
-  "types-PyYAML==6.0.12.20261206",
+  "types-PyYAML==6.0.12.20261215",
 ]
 
 [tool.uv]
