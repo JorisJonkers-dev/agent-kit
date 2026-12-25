@@ -14,8 +14,8 @@ dev = [
   "mypy==1.20.2",
   "pytest==9.2.0",
   "pytest-xdist==3.9.0",
-  "ruff==0.17.7",
-  "types-PyYAML==6.0.12.20261216",
+  "ruff==0.17.8",
+  "types-PyYAML==6.0.12.20261217",
 ]
 
 [tool.uv]
