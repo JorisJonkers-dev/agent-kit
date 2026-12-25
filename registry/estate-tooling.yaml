@@ -733,7 +733,7 @@ clis:
     container:
       datasource: npm
       package: "@anthropic-ai/claude-code"
-      version: "2.1.351"
+      version: "2.1.352"
       install: 'npm install -g "@anthropic-ai/claude-code@${VERSION}"'
       requires: [node]
 
@@ -748,7 +748,7 @@ clis:
     container:
       datasource: npm
       package: "@openai/codex"
-      version: "0.178.0"
+      version: "0.179.0"
       install: 'npm install -g "@openai/codex@${VERSION}"'
       requires: [node]
 
@@ -911,7 +911,7 @@ clis:
     container:
       datasource: github-releases
       package: "astral-sh/uv"
-      version: "0.13.17"
+      version: "0.14.0"
       install: >-
         curl -fsSL "https://github.com/astral-sh/uv/releases/download/${VERSION}/uv-${GNU_ARCH}-unknown-linux-gnu.tar.gz"
         | tar -xz -C /usr/local/bin --strip-components=1 --wildcards '*/uv' '*/uvx'
@@ -969,7 +969,7 @@ clis:
     container:
       datasource: github-releases
       package: "jdx/mise"
-      version: "v2026.12.10"
+      version: "v2026.12.11"
       install: >-
         curl -fsSL -o /usr/local/bin/mise
         "https://github.com/jdx/mise/releases/download/${VERSION}/mise-${VERSION}-linux-${DEB_ARCH/amd64/x64}"
@@ -2426,7 +2426,7 @@ mcp_servers:
     pin:
       datasource: npm
       package: "n8n-mcp"
-      version: "2.107.0"
+      version: "2.108.0"
 
   - name: kubernetes
     instances: [gold-band-personal]
@@ -2625,7 +2625,7 @@ mcp_servers:
     container:
       datasource: npm
       package: "@playwright/mcp"
-      version: "0.0.87"
+      version: "0.0.88"
       install: >-
         npm install -g "@playwright/mcp@${VERSION}"
         && node "$(npm root -g)/@playwright/mcp/node_modules/playwright/cli.js" install --with-deps chromium
