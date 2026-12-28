@@ -11,4 +11,4 @@ description = "Starts each Gold Band agent id with its reach level's tool config
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_yaml = "=0.9.34"
 # Raw Landlock syscalls (ADR-0013); libc 0.2.191 was published 2026-10-16.
-libc = "=0.2.191"
+libc = "=0.2.192"
