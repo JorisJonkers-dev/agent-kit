@@ -223,7 +223,7 @@ address's chain with no model call. `model` is `<pricing>/<model>`, `<harness>:<
 `data-scope` (a free step for a private repository, or any step for a repository nothing may be sent from), `effort`
 (the step's known levels lack the requested one) or, from callers that know them, `cap`, `unavailable` and
 `not-signed-in`. A step whose levels are unknown is planned and carries `effort_unverified: true`. `summary` is one
-line, for example `paid/deepseek-flash: agy (not-served) → vibe-plan → go → vibe-api`.
+line, for example `paid/deepseek-flash: agy (not-served) → vibe-study → vibe-plan → go → vibe-api`.
 
 Any other subcommand answers `{"status":"error","code":"unknown-command",...}`.
 

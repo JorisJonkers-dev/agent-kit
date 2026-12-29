@@ -208,7 +208,7 @@ A run on `client` and `model` runs as before.
 
 The result carries `chain`: `address`, `model`, `mode`, `effort`, every step in order with its `state` (`served`, `failed`,
 `skipped`, `not-reached`), `reason` and `detail`, `served` (`step`, `client`, `account`, `cost_class`), `fell_through` and a one-line
-`summary` (`paid/deepseek-flash: vibe-plan (rate-limited) → go served`), which also opens the run's summary when the run fell through.
+`summary` (`paid/deepseek-flash: vibe-study (rate-limited) → vibe-plan (rate-limited) → go served`), which also opens the run's summary when the run fell through.
 `status` shows the same `chain`, folded from the run's events. A chain with no step to try is refused (`no-step`) with its plan; one
 whose every step was skipped at run time ends `unavailable` with the chain.
 

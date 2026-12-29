@@ -1435,7 +1435,7 @@ def test_a_route_provider_must_be_a_gateway_step_on_the_routes_key(mutate, messa
 
 def test_a_vibe_route_provider_must_be_the_name_the_vibe_step_launches() -> None:
     data = copy.deepcopy(_registry())
-    _route(data, "vibe-cli")["providers"] = [{"name": "vibe-api", "step": "vibe-plan", "harnesses": ["vibe"]}]
+    _route(data, "vibe-cli")["providers"] = [{"name": "vibe-api", "step": "vibe-proxy", "harnesses": ["vibe"]}]
     with pytest.raises(render_registry.RegistryError, match="launches on litellm-vibe-cli, not litellm-vibe-api"):
         render_registry.validate(data)
 
@@ -1445,11 +1445,10 @@ def test_a_per_harness_key_gives_the_harnesses_the_providers_the_gateway_launche
     table = json.loads((KIT_ROOT / "registry" / "generated" / "litellm" / "harnesses.json").read_text())
     routes = {route["provider"]: route for route in table["routes"]}
     steps = render_registry.gateway_defaults()["steps"]
-    for step in ("go", "vibe-api", "free-proxy", "local", "vibe-plan"):
+    for step in ("go", "vibe-api", "free-proxy", "local", "vibe-proxy"):
         assert routes[steps[step]["provider"]]["key_env"] == steps[step]["key"], step
-    assert steps["vibe-plan"]["provider"] == "litellm-vibe-cli"
-    assert routes["litellm-vibe-cli"]["key_env"] == steps["vibe-plan"]["key"]
-    # The Vibe plan accounts are for the Vibe CLI alone: no other harness is written a provider for them.
+    assert steps["vibe-proxy"]["provider"] == "litellm-vibe-cli"
+    # The Vibe keys are for the Vibe CLI alone: no other harness is written a provider for them.
     assert routes["litellm-vibe-cli"]["harnesses"] == ["vibe"]
     group = {"litellm-opencode-go": "opencode-go/", "litellm-vibe-api": "vibe-api/", "litellm-vibe-cli": "vibe/"}
     for provider, prefix in group.items():
@@ -1463,6 +1462,17 @@ def test_a_per_harness_key_gives_the_harnesses_the_providers_the_gateway_launche
     assert all(m["id"].startswith("paid/") for m in routes["litellm-paid"]["models"])
     # Hermes names no provider yet.
     assert not [r for r in table["routes"] if r["key_env"] == "LITELLM_HERMES_KEY"]
+
+
+def test_each_vibe_plan_is_spent_directly_on_a_key_setup_asks_for() -> None:
+    """Mistral bills a Vibe key as the plan only when the Vibe CLI itself sends it."""
+    defaults = render_registry.gateway_defaults()
+    secrets = {entry["env"]: entry for entry in _registry()["workstation_secrets"]}
+    for step in ("vibe-study", "vibe-plan"):
+        found = defaults["steps"][step]
+        assert (found["client"], found["route"], "provider" in found) == ("vibe", "direct", False), step
+        assert found["key"] in secrets, step
+    assert defaults["steps"]["vibe-study"]["key"] != defaults["steps"]["vibe-plan"]["key"]
 
 
 def test_an_unchecked_secret_may_not_also_name_a_check() -> None:

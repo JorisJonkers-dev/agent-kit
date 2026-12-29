@@ -284,18 +284,18 @@ _Avoid_: tier, plan, route
 
 **Chain**:
 The ordered steps the gateway walks for one address, cut from the pricing's template to the steps that serve the model
-(`paid/deepseek-flash`: Vibe plan, then OpenCode Go, then the Mistral API key). A run reports its whole chain: each
+(`paid/deepseek-flash`: the Study Vibe plan, the personal one, OpenCode Go, then the Mistral API key). A run reports its whole chain: each
 step served, failed, skipped with a reason, or not reached. A chain never changes the model; only a tier does.
 _Avoid_: fallback list, ladder (a ladder climbs to a stronger model on escalation)
 
 **Step**:
 One way to run a model in a chain: a client, the route it uses, the accounts behind it, its cost class, its data scope and the
-modes and effort levels it serves (`vibe-plan`, `go`, `vibe-api`, `free-proxy`, `free-zen`, `free-router`, `agy`, `local`).
+modes and effort levels it serves (`vibe-study`, `vibe-plan`, `vibe-proxy`, `go`, `vibe-api`, `free-proxy`, `free-zen`, `free-router`, `agy`, `local`).
 _Avoid_: stage (a critique stage is a point in the spec flow), hop
 
 **Route**:
-How a step reaches its account: through a group of the LiteLLM proxy (`proxy:vibe/<model>`) or directly through the
-client's own sign-in.
+How a step reaches its account: through a group of the LiteLLM proxy (`proxy:vibe-api/<model>`) or directly, on the
+client's own sign-in or, for a Vibe plan, on that plan's key (`direct:mistral/<id>`).
 _Avoid_: provider (one family has several), endpoint
 
 **Bound account**:

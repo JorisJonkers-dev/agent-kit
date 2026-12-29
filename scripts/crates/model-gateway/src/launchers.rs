@@ -38,7 +38,7 @@ pub const VIBE_UNSET: [&str; 4] = ["-u", "MISTRAL_API_KEY", "-u", "VIBE_HOME"];
 /// The variables a Vibe launch sets itself: the isolation above, the servers it
 /// attaches, and the two it unsets. A caller's `extras.env` may not name any of
 /// them, so the launcher's own isolation always wins.
-pub const VIBE_PROTECTED_ENV: [&str; 8] = [
+pub const VIBE_PROTECTED_ENV: [&str; 9] = [
     "MISTRAL_API_KEY",
     "TMPDIR",
     "VIBE_ENABLE_MCP",
@@ -46,8 +46,22 @@ pub const VIBE_PROTECTED_ENV: [&str; 8] = [
     "VIBE_HOME",
     "VIBE_INCLUDE_PROJECT_CONTEXT",
     "VIBE_MCP_SERVERS",
+    VIBE_MODELS,
     "VIBE_OUTSIDE_WORKDIR",
 ];
+
+/// The variable that declares models to Vibe above the home's `config.toml`.
+const VIBE_MODELS: &str = "VIBE_MODELS";
+
+/// What a chain step on a Vibe plan calls its models: `mistral/<id>`, the id Mistral's own.
+const VIBE_PLAN_PREFIX: &str = "mistral/";
+
+/// The variables of a Vibe launch on an account's own key: the key, and the model it names declared on Mistral's own
+/// provider. The owner's config need not know the model, and a provider of the same model there is not taken for it.
+pub fn vibe_account_env(key: String, model: &str) -> [(String, String); 2] {
+    let declared = json::object(vec![("alias", Value::str(model)), ("name", Value::str(model.strip_prefix(VIBE_PLAN_PREFIX).unwrap_or(model))), ("provider", Value::str("mistral"))]);
+    [("MISTRAL_API_KEY".to_string(), key), (VIBE_MODELS.to_string(), json::compact(&Value::Arr(vec![declared])))]
+}
 
 /// How long a client's own MCP server may take to start, and one of its tools to answer.
 const MCP_STARTUP_TIMEOUT_S: f64 = 10.0;
@@ -352,7 +366,8 @@ fn vibe_command(binary: &str, input: &LaunchRequest, paths: &LaunchPaths, _promp
     let (command, args) = if confined {
         (words[0].clone(), words[1..].to_vec())
     } else {
-        let mut unset = strings(&VIBE_UNSET);
+        // A launch on an account's own key keeps the one it was handed, and unsets the caller's home alone.
+        let mut unset = strings(if env.contains_key(VIBE_MODELS) { &VIBE_UNSET[2..] } else { &VIBE_UNSET });
         unset.extend(words);
         ("env".to_string(), unset)
     };

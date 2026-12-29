@@ -169,7 +169,7 @@ impl ClientRun<'_> {
         }
         // A client that can sign in from an environment variable gets its credential that way and no keychain: the
         // gateway asks the keychain, outside the confinement, for the one item the client needs.
-        let credential = match self.credential_for(request.client) {
+        let credential = match self.sign_in_of(request) {
             Ok(credential) => credential,
             Err(error) => {
                 home.iter().for_each(|home| drop(self.files.remove(&home.dir)));
@@ -179,7 +179,7 @@ impl ClientRun<'_> {
                 return Err(error.into());
             }
         };
-        let confinement = self.confinement_of_client(request, home.as_ref(), credential.is_some());
+        let confinement = self.confinement_of_client(request, home.as_ref(), !credential.is_empty());
         let mut extras = LaunchExtras { home: home.clone(), confinement, ..self.extras_of(request)? };
         extras.env.extend(credential);
         if request.client.is_claude() && request.extras.lsp.as_ref().is_some_and(|plan| plan.is_on()) {
@@ -316,6 +316,15 @@ impl ClientRun<'_> {
             self.files.write_private(&path, &config).map_err(GatewayError::from_fs)?;
         }
         Ok((sandboxed, warnings))
+    }
+
+    /// The variables a launch signs in with: the key of the account its chain step spends, else the client's own login.
+    /// The key is a Vibe plan's, so a run that climbs to another client leaves it behind.
+    fn sign_in_of(&self, request: &ClientRunRequest) -> Result<Vec<(String, String)>, GatewayError> {
+        match request.extras.account_key.as_ref().filter(|_| request.client == RunClient::Vibe) {
+            Some(key) => Ok(crate::launchers::vibe_account_env(sbx_launch::read_key(self.process, key)?, &request.launch.model).into()),
+            None => Ok(self.credential_for(request.client)?.into_iter().collect()),
+        }
     }
 
     /// The credential of a client that signs in from an environment variable, found outside the confinement:
