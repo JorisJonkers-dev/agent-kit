@@ -11,7 +11,7 @@
 //! the log of each run the walk launched (`chain_report`), which `status` folds back into the same report.
 
 use crate::chain::{plan_address, Conditions, Data, PlannedStep, Skip};
-use crate::chain_config::ChainConfig;
+use crate::chain_config::{ChainConfig, Route};
 use crate::config::CostClass;
 use crate::chain_report::{plan_event, ChainReport};
 use crate::config_parse::load_config;
@@ -78,11 +78,25 @@ fn step_model(step: &PlannedStep) -> String {
     if step.client == "opencode" { step.launch_model.clone() } else { route.map(str::to_string) }.unwrap_or_default()
 }
 
+/// The secret holding the key of the account a step spends: a direct step's own. A proxy step's key is read by the
+/// client it launches, and a direct step without one runs on its client's login.
+fn account_key(chains: &ChainConfig, step: &str) -> Option<String> {
+    let step = &chains.steps[step];
+    step.key.clone().filter(|_| step.route == Route::Direct)
+}
+
 /// The check that a step's client can start now, without a model call: it is installed and not signed out. What the
 /// ledger remembers of a client's recent failures is not asked: it is the client's, and a step is not.
 pub(crate) fn start_check(runtime: &crate::ports::Runtime, input: &RunInput) -> Result<Option<String>, GatewayError> {
     let config = load_config(runtime)?;
     let Some((id, known)) = config.clients.get_key_value(&input.client) else { return Ok(None) };
+    // A step on an account's own key asks the secret store for it: the client's own login is another account's.
+    if let Some(key) = &input.account_key {
+        if runtime.process.resolve(&known.binary).is_none() {
+            return Ok(Some(format!("unavailable: {} is not on PATH", known.binary)));
+        }
+        return Ok(crate::sbx_launch::read_key(runtime.process.as_ref(), key).err().map(|error| format!("not-signed-in: {}: {}; agent-kit's setup asks for it", known.binary, error.message)));
+    }
     let reading = crate::availability::read_clients(runtime, std::iter::once((id, known))).into_iter().next().expect("one reading for one client");
     let signed_out = reading.status.filter(|status| status.signed_in == crate::usage::SignedIn::No);
     Ok(if reading.installed { signed_out.map(|status| format!("not-signed-in: {}: {}", status.command, status.detail)) } else { Some(format!("unavailable: {} is not on PATH", known.binary)) })
@@ -183,7 +197,7 @@ impl ChainRunner<'_> {
             }
             let model = step_model(planned);
             let family = config.chains.find_model(&planned.model).map(|found| found.family.clone());
-            let step_input = RunInput { client: planned.client.clone(), model, provider: None, ..input.clone() };
+            let step_input = RunInput { client: planned.client.clone(), model, provider: None, account_key: account_key(&config.chains, &planned.step), ..input.clone() };
             let chain = |before: History| ChainLink { before, index, step: planned.step.clone(), effort_passed: input.effort.clone(), account_capped: capped.contains(&planned.step) };
             let link = first_run.as_ref().map(|first| AttemptLink { attempt: launches + 1, attempt_of: Some(first.clone()) });
             let options = RunOptions { link, start_check: Some(&check), reservation: None, tag: None, fallback: None, retry: None, chain: Some(chain(history.clone())), family: family.clone(), shared: None, ladder: false };

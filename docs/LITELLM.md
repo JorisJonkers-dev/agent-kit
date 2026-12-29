@@ -23,7 +23,7 @@ second time.
 
 | Agent id (team) | Virtual key | Access groups | Held by |
 |---|---|---|---|
-| `vibe-cli` | `LITELLM_VIBE_CLI_KEY` | `vibe-cli` | the Vibe CLI's home `vibe-litellm` only, which reaches `vibe/<model>` (the Vibe plan accounts) |
+| `vibe-cli` | `LITELLM_VIBE_CLI_KEY` | `vibe-cli` | the Vibe CLI's home `vibe-litellm` only, which reaches `vibe/<model>` (both Vibe keys, billed as API use; the plans themselves are spent by the gateway's direct steps) |
 | `opencode` | `LITELLM_OPENCODE_KEY` | `paid`, `vibe-api`, `opencode-go`, `local` | OpenCode: `litellm-opencode-go` (`opencode-go/<model>`), `litellm-vibe-api` (`vibe-api/<model>`), `litellm-paid` (`paid/<model>`, a provider named by its access group rather than a gateway step); never a plan account |
 | `hermes` | `LITELLM_HERMES_KEY` | `vibe-api`, `local` | Hermes, named explicitly only; no provider is written for it yet, and it holds no `free` group because that group is public-only |
 | `omnigent` | `LITELLM_OMNIGENT_KEY` | `free` | the Omnigent fleet's Pi workers (`free/<model>`), read by the host service; public-only like `free`. Omnigent gives a harness one provider per host, so Pi holds this one key |

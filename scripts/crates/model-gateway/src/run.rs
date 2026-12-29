@@ -346,6 +346,9 @@ pub struct RunInput {
     /// The members that sit last in the object the node runner holds, in order: an attempt on a candidate moves
     /// `provider` there, and a reservation adds `max_price_usd` there when the caller named none.
     pub tail: Vec<&'static str>,
+    /// The secret that holds the key of the account a chain step spends; `None` for a client's own login. The chain
+    /// sets it for the step it launches, never a caller.
+    pub account_key: Option<String>,
 }
 
 /// Reads a run's input, or says what is wrong with it. The checks run in the order the node runner runs them,
@@ -470,6 +473,7 @@ pub fn read_run_input(raw: &Value) -> Result<RunInput, GatewayError> {
         data_scope,
         rating,
         over_tier_reason,
+        account_key: None,
         tail: Vec::new(),
     })
 }
@@ -1028,6 +1032,8 @@ fn is_rate_limited(said: &[u16]) -> bool {
             "allowance exhausted",
             "allowance reached",
             "allowance used",
+            // Vibe's own code for an account whose plan is used up, whatever its sentence says.
+            "model_billing_denied",
         ]
         .iter()
         .any(|needle| contains(said, needle))

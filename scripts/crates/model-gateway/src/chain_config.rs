@@ -72,7 +72,8 @@ pub struct Step {
     pub route: Route,
     /// The model string the route is given, with `{id}` for the model's id on this step (`vibe/{id}`).
     pub target: String,
-    /// The environment variable holding the proxy key the step uses.
+    /// The secret holding the key the step uses: the proxy's, or on a direct step the key of the account itself,
+    /// which its client signs in with instead of its own login.
     pub key: Option<String>,
     /// The provider inside the harness.
     pub provider: Option<String>,
@@ -208,6 +209,10 @@ fn parse_steps(raw: &Value, clients: &BTreeMap<String, ClientConfig>, accounts: 
         }
         let optional = |name: &str| object.get(name).map(|value| require_string(Some(value), &format!("{where_}.{name}"))).transpose();
         let (key, provider) = (optional("key")?, optional("provider")?);
+        // Only Vibe is handed an account's key at its launch (launchers.rs, `vibe_account_env`).
+        if key.is_some() && route == Route::Direct && client != "vibe" {
+            return Err(invalid(format!("{where_}: a direct step names a key only for vibe; {client} signs in itself")));
+        }
         let behind = require_strings(object.get("accounts"), &format!("{where_}.accounts"))?;
         if behind.is_empty() {
             return Err(invalid(format!("{where_}.accounts must name at least one account")));

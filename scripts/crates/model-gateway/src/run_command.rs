@@ -1559,6 +1559,7 @@ impl RunCommand<'_> {
                         launch: launch_no,
                         inner_check: input.inner_check.as_ref().zip(paths.run_dir.as_deref()).map(|(_, run_dir)| crate::inner_check::command_of(run_dir)),
                         lsp: lsp.cloned(),
+                        account_key: input.account_key.clone(),
                         ..RunExtras::default()
                     },
                 }, watch)

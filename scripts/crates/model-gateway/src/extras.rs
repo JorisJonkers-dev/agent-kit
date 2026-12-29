@@ -64,6 +64,9 @@ pub struct RunExtras {
     pub inner_check: Option<String>,
     /// The language servers the run turns on, as the run itself settles them (#1094); never a caller's extra.
     pub lsp: Option<crate::lsp::LspPlan>,
+    /// The secret that holds the key of the account a Vibe launch spends, in place of Vibe's own login: a chain step's,
+    /// set by the run itself, never a caller's extra.
+    pub account_key: Option<String>,
     /// The launch may use no tool at all; set by the run itself (the advisor's call), never a caller's extra. Only Claude Code applies it.
     pub no_tools: bool,
 }

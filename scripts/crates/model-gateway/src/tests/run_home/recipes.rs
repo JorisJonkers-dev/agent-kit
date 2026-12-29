@@ -328,6 +328,26 @@ fn a_refreshed_login_is_put_back_after_the_launch_and_a_failure_is_a_warning() {
 }
 
 #[test]
+fn a_vibe_launch_on_an_accounts_key_takes_the_key_and_its_model_into_the_sandbox_and_no_other_client_gets_it() {
+    let launch = |client, model: &str, secrets: Vec<(&'static str, &'static str)>| {
+        // The keychain holds the owner's own login, which another account's step may not fall back to.
+        let programs = Programs { keychain: vec![("ai.mistral.vibe", "own-login")], secrets, ..Programs::answering() };
+        let mut request = request(client, model, None, RunMode::ReadOnly);
+        request.extras.account_key = Some("MISTRAL_STUDY_API_KEY".to_string());
+        run(&owner(), &programs, &request).map(|()| (programs.first(), programs.grants.lock().unwrap()[0].clone()))
+    };
+    let stored = || vec![("MISTRAL_STUDY_API_KEY", "study-key")];
+    let (command, grants) = launch(RunClient::Vibe, "mistral/zai-glm-5-3", stored()).expect("launched");
+    assert_eq!(command.env.get("MISTRAL_API_KEY").map(String::as_str), Some("study-key"));
+    assert_eq!(command.env.get("VIBE_MODELS").map(String::as_str), Some(r#"[{"alias":"mistral/zai-glm-5-3","name":"zai-glm-5-3","provider":"mistral"}]"#));
+    assert!(has(&grants, "--env", "MISTRAL_API_KEY") && has(&grants, "--env", "VIBE_MODELS") && !grants.contains(&"--keychain".to_string()));
+    assert!(!command.args.iter().any(|word| word.contains("study-key")), "the key is no argument");
+    assert!(launch(RunClient::Vibe, "mistral/zai-glm-5-3", Vec::new()).is_err(), "a key that cannot be read ends the launch");
+    let (command, _) = launch(RunClient::Codex, "gpt", stored()).expect("launched");
+    assert!(!command.env.values().any(|value| value == "study-key"));
+}
+
+#[test]
 fn a_client_that_can_sign_in_from_a_variable_gets_the_credential_and_no_keychain() {
     let run_with = |client, keychain: Vec<(&'static str, &'static str)>, user: bool| {
         let programs = Programs { keychain, ..Programs::answering() };

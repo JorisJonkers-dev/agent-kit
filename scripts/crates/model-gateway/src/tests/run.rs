@@ -77,6 +77,7 @@ fn reads_the_input_a_caller_sends_with_the_default_time_limit() {
             rating: None,
             over_tier_reason: None,
             data_scope: None,
+            account_key: None,
             tail: Vec::new(),
         }
     );
@@ -877,6 +878,8 @@ fn a_provider_that_wants_billing_set_up_has_refused_the_model_and_not_the_login(
     assert_eq!(reason(&exit(1, ""), None, Some(&error("", Some(402.0)))).as_deref(), Some("model-unavailable"));
     assert_eq!(reason(&exit(1, "Payment Required"), None, None).as_deref(), Some("model-unavailable"));
     // A refusal that also names an allowance or a limit is a quota answer, and keeps the reset it named.
+    // What Vibe 3.2 exports for a plan that is used up: a sentence of Mistral's, and its own code.
+    assert_eq!(reason(&exit(2, "Error: Your plan's monthly included Vibe usage is used up"), None, Some(&error("Your plan's monthly included Vibe usage is used up model_billing_denied", None))).as_deref(), Some("rate-limited"));
     assert_eq!(reason(&exit(1, ""), None, Some(&error("Payment required: usage limit reached. Resets in 3h", Some(402.0)))).as_deref(), Some("rate-limited"));
     // A plain refused login is still one.
     assert_eq!(reason(&exit(1, "invalid api key"), None, None).as_deref(), Some("auth"));

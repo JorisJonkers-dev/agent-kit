@@ -2675,6 +2675,11 @@
           "maxTokens": 32768
         },
         {
+          "id": "mistral-5-flash",
+          "upstream": "vibe/mistral-5-flash",
+          "maxTokens": 32768
+        },
+        {
           "id": "mistral-large-4",
           "upstream": "vibe/mistral-large-4",
           "contextWindow": 1048576,
@@ -2851,6 +2856,11 @@
           "id": "ministral-8b",
           "upstream": "vibe-api/ministral-8b",
           "contextWindow": 262144,
+          "maxTokens": 32768
+        },
+        {
+          "id": "mistral-5-flash",
+          "upstream": "vibe-api/mistral-5-flash",
           "maxTokens": 32768
         },
         {

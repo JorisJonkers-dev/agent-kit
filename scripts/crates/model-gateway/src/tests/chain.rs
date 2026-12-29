@@ -175,18 +175,21 @@ fn the_shipped_defaults_state_every_family_of_the_layout() {
         let chain = plan(&config, address, &Conditions::listing()).expect("the address");
         chain.steps.iter().filter(|step| step.skip.is_none()).map(|step| step.route.clone().unwrap()).collect::<Vec<_>>()
     };
-    assert_eq!(shape("paid/deepseek-flash"), ["proxy:vibe/deepseek-v4.1-flash", "proxy:opencode-go/deepseek-v4.1-flash", "proxy:vibe-api/deepseek-v4.1-flash"]);
-    assert_eq!(shape("paid/glm-flash").len(), 3);
-    assert_eq!(shape("paid/glm-5.3"), ["proxy:vibe/glm-5.3", "proxy:vibe-api/glm-5.3"]);
-    assert_eq!(shape("paid/mistral-large"), ["proxy:vibe/mistral-large-4", "proxy:vibe-api/mistral-large-4"]);
+    assert_eq!(shape("paid/deepseek-flash"), ["direct:mistral/deepseek-v4-1-flash-1017", "direct:mistral/deepseek-v4-1-flash-1017", "proxy:opencode-go/deepseek-v4.1-flash", "proxy:vibe-api/deepseek-v4.1-flash"]);
+    assert_eq!(shape("paid/glm-flash").len(), 4);
+    assert_eq!(shape("paid/glm-5.3"), ["direct:mistral/zai-glm-5-3", "direct:mistral/zai-glm-5-3", "proxy:vibe-api/glm-5.3"]);
+    assert_eq!(shape("paid/mistral-large"), ["direct:mistral/mistral-large-4", "direct:mistral/mistral-large-4", "proxy:vibe-api/mistral-large-4"]);
+    assert_eq!(shape("paid/mistral-flash"), ["direct:mistral/mistral-5-flash", "direct:mistral/mistral-5-flash", "proxy:vibe-api/mistral-5-flash"]);
+    // Mistral bills a Vibe key that comes through the proxy as API use, so no chain takes that step.
+    assert!(config.templates.values().flatten().all(|step| step != "vibe-proxy"));
     assert_eq!(shape("paid/kimi-k2.7-code"), ["proxy:opencode-go/kimi-k2.7-code"]);
     assert_eq!(shape("paid/gemini-flash"), ["direct:gemini-3.8-flash"]);
     assert_eq!(shape("free/glm-flash"), ["proxy:free/glm-5.3-flash"]);
     assert_eq!(shape("free/deepseek-flash"), ["proxy:free/deepseek-v4.1-flash", "direct:opencode/deepseek-v4.1-flash-free"]);
     assert_eq!(shape("free/hy4-flash"), ["direct:opencode/hy4-flash-free"]);
     assert_eq!(shape("free/flint"), ["direct:opencode/flint-40b-free"]);
-    assert_eq!(shape("auto/deepseek-flash").len(), 5);
-    assert_eq!(shape("auto/glm-5.3"), ["proxy:vibe/glm-5.3", "proxy:vibe-api/glm-5.3"]);
+    assert_eq!(shape("auto/deepseek-flash").len(), 6);
+    assert_eq!(shape("auto/glm-5.3"), shape("paid/glm-5.3"));
     assert_eq!(shape("local/qwen3:32b"), ["proxy:local/qwen3:32b"]);
     for tier in ["tier-vibe", "tier-go-cheap", "tier-strong-open", "tier-review", "tier-free"] {
         assert!(!plan(&config, tier, &Conditions::listing()).unwrap().steps.is_empty(), "{tier}");
@@ -248,6 +251,7 @@ fn a_bad_step_is_refused_with_what_is_wrong() {
     assert!(refused("steps", r#""client": "vibe""#, r#""client": "codexx""#).contains("steps.vibe-plan.client codexx is not a client"));
     assert!(refused("steps", r#""route": "direct", "target": "ro/{id}""#, r#""route": "tunnel", "target": "ro/{id}""#).contains("steps.ro.route must be one of proxy, direct"));
     assert!(refused("steps", r#""target": "vibe/{id}""#, r#""target": "vibe""#).contains("steps.vibe-plan.target must contain {id}"));
+    assert!(refused("steps", r#""target": "ro/{id}""#, r#""target": "ro/{id}", "key": "K""#).contains("steps.ro: a direct step names a key only for vibe; opencode signs in itself"));
     assert!(refused("steps", r#""key": "K""#, r#""key": 1"#).contains("steps.vibe-plan.key must be a non-empty string"));
     assert!(refused("steps", r#""accounts": ["plan"]"#, r#""accounts": []"#).contains("steps.vibe-plan.accounts must name at least one account"));
     assert!(refused("steps", r#""accounts": ["plan"]"#, r#""accounts": ["ghost"]"#).contains("names ghost, which accounts does not state"));
@@ -556,7 +560,7 @@ fn the_plan_command_prints_the_chain_of_the_shipped_defaults_without_a_model_cal
     let result = plan_command(&input(r#"{"model": "paid/deepseek-flash", "mode": "write"}"#), &machine(StubGit::new(None, &[]))).unwrap();
     let object = result.as_object().unwrap();
     assert_eq!(object.get("status").and_then(Value::as_str), Some("ok"));
-    assert_eq!(object.get("summary").and_then(Value::as_str), Some("paid/deepseek-flash: agy (not-served) → vibe-plan → go → vibe-api"));
+    assert_eq!(object.get("summary").and_then(Value::as_str), Some("paid/deepseek-flash: agy (not-served) → vibe-study → vibe-plan → go → vibe-api"));
     let chain = object.get("chain").and_then(Value::as_object).unwrap();
     assert_eq!(chain.get("data").and_then(Value::as_str), Some("inline"));
 }

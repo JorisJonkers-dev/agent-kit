@@ -8,14 +8,15 @@ model gateway, not the caller, picks the harness. Implemented in the gateway: th
 
 - **The caller names a model and a pricing, never a harness.** The gateway decides which client
   (harness) runs, through which LiteLLM group, on which account.
-- **Vibe plan accounts (`vibe`, `vibe-study`) are used only by the Vibe CLI.** They are reachable
-  only as the LiteLLM group `vibe/<model>`, which shares both accounts (vibe-study first).
+- **Vibe plan accounts (`vibe`, `vibe-study`) are used only by the Vibe CLI.** The gateway
+  hands each plan's key to the CLI, which talks to Mistral directly: `vibe-study` first, then `vibe`.
+  The LiteLLM group `vibe/<model>` holds the same keys, but Mistral bills it as API use.
 - **General Mistral API keys (`vibe-api`, `vibe-study-api`) may be used by any harness.** They
   are reachable as `vibe-api/<model>`, which shares both keys (vibe-study-api first). OpenCode is
   the harness that uses them.
 - **OpenCode keys (OpenCode Go, OpenCode Zen free models) are used only by OpenCode.** OpenCode is
   the default harness for everything that is not Vibe-plan work. Pi is deleted.
-- **Everything stays in LiteLLM.** No key is removed. Separation is by group name, access group
+- **Everything but the Vibe plans stays in LiteLLM.** No key is removed. Separation is by group name, access group
   and virtual key.
 - **Fallthrough is dynamic and always reported.** When a step cannot serve, the gateway moves to
   the next step and records which steps it tried, which one served and why each other one did not.
@@ -69,7 +70,9 @@ Every chain in this document is built from these steps.
 
 | Step | Harness | Provider inside the harness | LiteLLM group (virtual key) | Accounts behind it, in order | Upstream | Cost class | Data |
 |---|---|---|---|---|---|---|---|
-| `vibe-plan` | Vibe CLI | Vibe home `vibe-litellm` (proxy) | `vibe/<m>` (`LITELLM_VIBE_CLI_KEY`) | vibe-study, then vibe | Mistral (Vibe plans) | subsidised | any repo policy allows |
+| `vibe-study` | Vibe CLI | `mistral` (direct, `MISTRAL_STUDY_API_KEY`) | none | vibe-study | Mistral (Study Vibe plan) | subsidised | any repo policy allows |
+| `vibe-plan` | Vibe CLI | `mistral` (direct, `MISTRAL_PERSONAL_API_KEY`) | none | vibe | Mistral (personal Vibe plan) | subsidised | any repo policy allows |
+| `vibe-proxy` (in no chain) | Vibe CLI | Vibe home `vibe-litellm` (proxy) | `vibe/<m>` (`LITELLM_VIBE_CLI_KEY`) | vibe-study, then vibe | Mistral, billed as API use | metered-personal | any repo policy allows |
 | `go` | OpenCode | `litellm-opencode-go` | `opencode-go/<m>` (`LITELLM_OPENCODE_KEY`) | opencode-go | OpenCode Go | subsidised | any repo policy allows |
 | `vibe-api` | OpenCode | `litellm-vibe-api` | `vibe-api/<m>` (`LITELLM_OPENCODE_KEY`) | vibe-study-api, then vibe-api | Mistral API | metered-personal | any repo policy allows |
 | `free-proxy` | OpenCode | `litellm-free` | `free/<m>` (`LITELLM_FREE_KEY`) | every free account that serves `<m>` (about 30 providers: Groq, Cloudflare, Z.ai, Google AI Studio, Kilo, OVH, NVIDIA, OpenRouter `:free`, Poe, Inferbase, ...) | those providers | free | public only |
@@ -81,8 +84,13 @@ Every chain in this document is built from these steps.
 Notes:
 - Inside one LiteLLM group, the account order is LiteLLM's own `order`. A spent or rate-limited
   account cools down, and the next account in that group serves within the same request. So
-  `vibe/<m>` already falls from vibe-study to vibe, and `vibe-api/<m>` from vibe-study-api to
-  vibe-api, before the gateway sees a failure.
+  `vibe-api/<m>` already falls from vibe-study-api to vibe-api before the gateway sees a failure.
+- A Vibe plan is spent only straight at Mistral. Mistral bills a Vibe key that any other program
+  sends, the proxy included, as API use: on 2026-12-29 the same accounts answered in the Vibe CLI and
+  were refused through the proxy with 402 `billing_api_budget_exhausted`. So the plans are two steps,
+  one per account, and the gateway falls from Study to personal itself. It reads the step's key from
+  the secret store, hands it to Vibe for that run only, and declares the model to Vibe. A plan without
+  a key is skipped as `not-signed-in`, a used-up one as `rate-limited`.
 - Caps per account (enforced once per account in LiteLLM `account_budget.py`): vibe-study 127/month,
   vibe 255/month, vibe-study-api 12.70/month, vibe-api 25.50/month, opencode-go 40 USD per 30 days.
 - `go` reaches Go through the proxy, not directly. The proxy counts the spend, and the sandbox needs
@@ -92,8 +100,8 @@ Notes:
 
 ```
 free/<m> : free-proxy → free-zen
-paid/<m> : vibe-plan → go → vibe-api          (agy first for gemini-*, inline only)
-auto/<m> : free-proxy → free-zen → vibe-plan → go → vibe-api      (public data only)
+paid/<m> : vibe-study → vibe-plan → go → vibe-api          (agy first for gemini-*, inline only)
+auto/<m> : free-proxy → free-zen → vibe-study → vibe-plan → go → vibe-api      (public data only)
 local/<m>: local
 ```
 
@@ -109,10 +117,10 @@ address, and the effort levels each step accepts.
 
 | Address | Chain (harness / group) | Notes |
 |---|---|---|
-| `paid/deepseek-flash` (deepseek-v4.1-flash) | Vibe CLI `vibe/deepseek-v4.1-flash` → OpenCode `opencode-go/deepseek-v4.1-flash` → OpenCode `vibe-api/deepseek-v4.1-flash` | All three steps serve it. |
-| `paid/glm-flash` (glm-5.3-flash) | Vibe CLI `vibe/` → OpenCode `opencode-go/` → OpenCode `vibe-api/` | All three steps serve it. |
-| `paid/glm` (glm-5.3) | Vibe CLI `vibe/glm-5.3` → OpenCode `vibe-api/glm-5.3` | `go` is `not-served`. Exact name only (opt-in), never through an alias. |
-| `paid/mistral-large`, `paid/mistral-medium`, `paid/mistral-small`, `paid/codestral`, `paid/ministral-*`, `paid/magistral-*`, `paid/mistral-vibe-cli-*` | Vibe CLI `vibe/<m>` → OpenCode `vibe-api/<m>` | Go does not serve Mistral models. |
+| `paid/deepseek-flash` (deepseek-v4.1-flash) | Vibe CLI on the Study plan, then on the personal plan → OpenCode `opencode-go/deepseek-v4.1-flash` → OpenCode `vibe-api/deepseek-v4.1-flash` | All four steps serve it. |
+| `paid/glm-flash` (glm-5.3-flash) | Vibe CLI on both plans → OpenCode `opencode-go/` → OpenCode `vibe-api/` | All four steps serve it. |
+| `paid/glm` (glm-5.3) | Vibe CLI on both plans → OpenCode `vibe-api/glm-5.3` | `go` is `not-served`. Exact name only (opt-in), never through an alias. |
+| `paid/mistral-large`, `paid/mistral-flash`, `paid/mistral-medium`, `paid/mistral-small`, `paid/codestral`, `paid/ministral-*`, `paid/magistral-*`, `paid/mistral-vibe-cli-*` | Vibe CLI on both plans → OpenCode `vibe-api/<m>` | Go does not serve Mistral models. |
 | `paid/kimi-k2.7-code`, `paid/qwen3.8-flash`, `paid/minimax-m3.1-flash`, `paid/mimo-v2.6-flash`, `paid/mimo-v2.6-pro`, `paid/gpt-6-luna`, `paid/hy3`, `paid/hy4-preview`, `paid/longcat-2.5`, `paid/muse-spark-*`, `paid/step-5-preview`, `paid/gemini-decision-1`, `paid/jev-1.14.0` | OpenCode `opencode-go/<m>` | Go only. A one-step chain: a Go outage fails with a report, never a silent model change. |
 | `paid/gemini-flash`, `paid/gemini-pro` | Antigravity (inline only) | With a `repo`, the step is skipped as `inline-only`, and the run is refused. |
 | `free/<m>` (glm-5.3-flash, deepseek-v4.1-flash, glm-4.7-flash, gpt-oss-120b, gemma-4-31b-it, nemotron-*, qwen3.8-27b, mistral-small, gemini-*-flash, hy4-flash, mimo-v2.6-flash, beam-*, ...) | OpenCode `free/<m>` → OpenCode Zen `<m>-free` where Zen lists it | Public data only. Never falls to a paid step. |
@@ -129,8 +137,10 @@ address, and the effort levels each step accepts.
 "chain": {
   "address": "paid/deepseek-flash", "model": "deepseek-v4.1-flash", "mode": "write", "effort": "high",
   "steps": [
-    {"step": "vibe-plan", "client": "vibe", "route": "proxy:vibe/deepseek-v4.1-flash",
-     "state": "failed", "reason": "rate-limited", "detail": "vibe-study and vibe caps reached"},
+    {"step": "vibe-study", "client": "vibe", "route": "direct:mistral/deepseek-v4-1-flash-1017",
+     "state": "failed", "reason": "rate-limited"},
+    {"step": "vibe-plan", "client": "vibe", "route": "direct:mistral/deepseek-v4-1-flash-1017",
+     "state": "failed", "reason": "rate-limited"},
     {"step": "go", "client": "opencode", "route": "proxy:opencode-go/deepseek-v4.1-flash",
      "account": "opencode-go", "state": "served", "effort_passed": "high"},
     {"step": "vibe-api", "client": "opencode", "state": "not-reached"}
@@ -140,7 +150,7 @@ address, and the effort levels each step accepts.
 }
 ```
 
-One-line summary: `paid/deepseek-flash: vibe-plan (rate-limited) → go served`.
+One-line summary: `paid/deepseek-flash: vibe-study (rate-limited) → vibe-plan (rate-limited) → go served`.
 
 Step states: `served`, `failed`, `skipped`, `not-reached`. Skip reasons:
 
@@ -166,18 +176,18 @@ place where a fallthrough changes the model.
 
 | Tier | Chain |
 |---|---|
-| `tier-vibe` | Vibe CLI `vibe/deepseek-flash`, `vibe/glm-flash`, `vibe/mistral-small` → OpenCode `opencode-go/` then `vibe-api/` for deepseek-flash, glm-flash |
+| `tier-vibe` | Vibe CLI deepseek-flash, glm-flash, mistral-small on the Study plan, then on the personal plan → OpenCode `opencode-go/` then `vibe-api/` for deepseek-flash, glm-flash |
 | `tier-go-cheap` | OpenCode `opencode-go/` deepseek-flash, glm-flash, mimo-v2.6-flash → OpenCode `vibe-api/` deepseek-flash, glm-flash |
-| `tier-strong-open` | Vibe CLI `vibe/glm` → OpenCode `opencode-go/` gpt-6-luna (kimi-k3.1-pro and qwen4-max are not deployed today, so they are skipped as `not-served`) → `tier-vibe` |
-| `tier-review` | OpenCode `free/` nemotron-3-ultra-550b-a55b, gemma-4-31b-it, glm-4.7-flash, gpt-oss-120b (public only) → Vibe CLI `vibe/` flash models → OpenCode `opencode-go/` qwen3.8-flash, minimax-m3.1-flash |
+| `tier-strong-open` | Vibe CLI glm-5.3 on the Study plan, then on the personal plan → OpenCode `opencode-go/` gpt-6-luna (kimi-k3.1-pro and qwen4-max are not deployed today, so they are skipped as `not-served`) → `tier-vibe` |
+| `tier-review` | OpenCode `free/` nemotron-3-ultra-550b-a55b, gemma-4-31b-it, glm-4.7-flash, gpt-oss-120b (public only) → Vibe CLI flash models on the Study plan, then on the personal plan → OpenCode `opencode-go/` qwen3.8-flash, minimax-m3.1-flash |
 | `tier-free` | OpenCode `free/` hy4-flash, longcat-2.5, beam-1.0-501b-a23b, glm-4.7-flash, qwen3.8-27b → OpenCode `free-router/openrouter` |
 
 ## 7. The other harnesses
 
 | Harness | Role | Reaches |
 |---|---|---|
-| OpenCode | Default for everything except Vibe-plan steps | `opencode-go/`, `vibe-api/`, `free/`, `free-router/`, `local/` through the proxy; Zen free directly |
-| Vibe CLI | Only the `vibe-plan` step | `vibe/<m>` only |
+| OpenCode | Default for everything except the Vibe plans | `opencode-go/`, `vibe-api/`, `free/`, `free-router/`, `local/` through the proxy; Zen free directly |
+| Vibe CLI | The `vibe-study` and `vibe-plan` steps | Mistral directly, on each plan's own key |
 | Claude Code | Explicit only (`client: claude`), on its own subscription | Anthropic directly. Never a LiteLLM workstation key; the proxy's `anthropic` group stays owner-only. |
 | Antigravity (`agy`) | First step of `paid/gemini-*`, inline content only | Google directly, no proxy key |
 | Hermes | Explicit only | `vibe-api/`, `free/`, `local/` with its own key. Never plan or Go accounts. |
@@ -188,7 +198,7 @@ place where a fallthrough changes the model.
 
 | Group | Deployments (order) | Access group | Who holds a key for it |
 |---|---|---|---|
-| `vibe/<m>` | vibe-study 1, vibe 2 | `vibe-cli` | `LITELLM_VIBE_CLI_KEY` (Vibe CLI) |
+| `vibe/<m>` | vibe-study 1, vibe 2, billed as API use | `vibe-cli` | `LITELLM_VIBE_CLI_KEY` (the Vibe home `vibe-litellm`; no gateway chain) |
 | `vibe-api/<m>` | vibe-study-api 1, vibe-api 2 | `vibe-api` | `LITELLM_OPENCODE_KEY` (OpenCode), Hermes key |
 | `opencode-go/<m>` | opencode-go 1 | `opencode-go` | `LITELLM_OPENCODE_KEY` |
 | `paid/<m>` | opencode-go 1 (where it serves the model), vibe-study-api 2, vibe-api 3. **Never a plan account** (litellm#269) | `paid` | Non-gateway callers and `auto/` only. The gateway composes `go` and `vibe-api` itself, so it can report each step. |

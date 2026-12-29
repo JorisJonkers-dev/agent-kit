@@ -101,6 +101,15 @@ workstation_secrets:
     check: "https://api.mistral.ai/v1/models"
     check_method: GET
     export: false
+  # The personal account's Vibe key. Mistral bills a key as the plan only when Vibe itself sends it,
+  # so the gateway's `vibe-plan` step hands it to Vibe directly, as `vibe-study` does with the Study
+  # key. Plain vibe keeps its own login. A key from console.mistral.ai is a general API key and does
+  # not spend the plan.
+  - env: MISTRAL_PERSONAL_API_KEY
+    paste: "https://chat.mistral.ai/code/extensions → create a Vibe CLI key, signed in to the personal account"
+    check: "https://api.mistral.ai/v1/models"
+    check_method: GET
+    export: false
   # The auth-api service token the old sign-in edge wanted in front of the proxy. The proxy
   # is anonymous at the edge (litellm#17) and LiteLLM checks each key itself, so nothing sends
   # it any more. Removed from the secret store.
@@ -158,8 +167,8 @@ workstation_secrets:
   # The per-harness keys of the accepted layout (docs/model-gateway/routes.md, section 8). They are
   # new names, not renames: a key minted earlier keeps the groups it was minted with, so these are
   # minted fresh when setup runs with a management key.
-  # The Vibe CLI's key: the `vibe/<model>` groups (the Vibe plan accounts), held by the Vibe home
-  # `vibe-litellm` alone.
+  # The Vibe CLI's proxy key: the `vibe/<model>` groups, held by the Vibe home `vibe-litellm` alone.
+  # Mistral bills what they serve as API use, not as the plan, so no gateway chain takes them.
   - env: LITELLM_VIBE_CLI_KEY
     mint: litellm
     check: "https://litellm.jorisjonkers.dev/key/info"
@@ -299,7 +308,7 @@ litellm:
       data_scope: any
       models: ["vibe-cli"]
       providers:
-        - {name: vibe-cli, step: vibe-plan, harnesses: [vibe]}
+        - {name: vibe-cli, step: vibe-proxy, harnesses: [vibe]}
     - agent: opencode
       key_env: LITELLM_OPENCODE_KEY
       budget_eur: null

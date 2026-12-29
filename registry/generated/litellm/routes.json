@@ -36,7 +36,7 @@
       "providers": [
         {
           "name": "vibe-cli",
-          "step": "vibe-plan",
+          "step": "vibe-proxy",
           "harnesses": [
             "vibe"
           ]

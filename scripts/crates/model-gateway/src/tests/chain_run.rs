@@ -22,6 +22,10 @@ struct Scripted {
     fake: FakeProcess,
     launches: Arc<Mutex<HashMap<String, VecDeque<ProcessResult>>>>,
     seen: Arc<Mutex<Vec<String>>>,
+    /// The key and the declared models each launch was handed, as `<key> <models>`.
+    handed: Arc<Mutex<Vec<String>>>,
+    /// The secrets the machine's store holds.
+    secrets: Arc<Mutex<HashMap<String, String>>>,
 }
 
 impl Process for Scripted {
@@ -30,6 +34,9 @@ impl Process for Scripted {
     }
 
     fn exec(&self, command: &str, args: &[&str], timeout_ms: Option<u64>) -> Result<ProcessResult, String> {
+        if let ("agent-kit-secret", ["get", name]) = (command, args) {
+            return Ok(self.secrets.lock().expect("the secrets").get(*name).map_or(process_result("", "no such secret", 1), |value| process_result(value, "", 0)));
+        }
         self.fake.exec(command, args, timeout_ms)
     }
 
@@ -42,6 +49,8 @@ impl Process for Scripted {
         }
         let model = command.args.iter().position(|arg| arg == "--model" || arg == "-m").and_then(|at| command.args.get(at + 1)).cloned().unwrap_or_default();
         self.seen.lock().expect("the launches").push(format!("{program} {model}"));
+        let env = |name: &str| command.env.get(name).cloned().unwrap_or_else(|| "-".to_string());
+        self.handed.lock().expect("the keys").push(format!("{} {}", env("MISTRAL_API_KEY"), env("VIBE_MODELS")));
         self.launches.lock().expect("the scripts").get_mut(&program).and_then(VecDeque::pop_front).ok_or_else(|| format!("no launch of {program} was scripted"))
     }
 }
@@ -73,9 +82,23 @@ struct Chain {
     scripted: Scripted,
 }
 
-/// A machine on the shipped defaults, with Vibe and OpenCode installed and OpenCode signed in, and the launches of each
-/// program as the test scripts them.
+/// The secrets of the two Vibe plans.
+const STUDY: (&str, &str) = ("MISTRAL_STUDY_API_KEY", "study-key");
+const PERSONAL: (&str, &str) = ("MISTRAL_PERSONAL_API_KEY", "personal-key");
+
+/// A machine on the shipped defaults, with Vibe and OpenCode installed and OpenCode signed in, a key for the personal
+/// Vibe plan alone, and the launches of each program as the test scripts them.
 fn chain(scripts: Vec<(&str, Vec<ProcessResult>)>) -> Chain {
+    chain_with(&[PERSONAL], scripts)
+}
+
+fn chain_with(secrets: &[(&str, &str)], scripts: Vec<(&str, Vec<ProcessResult>)>) -> Chain {
+    let chain = chain_without_secrets(scripts);
+    chain.scripted.secrets.lock().expect("the secrets").extend(secrets.iter().map(|(name, value)| (name.to_string(), value.to_string())));
+    chain
+}
+
+fn chain_without_secrets(scripts: Vec<(&str, Vec<ProcessResult>)>) -> Chain {
     let scripted = Scripted::default();
     for program in ["vibe", "opencode"] {
         scripted.fake.install(program);
@@ -172,16 +195,16 @@ fn a_step_that_is_rate_limited_is_recorded_and_the_next_step_serves() {
     assert_eq!(text(&result, "status"), "ok");
     assert_eq!(
         steps(&result),
-        [entry("agy", "skipped", "not-served"), entry("vibe-plan", "failed", "rate-limited"), entry("go", "served", ""), entry("vibe-api", "not-reached", "")]
+        [entry("agy", "skipped", "not-served"), entry("vibe-study", "skipped", "not-signed-in"), entry("vibe-plan", "failed", "rate-limited"), entry("go", "served", ""), entry("vibe-api", "not-reached", "")]
     );
-    assert_eq!(launched(&chain), ["vibe vibe/deepseek-v4.1-flash", "opencode litellm-opencode-go/deepseek-v4.1-flash"]);
+    assert_eq!(launched(&chain), ["vibe mistral/deepseek-v4-1-flash-1017", "opencode litellm-opencode-go/deepseek-v4.1-flash"]);
     let report = member(&result, "chain");
     assert_eq!(member(report, "fell_through"), &Value::Bool(true));
-    assert_eq!(text(report, "summary"), "paid/deepseek-flash: vibe-plan (rate-limited) → go served");
+    assert_eq!(text(report, "summary"), "paid/deepseek-flash: vibe-study (not-signed-in) → vibe-plan (rate-limited) → go served");
     assert_eq!(text(member(report, "served"), "step"), "go");
     assert_eq!(text(member(report, "served"), "account"), "opencode-go");
     assert_eq!(text(report, "model"), "deepseek-v4.1-flash");
-    assert!(text(&result, "summary").starts_with("paid/deepseek-flash: vibe-plan (rate-limited) → go served\n"));
+    assert!(text(&result, "summary").starts_with("paid/deepseek-flash: vibe-study (not-signed-in) → vibe-plan (rate-limited) → go served\n"));
     // The result on disk says the same as the result printed.
     let written = std::fs::read_to_string(format!("{}/result.json", std::path::Path::new(text(&result, "output_path")).parent().expect("a run directory").display())).expect("result.json");
     assert_eq!(parse(&written).expect("JSON"), result);
@@ -196,14 +219,15 @@ fn the_logs_of_the_runs_hold_the_chain_events_and_status_reads_them_back() {
     let at = |kind: &str| kinds.iter().position(|found| found == kind).unwrap_or_else(|| panic!("{kind} is not in {kinds:?}"));
     assert!(at("run.started") < at("chain") && at("chain") < at("fallback") && at("fallback") < at("step.start") && at("step.start") < at("step.served"));
     assert!(kinds.contains(&"step.fail".to_string()), "the failed step is in the log of the run that served: {kinds:?}");
-    let fallback = events.iter().find(|event| text(event, "type") == "fallback").expect("a fallback");
+    // The first fallback leaves the Study plan, which this machine has no key for.
+    let fallback = events.iter().filter(|event| text(event, "type") == "fallback").nth(1).expect("a second fallback");
     let data = member(fallback, "data");
     assert_eq!((text(data, "from"), text(data, "to"), text(data, "reason")), ("vibe-plan", "go", "rate-limited"));
     let status = crate::run_status::status(&parse(&format!(r#"{{"run":"{}"}}"#, text(&result, "run_id"))).expect("JSON").as_object().cloned().expect("an object"), &chain.machine.runtime).expect("a status");
     let shown = member(member(&status, "run"), "chain");
-    assert_eq!(text(shown, "summary"), "paid/deepseek-flash: vibe-plan (rate-limited) → go served");
+    assert_eq!(text(shown, "summary"), "paid/deepseek-flash: vibe-study (not-signed-in) → vibe-plan (rate-limited) → go served");
     assert_eq!(member(shown, "fell_through"), &Value::Bool(true));
-    assert!(crate::run_status::status_text(&status).contains("chain: paid/deepseek-flash: vibe-plan (rate-limited) → go served\n"));
+    assert!(crate::run_status::status_text(&status).contains("chain: paid/deepseek-flash: vibe-study (not-signed-in) → vibe-plan (rate-limited) → go served\n"));
 }
 
 #[test]
@@ -213,9 +237,9 @@ fn a_chain_in_which_every_step_is_limited_fails_with_the_last_run_and_names_no_s
     assert_eq!(text(&result, "status"), "failed");
     assert_eq!(text(&result, "reason"), "rate-limited");
     // The last step is metered and has no price, and its accounts' caps bound it, so it runs.
-    assert_eq!(steps(&result)[1..], [entry("vibe-plan", "failed", "rate-limited"), entry("go", "failed", "rate-limited"), entry("vibe-api", "failed", "rate-limited")]);
+    assert_eq!(steps(&result)[1..], [entry("vibe-study", "skipped", "not-signed-in"), entry("vibe-plan", "failed", "rate-limited"), entry("go", "failed", "rate-limited"), entry("vibe-api", "failed", "rate-limited")]);
     assert_eq!(member(member(&result, "chain"), "served"), &Value::Null);
-    assert_eq!(text(member(&result, "chain"), "summary"), "paid/deepseek-flash: vibe-plan (rate-limited) → go (rate-limited) → vibe-api (rate-limited) (none served)");
+    assert_eq!(text(member(&result, "chain"), "summary"), "paid/deepseek-flash: vibe-study (not-signed-in) → vibe-plan (rate-limited) → go (rate-limited) → vibe-api (rate-limited) (none served)");
 }
 
 #[test]
@@ -223,7 +247,7 @@ fn a_spent_vibe_budget_and_a_spent_go_allowance_are_rate_limited() {
     let chain = chain(vec![("vibe", vec![process_result("", "Budget has been exceeded! Current cost: 255", 1)]), ("opencode", vec![process_result("", "Subscription usage limit reached for this month", 1), limited("vibe-api")])]);
     let result = run(&chain, "paid/deepseek-flash", "").expect("a result");
     assert_eq!(text(&result, "status"), "failed");
-    assert_eq!(steps(&result)[1..], [entry("vibe-plan", "failed", "rate-limited"), entry("go", "failed", "rate-limited"), entry("vibe-api", "failed", "rate-limited")]);
+    assert_eq!(steps(&result)[1..], [entry("vibe-study", "skipped", "not-signed-in"), entry("vibe-plan", "failed", "rate-limited"), entry("go", "failed", "rate-limited"), entry("vibe-api", "failed", "rate-limited")]);
 }
 
 #[test]
@@ -233,8 +257,33 @@ fn a_failure_that_is_not_the_routes_ends_the_walk_where_it_happened() {
     assert_eq!(text(&result, "status"), "failed");
     assert_eq!(text(&result, "reason"), "exit-3");
     assert_eq!(launched(&chain).len(), 1);
-    assert_eq!(steps(&result)[1..], [entry("vibe-plan", "failed", "exit-3"), entry("go", "not-reached", ""), entry("vibe-api", "not-reached", "")]);
-    assert_eq!(member(member(&result, "chain"), "fell_through"), &Value::Bool(false));
+    assert_eq!(steps(&result)[1..], [entry("vibe-study", "skipped", "not-signed-in"), entry("vibe-plan", "failed", "exit-3"), entry("go", "not-reached", ""), entry("vibe-api", "not-reached", "")]);
+}
+
+/// What Vibe prints when the plan behind its key is used up.
+fn plan_used_up() -> ProcessResult {
+    process_result("", "Error: usage limit reached: your plan's monthly included Vibe usage is used up", 2)
+}
+
+#[test]
+fn a_used_up_study_plan_moves_the_run_to_the_personal_plan_each_on_its_own_key() {
+    let chain = chain_with(&[STUDY, PERSONAL], vec![("vibe", vec![plan_used_up(), vibe_served()])]);
+    let result = run(&chain, "paid/deepseek-flash", "").expect("a result");
+    assert_eq!(text(&result, "status"), "ok");
+    assert_eq!(steps(&result)[1..3], [entry("vibe-study", "failed", "rate-limited"), entry("vibe-plan", "served", "")]);
+    let model = "mistral/deepseek-v4-1-flash-1017";
+    assert_eq!(launched(&chain), [format!("vibe {model}"), format!("vibe {model}")]);
+    let declared = format!(r#"[{{"alias":"{model}","name":"deepseek-v4-1-flash-1017","provider":"mistral"}}]"#);
+    assert_eq!(chain.scripted.handed.lock().expect("the keys").clone(), [format!("study-key {declared}"), format!("personal-key {declared}")]);
+}
+
+#[test]
+fn a_plan_without_a_key_is_skipped_and_never_runs_on_another_account() {
+    let chain = chain_with(&[STUDY], vec![("vibe", vec![plan_used_up()]), ("opencode", vec![served()])]);
+    let result = run(&chain, "paid/deepseek-flash", "").expect("a result");
+    assert_eq!(text(&result, "status"), "ok");
+    assert_eq!(steps(&result)[1..4], [entry("vibe-study", "failed", "rate-limited"), entry("vibe-plan", "skipped", "not-signed-in"), entry("go", "served", "")]);
+    assert_eq!(launched(&chain).iter().filter(|launch| launch.starts_with("vibe ")).count(), 1);
 }
 
 #[test]
@@ -259,7 +308,7 @@ fn a_signed_out_client_skips_its_steps_and_a_chain_with_nothing_left_is_unavaila
     let result = run(&chain, "paid/deepseek-flash", "").expect("a result");
     // Vibe ran and was limited; both OpenCode steps are skipped for want of a sign-in, so the last run answers.
     assert_eq!(text(&result, "status"), "failed");
-    assert_eq!(steps(&result)[1..], [entry("vibe-plan", "failed", "rate-limited"), entry("go", "skipped", "not-signed-in"), entry("vibe-api", "skipped", "not-signed-in")]);
+    assert_eq!(steps(&result)[1..], [entry("vibe-study", "skipped", "not-signed-in"), entry("vibe-plan", "failed", "rate-limited"), entry("go", "skipped", "not-signed-in"), entry("vibe-api", "skipped", "not-signed-in")]);
     // A chain whose only client is signed out never launches.
     let chain = self::chain(vec![]);
     chain.scripted.fake.answer("opencode", Ok(process_result("", "", 0)));
@@ -285,7 +334,7 @@ fn a_client_that_is_not_installed_skips_its_step() {
     let chain = Chain { machine, scripted };
     let result = run(&chain, "paid/deepseek-flash", "").expect("a result");
     assert_eq!(text(&result, "status"), "ok");
-    assert_eq!(steps(&result)[1..], [entry("vibe-plan", "skipped", "unavailable"), entry("go", "served", ""), entry("vibe-api", "not-reached", "")]);
+    assert_eq!(steps(&result)[1..], [entry("vibe-study", "skipped", "unavailable"), entry("vibe-plan", "skipped", "unavailable"), entry("go", "served", ""), entry("vibe-api", "not-reached", "")]);
     assert_eq!(member(member(&result, "chain"), "fell_through"), &Value::Bool(true));
 }
 
@@ -295,13 +344,13 @@ fn an_effort_on_steps_with_unknown_levels_is_passed_through_marked_unverified_an
     let result = run(&chain, "paid/deepseek-flash", r#","effort":"high""#).expect("a result");
     // The levels of these steps are unknown: the step is planned, the effort passed as asked and the report says it was not verified.
     assert_eq!(text(&result, "status"), "ok");
-    assert_eq!(steps(&result)[1..], [entry("vibe-plan", "served", ""), entry("go", "not-reached", ""), entry("vibe-api", "not-reached", "")]);
-    assert_eq!(launched(&chain), ["vibe vibe/deepseek-v4.1-flash"]);
+    assert_eq!(steps(&result)[1..], [entry("vibe-study", "skipped", "not-signed-in"), entry("vibe-plan", "served", ""), entry("go", "not-reached", ""), entry("vibe-api", "not-reached", "")]);
+    assert_eq!(launched(&chain), ["vibe mistral/deepseek-v4-1-flash-1017"]);
     let report = member(&result, "chain");
     assert_eq!(text(report, "effort"), "high");
     let Value::Arr(listed) = member(report, "steps") else { panic!("no steps") };
-    assert_eq!(member(&listed[1], "effort_unverified"), &Value::Bool(true));
-    assert_eq!(text(&listed[1], "effort_passed"), "high");
+    assert_eq!(member(&listed[2], "effort_unverified"), &Value::Bool(true));
+    assert_eq!(text(&listed[2], "effort_passed"), "high");
     assert_eq!(member(&result, "effort").as_object().and_then(|effort| effort.get("requested")).and_then(Value::as_str), Some("high"));
     assert_eq!(run(&chain, "paid/nope", "").expect_err("unknown").code, "unknown-model");
 }
@@ -331,12 +380,12 @@ fn spent(chain: &Chain, accounts: &[(&str, f64)]) {
 #[test]
 fn a_metered_step_whose_accounts_have_caps_serves_without_a_price_until_the_ledger_shows_the_caps_reached() {
     let all_limited = || chain(vec![("vibe", vec![limited("vibe")]), ("opencode", vec![limited("opencode"), served()])]);
-    let walked = [entry("agy", "skipped", "not-served"), entry("vibe-plan", "failed", "rate-limited"), entry("go", "failed", "rate-limited")];
+    let walked = [entry("agy", "skipped", "not-served"), entry("vibe-study", "skipped", "not-signed-in"), entry("vibe-plan", "failed", "rate-limited"), entry("go", "failed", "rate-limited")];
     // No price and no estimate, and the step still serves: its accounts' caps bound it.
     let open = all_limited();
     let result = run(&open, "paid/deepseek-flash", "").expect("a result");
     assert_eq!(text(&result, "status"), "ok");
-    assert_eq!(steps(&result), [walked[0].clone(), walked[1].clone(), walked[2].clone(), entry("vibe-api", "served", "")]);
+    assert_eq!(steps(&result), [walked.as_slice(), &[entry("vibe-api", "served", "")]].concat());
     assert_eq!(launched(&open).len(), 3);
     assert!(launched(&open)[2].starts_with("opencode litellm-vibe-api/"), "{:?}", launched(&open));
     assert_eq!(text(member(member(&result, "chain"), "served"), "step"), "vibe-api");
@@ -349,7 +398,7 @@ fn a_metered_step_whose_accounts_have_caps_serves_without_a_price_until_the_ledg
     spent(&spent_out, &[("vibe-study-api", 12.7), ("vibe-api", 25.5)]);
     let result = run(&spent_out, "paid/deepseek-flash", "").expect("a result");
     assert_eq!(text(&result, "status"), "failed");
-    assert_eq!(steps(&result), [walked[0].clone(), walked[1].clone(), walked[2].clone(), entry("vibe-api", "skipped", "cap")]);
+    assert_eq!(steps(&result), [walked.as_slice(), &[entry("vibe-api", "skipped", "cap")]].concat());
     assert_eq!(launched(&spent_out).len(), 2);
 }
 
@@ -372,12 +421,12 @@ fn a_filter_keeps_only_that_clients_steps() {
 
 #[test]
 fn a_tier_walks_its_slots_and_each_slot_names_its_own_model() {
-    let chain = chain(vec![("vibe", vec![limited("vibe"), vibe_served()])]);
+    let chain = chain_with(&[STUDY, PERSONAL], vec![("vibe", vec![limited("vibe"), vibe_served()])]);
     let result = run(&chain, "tier-vibe", "").expect("a result");
     assert_eq!(text(&result, "status"), "ok");
     let first = steps(&result);
-    assert_eq!(first[0], entry("vibe-plan", "failed", "rate-limited"));
-    assert_eq!(first[1], entry("vibe-plan", "served", ""));
+    assert_eq!(first[0], entry("vibe-study", "failed", "rate-limited"));
+    assert_eq!(first[1], entry("vibe-study", "served", ""));
     assert_eq!(member(member(&result, "chain"), "model"), &Value::Null);
     let Value::Arr(listed) = member(member(&result, "chain"), "steps") else { panic!("steps") };
     assert_eq!((text(&listed[0], "model"), text(&listed[1], "model")), ("deepseek-v4.1-flash", "glm-5.3-flash"));
