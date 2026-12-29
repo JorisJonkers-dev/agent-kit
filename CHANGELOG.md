@@ -1,5 +1,29 @@
 # Changelog
 
+## [7.12.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.11.1...v7.12.0) (2026-12-29)
+
+
+### Features
+
+* **model-gateway:** spend the Vibe plans directly, Study first, then the personal plan ([#1233](https://github.com/JorisJonkers-dev/agent-kit/issues/1233)) ([ddfa482](https://github.com/JorisJonkers-dev/agent-kit/commit/ddfa482d7f878d1575b5e0fb6e24a59a1ec5b144))
+* **setup:** install zword and mbx, register zword for Claude Code and Codex ([#1202](https://github.com/JorisJonkers-dev/agent-kit/issues/1202)) ([db76e66](https://github.com/JorisJonkers-dev/agent-kit/commit/db76e66de9048604431295aa4eb979dfe58902cb))
+
+
+### Bug Fixes
+
+* **deps:** update minor and patch dependencies ([#1216](https://github.com/JorisJonkers-dev/agent-kit/issues/1216)) ([bcc4b86](https://github.com/JorisJonkers-dev/agent-kit/commit/bcc4b86223b1d906cc2c61c5c13ca2dbc2f97680))
+* **deps:** update minor and patch dependencies ([#1222](https://github.com/JorisJonkers-dev/agent-kit/issues/1222)) ([0e45eeb](https://github.com/JorisJonkers-dev/agent-kit/commit/0e45eebc6d75704e76eb76bb5bffb582e1b13576))
+* **deps:** update minor and patch dependencies ([#1226](https://github.com/JorisJonkers-dev/agent-kit/issues/1226)) ([3466697](https://github.com/JorisJonkers-dev/agent-kit/commit/3466697b1be006f0fc8143399724eb07e34b50a4))
+* **deps:** update minor and patch dependencies ([#1230](https://github.com/JorisJonkers-dev/agent-kit/issues/1230)) ([225061b](https://github.com/JorisJonkers-dev/agent-kit/commit/225061b5b8dc15f9e58746f96ae0f057d6fc27ce))
+* **plugins:** update codenamev/ai-software-architect digest to e8d630d ([#1211](https://github.com/JorisJonkers-dev/agent-kit/issues/1211)) ([c2b116d](https://github.com/JorisJonkers-dev/agent-kit/commit/c2b116dd2ae2b32e8b3b2a533b4abe939cc037da))
+* **plugins:** update jgraph/drawio-mcp digest to 05210d7 ([#1225](https://github.com/JorisJonkers-dev/agent-kit/issues/1225)) ([0a8f542](https://github.com/JorisJonkers-dev/agent-kit/commit/0a8f5420f950ac74fa4af006b6c72970fe6857f8))
+* **plugins:** update jgraph/drawio-mcp digest to 0d79a4b ([#1229](https://github.com/JorisJonkers-dev/agent-kit/issues/1229)) ([0688863](https://github.com/JorisJonkers-dev/agent-kit/commit/06888636aa2d88e2c9feafc52e9cf50b0815ab84))
+* **plugins:** update jgraph/drawio-mcp digest to 49a92fb ([#1221](https://github.com/JorisJonkers-dev/agent-kit/issues/1221)) ([b70dbcc](https://github.com/JorisJonkers-dev/agent-kit/commit/b70dbccc92acaf2d66d0dde6eddc58c534077a32))
+* **plugins:** update jgraph/drawio-mcp digest to 528fc8f ([#1219](https://github.com/JorisJonkers-dev/agent-kit/issues/1219)) ([ccb98c1](https://github.com/JorisJonkers-dev/agent-kit/commit/ccb98c1c30184010c5065addf89ebed166273434))
+* **plugins:** update jgraph/drawio-mcp digest to 8b465de ([#1212](https://github.com/JorisJonkers-dev/agent-kit/issues/1212)) ([3f4b986](https://github.com/JorisJonkers-dev/agent-kit/commit/3f4b9868736794ce039b2668ea46a17b5b1b5713))
+* **plugins:** update jgraph/drawio-mcp digest to d800c2a ([#1231](https://github.com/JorisJonkers-dev/agent-kit/issues/1231)) ([127a1e4](https://github.com/JorisJonkers-dev/agent-kit/commit/127a1e49edaa86ccb1cbca40ade9f6b51c41de53))
+* **plugins:** update jgraph/drawio-mcp digest to efc0afb ([#1227](https://github.com/JorisJonkers-dev/agent-kit/issues/1227)) ([0023143](https://github.com/JorisJonkers-dev/agent-kit/commit/00231438a1e91d0c182957cb3c6042ca78ace964))
+
 ## [7.11.1](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.11.0...v7.11.1) (2026-12-13)
 
 
