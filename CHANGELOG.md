@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.12.1](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.12.0...v7.12.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **plugins:** update jgraph/drawio-mcp digest to cc3acaf ([#1234](https://github.com/JorisJonkers-dev/agent-kit/issues/1234)) ([f680eb0](https://github.com/JorisJonkers-dev/agent-kit/commit/f680eb061a20649b2695818a401705aa294851af))
+
 ## [7.12.0](https://github.com/JorisJonkers-dev/agent-kit/compare/v7.11.1...v7.12.0) (2026-12-29)
 
 
