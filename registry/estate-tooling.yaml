@@ -742,7 +742,7 @@ clis:
     container:
       datasource: npm
       package: "@anthropic-ai/claude-code"
-      version: "2.1.354"
+      version: "2.1.357"
       install: 'npm install -g "@anthropic-ai/claude-code@${VERSION}"'
       requires: [node]
 
@@ -757,7 +757,7 @@ clis:
     container:
       datasource: npm
       package: "@openai/codex"
-      version: "0.179.0"
+      version: "0.180.0"
       install: 'npm install -g "@openai/codex@${VERSION}"'
       requires: [node]
 

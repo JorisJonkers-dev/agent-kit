@@ -106,8 +106,8 @@ if [ "${CHECK_ONLY}" = 0 ]; then
   # shellcheck disable=SC2016
   {
   install_tool node '22.24.0' 'curl -fsSL "https://nodejs.org/dist/v${VERSION}/node-v${VERSION}-linux-${DEB_ARCH/amd64/x64}.tar.xz" | tar -xJ -C /usr/local --strip-components=1 --exclude='\''*.md'\'' --exclude=LICENSE --exclude=share/doc'
-  install_tool claude-code '2.1.354' 'npm install -g "@anthropic-ai/claude-code@${VERSION}"'
-  install_tool codex '0.179.0' 'npm install -g "@openai/codex@${VERSION}"'
+  install_tool claude-code '2.1.357' 'npm install -g "@anthropic-ai/claude-code@${VERSION}"'
+  install_tool codex '0.180.0' 'npm install -g "@openai/codex@${VERSION}"'
   install_tool uv '0.14.0' 'curl -fsSL "https://github.com/astral-sh/uv/releases/download/${VERSION}/uv-${GNU_ARCH}-unknown-linux-gnu.tar.gz" | tar -xz -C /usr/local/bin --strip-components=1 --wildcards '\''*/uv'\'' '\''*/uvx'\'''
   install_tool hermes-agent '0.19.0' 'uv tool install --exclude-newer "7 days" --python 3.13 "hermes-agent[mcp,acp]==${VERSION}"'
   install_tool olcli '0.19.0' 'npm install -g "@aloth/olcli@${VERSION}"'
@@ -163,8 +163,8 @@ check_apt unzip
 check_apt xz-utils
 check_apt zsh
 check_tool node '22.24.0' 'node --version'
-check_tool claude '2.1.354' 'claude --version'
-check_tool codex '0.179.0' 'codex --version'
+check_tool claude '2.1.357' 'claude --version'
+check_tool codex '0.180.0' 'codex --version'
 check_tool uv '0.14.0' 'uv --version'
 check_tool hermes '0.19.0' 'hermes --version'
 check_tool olcli '0.19.0' 'olcli --version'
